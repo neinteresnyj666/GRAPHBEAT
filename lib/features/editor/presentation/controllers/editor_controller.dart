@@ -1,0 +1,466 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/utilities/id_factory.dart';
+import '../../data/initial_pattern.dart';
+import '../../domain/entities/grid_subdivision.dart';
+import '../../domain/entities/instrument.dart';
+import '../../domain/entities/measure.dart';
+import '../../domain/entities/note.dart';
+import '../../domain/entities/pattern.dart';
+import '../../domain/entities/time_signature.dart';
+import '../../domain/entities/staff_voicing.dart';
+import '../../domain/services/pattern_editing.dart';
+import '../../domain/services/rhythm_calculator.dart';
+import 'editor_state.dart';
+
+final NotifierProvider<EditorController, EditorState> editorControllerProvider =
+    NotifierProvider<EditorController, EditorState>(EditorController.new);
+
+/// Owns every editor mutation. The musical layer has no knowledge of widgets,
+/// scrolling, zoom, or pointer coordinates.
+final class EditorController extends Notifier<EditorState> {
+  static const int _historyLimit = 100;
+  static const int _minZoomPercent = 65;
+  static const int _maxZoomPercent = 160;
+
+  final List<_HistorySnapshot> _undo = <_HistorySnapshot>[];
+  final List<_HistorySnapshot> _redo = <_HistorySnapshot>[];
+
+  DateTime get _now => DateTime.now();
+
+  void setVoicing(StaffVoicing voicing) {
+    state = state.copyWith(voicing: voicing);
+  }
+
+  @override
+  EditorState build() {
+    _undo.clear();
+    _redo.clear();
+    return EditorState.initial(pattern: createInitialPattern());
+  }
+
+  /// Выбирает существующий такт и снимает выделение ноты. Музыку и историю не меняет.
+  void selectMeasure(String measureId) {
+    if (state.pattern.measureById(measureId) == null) return;
+    if (state.selectedMeasureId == measureId && state.selection == null) return;
+    state = state.copyWith(selectedMeasureId: measureId, clearSelection: true);
+  }
+
+  /// Выбирает ноту только при совпадении measureId/noteId; устаревшие ID игнорируются.
+  void selectNote({required String measureId, required String noteId}) {
+    final Measure? measure = state.pattern.measureById(measureId);
+    if (measure == null || measure.noteById(noteId) == null) return;
+    state = state.copyWith(
+      selectedMeasureId: measureId,
+      selection: NoteSelection(measureId: measureId, noteId: noteId),
+    );
+  }
+
+  /// Снимает выделение, не меняя выбранный такт и историю.
+  void clearSelection() {
+    if (state.selection == null) return;
+    state = state.copyWith(clearSelection: true);
+  }
+
+  /// Adds a note on the current subdivision or selects an existing one.
+  void addNote({
+    required String measureId,
+    required DrumInstrument instrument,
+    required int tick,
+  }) {
+    final Measure? measure = state.pattern.measureById(measureId);
+    if (measure == null) return;
+    final exact = measure.noteAt(instrument.id, tick);
+    if (exact != null) {
+      selectNote(measureId: measureId, noteId: exact.id);
+      return;
+    }
+    final int snapped = RhythmCalculator.snapTick(
+      tick: tick,
+      grid: state.grid,
+      timeSignature: measure.timeSignature,
+    );
+    final DrumNote? existing = measure.noteAt(instrument.id, snapped);
+    if (existing != null) {
+      selectNote(measureId: measureId, noteId: existing.id);
+      return;
+    }
+
+    final DrumNote note = DrumNote(
+      id: IdFactory.next('note'),
+      instrumentId: instrument.id,
+      tick: snapped,
+      durationTicks: state.grid.tickStep.clamp(
+        1,
+        measure.lengthTicks - snapped,
+      ),
+      velocity: NoteArticulation.normal.defaultVelocity,
+    );
+    final DrumPattern next = PatternEditing.addNote(
+      pattern: state.pattern,
+      measureId: measureId,
+      note: note,
+      now: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: measureId,
+      selection: NoteSelection(measureId: measureId, noteId: note.id),
+    );
+  }
+
+  /// Удаляет существующую ноту через immutable edit и добавляет снимок в Undo.
+  void removeNote({required String measureId, required String noteId}) {
+    final Measure? measure = state.pattern.measureById(measureId);
+    if (measure == null || measure.noteById(noteId) == null) return;
+    final DrumPattern next = PatternEditing.removeNote(
+      pattern: state.pattern,
+      measureId: measureId,
+      noteId: noteId,
+      now: _now,
+    );
+    final bool removedSelection =
+        state.selection?.measureId == measureId &&
+        state.selection?.noteId == noteId;
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      clearSelection: removedSelection,
+    );
+  }
+
+  /// Удаляет выделение; false означает, что выбранной ноты нет.
+  bool removeSelectedNote() {
+    final NoteSelection? selection = state.selection;
+    if (selection == null) return false;
+    removeNote(measureId: selection.measureId, noteId: selection.noteId);
+    return true;
+  }
+
+  /// Проверяет допустимость артикуляции для инструмента и обновляет её default velocity.
+  void setArticulation(NoteArticulation articulation) {
+    final NoteSelection? selection = state.selection;
+    if (selection == null) return;
+    final Measure? measure = state.pattern.measureById(selection.measureId);
+    final DrumNote? note = measure?.noteById(selection.noteId);
+    final DrumInstrument? instrument = note == null
+        ? null
+        : DrumKit.byId(note.instrumentId);
+    if (note == null || measure == null || instrument == null) return;
+    if (!instrument.supportedArticulations.contains(articulation)) return;
+    if (note.articulation == articulation) return;
+
+    final DrumNote updated = note.copyWith(
+      articulation: articulation,
+      velocity: articulation.defaultVelocity,
+    );
+    final DrumPattern next = PatternEditing.replaceNote(
+      pattern: state.pattern,
+      measureId: selection.measureId,
+      note: updated,
+      now: _now,
+    );
+    _commit(next, selectedMeasureId: selection.measureId, selection: selection);
+  }
+
+  /// Ограничивает BPM диапазоном 30–300. Реальное изменение входит в Undo.
+  void setTempo(int bpm) {
+    final int nextTempo = bpm.clamp(30, 300);
+    if (nextTempo == state.pattern.tempo) return;
+    final DrumPattern next = PatternEditing.setTempo(
+      pattern: state.pattern,
+      tempo: nextTempo,
+      now: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+    );
+  }
+
+  /// Применяет относительное изменение темпа через общую проверку setTempo.
+  void incrementTempo(int delta) => setTempo(state.pattern.tempo + delta);
+
+  /// Предварительно считает потери при смене размера для подтверждения в UI.
+  int notesOutsideSelectedMeasure(TimeSignature nextSignature) {
+    return state.selectedMeasure.notesOutside(nextSignature);
+  }
+
+  /// Applies a signature to the selected measure. Callers must first warn if
+  /// [notesOutsideSelectedMeasure] is greater than zero.
+  void setSelectedTimeSignature(TimeSignature timeSignature) {
+    final Measure measure = state.selectedMeasure;
+    if (measure.timeSignature == timeSignature) return;
+    final DrumPattern next = PatternEditing.setTimeSignature(
+      pattern: state.pattern,
+      measureId: measure.id,
+      timeSignature: timeSignature,
+      now: _now,
+    );
+    _commit(next, selectedMeasureId: measure.id, clearSelection: true);
+  }
+
+  /// Меняет только сетку будущего ввода: уже записанные тики не квантуются заново.
+  void setGrid(GridSubdivision grid) {
+    if (grid == state.grid) return;
+    state = state.copyWith(grid: grid);
+  }
+
+  /// Ограничивает визуальный масштаб 65–160%; Undo и музыкальные данные не затрагивает.
+  void setZoomPercent(int percent) {
+    final int nextPercent = percent.clamp(_minZoomPercent, _maxZoomPercent);
+    if (nextPercent == state.zoomPercent) return;
+    state = state.copyWith(zoomPercent: nextPercent);
+  }
+
+  /// Увеличивает масштаб на десять процентных пунктов с общим ограничением диапазона.
+  void zoomIn() => setZoomPercent(state.zoomPercent + 10);
+
+  /// Уменьшает масштаб на десять процентных пунктов с общим ограничением диапазона.
+  void zoomOut() => setZoomPercent(state.zoomPercent - 10);
+
+  /// Добавляет пустой такт с размером выбранного такта и сразу выбирает его.
+  void addMeasure() {
+    final TimeSignature signature = state.selectedMeasure.timeSignature;
+    final String id = IdFactory.next('measure');
+    final Measure measure = Measure(id: id, timeSignature: signature);
+    final DrumPattern next = PatternEditing.appendMeasure(
+      pattern: state.pattern,
+      measure: measure,
+      now: _now,
+    );
+    _commit(next, selectedMeasureId: id, clearSelection: true);
+  }
+
+  /// Заменяет сессию, очищает Undo/Redo и показывает инструменты загруженной партии.
+  void openPattern(DrumPattern pattern) {
+    _undo.clear();
+    _redo.clear();
+    state = EditorState.initial(pattern: pattern).copyWith(
+      visibleInstrumentIds: {
+        ...DrumKit.initialRowIds,
+        ...pattern.measures.expand((m) => m.notes.map((n) => n.instrumentId)),
+      }.toList(),
+    );
+  }
+
+  /// Создаёт новый проект 4/4 при 90 BPM с уникальными ID. Проверка имени выполняется диалогом.
+  void newPattern(String name) {
+    final now = _now;
+    openPattern(
+      DrumPattern(
+        id: IdFactory.next('project'),
+        name: name.trim(),
+        tempo: 90,
+        measures: [
+          Measure(
+            id: IdFactory.next('measure'),
+            timeSignature: TimeSignature.fourFour,
+          ),
+        ],
+        createdAt: now,
+        modifiedAt: now,
+      ),
+    );
+  }
+
+  /// Переименовывает с trim; пустое или неизменившееся имя не создаёт шаг истории.
+  void rename(String name) {
+    if (name.trim().isEmpty || name.trim() == state.pattern.name) return;
+    _commit(
+      state.pattern.copyWith(name: name.trim(), modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
+  /// Копирует выбранный такт следом за оригиналом. Все ID новые, чтобы SQLite не конфликтовала.
+  void duplicateMeasure() {
+    final source = state.selectedMeasure;
+    final copy = Measure(
+      id: IdFactory.next('measure'),
+      timeSignature: source.timeSignature,
+      notes: [
+        for (final n in source.notes)
+          DrumNote(
+            id: IdFactory.next('note'),
+            instrumentId: n.instrumentId,
+            tick: n.tick,
+            durationTicks: n.durationTicks,
+            articulation: n.articulation,
+            velocity: n.velocity,
+          ),
+      ],
+    );
+    final measures = [...state.pattern.measures]
+      ..insert(state.selectedMeasureIndex + 1, copy);
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: copy.id,
+      clearSelection: true,
+    );
+  }
+
+  /// Удаляет выбранный такт, кроме последнего. Выбирает ближайший оставшийся; операция undoable.
+  void deleteMeasure() {
+    if (state.pattern.measureCount == 1) return;
+    final index = state.selectedMeasureIndex;
+    final measures = [...state.pattern.measures]..removeAt(index);
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: measures[index.clamp(0, measures.length - 1)].id,
+      clearSelection: true,
+    );
+  }
+
+  /// Перемещает такт на delta позиций; выход за границы списка игнорируется.
+  void reorderMeasure(int delta) {
+    final index = state.selectedMeasureIndex;
+    final target = index + delta;
+    if (target < 0 || target >= state.pattern.measureCount) return;
+    final measures = [...state.pattern.measures];
+    measures.insert(target, measures.removeAt(index));
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
+  /// Переключает видимость строки. Не удаляет ноты и не является mute; минимум одна строка.
+  void toggleInstrument(String id) {
+    final visible = [...state.visibleInstrumentIds];
+    if (visible.contains(id)) {
+      if (visible.length == 1) return;
+      visible.remove(id);
+    } else {
+      visible.add(id);
+    }
+    state = state.copyWith(
+      visibleInstrumentIds: visible,
+      clearSelection:
+          state.selectedNote != null &&
+          !visible.contains(state.selectedNote!.instrumentId),
+    );
+  }
+
+  /// Сдвигает onset на steps шагов сетки. Не переносит через тактовую черту или на занятый onset.
+  void moveSelectedNote(int steps) {
+    final n = state.selectedNote;
+    if (n == null) return;
+    final m = state.selectionMeasure!;
+    final tick = n.tick + steps * state.grid.tickStep;
+    if (tick < 0 ||
+        tick + n.durationTicks > m.lengthTicks ||
+        m.noteAt(n.instrumentId, tick) != null) {
+      return;
+    }
+    _commit(
+      PatternEditing.replaceNote(
+        pattern: state.pattern,
+        measureId: m.id,
+        note: n.copyWith(tick: tick),
+        now: _now,
+      ),
+      selectedMeasureId: m.id,
+      selection: state.selection,
+    );
+  }
+
+  /// Меняет нотную длительность внутри такта; следующий удар того же инструмента ограничивает её.
+  void setDuration(int ticks) {
+    final n = state.selectedNote;
+    if (n == null ||
+        ticks <= 0 ||
+        n.tick + ticks > state.selectionMeasure!.lengthTicks) {
+      return;
+    }
+    _commit(
+      PatternEditing.replaceNote(
+        pattern: state.pattern,
+        measureId: state.selectionMeasure!.id,
+        note: n.copyWith(durationTicks: ticks),
+        now: _now,
+      ),
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+    );
+  }
+
+  /// Восстанавливает предыдущий музыкальный снимок вместе с выделением; текущий переносит в Redo.
+  void undo() {
+    if (_undo.isEmpty) return;
+    final _HistorySnapshot snapshot = _undo.removeLast();
+    _redo.add(
+      _HistorySnapshot(
+        pattern: state.pattern,
+        selectedMeasureId: state.selectedMeasureId,
+        selection: state.selection,
+      ),
+    );
+    _restore(snapshot);
+  }
+
+  /// Возвращает отменённый снимок. Любая новая музыкальная правка предварительно очищает Redo.
+  void redo() {
+    if (_redo.isEmpty) return;
+    final _HistorySnapshot snapshot = _redo.removeLast();
+    _undo.add(
+      _HistorySnapshot(
+        pattern: state.pattern,
+        selectedMeasureId: state.selectedMeasureId,
+        selection: state.selection,
+      ),
+    );
+    _restore(snapshot);
+  }
+
+  /// Единая точка записи истории: ограничивает её 100 снимками и публикует immutable state.
+  void _commit(
+    DrumPattern next, {
+    required String selectedMeasureId,
+    NoteSelection? selection,
+    bool clearSelection = false,
+  }) {
+    _undo.add(
+      _HistorySnapshot(
+        pattern: state.pattern,
+        selectedMeasureId: state.selectedMeasureId,
+        selection: state.selection,
+      ),
+    );
+    if (_undo.length > _historyLimit) _undo.removeAt(0);
+    _redo.clear();
+    state = state.copyWith(
+      pattern: next,
+      selectedMeasureId: selectedMeasureId,
+      selection: selection,
+      clearSelection: clearSelection,
+      canUndo: true,
+      canRedo: false,
+    );
+  }
+
+  /// Восстанавливает музыку/выделение, сохраняя текущие настройки сетки, масштаба и видимых строк.
+  void _restore(_HistorySnapshot snapshot) {
+    state = state.copyWith(
+      pattern: snapshot.pattern,
+      selectedMeasureId: snapshot.selectedMeasureId,
+      selection: snapshot.selection,
+      clearSelection: snapshot.selection == null,
+      canUndo: _undo.isNotEmpty,
+      canRedo: _redo.isNotEmpty,
+    );
+  }
+}
+
+final class _HistorySnapshot {
+  const _HistorySnapshot({
+    required this.pattern,
+    required this.selectedMeasureId,
+    required this.selection,
+  });
+
+  final DrumPattern pattern;
+  final String selectedMeasureId;
+  final NoteSelection? selection;
+}

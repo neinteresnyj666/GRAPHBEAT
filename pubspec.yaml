@@ -1,0 +1,38 @@
+name: ostinato
+description: "Ostinato — a focused drum notation studio."
+publish_to: "none"
+version: 0.2.0+2
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^3.4.3
+  go_router: ^18.1.2
+  drift: ^2.35.3
+  drift_flutter: ^0.3.1
+  audioplayers: ^6.8.1
+  file_selector: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  drift_dev: ^2.35.2
+  build_runner: ^2.17.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/branding/logo.png
+    - assets/audio/drums/
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/InterVariable.ttf
+    - family: Bravura
+      fonts:
+        - asset: assets/fonts/Bravura.otf

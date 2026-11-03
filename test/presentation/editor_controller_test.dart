@@ -1,0 +1,152 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ostinato/features/editor/domain/entities/grid_subdivision.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument.dart';
+import 'package:ostinato/features/editor/domain/entities/note.dart';
+import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
+import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
+import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
+
+void main() {
+  late ProviderContainer container;
+  late EditorController controller;
+
+  setUp(() {
+    container = ProviderContainer.test();
+    controller = container.read(editorControllerProvider.notifier);
+  });
+
+  tearDown(() => container.dispose());
+
+  EditorState state() => container.read(editorControllerProvider);
+
+  test('starts with the seeded two-bar groove and no history', () {
+    final EditorState initial = state();
+    expect(initial.pattern.measureCount, 2);
+    expect(initial.pattern.totalNotes, 25);
+    expect(initial.selectedMeasureId, 'measure-1');
+    expect(initial.selection, isNull);
+    expect(initial.canUndo, isFalse);
+    expect(initial.canRedo, isFalse);
+  });
+
+  test('writes, removes, undoes, and redoes a note', () {
+    final int initialNotes = state().pattern.totalNotes;
+
+    controller.addNote(
+      measureId: 'measure-1',
+      instrument: DrumKit.kick,
+      tick: 250,
+    );
+
+    EditorState afterAdd = state();
+    expect(afterAdd.pattern.totalNotes, initialNotes + 1);
+    expect(
+      afterAdd.pattern.measureById('measure-1')!.noteAt('kick', 240),
+      isNotNull,
+    );
+    expect(afterAdd.selection, isNotNull);
+    expect(afterAdd.canUndo, isTrue);
+    expect(afterAdd.canRedo, isFalse);
+
+    final String addedId = afterAdd.selection!.noteId;
+    controller.removeNote(measureId: 'measure-1', noteId: addedId);
+    expect(state().pattern.totalNotes, initialNotes);
+    expect(state().selection, isNull);
+
+    controller.undo();
+    afterAdd = state();
+    expect(afterAdd.pattern.totalNotes, initialNotes + 1);
+    expect(afterAdd.canRedo, isTrue);
+
+    controller.redo();
+    expect(state().pattern.totalNotes, initialNotes);
+  });
+
+  test('new edits clear the redo stack', () {
+    controller.addNote(
+      measureId: 'measure-1',
+      instrument: DrumKit.kick,
+      tick: 240,
+    );
+    controller.undo();
+    expect(state().canRedo, isTrue);
+
+    controller.incrementTempo(1);
+    expect(state().canRedo, isFalse);
+    expect(state().pattern.tempo, 91);
+  });
+
+  test('articulation updates velocity and refuses unsupported choices', () {
+    final DrumNote hiHat = state().pattern
+        .measureById('measure-1')!
+        .noteAt('hi-hat', 0)!;
+    controller.selectNote(measureId: 'measure-1', noteId: hiHat.id);
+    controller.setArticulation(NoteArticulation.ghost);
+
+    expect(state().selectedNote!.articulation, NoteArticulation.ghost);
+    expect(
+      state().selectedNote!.velocity,
+      NoteArticulation.ghost.defaultVelocity,
+    );
+
+    final DrumNote kick = state().pattern
+        .measureById('measure-1')!
+        .noteAt('kick', 0)!;
+    controller.selectNote(measureId: 'measure-1', noteId: kick.id);
+    controller.setArticulation(NoteArticulation.open);
+    expect(state().selectedNote!.articulation, NoteArticulation.normal);
+  });
+
+  test('meter changes are undoable and drop notes outside the new bar', () {
+    controller.selectMeasure('measure-2');
+    expect(
+      controller.notesOutsideSelectedMeasure(TimeSignature.twoFour),
+      greaterThan(0),
+    );
+
+    controller.setSelectedTimeSignature(TimeSignature.twoFour);
+
+    expect(state().selectedMeasure.lengthTicks, 1920);
+    expect(
+      state().selectedMeasure.notes.every((note) => note.endTick <= 1920),
+      isTrue,
+    );
+
+    controller.undo();
+    expect(state().selectedMeasure.lengthTicks, 3840);
+  });
+
+  test('Add measure appends and selects a new bar', () {
+    controller.addMeasure();
+    expect(state().pattern.measureCount, 3);
+    expect(state().selectedMeasureIndex, 2);
+    expect(state().canUndo, isTrue);
+
+    controller.undo();
+    expect(state().pattern.measureCount, 2);
+    expect(state().selectedMeasureIndex, 0);
+  });
+
+  test('grid and zoom are view state and clamp at their limits', () {
+    controller.setGrid(GridSubdivision.eighthTriplet);
+    expect(state().grid, GridSubdivision.eighthTriplet);
+    expect(state().canUndo, isFalse);
+
+    controller.setZoomPercent(500);
+    expect(state().zoomPercent, 160);
+    controller.setZoomPercent(0);
+    expect(state().zoomPercent, 65);
+  });
+
+  test('selecting an existing cell selects rather than duplicates', () {
+    final int initialNotes = state().pattern.totalNotes;
+    controller.addNote(
+      measureId: 'measure-1',
+      instrument: DrumKit.snare,
+      tick: 960,
+    );
+    expect(state().pattern.totalNotes, initialNotes);
+    expect(state().selectedNote?.instrumentId, 'snare');
+  });
+}

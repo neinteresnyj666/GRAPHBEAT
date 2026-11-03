@@ -1,0 +1,146 @@
+import 'dart:convert';
+
+import '../../../core/utilities/id_factory.dart';
+import '../../editor/domain/entities/pattern.dart';
+import '../../editor/domain/entities/measure.dart';
+import '../../editor/domain/entities/note.dart';
+import '../../editor/domain/entities/time_signature.dart';
+import '../../editor/domain/entities/instrument.dart';
+
+/// Версионированный переносимый формат. Не содержит координат, выделения,
+/// идентификаторов базы или настроек интерфейса. Контракт: docs/FILE_FORMAT.md.
+abstract final class PatternCodec {
+  /// Сериализует музыкальные значения в JSON v1 / 960 PPQ. Не экспортирует локальные ID.
+  static String encode(DrumPattern p) =>
+      const JsonEncoder.withIndent('  ').convert({
+        'version': 1,
+        'ppq': 960,
+        'name': p.name,
+        'tempo': p.tempo,
+        'measures': [
+          for (final m in p.measures)
+            {
+              'numerator': m.timeSignature.numerator,
+              'denominator': m.timeSignature.denominator,
+              'notes': [
+                for (final n in m.notes)
+                  {
+                    'instrument': n.instrumentId,
+                    'tick': n.tick,
+                    'duration': n.durationTicks,
+                    'velocity': n.velocity,
+                    'articulation': n.articulation.name,
+                  },
+              ],
+            },
+        ],
+      });
+
+  /// Imports are new projects, so IDs cannot overwrite an existing library item.
+  static DrumPattern decode(String source) {
+    if (source.length > 5000000) {
+      throw const FormatException('File is too large (5 MB maximum).');
+    }
+    try {
+      final p = jsonDecode(source) as Map<String, dynamic>;
+      if (p['version'] != 1 || p['ppq'] != 960) {
+        throw const FormatException('Unsupported project version or PPQ.');
+      }
+      final name = (p['name'] as String).trim();
+      final tempo = p['tempo'] as int;
+      final bars = p['measures'] as List;
+      if (name.isEmpty ||
+          name.length > 120 ||
+          tempo < 30 ||
+          tempo > 300 ||
+          bars.isEmpty ||
+          bars.length > 256) {
+        throw const FormatException(
+          'Invalid name, tempo or measure count (1–256).',
+        );
+      }
+      final measures = <Measure>[];
+      for (final b in bars) {
+        final numerator = b['numerator'] as int;
+        final denominator = b['denominator'] as int;
+        if (numerator < 1 ||
+            numerator > 32 ||
+            ![1, 2, 4, 8, 16, 32].contains(denominator)) {
+          throw const FormatException('Invalid meter.');
+        }
+        final notes = <DrumNote>[];
+        if ((b['notes'] as List).length > 4096) {
+          throw const FormatException('Too many notes.');
+        }
+        for (final n in b['notes']) {
+          final tick = n['tick'] as int;
+          final duration = n['duration'] as int;
+          final velocity = n['velocity'] as int;
+          if (tick < 0 ||
+              duration < 1 ||
+              tick % 40 != 0 ||
+              duration % 40 != 0 ||
+              velocity < 1 ||
+              velocity > 127) {
+            throw const FormatException('Invalid note.');
+          }
+          notes.add(
+            DrumNote(
+              id: IdFactory.next('note'),
+              instrumentId: n['instrument'] as String,
+              tick: tick,
+              durationTicks: duration,
+              velocity: velocity,
+              articulation: NoteArticulation.values.byName(
+                n['articulation'] as String,
+              ),
+            ),
+          );
+        }
+        // Нельзя импортировать наложенные длительности одного инструмента:
+        // это создало бы две головки в одной позиции одного голоса.
+        for (final note in notes) {
+          final instrument = DrumKit.byId(note.instrumentId);
+          if (instrument == null ||
+              !instrument.supportedArticulations.contains(note.articulation)) {
+            throw const FormatException(
+              'Unsupported instrument or articulation.',
+            );
+          }
+          if (notes.any(
+            (other) =>
+                other.instrumentId == note.instrumentId &&
+                other.tick > note.tick &&
+                other.tick < note.endTick,
+          )) {
+            throw const FormatException(
+              'Overlapping durations on one instrument.',
+            );
+          }
+        }
+        measures.add(
+          Measure(
+            id: IdFactory.next('measure'),
+            timeSignature: TimeSignature(numerator, denominator),
+            notes: notes,
+          ),
+        );
+      }
+      final now = DateTime.now();
+      return DrumPattern(
+        id: IdFactory.next('project'),
+        name: name,
+        tempo: tempo,
+        measures: measures,
+        createdAt: now,
+        modifiedAt: now,
+      );
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      throw const FormatException(
+        'Invalid Ostinato project. Check the instruments, notes and measures.',
+      );
+    }
+  }
+}

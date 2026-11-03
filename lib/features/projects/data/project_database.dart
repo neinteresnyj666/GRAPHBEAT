@@ -1,0 +1,171 @@
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+
+import '../../editor/domain/entities/pattern.dart';
+import '../../editor/domain/entities/measure.dart';
+import '../../editor/domain/entities/note.dart';
+import '../../editor/domain/entities/time_signature.dart';
+
+part 'project_database.g.dart';
+
+/// Метаданные проекта; музыка хранится отдельно в Bars и Hits.
+class Projects extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  IntColumn get tempo => integer()();
+  DateTimeColumn get created => dateTime()();
+  DateTimeColumn get modified => dateTime()();
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Порядок тактов хранится в position, а не кодируется в ID.
+class Bars extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId =>
+      text().references(Projects, #id, onDelete: KeyAction.cascade)();
+  IntColumn get position => integer()();
+  IntColumn get numerator => integer()();
+  IntColumn get denominator => integer()();
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// События такта: instrument ID, относительные тики и выразительность.
+class Hits extends Table {
+  TextColumn get id => text()();
+  TextColumn get barId =>
+      text().references(Bars, #id, onDelete: KeyAction.cascade)();
+  TextColumn get instrument => text()();
+  IntColumn get tick => integer()();
+  IntColumn get duration => integer()();
+  IntColumn get velocity => integer()();
+  TextColumn get articulation => text()();
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Нормализованная библиотека с транзакционным сохранением и schema version.
+@DriftDatabase(tables: [Projects, Bars, Hits])
+class ProjectDatabase extends _$ProjectDatabase {
+  ProjectDatabase([QueryExecutor? executor])
+    : super(
+        executor ??
+            driftDatabase(
+              name: 'ostinato',
+              web: DriftWebOptions(
+                sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+                driftWorker: Uri.parse('drift_worker.js'),
+                onResult: (result) {
+                  if (result.chosenImplementation ==
+                      WasmStorageImplementation.inMemory) {
+                    throw StateError(
+                      'Persistent storage is unavailable in this browser. Open a regular browser window with local storage enabled.',
+                    );
+                  }
+                },
+              ),
+            ),
+      );
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) => m.createAll(),
+    beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
+  );
+
+  /// Возвращает метаданные библиотеки по убыванию modified, без загрузки всех нот.
+  Future<List<Project>> listProjects() =>
+      (select(projects)..orderBy([(p) => OrderingTerm.desc(p.modified)])).get();
+
+  /// Атомарно upsert проекта и заменяет его такты/ноты. При ошибке транзакция откатывается.
+  Future<void> save(DrumPattern pattern) => transaction(() async {
+    await into(projects).insertOnConflictUpdate(
+      ProjectsCompanion.insert(
+        id: pattern.id,
+        name: pattern.name,
+        tempo: pattern.tempo,
+        created: pattern.createdAt,
+        modified: pattern.modifiedAt,
+      ),
+    );
+    await (delete(bars)..where((b) => b.projectId.equals(pattern.id))).go();
+    for (var i = 0; i < pattern.measures.length; i++) {
+      final bar = pattern.measures[i];
+      await into(bars).insert(
+        BarsCompanion.insert(
+          id: bar.id,
+          projectId: pattern.id,
+          position: i,
+          numerator: bar.timeSignature.numerator,
+          denominator: bar.timeSignature.denominator,
+        ),
+      );
+      await batch(
+        (b) => b.insertAll(hits, [
+          for (final n in bar.notes)
+            HitsCompanion.insert(
+              id: n.id,
+              barId: bar.id,
+              instrument: n.instrumentId,
+              tick: n.tick,
+              duration: n.durationTicks,
+              velocity: n.velocity,
+              articulation: n.articulation.name,
+            ),
+        ]),
+      );
+    }
+  });
+
+  /// Читает согласованный снимок в транзакции; отсутствующий ID вызывает ошибку getSingle.
+  Future<DrumPattern> load(String id) => transaction(() async {
+    final p = await (select(
+      projects,
+    )..where((p) => p.id.equals(id))).getSingle();
+    final rows =
+        await (select(bars)
+              ..where((b) => b.projectId.equals(id))
+              ..orderBy([(b) => OrderingTerm.asc(b.position)]))
+            .get();
+    final measures = <Measure>[];
+    for (final b in rows) {
+      final notes = await (select(
+        hits,
+      )..where((h) => h.barId.equals(b.id))).get();
+      measures.add(
+        Measure(
+          id: b.id,
+          timeSignature: TimeSignature(b.numerator, b.denominator),
+          notes: [
+            for (final n in notes)
+              DrumNote(
+                id: n.id,
+                instrumentId: n.instrument,
+                tick: n.tick,
+                durationTicks: n.duration,
+                velocity: n.velocity,
+                articulation: NoteArticulation.values.byName(n.articulation),
+              ),
+          ],
+        ),
+      );
+    }
+    return DrumPattern(
+      id: p.id,
+      name: p.name,
+      tempo: p.tempo,
+      measures: measures,
+      createdAt: p.created,
+      modifiedAt: p.modified,
+    );
+  });
+
+  /// Удаляет проект и зависимые строки через foreign-key cascade. В текущем UI не вызывается.
+  Future<void> remove(String id) async {
+    await (delete(projects)..where((p) => p.id.equals(id))).go();
+  }
+}

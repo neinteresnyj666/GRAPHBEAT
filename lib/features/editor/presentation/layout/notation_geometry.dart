@@ -1,0 +1,319 @@
+import 'dart:math' as math;
+import 'dart:ui';
+
+import '../../domain/entities/grid_subdivision.dart';
+import '../../domain/entities/instrument.dart';
+import '../../domain/entities/measure.dart';
+
+/// Fixed visual constants for the notation surface.
+abstract final class NotationMetrics {
+  static const double measureHeaderHeight = 42;
+  static const double beatLabelHeight = 48;
+  static const double measureGap = 10;
+  static const double quarterWidthAtFullZoom = 104;
+  static const double minZoom = 0.65;
+  static const double maxZoom = 1.6;
+  static const double rowHeight = 58;
+  static const double compactRowHeight = 52;
+  static const double rowLabelWidth = 120;
+  static const double compactRowLabelWidth = 96;
+  static const double beatNumberBaseline = 16;
+}
+
+/// The mapped position under a pointer. [tick] is always a valid onset on the
+/// current grid, never an arbitrary pixel-derived value.
+final class NotationCell {
+  const NotationCell({
+    required this.measure,
+    required this.measureIndex,
+    required this.instrument,
+    required this.rowIndex,
+    required this.tick,
+    required this.cellRect,
+  });
+
+  final Measure measure;
+  final int measureIndex;
+  final DrumInstrument instrument;
+  final int rowIndex;
+  final int tick;
+  final Rect cellRect;
+
+  Offset get center => cellRect.center;
+
+  @override
+  String toString() =>
+      'NotationCell(${measure.id}, ${instrument.id}, tick=$tick)';
+
+  @override
+  bool operator ==(Object other) =>
+      other is NotationCell &&
+      other.measure.id == measure.id &&
+      other.instrument.id == instrument.id &&
+      other.tick == tick;
+
+  @override
+  int get hashCode => Object.hash(measure.id, instrument.id, tick);
+}
+
+final class MeasureLayout {
+  const MeasureLayout({
+    required this.measure,
+    required this.index,
+    required this.left,
+    required this.width,
+    required this.cellWidth,
+    required this.stepCount,
+  });
+
+  final Measure measure;
+  final int index;
+  final double left;
+  final double width;
+  final double cellWidth;
+  final int stepCount;
+
+  double get right => left + width;
+
+  double xForTick(int tick) {
+    return left + (tick / measure.lengthTicks) * width;
+  }
+
+  /// Center of the grid cell that starts at [tick]. Noteheads are drawn in the
+  /// center of their cell while their musical position remains the cell onset.
+  double centerXForTick(int tick) {
+    final onset = xForTick(tick);
+    // Последняя триольная ячейка в нечётном размере может быть неполной.
+    // Головка должна оставаться внутри такта и совпадать с hit-test областью.
+    return onset + math.min(cellWidth, right - onset) / 2;
+  }
+
+  int? tickForX(double x, GridSubdivision grid) {
+    if (x < left || x >= right) return null;
+    final int index = ((x - left) / cellWidth).floor();
+    return index.clamp(0, stepCount - 1) * grid.tickStep;
+  }
+
+  bool contains(double x) => x >= left && x < right;
+}
+
+/// Immutable geometry for one viewport/zoom level.
+///
+/// The painter and gesture layer share this mapping, so the same pattern and
+/// viewport always produce identical note placement and hit testing.
+final class NotationGeometry {
+  factory NotationGeometry({
+    required List<Measure> measures,
+    required List<DrumInstrument> instruments,
+    required GridSubdivision grid,
+    required double zoom,
+    required bool isCompact,
+    double viewportWidth = 0,
+    double maxAutoGrowth = 0.5,
+  }) {
+    assert(measures.isNotEmpty);
+    final double rowHeight = isCompact
+        ? NotationMetrics.compactRowHeight
+        : NotationMetrics.rowHeight;
+    final double rowLabelWidth = isCompact
+        ? NotationMetrics.compactRowLabelWidth
+        : NotationMetrics.rowLabelWidth;
+
+    final List<double> baseWidths = <double>[
+      for (final Measure measure in measures)
+        NotationMetrics.quarterWidthAtFullZoom *
+            zoom *
+            measure.lengthTicks /
+            960,
+    ];
+    final double gapTotal = (measures.length - 1) * NotationMetrics.measureGap;
+    final double baseTotal = baseWidths.fold<double>(
+      0,
+      (double sum, double width) => sum + width,
+    );
+    final double available = viewportWidth - gapTotal;
+    final double growth = available > baseTotal && baseTotal > 0
+        ? ((available / baseTotal) - 1).clamp(0, maxAutoGrowth)
+        : 0;
+
+    final List<MeasureLayout> layouts = <MeasureLayout>[];
+    double left = 0;
+    for (var index = 0; index < measures.length; index++) {
+      final Measure measure = measures[index];
+      final double width = baseWidths[index] * (1 + growth);
+      final int stepCount = (measure.lengthTicks / grid.tickStep).ceil();
+      layouts.add(
+        MeasureLayout(
+          measure: measure,
+          index: index,
+          left: left,
+          width: width,
+          cellWidth: width * grid.tickStep / measure.lengthTicks,
+          stepCount: stepCount,
+        ),
+      );
+      left += width + NotationMetrics.measureGap;
+    }
+
+    return NotationGeometry._(
+      measures: List<MeasureLayout>.unmodifiable(layouts),
+      instruments: List<DrumInstrument>.unmodifiable(instruments),
+      grid: grid,
+      zoom: zoom,
+      isCompact: isCompact,
+      measureHeaderHeight: NotationMetrics.measureHeaderHeight,
+      beatLabelHeight: NotationMetrics.beatLabelHeight,
+      rowHeight: rowHeight,
+      rowLabelWidth: rowLabelWidth,
+    );
+  }
+
+  NotationGeometry._({
+    required this.measures,
+    required this.instruments,
+    required this.grid,
+    required this.zoom,
+    required this.isCompact,
+    required this.measureHeaderHeight,
+    required this.beatLabelHeight,
+    required this.rowHeight,
+    required this.rowLabelWidth,
+  });
+
+  final List<MeasureLayout> measures;
+  final List<DrumInstrument> instruments;
+  final GridSubdivision grid;
+  final double zoom;
+  final bool isCompact;
+  final double measureHeaderHeight;
+  final double beatLabelHeight;
+  final double rowHeight;
+  final double rowLabelWidth;
+
+  late final Map<String, int> rowIndexById = <String, int>{
+    for (var i = 0; i < instruments.length; i++) instruments[i].id: i,
+  };
+
+  double get gridTop => measureHeaderHeight + beatLabelHeight;
+
+  double get contentHeight => gridTop + instruments.length * rowHeight;
+
+  double get contentWidth {
+    final MeasureLayout last = measures.last;
+    return last.right;
+  }
+
+  bool get needsHorizontalScroll => contentWidth > 0;
+
+  MeasureLayout? measureAtX(double x) {
+    for (final MeasureLayout layout in measures) {
+      if (layout.contains(x)) return layout;
+    }
+    return null;
+  }
+
+  MeasureLayout? measureHeaderAt(Offset position) {
+    if (position.dy < 0 || position.dy >= measureHeaderHeight) return null;
+    final MeasureLayout? measure = measureAtX(position.dx);
+    return measure;
+  }
+
+  /// Maps a point in canvas coordinates to a musical cell.
+  ///
+  /// Returns `null` in the ruler area, the measure gutters, or outside rows.
+  NotationCell? cellAt(Offset position) {
+    if (position.dy < gridTop || position.dy >= contentHeight) return null;
+    final MeasureLayout? measure = measureAtX(position.dx);
+    if (measure == null) return null;
+    final int rowIndex = ((position.dy - gridTop) / rowHeight).floor();
+    if (rowIndex < 0 || rowIndex >= instruments.length) return null;
+    final int cellIndex = ((position.dx - measure.left) / measure.cellWidth)
+        .floor();
+    if (cellIndex < 0 || cellIndex >= measure.stepCount) return null;
+    final int tick = cellIndex * grid.tickStep;
+    final Rect cellRect = Rect.fromLTWH(
+      measure.left + cellIndex * measure.cellWidth,
+      gridTop + rowIndex * rowHeight,
+      math.min(
+        measure.cellWidth,
+        measure.right - (measure.left + cellIndex * measure.cellWidth),
+      ),
+      rowHeight,
+    );
+    return NotationCell(
+      measure: measure.measure,
+      measureIndex: measure.index,
+      instrument: instruments[rowIndex],
+      rowIndex: rowIndex,
+      tick: tick,
+      cellRect: cellRect,
+    );
+  }
+
+  Rect rowRect(int rowIndex) {
+    return Rect.fromLTWH(
+      0,
+      gridTop + rowIndex * rowHeight,
+      contentWidth,
+      rowHeight,
+    );
+  }
+
+  Rect cellRectFor({
+    required int measureIndex,
+    required int rowIndex,
+    required int tick,
+  }) {
+    final MeasureLayout measure = measures[measureIndex];
+    final int cellIndex = math.min(
+      (tick ~/ grid.tickStep),
+      measure.stepCount - 1,
+    );
+    return Rect.fromLTWH(
+      measure.left + cellIndex * measure.cellWidth,
+      gridTop + rowIndex * rowHeight,
+      math.min(
+        measure.cellWidth,
+        measure.right - (measure.left + cellIndex * measure.cellWidth),
+      ),
+      rowHeight,
+    );
+  }
+
+  Rect noteRectFor({
+    required int measureIndex,
+    required int rowIndex,
+    required int tick,
+  }) {
+    final Rect cell = cellRectFor(
+      measureIndex: measureIndex,
+      rowIndex: rowIndex,
+      tick: tick,
+    );
+    return Rect.fromCenter(
+      center: cell.center,
+      width: math.min(cell.width, 28),
+      height: math.min(cell.height, 30),
+    );
+  }
+
+  NotationGeometry copyWith({
+    List<Measure>? measures,
+    List<DrumInstrument>? instruments,
+    GridSubdivision? grid,
+    double? zoom,
+    bool? isCompact,
+  }) {
+    return NotationGeometry(
+      measures:
+          measures ??
+          this.measures
+              .map((MeasureLayout l) => l.measure)
+              .toList(growable: false),
+      instruments: instruments ?? this.instruments,
+      grid: grid ?? this.grid,
+      zoom: zoom ?? this.zoom,
+      isCompact: isCompact ?? this.isCompact,
+    );
+  }
+}

@@ -1,0 +1,371 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ostinato/app/ostinato_app.dart';
+import 'package:ostinato/features/editor/domain/entities/note.dart';
+import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
+import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
+import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
+import 'package:ostinato/features/editor/domain/entities/staff_voicing.dart';
+import 'package:ostinato/features/editor/presentation/painters/staff_painter.dart';
+
+Future<void> pumpApp(WidgetTester tester, ProviderContainer container) async {
+  await tester.pumpWidget(
+    UncontrolledProviderScope(container: container, child: const OstinatoApp()),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'Kit hides score notes in every voicing and restores them without deleting music',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = ProviderContainer.test();
+      addTearDown(container.dispose);
+      await pumpApp(tester, container);
+      final controller = container.read(editorControllerProvider.notifier);
+      final original = container.read(editorControllerProvider).pattern;
+      StaffPainter painter() =>
+          tester
+                  .widget<CustomPaint>(find.byKey(const Key('staff-score')))
+                  .painter!
+              as StaffPainter;
+      for (final mode in StaffVoicing.values) {
+        controller.setVoicing(mode);
+        final hat = original.measures.first.notes.firstWhere(
+          (note) => note.instrumentId == 'hi-hat',
+        );
+        controller.selectNote(
+          measureId: original.measures.first.id,
+          noteId: hat.id,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Visible instrument rows'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.widgetWithText(CheckedPopupMenuItem<String>, 'Hi-Hat'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          painter().pattern.measures
+              .expand((m) => m.notes)
+              .any((n) => n.instrumentId == 'hi-hat'),
+          isFalse,
+        );
+        expect(
+          painter().noteAt(
+            const Offset(102 * StaffPainter.scale, 78 * StaffPainter.scale),
+          ),
+          isNull,
+        );
+        expect(container.read(editorControllerProvider).selection, isNull);
+        expect(
+          container.read(editorControllerProvider).pattern,
+          same(original),
+        );
+        await tester.tap(find.byTooltip('Visible instrument rows'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.widgetWithText(CheckedPopupMenuItem<String>, 'Hi-Hat'),
+        );
+        await tester.pumpAndSettle();
+        expect(painter().pattern.totalNotes, original.totalNotes);
+        expect(
+          painter()
+              .noteAt(
+                const Offset(102 * StaffPainter.scale, 78 * StaffPainter.scale),
+              )
+              ?.noteId,
+          hat.id,
+        );
+      }
+      controller.toggleInstrument('hi-hat');
+      controller.toggleInstrument('snare');
+      await tester.pumpAndSettle();
+      expect(painter().voices, [1]);
+      expect(
+        painter().pattern.measures
+            .expand((m) => m.notes)
+            .every((n) => n.instrumentId == 'kick'),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'voicing menu updates the score and enlarged noteheads remain selectable',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = ProviderContainer.test();
+      addTearDown(container.dispose);
+      await pumpApp(tester, container);
+      for (final mode in [
+        StaffVoicing.linear,
+        StaffVoicing.drumsCymbals,
+        StaffVoicing.handsFeet,
+      ]) {
+        await tester.tap(find.byTooltip('Score voicing'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(mode.label).last);
+        await tester.pumpAndSettle();
+        final score = tester.widget<CustomPaint>(
+          find.byKey(const Key('staff-score')),
+        );
+        expect((score.painter! as StaffPainter).voicing, mode);
+        expect(container.read(editorControllerProvider).voicing, mode);
+      }
+      final topLeft = tester.getTopLeft(find.byKey(const Key('staff-score')));
+      await tester.tapAt(
+        topLeft +
+            const Offset(102 * StaffPainter.scale, 78 * StaffPainter.scale),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        container.read(editorControllerProvider).selectedInstrument?.id,
+        'hi-hat',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('desktop shell renders notation and working transport controls', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+
+    expect(find.text('OSTINATO'), findsOneWidget);
+    expect(find.text('New Groove'), findsOneWidget);
+    expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
+    expect(find.byTooltip('Play pattern'), findsOneWidget);
+    expect(find.text('Add measure'), findsOneWidget);
+    expect(find.text('UNSAVED CHANGES'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('adding a measure updates the chart and can be undone', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+    expect(container.read(editorControllerProvider).pattern.measureCount, 2);
+
+    await tester.tap(find.text('Add measure'));
+    await tester.pumpAndSettle();
+
+    expect(container.read(editorControllerProvider).pattern.measureCount, 3);
+    expect(find.text('03 / 03'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.undo_rounded));
+    await tester.pumpAndSettle();
+
+    expect(container.read(editorControllerProvider).pattern.measureCount, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'tapping a hit drives selection, articulation, delete, and undo',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final ProviderContainer container = ProviderContainer.test();
+      addTearDown(container.dispose);
+
+      await pumpApp(tester, container);
+      final int initialNotes = container
+          .read(editorControllerProvider)
+          .pattern
+          .totalNotes;
+
+      final Finder canvas = find.byKey(const Key('notation-canvas'));
+      final Offset topLeft = tester.getTopLeft(canvas);
+      await tester.tapAt(topLeft + const Offset(9, 95));
+      await tester.pumpAndSettle();
+
+      EditorState selected = container.read(editorControllerProvider);
+      expect(selected.selection, isNotNull);
+      expect(selected.selectedInstrument?.id, 'hi-hat');
+      expect(find.byTooltip('Delete selected note'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Ghost'));
+      await tester.pumpAndSettle();
+      selected = container.read(editorControllerProvider);
+      expect(selected.selectedNote?.articulation, NoteArticulation.ghost);
+
+      await tester.tap(find.byTooltip('Delete selected note'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(editorControllerProvider).pattern.totalNotes,
+        initialNotes - 1,
+      );
+
+      await tester.tap(find.byIcon(Icons.undo_rounded));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(editorControllerProvider).pattern.totalNotes,
+        initialNotes,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('mobile shell fits without overflow and shows unsaved status', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+
+    expect(find.text('OSTINATO'), findsOneWidget);
+    expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
+    expect(find.byTooltip('Add measure'), findsOneWidget);
+    expect(find.text('UNSAVED CHANGES'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('help dialog opens and remains usable at phone width', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+    await tester.tap(find.byTooltip('Help and shortcuts'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('How to use Ostinato'), findsOneWidget);
+    expect(find.textContaining('Space plays/stops'), findsOneWidget);
+
+    await tester.tap(find.text('Back to score'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('masthead actions stay pinned to the right edge', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+
+    final Rect help = tester.getRect(find.byTooltip('Help and shortcuts'));
+    expect(help.right, closeTo(1412, 1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('help dialog remains usable in a short landscape viewport', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(844, 390));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+    await tester.tap(find.byTooltip('Help and shortcuts'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('How to use Ostinato'), findsOneWidget);
+    expect(find.text('Back to score'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Back to score'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
+  });
+
+  testWidgets('keyboard delete and undo operate on the selected hit', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+    final int initialNotes = container
+        .read(editorControllerProvider)
+        .pattern
+        .totalNotes;
+
+    final Finder canvas = find.byKey(const Key('notation-canvas'));
+    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(9, 95));
+    await tester.pumpAndSettle();
+    expect(container.read(editorControllerProvider).selection, isNotNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).pattern.totalNotes,
+      initialNotes - 1,
+    );
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).pattern.totalNotes,
+      initialNotes,
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(container.read(editorControllerProvider).selection, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('changing meter asks before removing hits and is undoable', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+    await tester.tap(find.byTooltip('Time signature for the selected measure'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2/4'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Change to 2/4?'), findsOneWidget);
+    await tester.tap(find.text('Change meter'));
+    await tester.pumpAndSettle();
+
+    final EditorState changed = container.read(editorControllerProvider);
+    expect(changed.selectedTimeSignature, TimeSignature.twoFour);
+    expect(
+      changed.selectedMeasure.notes.every((note) => note.endTick <= 1920),
+      isTrue,
+    );
+
+    await tester.tap(find.byIcon(Icons.undo_rounded));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).selectedTimeSignature,
+      TimeSignature.fourFour,
+    );
+    expect(tester.takeException(), isNull);
+  });
+}

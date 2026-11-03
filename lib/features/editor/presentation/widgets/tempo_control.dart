@@ -1,0 +1,300 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../../app/theme/app_colors.dart';
+import '../../../../app/theme/app_spacing.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_dialog.dart';
+import '../../domain/entities/musical_time.dart';
+
+/// Compact tempo stepper. The numeral itself is the affordance for direct BPM
+/// entry, which avoids forcing a long press sequence to reach extreme tempos.
+class TempoControl extends StatelessWidget {
+  const TempoControl({
+    super.key,
+    required this.tempo,
+    required this.onChanged,
+    required this.palette,
+  });
+
+  final int tempo;
+  final ValueChanged<int> onChanged;
+  final StudioPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      height: 38,
+      decoration: BoxDecoration(
+        border: Border.all(color: palette.border),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          _StepButton(
+            icon: Icons.remove_rounded,
+            tooltip: 'Decrease tempo',
+            enabled: tempo > MusicalTime.minTempo,
+            onPressed: () => onChanged(tempo - 1),
+            palette: palette,
+          ),
+          Container(width: 1, height: 16, color: palette.gridSecondary),
+          Tooltip(
+            message: 'Set tempo',
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () async {
+                  final int? next = await showTempoDialog(
+                    context,
+                    initialTempo: tempo,
+                  );
+                  if (next != null) onChanged(next);
+                },
+                borderRadius: BorderRadius.circular(AppRadii.xs),
+                hoverColor: palette.hoverOverlay,
+                child: SizedBox(
+                  width: context.isCompact ? 58 : 72,
+                  height: 36,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Text(
+                        'TEMPO',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 7.5,
+                          letterSpacing: 0.9,
+                          height: 1.1,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        '$tempo',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontSize: 13,
+                          height: 1.15,
+                          color: palette.textPrimary,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Container(width: 1, height: 16, color: palette.gridSecondary),
+          _StepButton(
+            icon: Icons.add_rounded,
+            tooltip: 'Increase tempo',
+            enabled: tempo < MusicalTime.maxTempo,
+            onPressed: () => onChanged(tempo + 1),
+            palette: palette,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StepButton extends StatelessWidget {
+  const _StepButton({
+    required this.icon,
+    required this.tooltip,
+    required this.enabled,
+    required this.onPressed,
+    required this.palette,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool enabled;
+  final VoidCallback onPressed;
+  final StudioPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: enabled ? onPressed : null,
+          hoverColor: palette.hoverOverlay,
+          focusColor: palette.selectedOverlay,
+          borderRadius: BorderRadius.circular(AppRadii.xs),
+          child: SizedBox(
+            width: 32,
+            height: 36,
+            child: Icon(
+              icon,
+              size: 16,
+              color: enabled ? palette.textSecondary : palette.textDisabled,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<int?> showTempoDialog(
+  BuildContext context, {
+  required int initialTempo,
+}) {
+  return showDialog<int>(
+    context: context,
+    barrierColor: Theme.of(context).colorScheme.scrim,
+    builder: (BuildContext context) => _TempoDialog(initialTempo: initialTempo),
+  );
+}
+
+class _TempoDialog extends StatefulWidget {
+  const _TempoDialog({required this.initialTempo});
+
+  final int initialTempo;
+
+  @override
+  State<_TempoDialog> createState() => _TempoDialogState();
+}
+
+class _TempoDialogState extends State<_TempoDialog> {
+  late final TextEditingController _controller;
+  late int _value;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _value = widget.initialTempo;
+    _controller = TextEditingController(text: '$_value');
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _controller.text.length,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _setFromSlider(double value) {
+    final int next = value.round();
+    setState(() {
+      _value = next;
+      _error = null;
+      _controller.text = '$next';
+      _controller.selection = TextSelection.collapsed(
+        offset: _controller.text.length,
+      );
+    });
+  }
+
+  void _onTextChanged(String text) {
+    final int? parsed = int.tryParse(text);
+    setState(() {
+      if (parsed == null ||
+          parsed < MusicalTime.minTempo ||
+          parsed > MusicalTime.maxTempo) {
+        _error =
+            'Enter a tempo from ${MusicalTime.minTempo} to ${MusicalTime.maxTempo}.';
+      } else {
+        _error = null;
+        _value = parsed;
+      }
+    });
+  }
+
+  void _apply() {
+    final int? parsed = int.tryParse(_controller.text);
+    if (parsed == null ||
+        parsed < MusicalTime.minTempo ||
+        parsed > MusicalTime.maxTempo) {
+      setState(() {
+        _error =
+            'Enter a tempo from ${MusicalTime.minTempo} to ${MusicalTime.maxTempo}.';
+      });
+      return;
+    }
+    Navigator.of(context).pop(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return AppDialog(
+      eyebrow: 'Tempo',
+      title: 'Set the pocket',
+      description: 'Tempo is shared by every measure in this pattern.',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          TextField(
+            controller: _controller,
+            autofocus: false,
+            textAlign: TextAlign.center,
+            keyboardType: TextInputType.number,
+            inputFormatters: <TextInputFormatter>[
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(3),
+            ],
+            style: theme.textTheme.headlineMedium?.copyWith(
+              fontSize: 26,
+              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+            ),
+            decoration: InputDecoration(
+              suffixText: 'BPM',
+              errorText: _error,
+              helperText: '${MusicalTime.minTempo}–${MusicalTime.maxTempo} BPM',
+            ),
+            onChanged: _onTextChanged,
+            onSubmitted: (_) => _apply(),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Slider(
+            value: _value.toDouble().clamp(
+              MusicalTime.minTempo.toDouble(),
+              MusicalTime.maxTempo.toDouble(),
+            ),
+            min: MusicalTime.minTempo.toDouble(),
+            max: MusicalTime.maxTempo.toDouble(),
+            divisions: MusicalTime.maxTempo - MusicalTime.minTempo,
+            label: '$_value BPM',
+            onChanged: _setFromSlider,
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              Text(
+                '${MusicalTime.minTempo}',
+                style: theme.textTheme.labelSmall,
+              ),
+              Text(
+                '${MusicalTime.maxTempo}',
+                style: theme.textTheme.labelSmall,
+              ),
+            ],
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        AppButton(
+          label: 'Cancel',
+          variant: AppButtonVariant.ghost,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        AppButton(
+          label: 'Set tempo',
+          variant: AppButtonVariant.primary,
+          onPressed: _error == null ? _apply : null,
+        ),
+      ],
+    );
+  }
+}
