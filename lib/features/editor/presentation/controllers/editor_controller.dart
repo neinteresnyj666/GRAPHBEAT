@@ -302,9 +302,12 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   /// Удаляет выбранный такт, кроме последнего. Выбирает ближайший оставшийся; операция undoable.
-  void deleteMeasure() {
+  void deleteMeasure([String? measureId]) {
     if (state.pattern.measureCount == 1) return;
-    final index = state.selectedMeasureIndex;
+    final index = measureId == null
+        ? state.selectedMeasureIndex
+        : state.pattern.indexOfMeasure(measureId);
+    if (index < 0) return;
     final measures = [...state.pattern.measures]..removeAt(index);
     _commit(
       state.pattern.copyWith(measures: measures, modifiedAt: _now),

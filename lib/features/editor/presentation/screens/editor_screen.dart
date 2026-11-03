@@ -166,7 +166,7 @@ class EditorScreen extends ConsumerWidget {
                     child: EditorScoreHeader(
                       state: state,
                       onGridChanged: controller.setGrid,
-                      onAddMeasure: controller.addMeasure,
+
                       onZoomIn: controller.zoomIn,
                       onZoomOut: controller.zoomOut,
                       onZoomReset: () => controller.setZoomPercent(100),
@@ -251,6 +251,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
                         borderRadius: BorderRadius.circular(9),
                       ),
                       textStyle: const TextStyle(
+                        fontFamily: 'Inter',
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),

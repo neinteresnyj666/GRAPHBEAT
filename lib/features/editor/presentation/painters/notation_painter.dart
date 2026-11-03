@@ -127,7 +127,7 @@ class NotationPainter extends CustomPainter {
       timeSignatureStyle.copyWith(color: signatureColor),
     );
     final double stackHeight = numerator.height + denominator.height - 2;
-    final double x = layout.right - AppSpacing.md - numerator.width;
+    final double x = layout.right - 48 - numerator.width;
     final double y = (geometry.measureHeaderHeight - stackHeight) / 2;
     numerator.paint(canvas, Offset(x, y));
     denominator.paint(canvas, Offset(x, y + numerator.height - 2));

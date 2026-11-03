@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../domain/entities/instrument.dart';
-import '../../domain/entities/staff_voicing.dart';
-import '../../../../core/widgets/app_dropdown.dart';
 import '../controllers/editor_controller.dart';
 import '../../../playback/presentation/playback_controller.dart';
 
@@ -24,93 +21,6 @@ class EditorTools extends ConsumerWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              AppDropdown<StaffVoicing>(
-                value: state.voicing,
-                tooltip: 'Score voicing',
-                eyebrow: 'VOICING',
-                minWidth: 190,
-                items: [
-                  for (final mode in StaffVoicing.values)
-                    AppDropdownItem(
-                      value: mode,
-                      label: mode.label,
-                    ),
-                ],
-                onSelected: c.setVoicing,
-              ),
-              const SizedBox(width: 12),
-              PopupMenuButton<String>(
-                tooltip: 'Measure actions',
-                onSelected: (v) {
-                  switch (v) {
-                    case 'duplicate':
-                      c.duplicateMeasure();
-                    case 'delete':
-                      c.deleteMeasure();
-                    case 'left':
-                      c.reorderMeasure(-1);
-                    case 'right':
-                      c.reorderMeasure(1);
-                  }
-                },
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      Icon(Icons.view_week_outlined, size: 16),
-                      SizedBox(width: 6),
-                      Text('Measure'),
-                      Icon(Icons.arrow_drop_down, size: 16),
-                    ],
-                  ),
-                ),
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: 'duplicate',
-                    child: Text('Duplicate measure'),
-                  ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    enabled: state.pattern.measureCount > 1,
-                    child: const Text('Delete measure (undoable)'),
-                  ),
-                  PopupMenuItem(
-                    value: 'left',
-                    enabled: state.selectedMeasureIndex > 0,
-                    child: const Text('Move earlier'),
-                  ),
-                  PopupMenuItem(
-                    value: 'right',
-                    enabled:
-                        state.selectedMeasureIndex <
-                        state.pattern.measureCount - 1,
-                    child: const Text('Move later'),
-                  ),
-                ],
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Visible instrument rows',
-                onSelected: c.toggleInstrument,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      Icon(Icons.tune, size: 16),
-                      SizedBox(width: 6),
-                      Text('Kit'),
-                      Icon(Icons.arrow_drop_down, size: 16),
-                    ],
-                  ),
-                ),
-                itemBuilder: (_) => [
-                  for (final i in DrumKit.all)
-                    CheckedPopupMenuItem(
-                      value: i.id,
-                      checked: state.visibleInstrumentIds.contains(i.id),
-                      child: Text(i.name),
-                    ),
-                ],
-              ),
               IconButton(
                 tooltip: 'Metronome',
                 isSelected: play.click,

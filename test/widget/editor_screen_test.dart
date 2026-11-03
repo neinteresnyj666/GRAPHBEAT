@@ -18,6 +18,87 @@ Future<void> pumpApp(WidgetTester tester, ProviderContainer container) async {
 }
 
 void main() {
+  testWidgets('compact grid keeps Kit and inline add reachable by scrolling', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = ProviderContainer.test();
+    addTearDown(container.dispose);
+    await pumpApp(tester, container);
+    await tester.ensureVisible(find.byTooltip('Visible instrument rows'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Visible instrument rows'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.widgetWithText(CheckedPopupMenuItem<String>, 'High Tom'),
+    );
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<String>, 'High Tom'),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).visibleInstrumentIds,
+      contains('high-tom'),
+    );
+    await tester.ensureVisible(find.byKey(const Key('add-measure')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-measure')));
+    await tester.pumpAndSettle();
+    expect(container.read(editorControllerProvider).pattern.measureCount, 3);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'inline measure controls confirm the exact bar, cancel, undo and guard the last bar',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = ProviderContainer.test();
+      addTearDown(container.dispose);
+      await pumpApp(tester, container);
+      final original = container.read(editorControllerProvider).pattern;
+      final secondId = original.measures[1].id;
+      final remove = find.byKey(ValueKey('delete-measure-$secondId'));
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete measure 2?'), findsOneWidget);
+      expect(container.read(editorControllerProvider).pattern, same(original));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(container.read(editorControllerProvider).pattern, same(original));
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete measure'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(editorControllerProvider).pattern.measures.single.id,
+        original.measures.first.id,
+      );
+      final lastButton = tester.widget<IconButton>(
+        find.byKey(ValueKey('delete-measure-${original.measures.first.id}')),
+      );
+      expect(lastButton.onPressed, isNull);
+      container.read(editorControllerProvider.notifier).undo();
+      await tester.pumpAndSettle();
+      expect(
+        container
+            .read(editorControllerProvider)
+            .pattern
+            .measures
+            .map((m) => m.id),
+        original.measures.map((m) => m.id),
+      );
+      final add = find.byKey(const Key('add-measure'));
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(container.read(editorControllerProvider).pattern.measureCount, 3);
+      expect(find.byTooltip('Measure actions'), findsNothing);
+      expect(find.text('Add measure'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'Kit hides score notes in every voicing and restores them without deleting music',
     (tester) async {
@@ -43,6 +124,8 @@ void main() {
           noteId: hat.id,
         );
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byTooltip('Visible instrument rows'));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Visible instrument rows'));
         await tester.pumpAndSettle();
         await tester.tap(
@@ -66,6 +149,8 @@ void main() {
           container.read(editorControllerProvider).pattern,
           same(original),
         );
+        await tester.ensureVisible(find.byTooltip('Visible instrument rows'));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Visible instrument rows'));
         await tester.pumpAndSettle();
         await tester.tap(
@@ -110,7 +195,9 @@ void main() {
       ]) {
         await tester.tap(find.byTooltip('Score voicing'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(mode.label).last);
+        await tester.tap(
+          find.widgetWithText(CheckedPopupMenuItem<StaffVoicing>, mode.label),
+        );
         await tester.pumpAndSettle();
         final score = tester.widget<CustomPaint>(
           find.byKey(const Key('staff-score')),
@@ -145,7 +232,7 @@ void main() {
     expect(find.text('New Groove'), findsOneWidget);
     expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
     expect(find.byTooltip('Play pattern'), findsOneWidget);
-    expect(find.text('Add measure'), findsOneWidget);
+    expect(find.byTooltip('Add measure'), findsOneWidget);
     expect(find.text('UNSAVED CHANGES'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -161,7 +248,7 @@ void main() {
     await pumpApp(tester, container);
     expect(container.read(editorControllerProvider).pattern.measureCount, 2);
 
-    await tester.tap(find.text('Add measure'));
+    await tester.tap(find.byTooltip('Add measure'));
     await tester.pumpAndSettle();
 
     expect(container.read(editorControllerProvider).pattern.measureCount, 3);

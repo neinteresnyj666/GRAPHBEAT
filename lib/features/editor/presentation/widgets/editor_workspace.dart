@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/widgets/app_dialog.dart';
+import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -14,7 +18,7 @@ import 'notation_canvas.dart';
 /// Voice labels stay pinned while the notation scrolls horizontally, and the
 /// entire writing surface scrolls vertically together so row labels can never
 /// drift away from their staff rows.
-class EditorWorkspace extends StatefulWidget {
+class EditorWorkspace extends ConsumerStatefulWidget {
   const EditorWorkspace({
     super.key,
     required this.state,
@@ -29,13 +33,29 @@ class EditorWorkspace extends StatefulWidget {
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
 
   @override
-  State<EditorWorkspace> createState() => _EditorWorkspaceState();
+  ConsumerState<EditorWorkspace> createState() => _EditorWorkspaceState();
 }
 
-class _EditorWorkspaceState extends State<EditorWorkspace> {
+class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   final ScrollController _horizontal = ScrollController();
   final ScrollController _vertical = ScrollController();
   late int _measureCount;
+
+  Future<void> _deleteMeasure(String id) async {
+    final pattern = ref.read(editorControllerProvider).pattern;
+    final index = pattern.indexOfMeasure(id);
+    if (index < 0 || pattern.measureCount <= 1) return;
+    final confirmed = await showAppConfirmation(
+      context: context,
+      title: 'Delete measure ${index + 1}?',
+      description:
+          'Delete this measure and all its notes? You can undo this action.',
+      confirmLabel: 'Delete measure',
+      destructive: true,
+    );
+    if (!mounted || !confirmed) return;
+    ref.read(editorControllerProvider.notifier).deleteMeasure(id);
+  }
 
   @override
   void initState() {
@@ -98,16 +118,16 @@ class _EditorWorkspaceState extends State<EditorWorkspace> {
           grid: widget.state.grid,
           zoom: widget.state.zoom,
           isCompact: compact,
-          viewportWidth: canvasViewport,
+          viewportWidth: math.max(0, canvasViewport - 96),
           maxAutoGrowth: .62,
         );
         final double canvasWidth = math.max(
           canvasViewport,
-          geometry.contentWidth,
+          geometry.contentWidth + 96,
         );
         final double rowHeight = math.max(
           viewportHeight,
-          geometry.contentHeight,
+          geometry.contentHeight + 56,
         );
 
         return Padding(
@@ -152,18 +172,86 @@ class _EditorWorkspaceState extends State<EditorWorkspace> {
                               child: SizedBox(
                                 width: canvasWidth,
                                 height: rowHeight,
-                                child: Align(
-                                  alignment: Alignment.topLeft,
-                                  child: NotationCanvas(
-                                    geometry: geometry,
-                                    pattern: widget.state.pattern,
-                                    selectedMeasureId:
-                                        widget.state.selectedMeasureId,
-                                    selection: widget.state.selection,
-                                    onMeasureTap: widget.onMeasureTap,
-                                    onCellTap: widget.onCellTap,
-                                    onCellContext: widget.onCellContext,
-                                  ),
+                                child: Stack(
+                                  children: [
+                                    Positioned(
+                                      left: 0,
+                                      top: 0,
+                                      child: NotationCanvas(
+                                        geometry: geometry,
+                                        pattern: widget.state.pattern,
+                                        selectedMeasureId:
+                                            widget.state.selectedMeasureId,
+                                        selection: widget.state.selection,
+                                        onMeasureTap: widget.onMeasureTap,
+                                        onCellTap: widget.onCellTap,
+                                        onCellContext: widget.onCellContext,
+                                      ),
+                                    ),
+                                    for (final measure in geometry.measures)
+                                      Positioned(
+                                        left: measure.right - 40,
+                                        top: 0,
+                                        width: 40,
+                                        height: geometry.measureHeaderHeight,
+                                        child: IconButton(
+                                          key: ValueKey(
+                                            'delete-measure-${measure.measure.id}',
+                                          ),
+                                          tooltip:
+                                              widget
+                                                      .state
+                                                      .pattern
+                                                      .measureCount >
+                                                  1
+                                              ? 'Delete measure ${measure.index + 1}'
+                                              : 'Keep at least one measure',
+                                          onPressed:
+                                              widget
+                                                      .state
+                                                      .pattern
+                                                      .measureCount >
+                                                  1
+                                              ? () => _deleteMeasure(
+                                                  measure.measure.id,
+                                                )
+                                              : null,
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 19,
+                                          ),
+                                        ),
+                                      ),
+                                    Positioned(
+                                      left: geometry.contentWidth + 12,
+                                      top: geometry.gridTop,
+                                      width: 72,
+                                      height: math.max(
+                                        72,
+                                        geometry.contentHeight -
+                                            geometry.gridTop,
+                                      ),
+                                      child: Center(
+                                        child: IconButton(
+                                          key: const Key('add-measure'),
+                                          tooltip: 'Add measure',
+                                          onPressed: ref
+                                              .read(
+                                                editorControllerProvider
+                                                    .notifier,
+                                              )
+                                              .addMeasure,
+                                          style: IconButton.styleFrom(
+                                            minimumSize: const Size(64, 64),
+                                          ),
+                                          icon: const Icon(
+                                            Icons.add_rounded,
+                                            size: 48,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),

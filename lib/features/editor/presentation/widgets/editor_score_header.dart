@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/widgets/app_button.dart';
+
 import '../../../../core/widgets/app_dropdown.dart';
-import '../../../../core/widgets/app_icon_button.dart';
+
 import '../../domain/entities/grid_subdivision.dart';
 import '../controllers/editor_state.dart';
 import 'editor_choices.dart';
@@ -17,7 +17,7 @@ class EditorScoreHeader extends StatelessWidget {
     super.key,
     required this.state,
     required this.onGridChanged,
-    required this.onAddMeasure,
+
     required this.onZoomIn,
     required this.onZoomOut,
     required this.onZoomReset,
@@ -25,7 +25,7 @@ class EditorScoreHeader extends StatelessWidget {
 
   final EditorState state;
   final ValueChanged<GridSubdivision> onGridChanged;
-  final VoidCallback onAddMeasure;
+
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
   final VoidCallback onZoomReset;
@@ -125,22 +125,6 @@ class EditorScoreHeader extends StatelessWidget {
                   palette: palette,
                 ),
               ],
-              const SizedBox(width: AppSpacing.sm),
-              if (compact)
-                AppIconButton(
-                  icon: Icons.add_rounded,
-                  tooltip: 'Add measure',
-                  onPressed: onAddMeasure,
-                  size: 38,
-                )
-              else
-                AppButton(
-                  label: 'Add measure',
-                  icon: Icons.add_rounded,
-                  variant: AppButtonVariant.secondary,
-                  size: AppButtonSize.regular,
-                  onPressed: onAddMeasure,
-                ),
             ],
           ),
         );
