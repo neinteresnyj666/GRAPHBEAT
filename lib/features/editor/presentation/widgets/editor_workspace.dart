@@ -11,6 +11,7 @@ import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../app/theme/app_typography.dart';
 import '../controllers/editor_state.dart';
 import '../../domain/entities/time_signature.dart';
 import '../layout/notation_geometry.dart';
@@ -49,6 +50,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   final ScrollController _vertical = ScrollController();
   late int _measureCount;
   bool _canScrollMeasures = false;
+  String? _hoveredTimeSignatureMeasureId;
 
   void _handleHorizontalScrollSignal(PointerSignalEvent event) {
     if (!kIsWeb ||
@@ -250,9 +252,11 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                         ),
                                         for (final measure in geometry.measures)
                                           Positioned(
-                                            left: measure.right - 132,
+                                            left:
+                                                measure.left +
+                                                (measure.width - 116) / 2,
                                             top: 0,
-                                            width: 88,
+                                            width: 116,
                                             height:
                                                 geometry.measureHeaderHeight,
                                             child: PopupMenuButton<TimeSignature>(
@@ -278,68 +282,91 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                                   ),
                                               ],
                                               child: Center(
-                                                child: Container(
-                                                  height: 27,
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 7,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color:
-                                                        palette.surfaceElevated,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          6,
+                                                child: MouseRegion(
+                                                  onEnter: (_) => setState(() {
+                                                    _hoveredTimeSignatureMeasureId =
+                                                        measure.measure.id;
+                                                  }),
+                                                  onExit: (_) => setState(() {
+                                                    if (_hoveredTimeSignatureMeasureId ==
+                                                        measure.measure.id) {
+                                                      _hoveredTimeSignatureMeasureId =
+                                                          null;
+                                                    }
+                                                  }),
+                                                  child: Container(
+                                                    height: 27,
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 7,
                                                         ),
-                                                    border: Border.all(
-                                                      color: palette
-                                                          .borderStrong
-                                                          .withValues(
-                                                            alpha: .65,
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.transparent,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            4,
                                                           ),
+                                                      border: Border.all(
+                                                        color:
+                                                            _hoveredTimeSignatureMeasureId ==
+                                                                measure
+                                                                    .measure
+                                                                    .id
+                                                            ? palette
+                                                                  .borderStrong
+                                                                  .withValues(
+                                                                    alpha: .65,
+                                                                  )
+                                                            : Colors
+                                                                  .transparent,
+                                                      ),
                                                     ),
-                                                  ),
-                                                  child: Row(
-                                                    mainAxisAlignment:
-                                                        MainAxisAlignment
-                                                            .center,
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Text(
-                                                        'TIME',
-                                                        style: TextStyle(
+                                                    child: Row(
+                                                      mainAxisAlignment:
+                                                          MainAxisAlignment
+                                                              .center,
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Text(
+                                                          'TIME',
+                                                          style:
+                                                              StudioTypography.overline(
+                                                                palette,
+                                                                color: palette
+                                                                    .textSecondary,
+                                                              ).copyWith(
+                                                                fontSize: 9,
+                                                                letterSpacing:
+                                                                    .7,
+                                                              ),
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 5,
+                                                        ),
+                                                        Text(
+                                                          measure
+                                                              .measure
+                                                              .timeSignature
+                                                              .label,
+                                                          style:
+                                                              StudioTypography.figure(
+                                                                palette,
+                                                                size: 21,
+                                                              ),
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 2,
+                                                        ),
+                                                        Icon(
+                                                          Icons
+                                                              .expand_more_rounded,
+                                                          size: 16,
                                                           color: palette
                                                               .textSecondary,
-                                                          fontSize: 7,
-                                                          letterSpacing: .5,
-                                                          fontWeight:
-                                                              FontWeight.w600,
                                                         ),
-                                                      ),
-                                                      const SizedBox(width: 5),
-                                                      Text(
-                                                        measure
-                                                            .measure
-                                                            .timeSignature
-                                                            .label,
-                                                        style: TextStyle(
-                                                          color: palette
-                                                              .textPrimary,
-                                                          fontSize: 11,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 2),
-                                                      Icon(
-                                                        Icons
-                                                            .expand_more_rounded,
-                                                        size: 13,
-                                                        color: palette
-                                                            .textSecondary,
-                                                      ),
-                                                    ],
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
                                               ),
@@ -349,7 +376,41 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                           Positioned(
                                             left: measure.left,
                                             top: 0,
-                                            width: measure.width - 140,
+                                            width: (measure.width - 116) / 2,
+                                            height:
+                                                geometry.measureHeaderHeight,
+                                            child: GridDragHandle(
+                                              group: 'measure',
+                                              id: measure.measure.id,
+                                              label:
+                                                  'Measure ${measure.index + 1}',
+                                              onMove: ref
+                                                  .read(
+                                                    editorControllerProvider
+                                                        .notifier,
+                                                  )
+                                                  .moveMeasure,
+                                              child: GestureDetector(
+                                                behavior:
+                                                    HitTestBehavior.opaque,
+                                                onTap: () =>
+                                                    widget.onMeasureTap(
+                                                      measure.measure.id,
+                                                    ),
+                                                child: const SizedBox.expand(),
+                                              ),
+                                            ),
+                                          ),
+                                        for (final measure in geometry.measures)
+                                          Positioned(
+                                            left:
+                                                measure.left +
+                                                (measure.width + 116) / 2,
+                                            top: 0,
+                                            width: math.max(
+                                              0,
+                                              (measure.width - 116) / 2 - 42,
+                                            ),
                                             height:
                                                 geometry.measureHeaderHeight,
                                             child: GridDragHandle(
