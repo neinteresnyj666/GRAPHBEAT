@@ -44,11 +44,13 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   final ScrollController _horizontal = ScrollController();
   final ScrollController _vertical = ScrollController();
   late int _measureCount;
+  bool _canScrollMeasures = false;
 
   void _handleHorizontalScrollSignal(PointerSignalEvent event) {
     if (!kIsWeb ||
         event is! PointerScrollEvent ||
         !HardwareKeyboard.instance.isAltPressed ||
+        !_canScrollMeasures ||
         !_horizontal.hasClients) {
       return;
     }
@@ -101,6 +103,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     if (nextMeasureCount > _measureCount) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_horizontal.hasClients) return;
+        if (!_canScrollMeasures) {
+          _horizontal.jumpTo(0);
+          return;
+        }
         _horizontal.animateTo(
           _horizontal.position.maxScrollExtent,
           duration: const Duration(milliseconds: 220),
@@ -152,10 +158,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           viewportWidth: math.max(0, canvasViewport - 96),
           maxAutoGrowth: .62,
         );
-        final double canvasWidth = math.max(
-          canvasViewport,
-          geometry.contentWidth + 96,
-        );
+        _canScrollMeasures = geometry.contentWidth > canvasViewport;
+        final double canvasWidth = _canScrollMeasures
+            ? geometry.contentWidth + 96
+            : canvasViewport;
         final double rowHeight = math.max(
           viewportHeight,
           geometry.contentHeight + 56,
@@ -200,9 +206,14 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                             borderRadius: BorderRadius.circular(12),
                             child: Scrollbar(
                               controller: _horizontal,
+                              interactive: _canScrollMeasures,
+                              thumbVisibility: _canScrollMeasures,
                               child: SingleChildScrollView(
                                 controller: _horizontal,
                                 scrollDirection: Axis.horizontal,
+                                physics: _canScrollMeasures
+                                    ? const ClampingScrollPhysics()
+                                    : const NeverScrollableScrollPhysics(),
                                 child: Listener(
                                   onPointerSignal:
                                       _handleHorizontalScrollSignal,
@@ -290,7 +301,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                             ),
                                           ),
                                         Positioned(
-                                          left: geometry.contentWidth + 12,
+                                          left: math.min(
+                                            geometry.contentWidth + 12,
+                                            math.max(0, canvasWidth - 72),
+                                          ),
                                           top: geometry.gridTop,
                                           width: 72,
                                           height: math.max(

@@ -131,16 +131,6 @@ class NotationPainter extends CustomPainter {
     final double y = (geometry.measureHeaderHeight - stackHeight) / 2;
     numerator.paint(canvas, Offset(x, y));
     denominator.paint(canvas, Offset(x, y + numerator.height - 2));
-
-    canvas.drawLine(
-      Offset(layout.left, geometry.measureHeaderHeight - 0.5),
-      Offset(layout.right, geometry.measureHeaderHeight - 0.5),
-      Paint()
-        ..color = selected
-            ? palette.accent.withValues(alpha: 0.28)
-            : palette.gridSecondary.withValues(alpha: 0.8)
-        ..strokeWidth = 1,
-    );
   }
 
   void _paintBeatLabels(Canvas canvas, MeasureLayout layout, bool selected) {
