@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -41,40 +43,76 @@ const _instrumentGroups = <_InstrumentGroup>[
   _InstrumentGroup('Perc', ['cowbell']),
 ];
 
+const double _instrumentMenuItemHeight = 38;
+const double _instrumentMenuVerticalPadding = 12;
+const double _instrumentMainMenuHeight =
+    6 * _instrumentMenuItemHeight + _instrumentMenuVerticalPadding;
+
+double _instrumentSubmenuHeight(_InstrumentGroup group) =>
+    group.instrumentIds.length * _instrumentMenuItemHeight +
+    _instrumentMenuVerticalPadding;
+
 List<Widget> _instrumentMenuChildren({
+  required StudioPalette palette,
   required bool Function(DrumInstrument) isEnabled,
   required ValueChanged<DrumInstrument> onSelected,
   required ValueChanged<bool> onHover,
+  required ValueChanged<String> onGroupHover,
+  required ValueListenable<String?> openAboveGroup,
+  required GlobalKey Function(String) groupKey,
   Set<String> checkedInstrumentIds = const {},
 }) => [
   for (final group in _instrumentGroups)
     if (group.direct)
       _instrumentMenuItem(
         DrumKit.requireById(group.instrumentIds.single),
+        palette: palette,
         isEnabled: isEnabled,
         onSelected: onSelected,
         onHover: onHover,
         checkedInstrumentIds: checkedInstrumentIds,
       )
     else
-      SubmenuButton(
-        onHover: onHover,
-        menuChildren: [
-          for (final id in group.instrumentIds)
-            _instrumentMenuItem(
-              DrumKit.requireById(id),
-              isEnabled: isEnabled,
-              onSelected: onSelected,
-              onHover: onHover,
-              checkedInstrumentIds: checkedInstrumentIds,
-            ),
-        ],
-        child: Text(group.name),
+      ValueListenableBuilder<String?>(
+        valueListenable: openAboveGroup,
+        builder: (context, openAbove, _) => SubmenuButton(
+          key: groupKey(group.name),
+          onHover: (hovering) {
+            onHover(hovering);
+            if (hovering) onGroupHover(group.name);
+          },
+          style: _instrumentMenuButtonStyle(palette),
+          menuStyle: _instrumentMenuStyle(
+            palette,
+            alignment: openAbove == group.name
+                ? AlignmentDirectional.bottomEnd
+                : AlignmentDirectional.topEnd,
+          ),
+          leadingIcon: const SizedBox(width: 16),
+          alignmentOffset: Offset(
+            12,
+            openAbove == group.name ? -_instrumentSubmenuHeight(group) : 0,
+          ),
+          animated: true,
+          menuChildren: [
+            for (final id in group.instrumentIds)
+              _instrumentMenuItem(
+                DrumKit.requireById(id),
+                palette: palette,
+                isEnabled: isEnabled,
+                onSelected: onSelected,
+                onHover: onHover,
+                checkedInstrumentIds: checkedInstrumentIds,
+              ),
+          ],
+          child: Text(group.name),
+        ),
       ),
 ];
 
 MenuItemButton _instrumentMenuItem(
   DrumInstrument instrument, {
+  required StudioPalette palette,
   required bool Function(DrumInstrument) isEnabled,
   required ValueChanged<DrumInstrument> onSelected,
   required ValueChanged<bool> onHover,
@@ -82,20 +120,84 @@ MenuItemButton _instrumentMenuItem(
 }) => MenuItemButton(
   onPressed: isEnabled(instrument) ? () => onSelected(instrument) : null,
   onHover: onHover,
+  style: _instrumentMenuButtonStyle(palette),
   leadingIcon: checkedInstrumentIds.contains(instrument.id)
       ? const Icon(Icons.check_rounded, size: 16)
       : const SizedBox(width: 16),
   child: Text(instrument.name),
 );
 
+MenuStyle _instrumentMenuStyle(
+  StudioPalette palette, {
+  AlignmentGeometry alignment = AlignmentDirectional.topEnd,
+  double? maximumHeight,
+}) => MenuStyle(
+  backgroundColor: WidgetStatePropertyAll(palette.surfaceElevated),
+  surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+  elevation: const WidgetStatePropertyAll(0),
+  padding: const WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+  ),
+  minimumSize: const WidgetStatePropertyAll(Size(140, 0)),
+  maximumSize: maximumHeight == null
+      ? null
+      : WidgetStatePropertyAll(Size(double.infinity, maximumHeight)),
+  alignment: alignment,
+  shape: WidgetStatePropertyAll(
+    RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadii.md),
+      side: BorderSide(color: palette.borderStrong),
+    ),
+  ),
+);
+
+ButtonStyle _instrumentMenuButtonStyle(StudioPalette palette) => ButtonStyle(
+  minimumSize: const WidgetStatePropertyAll(
+    Size(128, _instrumentMenuItemHeight),
+  ),
+  fixedSize: const WidgetStatePropertyAll(
+    Size.fromHeight(_instrumentMenuItemHeight),
+  ),
+  padding: const WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+  ),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  alignment: Alignment.centerLeft,
+  foregroundColor: WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.disabled)) return palette.textDisabled;
+    return palette.textPrimary;
+  }),
+  backgroundColor: WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.hovered) ||
+        states.contains(WidgetState.focused)) {
+      return palette.hoverOverlay;
+    }
+    return Colors.transparent;
+  }),
+  overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+  shape: WidgetStatePropertyAll(
+    RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.sm)),
+  ),
+);
+
 class _InstrumentMenuAnchor extends StatefulWidget {
   const _InstrumentMenuAnchor({
     required this.menuChildrenBuilder,
     required this.buttonBuilder,
+    this.buttonVerticalInset = 0,
+    this.preferBelow = false,
   });
 
-  final List<Widget> Function(ValueChanged<bool> onHover) menuChildrenBuilder;
+  final List<Widget> Function(
+    ValueChanged<bool> onHover,
+    ValueChanged<String> onGroupHover,
+    ValueListenable<String?> openAboveGroup,
+    GlobalKey Function(String) groupKey,
+  )
+  menuChildrenBuilder;
   final Widget Function(VoidCallback onPressed) buttonBuilder;
+  final double buttonVerticalInset;
+  final bool preferBelow;
 
   @override
   State<_InstrumentMenuAnchor> createState() => _InstrumentMenuAnchorState();
@@ -104,6 +206,100 @@ class _InstrumentMenuAnchor extends StatefulWidget {
 class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
   MenuController? _controller;
   Timer? _closeTimer;
+  final ValueNotifier<String?> _openAboveGroup = ValueNotifier(null);
+  final ValueNotifier<double?> _rootMenuMaxHeight = ValueNotifier(null);
+  final Map<String, GlobalKey> _groupKeys = {};
+  final GlobalKey _rootButtonKey = GlobalKey(
+    debugLabel: 'instrument-menu-anchor',
+  );
+
+  GlobalKey _groupKey(String group) => _groupKeys.putIfAbsent(
+    group,
+    () => GlobalKey(debugLabel: 'instrument-menu-group-$group'),
+  );
+
+  void _onGroupHover(String group) {
+    final RenderObject? renderObject = _groupKey(group).currentContext
+        ?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+
+    _InstrumentGroup? definition;
+    for (final candidate in _instrumentGroups) {
+      if (candidate.name == group) {
+        definition = candidate;
+        break;
+      }
+    }
+    if (definition == null) return;
+
+    final double submenuHeight = _instrumentSubmenuHeight(definition);
+    final double top = renderObject.localToGlobal(Offset.zero).dy;
+    final double bottom = top + renderObject.size.height;
+    final MediaQueryData media = MediaQuery.of(context);
+    final double availableAbove = top - media.padding.top;
+    final double availableBelow =
+        media.size.height - media.padding.bottom - bottom;
+    final bool openAbove =
+        availableBelow < submenuHeight && availableAbove > availableBelow;
+    _openAboveGroup.value = openAbove ? group : null;
+  }
+
+  void _onRootMenuClose() {
+    _closeTimer?.cancel();
+    _openAboveGroup.value = null;
+    _rootMenuMaxHeight.value = null;
+  }
+
+  ({Offset position, double maxHeight})? _rootMenuPlacement() {
+    final RenderObject? renderObject = _rootButtonKey.currentContext
+        ?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
+
+    final double anchorTop =
+        renderObject.localToGlobal(Offset.zero).dy + widget.buttonVerticalInset;
+    final double anchorBottom =
+        renderObject.localToGlobal(Offset.zero).dy +
+        renderObject.size.height -
+        widget.buttonVerticalInset;
+    final MediaQueryData media = MediaQuery.of(context);
+    final double safeTop = media.padding.top + 8;
+    final double safeBottom = media.size.height - media.padding.bottom - 8;
+    final double availableBelow = math.max(0, safeBottom - anchorTop);
+    final double availableAbove = math.max(0, anchorBottom - safeTop);
+    final bool openBelow =
+        widget.preferBelow ||
+        availableBelow >= _instrumentMainMenuHeight ||
+        availableBelow >= availableAbove;
+    final double maxHeight = math.min(
+      _instrumentMainMenuHeight,
+      openBelow ? availableBelow : availableAbove,
+    );
+    final double localTop = openBelow
+        ? widget.buttonVerticalInset
+        : renderObject.size.height - widget.buttonVerticalInset - maxHeight;
+    return (
+      position: Offset(renderObject.size.width + 12, localTop),
+      maxHeight: maxHeight,
+    );
+  }
+
+  void _toggleRootMenu(MenuController controller) {
+    if (controller.isOpen) {
+      controller.close();
+      return;
+    }
+    final placement = _rootMenuPlacement();
+    if (placement == null) {
+      controller.open();
+      return;
+    }
+    _rootMenuMaxHeight.value = placement.maxHeight;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !controller.isOpen) {
+        controller.open(position: placement.position);
+      }
+    });
+  }
 
   void _onMenuHover(bool hovering) {
     _closeTimer?.cancel();
@@ -118,23 +314,37 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
   @override
   void dispose() {
     _closeTimer?.cancel();
+    _openAboveGroup.dispose();
+    _rootMenuMaxHeight.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => MenuAnchor(
-    menuChildren: widget.menuChildrenBuilder(_onMenuHover),
-    onClose: _closeTimer?.cancel,
-    builder: (context, controller, _) {
-      _controller = controller;
-      return MouseRegion(
-        onEnter: (_) => _onMenuHover(true),
-        onExit: (_) => _onMenuHover(false),
-        child: widget.buttonBuilder(
-          () => controller.isOpen ? controller.close() : controller.open(),
-        ),
-      );
-    },
+  Widget build(BuildContext context) => ValueListenableBuilder<double?>(
+    valueListenable: _rootMenuMaxHeight,
+    builder: (context, maxHeight, _) => MenuAnchor(
+      style: _instrumentMenuStyle(
+        Theme.of(context).extension<StudioPalette>()!,
+        maximumHeight: maxHeight,
+      ),
+      animated: true,
+      menuChildren: widget.menuChildrenBuilder(
+        _onMenuHover,
+        _onGroupHover,
+        _openAboveGroup,
+        _groupKey,
+      ),
+      onClose: _onRootMenuClose,
+      builder: (context, controller, _) {
+        _controller = controller;
+        return MouseRegion(
+          key: _rootButtonKey,
+          onEnter: (_) => _onMenuHover(true),
+          onExit: (_) => _onMenuHover(false),
+          child: widget.buttonBuilder(() => _toggleRootMenu(controller)),
+        );
+      },
+    ),
   );
 }
 
@@ -227,15 +437,24 @@ class InstrumentRail extends ConsumerWidget {
                 label: instrument.name,
                 onMove: controller.moveInstrument,
                 child: _InstrumentMenuAnchor(
-                  menuChildrenBuilder: (onHover) => _instrumentMenuChildren(
-                    isEnabled: (candidate) => controller.canReplaceInstrument(
-                      instrument.id,
-                      candidate.id,
-                    ),
-                    onSelected: (target) =>
-                        controller.replaceInstrument(instrument.id, target.id),
-                    onHover: onHover,
-                  ),
+                  buttonVerticalInset: 7,
+                  preferBelow: true,
+                  menuChildrenBuilder:
+                      (onHover, onGroupHover, openAboveGroup, groupKey) =>
+                          _instrumentMenuChildren(
+                            palette: palette,
+                            isEnabled: (candidate) =>
+                                controller.canReplaceInstrument(
+                                  instrument.id,
+                                  candidate.id,
+                                ),
+                            onSelected: (target) => controller
+                                .replaceInstrument(instrument.id, target.id),
+                            onHover: onHover,
+                            onGroupHover: onGroupHover,
+                            openAboveGroup: openAboveGroup,
+                            groupKey: groupKey,
+                          ),
                   buttonBuilder: (onPressed) => InkWell(
                     onTap: onPressed,
                     child: Container(
@@ -271,15 +490,26 @@ class InstrumentRail extends ConsumerWidget {
             height: 56,
             child: Center(
               child: _InstrumentMenuAnchor(
-                menuChildrenBuilder: (onHover) => _instrumentMenuChildren(
-                  isEnabled: (candidate) =>
-                      state.visibleInstrumentIds.length > 1 ||
-                      !state.visibleInstrumentIds.contains(candidate.id),
-                  checkedInstrumentIds: state.visibleInstrumentIds.toSet(),
-                  onSelected: (instrument) =>
-                      controller.toggleInstrument(instrument.id),
-                  onHover: onHover,
-                ),
+                buttonVerticalInset: 4,
+                menuChildrenBuilder:
+                    (
+                      onHover,
+                      onGroupHover,
+                      openAboveGroup,
+                      groupKey,
+                    ) => _instrumentMenuChildren(
+                      palette: palette,
+                      isEnabled: (candidate) =>
+                          state.visibleInstrumentIds.length > 1 ||
+                          !state.visibleInstrumentIds.contains(candidate.id),
+                      checkedInstrumentIds: state.visibleInstrumentIds.toSet(),
+                      onSelected: (instrument) =>
+                          controller.toggleInstrument(instrument.id),
+                      onHover: onHover,
+                      onGroupHover: onGroupHover,
+                      openAboveGroup: openAboveGroup,
+                      groupKey: groupKey,
+                    ),
                 buttonBuilder: (onPressed) => IconButton(
                   tooltip: 'Visible instrument rows',
                   onPressed: onPressed,
