@@ -41,17 +41,30 @@ class PlaybackController extends Notifier<PlaybackState> {
   var _generation = 0;
   var _prepareGeneration = 0;
   DrumPattern? _preparedPattern;
+  String? _preparedStartMeasureId;
   bool _preparedClick = false;
+  int _playbackStartTick = 0;
+  int _playbackRegionTicks = 0;
 
   @override
   PlaybackState build() {
     ref.listen(editorControllerProvider, (previous, next) {
-      if (identical(previous?.pattern, next.pattern)) return;
-      unawaited(stop());
-      _schedulePrepare(next.pattern, click: state.click);
+      final patternChanged = !identical(previous?.pattern, next.pattern);
+      final startMeasureChanged =
+          previous?.selectedMeasureId != next.selectedMeasureId;
+      if (patternChanged) unawaited(stop());
+      if (patternChanged || (startMeasureChanged && !state.playing)) {
+        _schedulePrepare(
+          next.pattern,
+          startMeasureId: next.selectedMeasureId,
+          click: state.click,
+        );
+      }
     });
+    final editor = ref.read(editorControllerProvider);
     _schedulePrepare(
-      ref.read(editorControllerProvider).pattern,
+      editor.pattern,
+      startMeasureId: editor.selectedMeasureId,
       click: const PlaybackState().click,
     );
     ref.onDispose(() {
@@ -72,16 +85,34 @@ class PlaybackController extends Notifier<PlaybackState> {
       return;
     }
     final token = ++_generation;
-    final p = ref.read(editorControllerProvider).pattern;
+    final editor = ref.read(editorControllerProvider);
+    final p = editor.pattern;
+    final startMeasureId = editor.selectedMeasureId;
+    final startIndex = p
+        .indexOfMeasure(startMeasureId)
+        .clamp(0, p.measureCount - 1);
+    _playbackStartTick = p.measures
+        .take(startIndex)
+        .fold<int>(0, (total, measure) => total + measure.lengthTicks);
+    _playbackRegionTicks = p.totalTicks - _playbackStartTick;
     state = PlaybackState(busy: true, click: state.click, loop: state.loop);
     try {
-      if (!identical(_preparedPattern, p) || _preparedClick != state.click) {
+      if (!identical(_preparedPattern, p) ||
+          _preparedStartMeasureId != startMeasureId ||
+          _preparedClick != state.click) {
         _prepareTimer?.cancel();
         final prepareToken = ++_prepareGeneration;
-        await _prepare(p, click: state.click, token: prepareToken);
+        await _prepare(
+          p,
+          startMeasureId: startMeasureId,
+          click: state.click,
+          token: prepareToken,
+        );
       }
       if (!ref.mounted || token != _generation) return;
-      if (!identical(_preparedPattern, p) || _preparedClick != state.click) {
+      if (!identical(_preparedPattern, p) ||
+          _preparedStartMeasureId != startMeasureId ||
+          _preparedClick != state.click) {
         throw StateError(state.error ?? 'Audio could not be prepared.');
       }
       final player = _ensurePlayer();
@@ -98,6 +129,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         playing: true,
         click: state.click,
         loop: state.loop,
+        tick: _playbackStartTick.toDouble(),
       );
     } catch (e) {
       if (ref.mounted && token == _generation) {
@@ -135,6 +167,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       state = PlaybackState(click: !state.click, loop: state.loop);
       _schedulePrepare(
         ref.read(editorControllerProvider).pattern,
+        startMeasureId: ref.read(editorControllerProvider).selectedMeasureId,
         click: state.click,
       );
     }
@@ -162,11 +195,9 @@ class PlaybackController extends Notifier<PlaybackState> {
         click: state.click,
         loop: state.loop,
         tick:
-            position.inMicroseconds *
-            pattern.tempo *
-            960 /
-            60000000 %
-            pattern.totalTicks,
+            _playbackStartTick +
+            (position.inMicroseconds * pattern.tempo * 960 / 60000000) %
+                _playbackRegionTicks,
       );
     });
     _complete = player.onPlayerComplete.listen((_) {
@@ -177,30 +208,49 @@ class PlaybackController extends Notifier<PlaybackState> {
     return player;
   }
 
-  void _schedulePrepare(DrumPattern pattern, {required bool click}) {
+  void _schedulePrepare(
+    DrumPattern pattern, {
+    required String startMeasureId,
+    required bool click,
+  }) {
     _prepareTimer?.cancel();
     final int token = ++_prepareGeneration;
     _preparedPattern = null;
     _prepareTimer = Timer(const Duration(milliseconds: 120), () {
-      unawaited(_prepare(pattern, click: click, token: token));
+      unawaited(
+        _prepare(
+          pattern,
+          startMeasureId: startMeasureId,
+          click: click,
+          token: token,
+        ),
+      );
     });
   }
 
   Future<void> _prepare(
     DrumPattern pattern, {
+    required String startMeasureId,
     required bool click,
     required int token,
   }) async {
     try {
       final bank = await DrumSampleBank.load();
       if (!ref.mounted || token != _prepareGeneration) return;
-      final bytes = await compute(renderAudio, (pattern, click, bank));
+      final startIndex = pattern
+          .indexOfMeasure(startMeasureId)
+          .clamp(0, pattern.measureCount - 1);
+      final playbackPattern = pattern.copyWith(
+        measures: pattern.measures.skip(startIndex).toList(growable: false),
+      );
+      final bytes = await compute(renderAudio, (playbackPattern, click, bank));
       if (!ref.mounted || token != _prepareGeneration) return;
 
       final player = _ensurePlayer();
       await player.setSource(BytesSource(bytes, mimeType: 'audio/wav'));
       if (!ref.mounted || token != _prepareGeneration) return;
       _preparedPattern = pattern;
+      _preparedStartMeasureId = startMeasureId;
       _preparedClick = click;
     } catch (error) {
       if (ref.mounted && token == _prepareGeneration) {

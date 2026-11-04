@@ -27,7 +27,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/branding/logo.png
+    - assets/branding/logo.jpg
     - assets/audio/drums/
   fonts:
     - family: Inter

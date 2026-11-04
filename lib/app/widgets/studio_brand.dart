@@ -12,7 +12,7 @@ class StudioBrand extends StatelessWidget {
     children: [
       ClipOval(
         child: Image.asset(
-          'assets/branding/logo.png',
+          'assets/branding/logo.jpg',
           width: showSubtitle ? 52 : 34,
           height: showSubtitle ? 52 : 34,
           semanticLabel: 'Ostinato logo',
