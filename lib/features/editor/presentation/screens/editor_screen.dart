@@ -54,10 +54,15 @@ class EditorScreen extends ConsumerWidget {
       }
     }
 
-    Future<void> requestTimeSignature(TimeSignature signature) async {
-      if (signature == state.selectedTimeSignature) return;
+    Future<void> requestTimeSignature(
+      String measureId,
+      TimeSignature signature,
+    ) async {
+      controller.selectMeasure(measureId);
+      final current = ref.read(editorControllerProvider);
+      if (signature == current.selectedTimeSignature) return;
       final int affected = controller.notesOutsideSelectedMeasure(signature);
-      final int measureNumber = state.selectedMeasureIndex + 1;
+      final int measureNumber = current.selectedMeasureIndex + 1;
       if (affected > 0) {
         final bool confirmed = await showAppConfirmation(
           context: context,
@@ -155,7 +160,6 @@ class EditorScreen extends ConsumerWidget {
                   EditorTransportBar(
                     state: state,
                     onTempoChanged: controller.setTempo,
-                    onTimeSignatureChanged: requestTimeSignature,
                   ),
                   AppToolbar(
                     height: 56,
@@ -177,6 +181,7 @@ class EditorScreen extends ConsumerWidget {
                       grid: EditorWorkspace(
                         state: state,
                         onMeasureTap: controller.selectMeasure,
+                        onTimeSignatureChanged: requestTimeSignature,
                         onCellTap: (NotationCell cell) {
                           controller.addNote(
                             measureId: cell.measure.id,

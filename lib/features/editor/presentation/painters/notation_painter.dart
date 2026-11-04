@@ -113,24 +113,6 @@ class NotationPainter extends CustomPainter {
         (geometry.measureHeaderHeight - number.height) / 2,
       ),
     );
-
-    // A standard stacked time signature, kept secondary to the musical grid.
-    final Color signatureColor = selected
-        ? palette.accentSecondary
-        : palette.textDisabled;
-    final TextPainter numerator = _text(
-      '${layout.measure.timeSignature.numerator}',
-      timeSignatureStyle.copyWith(color: signatureColor),
-    );
-    final TextPainter denominator = _text(
-      '${layout.measure.timeSignature.denominator}',
-      timeSignatureStyle.copyWith(color: signatureColor),
-    );
-    final double stackHeight = numerator.height + denominator.height - 2;
-    final double x = layout.right - 48 - numerator.width;
-    final double y = (geometry.measureHeaderHeight - stackHeight) / 2;
-    numerator.paint(canvas, Offset(x, y));
-    denominator.paint(canvas, Offset(x, y + numerator.height - 2));
   }
 
   void _paintBeatLabels(Canvas canvas, MeasureLayout layout, bool selected) {

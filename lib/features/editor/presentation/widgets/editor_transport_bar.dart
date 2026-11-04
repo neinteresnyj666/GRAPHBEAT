@@ -7,11 +7,8 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/widgets/app_dropdown.dart';
 import '../../../../core/widgets/app_toolbar.dart';
-import '../../domain/entities/time_signature.dart';
 import '../controllers/editor_state.dart';
-import 'editor_choices.dart';
 import 'tempo_control.dart';
 
 /// Transport and musical settings; audio rendering lives in playback.
@@ -20,12 +17,10 @@ class EditorTransportBar extends ConsumerWidget {
     super.key,
     required this.state,
     required this.onTempoChanged,
-    required this.onTimeSignatureChanged,
   });
 
   final EditorState state;
   final ValueChanged<int> onTempoChanged;
-  final ValueChanged<TimeSignature> onTimeSignatureChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -64,15 +59,6 @@ class EditorTransportBar extends ConsumerWidget {
                 tempo: state.pattern.tempo,
                 onChanged: onTempoChanged,
                 palette: palette,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              AppDropdown<TimeSignature>(
-                value: state.selectedTimeSignature,
-                items: EditorChoices.timeSignatures,
-                onSelected: onTimeSignatureChanged,
-                tooltip: 'Time signature for the selected measure',
-                eyebrow: compact ? null : 'TIME',
-                minWidth: 152,
               ),
               const Spacer(),
               if (showStats)
