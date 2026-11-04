@@ -2,7 +2,9 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
+import 'staff_glyphs.dart';
 
 /// Маркер ввода отделён от нотной головки партитуры: все инструменты в сетке
 /// имеют одинаковый ромб, а акцент, ghost и open читаются внутри него.
@@ -11,6 +13,7 @@ abstract final class GridHitPainter {
     required Canvas canvas,
     required Offset center,
     required double diameter,
+    required DrumInstrument instrument,
     required NoteArticulation articulation,
     required StudioPalette palette,
     bool selected = false,
@@ -41,6 +44,14 @@ abstract final class GridHitPainter {
       diamond(r),
       Paint()..color = palette.textPrimary.withValues(alpha: preview ? .25 : 1),
     );
+    _paintInstrument(
+      canvas,
+      instrument.id,
+      articulation,
+      center,
+      diameter,
+      palette,
+    );
     if (selected && !preview) {
       canvas.drawPath(
         diamond(r * .86),
@@ -50,7 +61,11 @@ abstract final class GridHitPainter {
           ..strokeWidth = (diameter * .03).clamp(.7, 1.2),
       );
     }
-    if (preview || articulation == NoteArticulation.normal) return;
+    if (preview ||
+        _instrumentOwnsItsSymbol(instrument.id) ||
+        articulation == NoteArticulation.normal) {
+      return;
+    }
     // Масштабируется вместе с маркером, чтобы символ не выходил за ромб
     // в плотных триолях и в укороченной последней ячейке нечётного такта.
     canvas.save();
@@ -91,6 +106,90 @@ abstract final class GridHitPainter {
       case NoteArticulation.open:
         canvas.drawCircle(Offset.zero, 5, ink);
       case NoteArticulation.normal:
+        break;
+    }
+    canvas.restore();
+  }
+
+  static bool _instrumentOwnsItsSymbol(String id) => switch (id) {
+    'hi-hat' ||
+    'closed-hi-hat' ||
+    'open-hi-hat' ||
+    'pedal-hi-hat' ||
+    'ride' ||
+    'china' ||
+    'stack' ||
+    'splash' => true,
+    _ => false,
+  };
+
+  static void _paintInstrument(
+    Canvas canvas,
+    String id,
+    NoteArticulation articulation,
+    Offset center,
+    double diameter,
+    StudioPalette palette,
+  ) {
+    final scale = diameter / 40;
+    final ink = Paint()
+      ..color = palette.background
+      ..strokeWidth = math.max(1, 1.8 * scale)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    final fill = Paint()
+      ..color = palette.background
+      ..style = PaintingStyle.fill;
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(scale);
+    switch (id) {
+      case 'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' || 'pedal-hi-hat':
+        canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), ink);
+        canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), ink);
+        if (id == 'open-hi-hat' || articulation == NoteArticulation.open) {
+          canvas.drawCircle(Offset.zero, 9, ink);
+        }
+      case 'ride':
+        canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), ink);
+        canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), ink);
+      case 'ride-bell':
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, -7)
+            ..lineTo(7, 0)
+            ..lineTo(0, 7)
+            ..lineTo(-7, 0)
+            ..close(),
+          fill,
+        );
+      case 'cowbell':
+        StaffGlyphs.draw(
+          canvas,
+          String.fromCharCode(0xE0BE),
+          Offset.zero,
+          palette.background,
+          size: 48,
+        );
+      case 'stack':
+      case 'china' || 'splash':
+        StaffGlyphs.draw(
+          canvas,
+          String.fromCharCode(0xE0B3),
+          Offset.zero,
+          palette.background,
+          size: 48,
+        );
+      case 'crash':
+        final boldInk = Paint()
+          ..color = palette.background
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke;
+        canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), boldInk);
+        canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), boldInk);
+      default:
         break;
     }
     canvas.restore();

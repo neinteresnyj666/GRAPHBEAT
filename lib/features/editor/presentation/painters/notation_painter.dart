@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/services/rhythm_calculator.dart';
 import '../controllers/editor_state.dart';
@@ -313,6 +314,7 @@ class NotationNotesPainter extends CustomPainter {
                     .width *
                 .8,
           ),
+          instrument: DrumKit.requireById(note.instrumentId),
           articulation: note.articulation,
           palette: palette,
           selected:
@@ -409,6 +411,7 @@ class NotationInteractionPainter extends CustomPainter {
               geometry.rowHeight / 2,
         ),
         diameter: math.min(geometry.rowHeight * .72, hover.cellRect.width * .8),
+        instrument: hover.instrument,
         articulation: NoteArticulation.normal,
         palette: palette,
         selected: pressed,

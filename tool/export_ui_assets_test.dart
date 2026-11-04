@@ -126,7 +126,7 @@ void main() {
     const p = StudioPalette.dark;
     for (final a in NoteArticulation.values) {
       for (final selected in [false,true]) {
-        await render('04_notation/diamond_${a.name}${selected ? '_selected':''}',CustomPaint(painter:AssetPainter((c,s)=>GridHitPainter.paint(canvas:c,center:s.center(Offset.zero),diameter:40,articulation:a,palette:p,selected:selected))),const Size(52,52));
+        await render('04_notation/diamond_${a.name}${selected ? '_selected':''}',CustomPaint(painter:AssetPainter((c,s)=>GridHitPainter.paint(canvas:c,center:s.center(Offset.zero),diameter:40,instrument:DrumKit.hiHat,articulation:a,palette:p,selected:selected))),const Size(52,52));
       }
       for (final instrument in DrumKit.all) {
         await render('04_notation/note_${instrument.id}_${a.name}',CustomPaint(painter:AssetPainter((c,s)=>NoteMarkerPainter.paint(canvas:c,center:s.center(Offset.zero),instrument:instrument,articulation:a,palette:p,color:p.textPrimary))),const Size(36,40));
