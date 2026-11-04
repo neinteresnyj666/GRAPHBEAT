@@ -78,6 +78,14 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     final pattern = ref.read(editorControllerProvider).pattern;
     final index = pattern.indexOfMeasure(id);
     if (index < 0 || pattern.measureCount <= 1) return;
+    final visibleInstrumentIds = widget.state.visibleInstrumentIds;
+    final hasVisibleNotes = pattern.measures[index].notes.any(
+      (note) => visibleInstrumentIds.contains(note.instrumentId),
+    );
+    if (!hasVisibleNotes) {
+      ref.read(editorControllerProvider.notifier).deleteMeasure(id);
+      return;
+    }
     final confirmed = await showAppConfirmation(
       context: context,
       title: 'Delete measure ${index + 1}?',
