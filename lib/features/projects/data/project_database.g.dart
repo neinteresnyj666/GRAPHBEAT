@@ -35,6 +35,16 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _gridMeta = const VerificationMeta('grid');
+  @override
+  late final GeneratedColumn<String> grid = GeneratedColumn<String>(
+    'grid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('sixteenth'),
+  );
   static const VerificationMeta _createdMeta = const VerificationMeta(
     'created',
   );
@@ -58,7 +68,14 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     requiredDuringInsert: true,
   );
   @override
-  List<GeneratedColumn> get $columns => [id, name, tempo, created, modified];
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    tempo,
+    grid,
+    created,
+    modified,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -91,6 +108,12 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
       );
     } else if (isInserting) {
       context.missing(_tempoMeta);
+    }
+    if (data.containsKey('grid')) {
+      context.handle(
+        _gridMeta,
+        grid.isAcceptableOrUnknown(data['grid']!, _gridMeta),
+      );
     }
     if (data.containsKey('created')) {
       context.handle(
@@ -129,6 +152,10 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
         DriftSqlType.int,
         data['${effectivePrefix}tempo'],
       )!,
+      grid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}grid'],
+      )!,
       created: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created'],
@@ -150,12 +177,14 @@ class Project extends DataClass implements Insertable<Project> {
   final String id;
   final String name;
   final int tempo;
+  final String grid;
   final DateTime created;
   final DateTime modified;
   const Project({
     required this.id,
     required this.name,
     required this.tempo,
+    required this.grid,
     required this.created,
     required this.modified,
   });
@@ -165,6 +194,7 @@ class Project extends DataClass implements Insertable<Project> {
     map['id'] = Variable<String>(id);
     map['name'] = Variable<String>(name);
     map['tempo'] = Variable<int>(tempo);
+    map['grid'] = Variable<String>(grid);
     map['created'] = Variable<DateTime>(created);
     map['modified'] = Variable<DateTime>(modified);
     return map;
@@ -175,6 +205,7 @@ class Project extends DataClass implements Insertable<Project> {
       id: Value(id),
       name: Value(name),
       tempo: Value(tempo),
+      grid: Value(grid),
       created: Value(created),
       modified: Value(modified),
     );
@@ -189,6 +220,7 @@ class Project extends DataClass implements Insertable<Project> {
       id: serializer.fromJson<String>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       tempo: serializer.fromJson<int>(json['tempo']),
+      grid: serializer.fromJson<String>(json['grid']),
       created: serializer.fromJson<DateTime>(json['created']),
       modified: serializer.fromJson<DateTime>(json['modified']),
     );
@@ -200,6 +232,7 @@ class Project extends DataClass implements Insertable<Project> {
       'id': serializer.toJson<String>(id),
       'name': serializer.toJson<String>(name),
       'tempo': serializer.toJson<int>(tempo),
+      'grid': serializer.toJson<String>(grid),
       'created': serializer.toJson<DateTime>(created),
       'modified': serializer.toJson<DateTime>(modified),
     };
@@ -209,12 +242,14 @@ class Project extends DataClass implements Insertable<Project> {
     String? id,
     String? name,
     int? tempo,
+    String? grid,
     DateTime? created,
     DateTime? modified,
   }) => Project(
     id: id ?? this.id,
     name: name ?? this.name,
     tempo: tempo ?? this.tempo,
+    grid: grid ?? this.grid,
     created: created ?? this.created,
     modified: modified ?? this.modified,
   );
@@ -223,6 +258,7 @@ class Project extends DataClass implements Insertable<Project> {
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       tempo: data.tempo.present ? data.tempo.value : this.tempo,
+      grid: data.grid.present ? data.grid.value : this.grid,
       created: data.created.present ? data.created.value : this.created,
       modified: data.modified.present ? data.modified.value : this.modified,
     );
@@ -234,6 +270,7 @@ class Project extends DataClass implements Insertable<Project> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('tempo: $tempo, ')
+          ..write('grid: $grid, ')
           ..write('created: $created, ')
           ..write('modified: $modified')
           ..write(')'))
@@ -241,7 +278,7 @@ class Project extends DataClass implements Insertable<Project> {
   }
 
   @override
-  int get hashCode => Object.hash(id, name, tempo, created, modified);
+  int get hashCode => Object.hash(id, name, tempo, grid, created, modified);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -249,6 +286,7 @@ class Project extends DataClass implements Insertable<Project> {
           other.id == this.id &&
           other.name == this.name &&
           other.tempo == this.tempo &&
+          other.grid == this.grid &&
           other.created == this.created &&
           other.modified == this.modified);
 }
@@ -257,6 +295,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
   final Value<String> id;
   final Value<String> name;
   final Value<int> tempo;
+  final Value<String> grid;
   final Value<DateTime> created;
   final Value<DateTime> modified;
   final Value<int> rowid;
@@ -264,6 +303,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.tempo = const Value.absent(),
+    this.grid = const Value.absent(),
     this.created = const Value.absent(),
     this.modified = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -272,6 +312,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     required String id,
     required String name,
     required int tempo,
+    this.grid = const Value.absent(),
     required DateTime created,
     required DateTime modified,
     this.rowid = const Value.absent(),
@@ -284,6 +325,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Expression<String>? id,
     Expression<String>? name,
     Expression<int>? tempo,
+    Expression<String>? grid,
     Expression<DateTime>? created,
     Expression<DateTime>? modified,
     Expression<int>? rowid,
@@ -292,6 +334,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (tempo != null) 'tempo': tempo,
+      if (grid != null) 'grid': grid,
       if (created != null) 'created': created,
       if (modified != null) 'modified': modified,
       if (rowid != null) 'rowid': rowid,
@@ -302,6 +345,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Value<String>? id,
     Value<String>? name,
     Value<int>? tempo,
+    Value<String>? grid,
     Value<DateTime>? created,
     Value<DateTime>? modified,
     Value<int>? rowid,
@@ -310,6 +354,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       id: id ?? this.id,
       name: name ?? this.name,
       tempo: tempo ?? this.tempo,
+      grid: grid ?? this.grid,
       created: created ?? this.created,
       modified: modified ?? this.modified,
       rowid: rowid ?? this.rowid,
@@ -327,6 +372,9 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     }
     if (tempo.present) {
       map['tempo'] = Variable<int>(tempo.value);
+    }
+    if (grid.present) {
+      map['grid'] = Variable<String>(grid.value);
     }
     if (created.present) {
       map['created'] = Variable<DateTime>(created.value);
@@ -346,6 +394,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('tempo: $tempo, ')
+          ..write('grid: $grid, ')
           ..write('created: $created, ')
           ..write('modified: $modified, ')
           ..write('rowid: $rowid')
@@ -1227,6 +1276,7 @@ typedef $$ProjectsTableCreateCompanionBuilder = ProjectsCompanion Function({
   required String id,
   required String name,
   required int tempo,
+  Value<String> grid,
   required DateTime created,
   required DateTime modified,
   Value<int> rowid,
@@ -1235,6 +1285,7 @@ typedef $$ProjectsTableUpdateCompanionBuilder = ProjectsCompanion Function({
   Value<String> id,
   Value<String> name,
   Value<int> tempo,
+  Value<String> grid,
   Value<DateTime> created,
   Value<DateTime> modified,
   Value<int> rowid,
@@ -1285,6 +1336,11 @@ class $$ProjectsTableFilterComposer
 
   ColumnFilters<int> get tempo => $composableBuilder(
     column: $table.tempo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get grid => $composableBuilder(
+    column: $table.grid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1348,6 +1404,11 @@ class $$ProjectsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get grid => $composableBuilder(
+    column: $table.grid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get created => $composableBuilder(
     column: $table.created,
     builder: (column) => ColumnOrderings(column),
@@ -1376,6 +1437,9 @@ class $$ProjectsTableAnnotationComposer
 
   GeneratedColumn<int> get tempo =>
       $composableBuilder(column: $table.tempo, builder: (column) => column);
+
+  GeneratedColumn<String> get grid =>
+      $composableBuilder(column: $table.grid, builder: (column) => column);
 
   GeneratedColumn<DateTime> get created =>
       $composableBuilder(column: $table.created, builder: (column) => column);
@@ -1440,6 +1504,7 @@ class $$ProjectsTableTableManager
                 Value<String> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<int> tempo = const Value.absent(),
+                Value<String> grid = const Value.absent(),
                 Value<DateTime> created = const Value.absent(),
                 Value<DateTime> modified = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -1447,6 +1512,7 @@ class $$ProjectsTableTableManager
                 id: id,
                 name: name,
                 tempo: tempo,
+                grid: grid,
                 created: created,
                 modified: modified,
                 rowid: rowid,
@@ -1456,6 +1522,7 @@ class $$ProjectsTableTableManager
                 required String id,
                 required String name,
                 required int tempo,
+                Value<String> grid = const Value.absent(),
                 required DateTime created,
                 required DateTime modified,
                 Value<int> rowid = const Value.absent(),
@@ -1463,6 +1530,7 @@ class $$ProjectsTableTableManager
                 id: id,
                 name: name,
                 tempo: tempo,
+                grid: grid,
                 created: created,
                 modified: modified,
                 rowid: rowid,

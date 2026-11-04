@@ -280,7 +280,10 @@ final class EditorController extends Notifier<EditorState> {
   /// Меняет только сетку будущего ввода: уже записанные тики не квантуются заново.
   void setGrid(GridSubdivision grid) {
     if (grid == state.grid) return;
-    state = state.copyWith(grid: grid);
+    state = state.copyWith(
+      grid: grid,
+      pattern: state.pattern.copyWith(grid: grid, modifiedAt: _now),
+    );
   }
 
   /// Ограничивает визуальный масштаб 65–160%; Undo и музыкальные данные не затрагивает.
@@ -527,9 +530,14 @@ final class EditorController extends Notifier<EditorState> {
 
   /// Восстанавливает музыку/выделение, сохраняя текущие настройки сетки, масштаба и видимых строк.
   void _restore(_HistorySnapshot snapshot) {
+    final modifiedAt = state.pattern.modifiedAt;
     state = state.copyWith(
       visibleInstrumentIds: snapshot.visibleInstrumentIds,
-      pattern: snapshot.pattern,
+      // Grid choice is project metadata, but remains outside undo history.
+      pattern: snapshot.pattern.copyWith(
+        grid: state.grid,
+        modifiedAt: modifiedAt,
+      ),
       selectedMeasureId: snapshot.selectedMeasureId,
       selection: snapshot.selection,
       clearSelection: snapshot.selection == null,

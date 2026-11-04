@@ -6,9 +6,11 @@ import '../../editor/domain/entities/measure.dart';
 import '../../editor/domain/entities/note.dart';
 import '../../editor/domain/entities/time_signature.dart';
 import '../../editor/domain/entities/instrument.dart';
+import '../../editor/domain/entities/grid_subdivision.dart';
 
-/// Версионированный переносимый формат. Не содержит координат, выделения,
-/// идентификаторов базы или настроек интерфейса. Контракт: docs/FILE_FORMAT.md.
+/// Версионированный переносимый формат. Содержит музыкальные данные и сетку
+/// ввода, но не координаты, выделение или идентификаторы базы. Контракт:
+/// docs/FILE_FORMAT.md.
 abstract final class PatternCodec {
   /// Сериализует музыкальные значения в JSON v1 / 960 PPQ. Не экспортирует локальные ID.
   static String encode(DrumPattern p) =>
@@ -17,6 +19,7 @@ abstract final class PatternCodec {
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
+        'grid': p.grid.name,
         'measures': [
           for (final m in p.measures)
             {
@@ -48,6 +51,13 @@ abstract final class PatternCodec {
       }
       final name = (p['name'] as String).trim();
       final tempo = p['tempo'] as int;
+      final gridName = p['grid'] as String? ?? 'sixteenth';
+      final GridSubdivision grid;
+      try {
+        grid = GridSubdivision.values.byName(gridName);
+      } on ArgumentError {
+        throw const FormatException('Invalid grid.');
+      }
       final bars = p['measures'] as List;
       if (name.isEmpty ||
           name.length > 120 ||
@@ -131,6 +141,7 @@ abstract final class PatternCodec {
         id: IdFactory.next('project'),
         name: name,
         tempo: tempo,
+        grid: grid,
         measures: measures,
         createdAt: now,
         modifiedAt: now,

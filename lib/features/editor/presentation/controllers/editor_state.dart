@@ -25,9 +25,8 @@ final class NoteSelection {
   String toString() => 'NoteSelection($measureId/$noteId)';
 }
 
-/// Presentation-side editor state. Musical material lives in [pattern]; zoom,
-/// grid choice, and selection are view concerns and intentionally do not enter
-/// the persisted domain model.
+/// Presentation-side editor state. Musical material and the project grid live
+/// in [pattern]; zoom, voicing, and selection remain view concerns.
 final class EditorState {
   EditorState({
     required this.pattern,
@@ -49,7 +48,7 @@ final class EditorState {
     return EditorState(
       pattern: pattern,
       visibleInstrumentIds: DrumKit.initialRowIds,
-      grid: GridSubdivision.sixteenth,
+      grid: pattern.grid,
       zoomPercent: 100,
       selectedMeasureId: pattern.measures.first.id,
       selection: null,

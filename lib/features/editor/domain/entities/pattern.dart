@@ -1,5 +1,6 @@
 import 'measure.dart';
 import 'musical_time.dart';
+import 'grid_subdivision.dart';
 
 /// A complete drum chart.
 ///
@@ -10,6 +11,7 @@ final class DrumPattern {
     required this.id,
     required this.name,
     required this.tempo,
+    this.grid = GridSubdivision.sixteenth,
     required List<Measure> measures,
     required this.createdAt,
     required this.modifiedAt,
@@ -24,6 +26,7 @@ final class DrumPattern {
   final String id;
   final String name;
   final int tempo;
+  final GridSubdivision grid;
   final List<Measure> measures;
   final DateTime createdAt;
   final DateTime modifiedAt;
@@ -52,6 +55,7 @@ final class DrumPattern {
   DrumPattern copyWith({
     String? name,
     int? tempo,
+    GridSubdivision? grid,
     List<Measure>? measures,
     DateTime? modifiedAt,
   }) {
@@ -59,6 +63,7 @@ final class DrumPattern {
       id: id,
       name: name ?? this.name,
       tempo: tempo ?? this.tempo,
+      grid: grid ?? this.grid,
       measures: measures ?? this.measures,
       createdAt: createdAt,
       modifiedAt: modifiedAt ?? this.modifiedAt,

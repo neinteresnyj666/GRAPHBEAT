@@ -10,6 +10,7 @@
   "ppq": 960,
   "name": "Example",
   "tempo": 90,
+  "grid": "sixteenth",
   "measures": [
     {
       "numerator": 4,
@@ -37,6 +38,7 @@
 | ppq | Ровно integer 960; автоматического пересчёта другого PPQ нет |
 | name | String, trim, 1–120 символов |
 | tempo | Integer 30–300 |
+| grid | Необязательный enum `GridSubdivision`; если поля нет, используется `sixteenth` |
 | measures | Непустой список, не больше 256 |
 | numerator | Integer 1–32 |
 | denominator | 1, 2, 4, 8, 16, 32 |
@@ -61,7 +63,8 @@ FormatException. Текущая партия не заменяется до ус
 ### Идентификаторы и версии
 
 JSON намеренно не содержит ID базы, created/modified timestamps, history,
-selection, zoom или visible rows. Импорт создаёт новые project/measure/note ID
+selection, zoom или visible rows. Настройка сетки ввода сохраняется как часть
+проекта. Импорт создаёт новые project/measure/note ID
 и текущие даты. Поэтому импорт своего же файла создаёт самостоятельную копию,
 а не обновляет старую запись. После импорта нужен Save.
 

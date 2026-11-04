@@ -5,6 +5,7 @@ import '../../editor/domain/entities/pattern.dart';
 import '../../editor/domain/entities/measure.dart';
 import '../../editor/domain/entities/note.dart';
 import '../../editor/domain/entities/time_signature.dart';
+import '../../editor/domain/entities/grid_subdivision.dart';
 
 part 'project_database.g.dart';
 
@@ -13,6 +14,7 @@ class Projects extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
   IntColumn get tempo => integer()();
+  TextColumn get grid => text().withDefault(const Constant('sixteenth'))();
   DateTimeColumn get created => dateTime()();
   DateTimeColumn get modified => dateTime()();
   @override
@@ -69,11 +71,14 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) await m.addColumn(projects, projects.grid);
+    },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
 
@@ -88,6 +93,7 @@ class ProjectDatabase extends _$ProjectDatabase {
         id: pattern.id,
         name: pattern.name,
         tempo: pattern.tempo,
+        grid: Value(pattern.grid.name),
         created: pattern.createdAt,
         modified: pattern.modifiedAt,
       ),
@@ -158,6 +164,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       id: p.id,
       name: p.name,
       tempo: p.tempo,
+      grid: GridSubdivision.values.byName(p.grid),
       measures: measures,
       createdAt: p.created,
       modifiedAt: p.modified,
