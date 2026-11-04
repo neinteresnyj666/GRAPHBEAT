@@ -45,7 +45,6 @@ class NotationCanvas extends ConsumerStatefulWidget {
 
 class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   NotationCell? _hoveredCell;
-  NotationCell? _pressedCell;
   bool _hoveringHeader = false;
   bool _erasing = false;
   EditorController? _eraseController;
@@ -170,7 +169,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handleLongPress(LongPressStartDetails details) {
-    _clearPressedPreview();
     final NotationCell? cell = _cellFor(details.localPosition);
     if (cell == null) return;
     final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
@@ -184,11 +182,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       return;
     }
     widget.onCellContext(cell, details.globalPosition);
-  }
-
-  void _clearPressedPreview() {
-    if (_pressedCell == null) return;
-    setState(() => _pressedCell = null);
   }
 
   @override
@@ -233,23 +226,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
             child: GestureDetector(
               key: const Key('notation-canvas'),
               behavior: HitTestBehavior.opaque,
-              onTapDown: (details) {
-                final cell = _cellFor(details.localPosition);
-                if (cell == null) {
-                  _clearPressedPreview();
-                } else if (cell.measure.noteAt(cell.instrument.id, cell.tick) !=
-                    null) {
-                  _clearPressedPreview();
-                  widget.onCellTap(cell);
-                } else {
-                  setState(() => _pressedCell = cell);
-                }
-              },
-              onTapUp: (details) {
-                _handleTapUp(details);
-                _clearPressedPreview();
-              },
-              onTapCancel: _clearPressedPreview,
+              onTapUp: _handleTapUp,
               onSecondaryTapDown: _handleSecondaryTap,
               onDoubleTapDown: (details) =>
                   _doublePosition = details.localPosition,
@@ -339,8 +316,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                           painter: NotationInteractionPainter(
                             geometry: widget.geometry,
                             palette: palette,
-                            hoveredCell: _pressedCell ?? _hoveredCell,
-                            pressed: _pressedCell != null,
+                            hoveredCell: _hoveredCell,
                             selection: widget.selection,
                           ),
                         ),

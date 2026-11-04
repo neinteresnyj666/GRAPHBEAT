@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../domain/entities/instrument.dart';
-import '../../domain/entities/note.dart';
 import '../../domain/services/rhythm_calculator.dart';
 import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
@@ -359,14 +358,12 @@ class NotationInteractionPainter extends CustomPainter {
     required this.geometry,
     required this.palette,
     required this.hoveredCell,
-    required this.pressed,
     required this.selection,
   });
 
   final NotationGeometry geometry;
   final StudioPalette palette;
   final NotationCell? hoveredCell;
-  final bool pressed;
   final NoteSelection? selection;
 
   @override
@@ -401,23 +398,6 @@ class NotationInteractionPainter extends CustomPainter {
           ..strokeWidth = 1,
       );
     }
-    if (note == null) {
-      GridHitPainter.paint(
-        canvas: canvas,
-        center: Offset(
-          hover.cellRect.center.dx,
-          geometry.gridTop +
-              hover.rowIndex * geometry.rowHeight +
-              geometry.rowHeight / 2,
-        ),
-        diameter: math.min(geometry.rowHeight * .72, hover.cellRect.width * .8),
-        instrument: hover.instrument,
-        articulation: NoteArticulation.normal,
-        palette: palette,
-        selected: pressed,
-        preview: !pressed,
-      );
-    }
   }
 
   @override
@@ -425,6 +405,5 @@ class NotationInteractionPainter extends CustomPainter {
       oldDelegate.geometry != geometry ||
       oldDelegate.palette != palette ||
       oldDelegate.selection != selection ||
-      oldDelegate.pressed != pressed ||
       oldDelegate.hoveredCell != hoveredCell;
 }
