@@ -37,14 +37,27 @@ class PlaybackController extends Notifier<PlaybackState> {
   AudioPlayer? _player;
   StreamSubscription<Duration>? _position;
   StreamSubscription<void>? _complete;
+  Timer? _prepareTimer;
   var _generation = 0;
+  var _prepareGeneration = 0;
+  DrumPattern? _preparedPattern;
+  bool _preparedClick = false;
+
   @override
   PlaybackState build() {
-    ref.listen(editorControllerProvider.select((s) => s.pattern), (_, _) {
+    ref.listen(editorControllerProvider, (previous, next) {
+      if (identical(previous?.pattern, next.pattern)) return;
       unawaited(stop());
+      _schedulePrepare(next.pattern, click: state.click);
     });
+    _schedulePrepare(
+      ref.read(editorControllerProvider).pattern,
+      click: const PlaybackState().click,
+    );
     ref.onDispose(() {
       _generation++;
+      _prepareGeneration++;
+      _prepareTimer?.cancel();
       _position?.cancel();
       _complete?.cancel();
       _player?.dispose();
@@ -62,47 +75,21 @@ class PlaybackController extends Notifier<PlaybackState> {
     final p = ref.read(editorControllerProvider).pattern;
     state = PlaybackState(busy: true, click: state.click, loop: state.loop);
     try {
-      final bank = await DrumSampleBank.load();
+      if (!identical(_preparedPattern, p) || _preparedClick != state.click) {
+        _prepareTimer?.cancel();
+        final prepareToken = ++_prepareGeneration;
+        await _prepare(p, click: state.click, token: prepareToken);
+      }
       if (!ref.mounted || token != _generation) return;
-      final bytes = await compute(renderAudio, (p, state.click, bank));
-      if (!ref.mounted || token != _generation) return;
-      // Each run owns its player: a late completion from a cancelled start
-      // cannot stop a newer run when Play/Stop is pressed rapidly.
-      final previous = _player;
-      _player = null;
-      await _position?.cancel();
-      await _complete?.cancel();
-      _position = null;
-      _complete = null;
-      await previous?.dispose();
-      if (!ref.mounted || token != _generation) return;
-      final player = AudioPlayer();
-      _player = player;
-      _position ??= player.onPositionChanged.listen((position) {
-        if (!ref.mounted || !state.playing) return;
-        final pattern = ref.read(editorControllerProvider).pattern;
-        state = PlaybackState(
-          playing: true,
-          click: state.click,
-          loop: state.loop,
-          tick:
-              position.inMicroseconds *
-              pattern.tempo *
-              960 /
-              60000000 %
-              pattern.totalTicks,
-        );
-      });
-      _complete ??= player.onPlayerComplete.listen((_) {
-        if (ref.mounted && !state.loop) {
-          state = PlaybackState(click: state.click, loop: state.loop);
-        }
-      });
+      if (!identical(_preparedPattern, p) || _preparedClick != state.click) {
+        throw StateError(state.error ?? 'Audio could not be prepared.');
+      }
+      final player = _ensurePlayer();
       await player.setReleaseMode(
         state.loop ? ReleaseMode.loop : ReleaseMode.stop,
       );
       if (!ref.mounted || token != _generation) return;
-      await player.play(BytesSource(bytes, mimeType: 'audio/wav'));
+      await player.resume();
       if (!ref.mounted || token != _generation) {
         await player.stop();
         return;
@@ -146,6 +133,10 @@ class PlaybackController extends Notifier<PlaybackState> {
     await stop();
     if (ref.mounted) {
       state = PlaybackState(click: !state.click, loop: state.loop);
+      _schedulePrepare(
+        ref.read(editorControllerProvider).pattern,
+        click: state.click,
+      );
     }
   }
 
@@ -154,6 +145,71 @@ class PlaybackController extends Notifier<PlaybackState> {
     await stop();
     if (ref.mounted) {
       state = PlaybackState(click: state.click, loop: !state.loop);
+    }
+  }
+
+  AudioPlayer _ensurePlayer() {
+    final existing = _player;
+    if (existing != null) return existing;
+
+    final player = AudioPlayer();
+    _player = player;
+    _position = player.onPositionChanged.listen((position) {
+      if (!ref.mounted || !state.playing) return;
+      final pattern = ref.read(editorControllerProvider).pattern;
+      state = PlaybackState(
+        playing: true,
+        click: state.click,
+        loop: state.loop,
+        tick:
+            position.inMicroseconds *
+            pattern.tempo *
+            960 /
+            60000000 %
+            pattern.totalTicks,
+      );
+    });
+    _complete = player.onPlayerComplete.listen((_) {
+      if (ref.mounted && !state.loop) {
+        state = PlaybackState(click: state.click, loop: state.loop);
+      }
+    });
+    return player;
+  }
+
+  void _schedulePrepare(DrumPattern pattern, {required bool click}) {
+    _prepareTimer?.cancel();
+    final int token = ++_prepareGeneration;
+    _preparedPattern = null;
+    _prepareTimer = Timer(const Duration(milliseconds: 120), () {
+      unawaited(_prepare(pattern, click: click, token: token));
+    });
+  }
+
+  Future<void> _prepare(
+    DrumPattern pattern, {
+    required bool click,
+    required int token,
+  }) async {
+    try {
+      final bank = await DrumSampleBank.load();
+      if (!ref.mounted || token != _prepareGeneration) return;
+      final bytes = await compute(renderAudio, (pattern, click, bank));
+      if (!ref.mounted || token != _prepareGeneration) return;
+
+      final player = _ensurePlayer();
+      await player.setSource(BytesSource(bytes, mimeType: 'audio/wav'));
+      if (!ref.mounted || token != _prepareGeneration) return;
+      _preparedPattern = pattern;
+      _preparedClick = click;
+    } catch (error) {
+      if (ref.mounted && token == _prepareGeneration) {
+        state = PlaybackState(
+          click: state.click,
+          loop: state.loop,
+          error: 'Audio could not be prepared: $error',
+        );
+      }
     }
   }
 }
