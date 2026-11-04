@@ -348,6 +348,65 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
   );
 }
 
+class _InstrumentRailButton extends StatefulWidget {
+  const _InstrumentRailButton({
+    required this.label,
+    required this.palette,
+    required this.compact,
+    required this.onPressed,
+  });
+
+  final String label;
+  final StudioPalette palette;
+  final bool compact;
+  final VoidCallback onPressed;
+
+  @override
+  State<_InstrumentRailButton> createState() => _InstrumentRailButtonState();
+}
+
+class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: widget.onPressed,
+    onHover: (hovered) {
+      if (_hovered == hovered) return;
+      setState(() => _hovered = hovered);
+    },
+    borderRadius: BorderRadius.circular(AppRadii.sm),
+    splashFactory: NoSplash.splashFactory,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      margin: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: _hovered ? widget.palette.hoverOverlay : Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        border: Border.all(
+          color: _hovered
+              ? widget.palette.textPrimary.withValues(alpha: .78)
+              : widget.palette.textSecondary,
+          width: _hovered ? 1.2 : 1,
+        ),
+      ),
+      child: Text(
+        widget.label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: widget.compact ? 12 : 14,
+          fontWeight: _hovered ? FontWeight.w600 : FontWeight.w500,
+          color: widget.palette.textPrimary,
+        ),
+      ),
+    ),
+  );
+}
+
 /// Закреплённые подписи инструментов; высота каждой строки строго совпадает
 /// с геометрией сетки. Рамка внутри строки не сдвигает центр относительно ромба.
 class InstrumentRail extends ConsumerWidget {
@@ -455,33 +514,11 @@ class InstrumentRail extends ConsumerWidget {
                             openAboveGroup: openAboveGroup,
                             groupKey: groupKey,
                           ),
-                  buttonBuilder: (onPressed) => InkWell(
-                    onTap: onPressed,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 7,
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(AppRadii.sm),
-                        border: Border.all(
-                          color: palette.textSecondary,
-                          width: 1,
-                        ),
-                      ),
-                      child: Text(
-                        instrument.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: geometry.isCompact ? 12 : 14,
-                          fontWeight: FontWeight.w500,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ),
+                  buttonBuilder: (onPressed) => _InstrumentRailButton(
+                    label: instrument.name,
+                    palette: palette,
+                    compact: geometry.isCompact,
+                    onPressed: onPressed,
                   ),
                 ),
               ),
