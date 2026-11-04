@@ -19,7 +19,6 @@ class NotationPainter extends CustomPainter {
     required this.geometry,
     required this.palette,
     required this.selectedMeasureId,
-    required this.selection,
     required this.measureNumberStyle,
     required this.timeSignatureStyle,
     required this.beatStyle,
@@ -29,7 +28,6 @@ class NotationPainter extends CustomPainter {
   final NotationGeometry geometry;
   final StudioPalette palette;
   final String selectedMeasureId;
-  final NoteSelection? selection;
   final TextStyle measureNumberStyle;
   final TextStyle timeSignatureStyle;
   final TextStyle beatStyle;
@@ -91,8 +89,6 @@ class NotationPainter extends CustomPainter {
     _paintMeasureHeader(canvas, layout, selected);
     _paintBeatLabels(canvas, layout, selected);
     _paintGrid(canvas, layout, selected);
-
-    _paintNotes(canvas, layout);
   }
 
   void _paintMeasureHeader(Canvas canvas, MeasureLayout layout, bool selected) {
@@ -234,38 +230,6 @@ class NotationPainter extends CustomPainter {
     canvas.drawPath(path, paint);
   }
 
-  void _paintNotes(Canvas canvas, MeasureLayout layout) {
-    for (final DrumNote note in layout.measure.notes) {
-      final int? row = geometry.rowIndexById[note.instrumentId];
-      if (row == null) continue;
-      final double x = layout.centerXForTick(note.tick);
-      final double y =
-          geometry.gridTop + row * geometry.rowHeight + geometry.rowHeight / 2;
-      final bool isSelected =
-          selection?.measureId == layout.measure.id &&
-          selection?.noteId == note.id;
-
-      GridHitPainter.paint(
-        canvas: canvas,
-        center: Offset(x, y),
-        diameter: math.min(
-          geometry.rowHeight * .72,
-          geometry
-                  .cellRectFor(
-                    measureIndex: layout.index,
-                    rowIndex: row,
-                    tick: note.tick,
-                  )
-                  .width *
-              .8,
-        ),
-        articulation: note.articulation,
-        palette: palette,
-        selected: isSelected,
-      );
-    }
-  }
-
   TextPainter _text(String value, TextStyle style) {
     return TextPainter(
       text: TextSpan(text: value, style: style),
@@ -276,14 +240,115 @@ class NotationPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant NotationPainter oldDelegate) {
-    return oldDelegate.geometry != geometry ||
+    return !_sameGridGeometry(oldDelegate.geometry, geometry) ||
         oldDelegate.selectedMeasureId != selectedMeasureId ||
-        oldDelegate.selection != selection ||
         oldDelegate.palette != palette ||
         oldDelegate.measureNumberStyle != measureNumberStyle ||
         oldDelegate.timeSignatureStyle != timeSignatureStyle ||
         oldDelegate.beatStyle != beatStyle ||
         oldDelegate.subdivisionStyle != subdivisionStyle;
+  }
+
+  bool _sameGridGeometry(NotationGeometry a, NotationGeometry b) {
+    if (a.grid != b.grid ||
+        a.contentWidth != b.contentWidth ||
+        a.contentHeight != b.contentHeight ||
+        a.instruments.length != b.instruments.length ||
+        a.measures.length != b.measures.length) {
+      return false;
+    }
+    for (var i = 0; i < a.instruments.length; i++) {
+      if (a.instruments[i].id != b.instruments[i].id) return false;
+    }
+    for (var i = 0; i < a.measures.length; i++) {
+      final first = a.measures[i];
+      final second = b.measures[i];
+      if (first.measure.id != second.measure.id ||
+          first.measure.lengthTicks != second.measure.lengthTicks ||
+          first.measure.timeSignature != second.measure.timeSignature ||
+          first.left != second.left ||
+          first.width != second.width ||
+          first.cellWidth != second.cellWidth ||
+          first.stepCount != second.stepCount) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+class NotationNotesPainter extends CustomPainter {
+  const NotationNotesPainter({
+    required this.geometry,
+    required this.palette,
+    required this.selection,
+  });
+
+  final NotationGeometry geometry;
+  final StudioPalette palette;
+  final NoteSelection? selection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final layout in geometry.measures) {
+      for (final note in layout.measure.notes) {
+        final row = geometry.rowIndexById[note.instrumentId];
+        if (row == null) continue;
+        final double x = layout.centerXForTick(note.tick);
+        final double y =
+            geometry.gridTop +
+            row * geometry.rowHeight +
+            geometry.rowHeight / 2;
+        GridHitPainter.paint(
+          canvas: canvas,
+          center: Offset(x, y),
+          diameter: math.min(
+            geometry.rowHeight * .72,
+            geometry
+                    .cellRectFor(
+                      measureIndex: layout.index,
+                      rowIndex: row,
+                      tick: note.tick,
+                    )
+                    .width *
+                .8,
+          ),
+          articulation: note.articulation,
+          palette: palette,
+          selected:
+              selection?.measureId == layout.measure.id &&
+              selection?.noteId == note.id,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant NotationNotesPainter oldDelegate) =>
+      oldDelegate.selection != selection ||
+      !_sameNoteGeometry(oldDelegate.geometry, geometry) ||
+      oldDelegate.palette != palette;
+
+  bool _sameNoteGeometry(NotationGeometry a, NotationGeometry b) {
+    if (a.measures.length != b.measures.length ||
+        a.instruments.length != b.instruments.length ||
+        a.grid != b.grid) {
+      return false;
+    }
+    for (var i = 0; i < a.instruments.length; i++) {
+      if (a.instruments[i].id != b.instruments[i].id) return false;
+    }
+    for (var i = 0; i < a.measures.length; i++) {
+      final first = a.measures[i];
+      final second = b.measures[i];
+      if (first.measure.id != second.measure.id ||
+          first.left != second.left ||
+          first.width != second.width ||
+          !identical(first.measure.notes, second.measure.notes)) {
+        return false;
+      }
+    }
+    return true;
   }
 }
 
@@ -292,12 +357,14 @@ class NotationInteractionPainter extends CustomPainter {
     required this.geometry,
     required this.palette,
     required this.hoveredCell,
+    required this.pressed,
     required this.selection,
   });
 
   final NotationGeometry geometry;
   final StudioPalette palette;
   final NotationCell? hoveredCell;
+  final bool pressed;
   final NoteSelection? selection;
 
   @override
@@ -344,7 +411,8 @@ class NotationInteractionPainter extends CustomPainter {
         diameter: math.min(geometry.rowHeight * .72, hover.cellRect.width * .8),
         articulation: NoteArticulation.normal,
         palette: palette,
-        preview: true,
+        selected: pressed,
+        preview: !pressed,
       );
     }
   }
@@ -354,5 +422,6 @@ class NotationInteractionPainter extends CustomPainter {
       oldDelegate.geometry != geometry ||
       oldDelegate.palette != palette ||
       oldDelegate.selection != selection ||
+      oldDelegate.pressed != pressed ||
       oldDelegate.hoveredCell != hoveredCell;
 }
