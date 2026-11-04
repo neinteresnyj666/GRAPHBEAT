@@ -216,7 +216,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     _prepareTimer?.cancel();
     final int token = ++_prepareGeneration;
     _preparedPattern = null;
-    _prepareTimer = Timer(const Duration(milliseconds: 120), () {
+    _prepareTimer = Timer(const Duration(milliseconds: 700), () {
       unawaited(
         _prepare(
           pattern,

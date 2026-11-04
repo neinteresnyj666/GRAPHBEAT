@@ -253,38 +253,71 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                 }
               },
               child: RepaintBoundary(
-                child: CustomPaint(
-                  size: Size(
-                    widget.geometry.contentWidth,
-                    widget.geometry.contentHeight,
-                  ),
-                  painter: NotationPainter(
-                    geometry: widget.geometry,
-                    palette: palette,
-                    selectedMeasureId: widget.selectedMeasureId,
-                    selection: widget.selection,
-                    hoveredCell: _hoveredCell,
-                    measureNumberStyle: StudioTypography.figure(
-                      palette,
-                      size: 14,
-                    ).copyWith(letterSpacing: 0.5, fontWeight: FontWeight.w600),
-                    timeSignatureStyle: StudioTypography.figure(
-                      palette,
-                      size: 12,
-                    ).copyWith(height: 0.95, fontWeight: FontWeight.w600),
-                    beatStyle: text.labelSmall!.copyWith(
-                      fontSize: 19,
-                      height: 1.1,
-                      letterSpacing: 0.2,
-                      fontWeight: FontWeight.w500,
-                      fontVariations: const [FontVariation("wght", 500)],
-                    ),
-                    subdivisionStyle: text.labelSmall!.copyWith(
-                      fontSize: 17,
-                      height: 1.1,
-                      letterSpacing: 0.1,
-                      fontWeight: FontWeight.w500,
-                    ),
+                child: SizedBox(
+                  width: widget.geometry.contentWidth,
+                  height: widget.geometry.contentHeight,
+                  child: Stack(
+                    children: [
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          size: Size(
+                            widget.geometry.contentWidth,
+                            widget.geometry.contentHeight,
+                          ),
+                          painter: NotationPainter(
+                            geometry: widget.geometry,
+                            palette: palette,
+                            selectedMeasureId: widget.selectedMeasureId,
+                            selection: widget.selection,
+                            measureNumberStyle:
+                                StudioTypography.figure(
+                                  palette,
+                                  size: 14,
+                                ).copyWith(
+                                  letterSpacing: 0.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                            timeSignatureStyle:
+                                StudioTypography.figure(
+                                  palette,
+                                  size: 12,
+                                ).copyWith(
+                                  height: 0.95,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                            beatStyle: text.labelSmall!.copyWith(
+                              fontSize: 19,
+                              height: 1.1,
+                              letterSpacing: 0.2,
+                              fontWeight: FontWeight.w500,
+                              fontVariations: const [
+                                FontVariation('wght', 500),
+                              ],
+                            ),
+                            subdivisionStyle: text.labelSmall!.copyWith(
+                              fontSize: 17,
+                              height: 1.1,
+                              letterSpacing: 0.1,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          size: Size(
+                            widget.geometry.contentWidth,
+                            widget.geometry.contentHeight,
+                          ),
+                          painter: NotationInteractionPainter(
+                            geometry: widget.geometry,
+                            palette: palette,
+                            hoveredCell: _hoveredCell,
+                            selection: widget.selection,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

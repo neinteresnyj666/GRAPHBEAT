@@ -20,7 +20,6 @@ class NotationPainter extends CustomPainter {
     required this.palette,
     required this.selectedMeasureId,
     required this.selection,
-    required this.hoveredCell,
     required this.measureNumberStyle,
     required this.timeSignatureStyle,
     required this.beatStyle,
@@ -31,7 +30,6 @@ class NotationPainter extends CustomPainter {
   final StudioPalette palette;
   final String selectedMeasureId;
   final NoteSelection? selection;
-  final NotationCell? hoveredCell;
   final TextStyle measureNumberStyle;
   final TextStyle timeSignatureStyle;
   final TextStyle beatStyle;
@@ -94,7 +92,6 @@ class NotationPainter extends CustomPainter {
     _paintBeatLabels(canvas, layout, selected);
     _paintGrid(canvas, layout, selected);
 
-    _paintHoverHighlight(canvas, layout);
     _paintNotes(canvas, layout);
   }
 
@@ -206,17 +203,20 @@ class NotationPainter extends CustomPainter {
   void _paintGrid(Canvas canvas, MeasureLayout layout, bool selected) {
     final paint = Paint()
       ..color = palette.textSecondary.withValues(alpha: selected ? .7 : .55)
+      ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
+    final path = Path();
     void dashed(Offset a, Offset b) {
       final distance = (b - a).distance;
       if (distance == 0) return;
       final direction = (b - a) / distance;
       for (double offset = 0; offset < distance; offset += 7) {
-        canvas.drawLine(
-          a + direction * offset,
-          a + direction * math.min(offset + 3, distance),
-          paint,
-        );
+        path
+          ..moveTo(a.dx + direction.dx * offset, a.dy + direction.dy * offset)
+          ..lineTo(
+            a.dx + direction.dx * math.min(offset + 3, distance),
+            a.dy + direction.dy * math.min(offset + 3, distance),
+          );
       }
     }
 
@@ -231,32 +231,7 @@ class NotationPainter extends CustomPainter {
       final y = geometry.gridTop + (row + .5) * geometry.rowHeight;
       dashed(Offset(layout.left, y), Offset(layout.right, y));
     }
-  }
-
-  void _paintHoverHighlight(Canvas canvas, MeasureLayout layout) {
-    final NotationCell? hover = hoveredCell;
-    if (hover == null || hover.measure.id != layout.measure.id) return;
-    final side = math.max(
-      0.0,
-      math.min(hover.cellRect.width, hover.cellRect.height) - 5,
-    );
-    final RRect highlight = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: hover.cellRect.center, width: side, height: side),
-      const Radius.circular(AppRadii.sm),
-    );
-    final bool isSelected =
-        selection?.measureId == hover.measure.id &&
-        selection?.noteId ==
-            hover.measure.noteAt(hover.instrument.id, hover.tick)?.id;
-    if (isSelected) return;
-    canvas.drawRRect(highlight, Paint()..color = palette.hoverOverlay);
-    canvas.drawRRect(
-      highlight,
-      Paint()
-        ..color = palette.borderStrong.withValues(alpha: 0.65)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
+    canvas.drawPath(path, paint);
   }
 
   void _paintNotes(Canvas canvas, MeasureLayout layout) {
@@ -289,23 +264,6 @@ class NotationPainter extends CustomPainter {
         selected: isSelected,
       );
     }
-
-    final NotationCell? hover = hoveredCell;
-    if (hover == null || hover.measure.id != layout.measure.id) return;
-    if (hover.measure.noteAt(hover.instrument.id, hover.tick) != null) return;
-    GridHitPainter.paint(
-      canvas: canvas,
-      center: Offset(
-        hover.cellRect.center.dx,
-        geometry.gridTop +
-            hover.rowIndex * geometry.rowHeight +
-            geometry.rowHeight / 2,
-      ),
-      diameter: math.min(geometry.rowHeight * .72, hover.cellRect.width * .8),
-      articulation: NoteArticulation.normal,
-      palette: palette,
-      preview: true,
-    );
   }
 
   TextPainter _text(String value, TextStyle style) {
@@ -321,18 +279,80 @@ class NotationPainter extends CustomPainter {
     return oldDelegate.geometry != geometry ||
         oldDelegate.selectedMeasureId != selectedMeasureId ||
         oldDelegate.selection != selection ||
-        !_sameHover(oldDelegate.hoveredCell, hoveredCell) ||
         oldDelegate.palette != palette ||
         oldDelegate.measureNumberStyle != measureNumberStyle ||
         oldDelegate.timeSignatureStyle != timeSignatureStyle ||
         oldDelegate.beatStyle != beatStyle ||
         oldDelegate.subdivisionStyle != subdivisionStyle;
   }
+}
 
-  bool _sameHover(NotationCell? a, NotationCell? b) {
-    if (a == null || b == null) return a == b;
-    return a.measure.id == b.measure.id &&
-        a.instrument.id == b.instrument.id &&
-        a.tick == b.tick;
+class NotationInteractionPainter extends CustomPainter {
+  const NotationInteractionPainter({
+    required this.geometry,
+    required this.palette,
+    required this.hoveredCell,
+    required this.selection,
+  });
+
+  final NotationGeometry geometry;
+  final StudioPalette palette;
+  final NotationCell? hoveredCell;
+  final NoteSelection? selection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final hover = hoveredCell;
+    if (hover == null) return;
+
+    final note = hover.measure.noteAt(hover.instrument.id, hover.tick);
+    final bool isSelected =
+        note != null &&
+        selection?.measureId == hover.measure.id &&
+        selection?.noteId == note.id;
+    if (!isSelected) {
+      final side = math.max(
+        0.0,
+        math.min(hover.cellRect.width, hover.cellRect.height) - 5,
+      );
+      final highlight = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: hover.cellRect.center,
+          width: side,
+          height: side,
+        ),
+        const Radius.circular(AppRadii.sm),
+      );
+      canvas.drawRRect(highlight, Paint()..color = palette.hoverOverlay);
+      canvas.drawRRect(
+        highlight,
+        Paint()
+          ..color = palette.borderStrong.withValues(alpha: .65)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+    if (note == null) {
+      GridHitPainter.paint(
+        canvas: canvas,
+        center: Offset(
+          hover.cellRect.center.dx,
+          geometry.gridTop +
+              hover.rowIndex * geometry.rowHeight +
+              geometry.rowHeight / 2,
+        ),
+        diameter: math.min(geometry.rowHeight * .72, hover.cellRect.width * .8),
+        articulation: NoteArticulation.normal,
+        palette: palette,
+        preview: true,
+      );
+    }
   }
+
+  @override
+  bool shouldRepaint(covariant NotationInteractionPainter oldDelegate) =>
+      oldDelegate.geometry != geometry ||
+      oldDelegate.palette != palette ||
+      oldDelegate.selection != selection ||
+      oldDelegate.hoveredCell != hoveredCell;
 }
