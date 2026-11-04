@@ -212,7 +212,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                     LongPressGestureRecognizer
                   >(
                     () => LongPressGestureRecognizer(
-                      duration: const Duration(milliseconds: 700),
+                      duration: const Duration(milliseconds: 300),
                     ),
                     (recognizer) => recognizer
                       ..onLongPressStart = _handleLongPress
