@@ -12,6 +12,7 @@ import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
 import 'instrument_rail.dart';
 import 'notation_canvas.dart';
+import 'grid_drag_handle.dart';
 
 /// The scrollable score surface.
 ///
@@ -105,7 +106,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         );
         final double viewportHeight = math.max(
           0,
-          constraints.maxHeight - margin.vertical,
+          constraints.maxHeight - margin.vertical - 9,
         );
         final double railWidth = compact
             ? NotationMetrics.compactRowLabelWidth
@@ -133,6 +134,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         return Padding(
           padding: margin,
           child: Container(
+            padding: const EdgeInsets.only(top: 9),
             foregroundDecoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
@@ -164,94 +166,123 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                           height: rowHeight,
                         ),
                         Expanded(
-                          child: Scrollbar(
-                            controller: _horizontal,
-                            child: SingleChildScrollView(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Scrollbar(
                               controller: _horizontal,
-                              scrollDirection: Axis.horizontal,
-                              child: SizedBox(
-                                width: canvasWidth,
-                                height: rowHeight,
-                                child: Stack(
-                                  children: [
-                                    Positioned(
-                                      left: 0,
-                                      top: 0,
-                                      child: NotationCanvas(
-                                        geometry: geometry,
-                                        pattern: widget.state.pattern,
-                                        selectedMeasureId:
-                                            widget.state.selectedMeasureId,
-                                        selection: widget.state.selection,
-                                        onMeasureTap: widget.onMeasureTap,
-                                        onCellTap: widget.onCellTap,
-                                        onCellContext: widget.onCellContext,
-                                      ),
-                                    ),
-                                    for (final measure in geometry.measures)
+                              child: SingleChildScrollView(
+                                controller: _horizontal,
+                                scrollDirection: Axis.horizontal,
+                                child: SizedBox(
+                                  width: canvasWidth,
+                                  height: rowHeight,
+                                  child: Stack(
+                                    children: [
                                       Positioned(
-                                        left: measure.right - 40,
+                                        left: 0,
                                         top: 0,
-                                        width: 40,
-                                        height: geometry.measureHeaderHeight,
-                                        child: IconButton(
-                                          key: ValueKey(
-                                            'delete-measure-${measure.measure.id}',
-                                          ),
-                                          tooltip:
-                                              widget
-                                                      .state
-                                                      .pattern
-                                                      .measureCount >
-                                                  1
-                                              ? 'Delete measure ${measure.index + 1}'
-                                              : 'Keep at least one measure',
-                                          onPressed:
-                                              widget
-                                                      .state
-                                                      .pattern
-                                                      .measureCount >
-                                                  1
-                                              ? () => _deleteMeasure(
-                                                  measure.measure.id,
+                                        child: NotationCanvas(
+                                          geometry: geometry,
+                                          pattern: widget.state.pattern,
+                                          selectedMeasureId:
+                                              widget.state.selectedMeasureId,
+                                          selection: widget.state.selection,
+                                          onMeasureTap: widget.onMeasureTap,
+                                          onCellTap: widget.onCellTap,
+                                          onCellContext: widget.onCellContext,
+                                        ),
+                                      ),
+                                      for (final measure in geometry.measures)
+                                        Positioned(
+                                          left: measure.left,
+                                          top: 0,
+                                          width: measure.width - 42,
+                                          height: geometry.measureHeaderHeight,
+                                          child: GridDragHandle(
+                                            group: 'measure',
+                                            id: measure.measure.id,
+                                            label:
+                                                'Measure ${measure.index + 1}',
+                                            onMove: ref
+                                                .read(
+                                                  editorControllerProvider
+                                                      .notifier,
                                                 )
-                                              : null,
-                                          icon: const Icon(
-                                            Icons.close_rounded,
-                                            size: 19,
+                                                .moveMeasure,
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () => widget.onMeasureTap(
+                                                measure.measure.id,
+                                              ),
+                                              child: const SizedBox.expand(),
+                                            ),
+                                          ),
+                                        ),
+                                      for (final measure in geometry.measures)
+                                        Positioned(
+                                          left: measure.right - 40,
+                                          top: 0,
+                                          width: 40,
+                                          height: geometry.measureHeaderHeight,
+                                          child: IconButton(
+                                            key: ValueKey(
+                                              'delete-measure-${measure.measure.id}',
+                                            ),
+                                            tooltip:
+                                                widget
+                                                        .state
+                                                        .pattern
+                                                        .measureCount >
+                                                    1
+                                                ? 'Delete measure ${measure.index + 1}'
+                                                : 'Keep at least one measure',
+                                            onPressed:
+                                                widget
+                                                        .state
+                                                        .pattern
+                                                        .measureCount >
+                                                    1
+                                                ? () => _deleteMeasure(
+                                                    measure.measure.id,
+                                                  )
+                                                : null,
+                                            icon: const Icon(
+                                              Icons.close_rounded,
+                                              size: 19,
+                                            ),
+                                          ),
+                                        ),
+                                      Positioned(
+                                        left: geometry.contentWidth + 12,
+                                        top: geometry.gridTop,
+                                        width: 72,
+                                        height: math.max(
+                                          72,
+                                          geometry.contentHeight -
+                                              geometry.gridTop,
+                                        ),
+                                        child: Center(
+                                          child: IconButton(
+                                            key: const Key('add-measure'),
+                                            tooltip: 'Add measure',
+                                            onPressed: ref
+                                                .read(
+                                                  editorControllerProvider
+                                                      .notifier,
+                                                )
+                                                .addMeasure,
+                                            style: IconButton.styleFrom(
+                                              minimumSize: const Size(64, 64),
+                                            ),
+                                            icon: const Icon(
+                                              Icons.add_rounded,
+                                              size: 48,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    Positioned(
-                                      left: geometry.contentWidth + 12,
-                                      top: geometry.gridTop,
-                                      width: 72,
-                                      height: math.max(
-                                        72,
-                                        geometry.contentHeight -
-                                            geometry.gridTop,
-                                      ),
-                                      child: Center(
-                                        child: IconButton(
-                                          key: const Key('add-measure'),
-                                          tooltip: 'Add measure',
-                                          onPressed: ref
-                                              .read(
-                                                editorControllerProvider
-                                                    .notifier,
-                                              )
-                                              .addMeasure,
-                                          style: IconButton.styleFrom(
-                                            minimumSize: const Size(64, 64),
-                                          ),
-                                          icon: const Icon(
-                                            Icons.add_rounded,
-                                            size: 48,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),

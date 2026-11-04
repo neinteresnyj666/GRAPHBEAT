@@ -278,6 +278,7 @@ void main() {
       final Finder canvas = find.byKey(const Key('notation-canvas'));
       final Offset topLeft = tester.getTopLeft(canvas);
       await tester.tapAt(topLeft + const Offset(9, 95));
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
 
       EditorState selected = container.read(editorControllerProvider);
@@ -397,6 +398,7 @@ void main() {
 
     final Finder canvas = find.byKey(const Key('notation-canvas'));
     await tester.tapAt(tester.getTopLeft(canvas) + const Offset(9, 95));
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     expect(container.read(editorControllerProvider).selection, isNotNull);
 

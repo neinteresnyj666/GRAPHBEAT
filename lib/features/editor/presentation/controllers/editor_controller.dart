@@ -27,6 +27,82 @@ final class EditorController extends Notifier<EditorState> {
   final List<_HistorySnapshot> _redo = <_HistorySnapshot>[];
 
   DateTime get _now => DateTime.now();
+  bool _eraseGesture = false;
+  bool _eraseRecorded = false;
+
+  void beginEraseGesture() {
+    _eraseGesture = true;
+    _eraseRecorded = false;
+  }
+
+  void endEraseGesture() {
+    _eraseGesture = false;
+    _eraseRecorded = false;
+  }
+
+  void moveMeasure(String source, String target) {
+    final from = state.pattern.indexOfMeasure(source);
+    final to = state.pattern.indexOfMeasure(target);
+    if (from < 0 || to < 0 || from == to) return;
+    final bars = [...state.pattern.measures];
+    bars.insert(to, bars.removeAt(from));
+    _commit(
+      state.pattern.copyWith(measures: bars, modifiedAt: _now),
+      selectedMeasureId: source,
+    );
+  }
+
+  void moveInstrument(String source, String target) {
+    final ids = [...state.visibleInstrumentIds];
+    final from = ids.indexOf(source), to = ids.indexOf(target);
+    if (from < 0 || to < 0 || from == to) return;
+    ids.insert(to, ids.removeAt(from));
+    state = state.copyWith(visibleInstrumentIds: ids);
+  }
+
+  bool canReplaceInstrument(String source, String target) =>
+      source != target &&
+      DrumKit.byId(target) != null &&
+      state.visibleInstrumentIds.contains(source) &&
+      !state.visibleInstrumentIds.contains(target) &&
+      !state.pattern.measures.any(
+        (bar) => bar.notes.any((note) => note.instrumentId == target),
+      );
+
+  void replaceInstrument(String source, String target) {
+    if (!canReplaceInstrument(source, target)) return;
+    final instrument = DrumKit.requireById(target);
+    final bars = [
+      for (final bar in state.pattern.measures)
+        bar.copyWith(
+          notes: [
+            for (final note in bar.notes)
+              if (note.instrumentId != source)
+                note
+              else
+                note.copyWith(
+                  instrumentId: target,
+                  articulation:
+                      instrument.supportedArticulations.contains(
+                        note.articulation,
+                      )
+                      ? note.articulation
+                      : NoteArticulation.normal,
+                ),
+          ],
+        ),
+    ];
+    _commit(
+      state.pattern.copyWith(measures: bars, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+    );
+    state = state.copyWith(
+      visibleInstrumentIds: [
+        for (final id in state.visibleInstrumentIds) id == source ? target : id,
+      ],
+    );
+  }
 
   void setVoicing(StaffVoicing voicing) {
     state = state.copyWith(voicing: voicing);
@@ -395,6 +471,7 @@ final class EditorController extends Notifier<EditorState> {
     final _HistorySnapshot snapshot = _undo.removeLast();
     _redo.add(
       _HistorySnapshot(
+        visibleInstrumentIds: state.visibleInstrumentIds,
         pattern: state.pattern,
         selectedMeasureId: state.selectedMeasureId,
         selection: state.selection,
@@ -409,6 +486,7 @@ final class EditorController extends Notifier<EditorState> {
     final _HistorySnapshot snapshot = _redo.removeLast();
     _undo.add(
       _HistorySnapshot(
+        visibleInstrumentIds: state.visibleInstrumentIds,
         pattern: state.pattern,
         selectedMeasureId: state.selectedMeasureId,
         selection: state.selection,
@@ -424,13 +502,17 @@ final class EditorController extends Notifier<EditorState> {
     NoteSelection? selection,
     bool clearSelection = false,
   }) {
-    _undo.add(
-      _HistorySnapshot(
-        pattern: state.pattern,
-        selectedMeasureId: state.selectedMeasureId,
-        selection: state.selection,
-      ),
-    );
+    if (!_eraseGesture || !_eraseRecorded) {
+      _undo.add(
+        _HistorySnapshot(
+          visibleInstrumentIds: state.visibleInstrumentIds,
+          pattern: state.pattern,
+          selectedMeasureId: state.selectedMeasureId,
+          selection: state.selection,
+        ),
+      );
+    }
+    if (_eraseGesture) _eraseRecorded = true;
     if (_undo.length > _historyLimit) _undo.removeAt(0);
     _redo.clear();
     state = state.copyWith(
@@ -446,6 +528,7 @@ final class EditorController extends Notifier<EditorState> {
   /// Восстанавливает музыку/выделение, сохраняя текущие настройки сетки, масштаба и видимых строк.
   void _restore(_HistorySnapshot snapshot) {
     state = state.copyWith(
+      visibleInstrumentIds: snapshot.visibleInstrumentIds,
       pattern: snapshot.pattern,
       selectedMeasureId: snapshot.selectedMeasureId,
       selection: snapshot.selection,
@@ -458,11 +541,13 @@ final class EditorController extends Notifier<EditorState> {
 
 final class _HistorySnapshot {
   const _HistorySnapshot({
+    required this.visibleInstrumentIds,
     required this.pattern,
     required this.selectedMeasureId,
     required this.selection,
   });
 
+  final List<String> visibleInstrumentIds;
   final DrumPattern pattern;
   final String selectedMeasureId;
   final NoteSelection? selection;

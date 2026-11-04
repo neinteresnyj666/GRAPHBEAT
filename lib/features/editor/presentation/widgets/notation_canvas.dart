@@ -1,5 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../controllers/editor_controller.dart';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -15,7 +19,7 @@ import '../painters/notation_painter.dart';
 ///
 /// The widget owns only transient pointer/hover state. Selection and all
 /// musical mutations are reported upward to the editor controller.
-class NotationCanvas extends StatefulWidget {
+class NotationCanvas extends ConsumerStatefulWidget {
   const NotationCanvas({
     super.key,
     required this.geometry,
@@ -36,12 +40,48 @@ class NotationCanvas extends StatefulWidget {
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
 
   @override
-  State<NotationCanvas> createState() => _NotationCanvasState();
+  ConsumerState<NotationCanvas> createState() => _NotationCanvasState();
 }
 
-class _NotationCanvasState extends State<NotationCanvas> {
+class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   NotationCell? _hoveredCell;
   bool _hoveringHeader = false;
+  bool _erasing = false;
+  EditorController? _eraseController;
+
+  @override
+  void dispose() {
+    _eraseController?.endEraseGesture();
+    super.dispose();
+  }
+
+  Offset? _lastErase;
+  Offset? _doublePosition;
+
+  void _eraseAt(Offset point) {
+    final from = _lastErase ?? point;
+    final steps = math.max(1, ((point - from).distance / 4).ceil());
+    for (var step = 0; step <= steps; step++) {
+      final cell = _cellFor(Offset.lerp(from, point, step / steps)!);
+      if (cell == null) continue;
+      final note = cell.measure.noteAt(cell.instrument.id, cell.tick);
+      if (note != null) {
+        ref
+            .read(editorControllerProvider.notifier)
+            .removeNote(measureId: cell.measure.id, noteId: note.id);
+      }
+    }
+    _lastErase = point;
+  }
+
+  void _finishErase() {
+    if (!_erasing) return;
+    ref.read(editorControllerProvider.notifier).endEraseGesture();
+    setState(() {
+      _erasing = false;
+      _lastErase = null;
+    });
+  }
 
   @override
   void didUpdateWidget(covariant NotationCanvas oldWidget) {
@@ -132,7 +172,15 @@ class _NotationCanvasState extends State<NotationCanvas> {
     final NotationCell? cell = _cellFor(details.localPosition);
     if (cell == null) return;
     final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
-    if (note == null) return;
+    if (note == null) {
+      _eraseController = ref.read(editorControllerProvider.notifier);
+      _eraseController!.beginEraseGesture();
+      setState(() {
+        _erasing = true;
+        _lastErase = details.localPosition;
+      });
+      return;
+    }
     widget.onCellContext(cell, details.globalPosition);
   }
 
@@ -150,49 +198,93 @@ class _NotationCanvasState extends State<NotationCanvas> {
       container: true,
       child: ExcludeSemantics(
         child: MouseRegion(
-          cursor: (_hoveredCell != null || _hoveringHeader)
+          cursor: _erasing
+              ? SystemMouseCursors.precise
+              : (_hoveredCell != null || _hoveringHeader)
               ? SystemMouseCursors.click
               : SystemMouseCursors.basic,
           onHover: _handleHover,
           onExit: _clearHover,
-          child: GestureDetector(
-            key: const Key('notation-canvas'),
-            behavior: HitTestBehavior.opaque,
-            onTapUp: _handleTapUp,
-            onSecondaryTapDown: _handleSecondaryTap,
-            onLongPressStart: _handleLongPress,
-            child: RepaintBoundary(
-              child: CustomPaint(
-                size: Size(
-                  widget.geometry.contentWidth,
-                  widget.geometry.contentHeight,
-                ),
-                painter: NotationPainter(
-                  geometry: widget.geometry,
-                  palette: palette,
-                  selectedMeasureId: widget.selectedMeasureId,
-                  selection: widget.selection,
-                  hoveredCell: _hoveredCell,
-                  measureNumberStyle: StudioTypography.figure(
-                    palette,
-                    size: 14,
-                  ).copyWith(letterSpacing: 0.5, fontWeight: FontWeight.w600),
-                  timeSignatureStyle: StudioTypography.figure(
-                    palette,
-                    size: 12,
-                  ).copyWith(height: 0.95, fontWeight: FontWeight.w600),
-                  beatStyle: text.labelSmall!.copyWith(
-                    fontSize: 19,
-                    height: 1.1,
-                    letterSpacing: 0.2,
-                    fontWeight: FontWeight.w500,
-                    fontVariations: const [FontVariation("wght", 500)],
+          child: RawGestureDetector(
+            gestures: {
+              LongPressGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                    LongPressGestureRecognizer
+                  >(
+                    () => LongPressGestureRecognizer(
+                      duration: const Duration(milliseconds: 700),
+                    ),
+                    (recognizer) => recognizer
+                      ..onLongPressStart = _handleLongPress
+                      ..onLongPressMoveUpdate = ((details) {
+                        if (_erasing) _eraseAt(details.localPosition);
+                      })
+                      ..onLongPressEnd = ((_) => _finishErase())
+                      ..onLongPressCancel = _finishErase,
                   ),
-                  subdivisionStyle: text.labelSmall!.copyWith(
-                    fontSize: 17,
-                    height: 1.1,
-                    letterSpacing: 0.1,
-                    fontWeight: FontWeight.w500,
+            },
+            child: GestureDetector(
+              key: const Key('notation-canvas'),
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (details) {
+                final cell = _cellFor(details.localPosition);
+                if (cell != null &&
+                    cell.measure.noteAt(cell.instrument.id, cell.tick) !=
+                        null) {
+                  widget.onCellTap(cell);
+                }
+              },
+              onTapUp: _handleTapUp,
+              onSecondaryTapDown: _handleSecondaryTap,
+              onDoubleTapDown: (details) =>
+                  _doublePosition = details.localPosition,
+              onDoubleTap: () {
+                final cell = _doublePosition == null
+                    ? null
+                    : _cellFor(_doublePosition!);
+                if (cell == null) return;
+                final note = cell.measure.noteAt(cell.instrument.id, cell.tick);
+                if (note != null) {
+                  ref
+                      .read(editorControllerProvider.notifier)
+                      .removeNote(measureId: cell.measure.id, noteId: note.id);
+                } else {
+                  widget.onCellTap(cell);
+                }
+              },
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: Size(
+                    widget.geometry.contentWidth,
+                    widget.geometry.contentHeight,
+                  ),
+                  painter: NotationPainter(
+                    geometry: widget.geometry,
+                    palette: palette,
+                    selectedMeasureId: widget.selectedMeasureId,
+                    selection: widget.selection,
+                    hoveredCell: _hoveredCell,
+                    measureNumberStyle: StudioTypography.figure(
+                      palette,
+                      size: 14,
+                    ).copyWith(letterSpacing: 0.5, fontWeight: FontWeight.w600),
+                    timeSignatureStyle: StudioTypography.figure(
+                      palette,
+                      size: 12,
+                    ).copyWith(height: 0.95, fontWeight: FontWeight.w600),
+                    beatStyle: text.labelSmall!.copyWith(
+                      fontSize: 19,
+                      height: 1.1,
+                      letterSpacing: 0.2,
+                      fontWeight: FontWeight.w500,
+                      fontVariations: const [FontVariation("wght", 500)],
+                    ),
+                    subdivisionStyle: text.labelSmall!.copyWith(
+                      fontSize: 17,
+                      height: 1.1,
+                      letterSpacing: 0.1,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ),

@@ -93,7 +93,7 @@ class NotationPainter extends CustomPainter {
     _paintMeasureHeader(canvas, layout, selected);
     _paintBeatLabels(canvas, layout, selected);
     _paintGrid(canvas, layout, selected);
-    _paintSelectionHighlight(canvas, layout);
+
     _paintHoverHighlight(canvas, layout);
     _paintNotes(canvas, layout);
   }
@@ -261,37 +261,15 @@ class NotationPainter extends CustomPainter {
     }
   }
 
-  void _paintSelectionHighlight(Canvas canvas, MeasureLayout layout) {
-    final NoteSelection? current = selection;
-    if (current == null || current.measureId != layout.measure.id) return;
-    final DrumNote? note = layout.measure.noteById(current.noteId);
-    if (note == null) return;
-    final int? row = geometry.rowIndexById[note.instrumentId];
-    if (row == null) return;
-    final Rect cell = geometry.cellRectFor(
-      measureIndex: layout.index,
-      rowIndex: row,
-      tick: note.tick,
-    );
-    final RRect highlight = RRect.fromRectAndRadius(
-      cell.deflate(2.5),
-      const Radius.circular(AppRadii.sm),
-    );
-    canvas.drawRRect(highlight, Paint()..color = palette.selectedOverlay);
-    canvas.drawRRect(
-      highlight,
-      Paint()
-        ..color = palette.accent.withValues(alpha: 0.32)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
-  }
-
   void _paintHoverHighlight(Canvas canvas, MeasureLayout layout) {
     final NotationCell? hover = hoveredCell;
     if (hover == null || hover.measure.id != layout.measure.id) return;
+    final side = math.max(
+      0.0,
+      math.min(hover.cellRect.width, hover.cellRect.height) - 5,
+    );
     final RRect highlight = RRect.fromRectAndRadius(
-      hover.cellRect.deflate(2.5),
+      Rect.fromCenter(center: hover.cellRect.center, width: side, height: side),
       const Radius.circular(AppRadii.sm),
     );
     final bool isSelected =

@@ -160,3 +160,8 @@ The PNG export follows the selected VOICING. The view setting is session-local.
 Glyph definitions: https://github.com/w3c/smufl/blob/gh-pages/metadata/glyphnames.json
 Font metrics: https://github.com/steinbergmedia/bravura/blob/master/redist/Bravura.json
 
+
+## Отображение ударов — 04.11.2026
+
+Нотные головки ударов ограничены четвертной длительностью (с точкой при необходимости). Половинные и целые используются только как паузы. Лиги и повторные головки продолжения не рисуются; промежутки после ударов не заполняются дополнительными паузами. Позиции ударов и воспроизведение сохраняются.
+

@@ -68,12 +68,6 @@ abstract final class StaffGlyphs {
       ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
-    if (selected) {
-      canvas.drawOval(
-        Rect.fromCenter(center: center, width: 27, height: 24),
-        stroke,
-      );
-    }
     if (articulation == NoteArticulation.ghost) {
       final text = TextPainter(
         text: TextSpan(

@@ -25,17 +25,31 @@ abstract final class GridHitPainter {
       ..close();
     if (selected) {
       canvas.drawPath(
-        diamond(r + 3),
+        diamond(r + 1.5),
         Paint()
-          ..color = palette.textPrimary
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2,
+          ..color = palette.textPrimary.withValues(alpha: .28)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, diameter * .16),
+      );
+      canvas.drawPath(
+        diamond(r),
+        Paint()
+          ..color = palette.textPrimary.withValues(alpha: .32)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, diameter * .07),
       );
     }
     canvas.drawPath(
       diamond(r),
       Paint()..color = palette.textPrimary.withValues(alpha: preview ? .25 : 1),
     );
+    if (selected && !preview) {
+      canvas.drawPath(
+        diamond(r * .86),
+        Paint()
+          ..color = palette.background
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (diameter * .03).clamp(.7, 1.2),
+      );
+    }
     if (preview || articulation == NoteArticulation.normal) return;
     // Масштабируется вместе с маркером, чтобы символ не выходил за ромб
     // в плотных триолях и в укороченной последней ячейке нечётного такта.

@@ -8,6 +8,7 @@ import '../controllers/editor_controller.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../layout/notation_geometry.dart';
+import 'grid_drag_handle.dart';
 
 /// Закреплённые подписи инструментов; высота каждой строки строго совпадает
 /// с геометрией сетки. Рамка внутри строки не сдвигает центр относительно ромба.
@@ -92,22 +93,50 @@ class InstrumentRail extends ConsumerWidget {
           for (final instrument in geometry.instruments)
             SizedBox(
               height: geometry.rowHeight,
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadii.sm),
-                  border: Border.all(color: palette.textSecondary, width: 1),
-                ),
-                child: Text(
-                  instrument.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: geometry.isCompact ? 12 : 14,
-                    fontWeight: FontWeight.w500,
-                    color: palette.textPrimary,
+              child: GridDragHandle(
+                group: 'instrument',
+                id: instrument.id,
+                label: instrument.name,
+                onMove: controller.moveInstrument,
+                child: PopupMenuButton<String>(
+                  tooltip: 'Change ${instrument.name}',
+                  onSelected: (target) =>
+                      controller.replaceInstrument(instrument.id, target),
+                  itemBuilder: (_) => [
+                    for (final target in DrumKit.all)
+                      PopupMenuItem(
+                        value: target.id,
+                        enabled: controller.canReplaceInstrument(
+                          instrument.id,
+                          target.id,
+                        ),
+                        child: Text(target.name),
+                      ),
+                  ],
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 7,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadii.sm),
+                      border: Border.all(
+                        color: palette.textSecondary,
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      instrument.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: geometry.isCompact ? 12 : 14,
+                        fontWeight: FontWeight.w500,
+                        color: palette.textPrimary,
+                      ),
+                    ),
                   ),
                 ),
               ),

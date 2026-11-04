@@ -152,6 +152,9 @@ class StaffPainter extends CustomPainter {
         final tokens = StaffRhythm.engraved(m, voicing, voice);
         for (var ti = 0; ti < tokens.length; ti++) {
           final t = tokens[ti];
+          if (!t.isRest && t.notes.every((note) => note.tick < t.tick)) {
+            continue;
+          }
           final xx = x(t.tick);
           if (t.isRest) {
             final glyph = switch (t.baseDuration) {
@@ -194,31 +197,13 @@ class StaffPainter extends CustomPainter {
                 canvas,
                 Offset(xx, yy),
                 DrumKit.requireById(n.instrumentId),
-                t.baseDuration,
+                math.min(t.baseDuration, 960),
                 n.tick == t.tick && n.articulation != NoteArticulation.accent
                     ? n.articulation
                     : NoteArticulation.normal,
                 palette.textPrimary,
                 selected: selection?.noteId == n.id,
               );
-              if (n.tick < t.tick && ti > 0) {
-                final prevX = x(tokens[ti - 1].tick);
-                final path = Path()
-                  ..moveTo(prevX + 6, yy + 7)
-                  ..quadraticBezierTo(
-                    (prevX + xx) / 2,
-                    yy + 18,
-                    xx - 6,
-                    yy + 7,
-                  );
-                canvas.drawPath(
-                  path,
-                  Paint()
-                    ..color = palette.textPrimary
-                    ..style = PaintingStyle.stroke
-                    ..strokeWidth = 1,
-                );
-              }
             }
             // Акцент находится снаружи штилей/связок, а не поверх головки.
             if (t.notes.any(
@@ -238,7 +223,7 @@ class StaffPainter extends CustomPainter {
               );
             }
             final stemX = xx + (up ? 5.4 : -5.4);
-            if (t.baseDuration < 3840) {
+            {
               canvas.drawLine(
                 Offset(stemX, up ? ys.reduce(math.max) : ys.reduce(math.min)),
                 Offset(stemX, stemEnd),
@@ -292,7 +277,7 @@ class StaffPainter extends CustomPainter {
               }
             }
           }
-          if (t.dotted) {
+          if (t.dotted && (t.isRest || t.baseDuration <= 960)) {
             final dotRows = t.isRest
                 ? <double>{up ? 76 : 142}
                 : <double>{

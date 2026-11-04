@@ -74,7 +74,7 @@ void main() {
           NoteArticulation.normal,
           Colors.white,
         );
-        if (i > 0)
+        if (i > 0) {
           canvas.drawLine(
             Offset(x + 5.4, yy),
             Offset(x + 5.4, yy - 40),
@@ -82,7 +82,8 @@ void main() {
               ..color = Colors.white
               ..strokeWidth = 1.1,
           );
-        if (i > 2)
+        }
+        if (i > 2) {
           StaffGlyphs.flag(
             canvas,
             Offset(x + 5.4, yy - 40),
@@ -90,6 +91,7 @@ void main() {
             true,
             Colors.white,
           );
+        }
       }
       final picture = recorder.endRecording();
       final image = await picture.toImage(width.toInt(), height.toInt());

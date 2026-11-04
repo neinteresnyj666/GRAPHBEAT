@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ostinato/app/ostinato_app.dart';
+import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 
 void main() {
   testWidgets('capture workspace controls', (tester) async {
@@ -30,6 +31,10 @@ void main() {
           child: RepaintBoundary(key: key, child: const OstinatoApp()),
         ),
       );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(tester.element(find.byType(Scaffold).first));
+      final bar = container.read(editorControllerProvider).pattern.measures.first;
+      container.read(editorControllerProvider.notifier).selectNote(measureId: bar.id, noteId: bar.notes.first.id);
       await tester.pumpAndSettle();
       await tester.runAsync(
         () => precacheImage(
