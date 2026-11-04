@@ -11,6 +11,7 @@ import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../core/widgets/app_context_menu.dart';
 import '../layout/notation_geometry.dart';
 import 'grid_drag_handle.dart';
 
@@ -179,6 +180,35 @@ ButtonStyle _instrumentMenuButtonStyle(StudioPalette palette) => ButtonStyle(
     RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.sm)),
   ),
 );
+
+Future<void> _showInstrumentLongPressMenu({
+  required BuildContext context,
+  required Offset globalPosition,
+  required DrumInstrument instrument,
+  required EditorController controller,
+  required bool canDelete,
+}) async {
+  const String deleteAction = '__delete_instrument__';
+  final List<AppMenuItem<String>> items = [
+    AppMenuItem<String>(
+      value: deleteAction,
+      label: 'Delete instrument',
+      icon: Icons.delete_outline_rounded,
+      destructive: true,
+      enabled: canDelete,
+    ),
+  ];
+
+  final String? action = await showAppContextMenu<String>(
+    context: context,
+    globalPosition: globalPosition,
+    items: items,
+  );
+  if (!context.mounted || action == null) return;
+  if (action == deleteAction) {
+    controller.toggleInstrument(instrument.id);
+  }
+}
 
 class _InstrumentMenuAnchor extends StatefulWidget {
   const _InstrumentMenuAnchor({
@@ -354,12 +384,14 @@ class _InstrumentRailButton extends StatefulWidget {
     required this.palette,
     required this.compact,
     required this.onPressed,
+    required this.onLongPress,
   });
 
   final String label;
   final StudioPalette palette;
   final bool compact;
   final VoidCallback onPressed;
+  final ValueChanged<Offset> onLongPress;
 
   @override
   State<_InstrumentRailButton> createState() => _InstrumentRailButtonState();
@@ -371,6 +403,14 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: widget.onPressed,
+    onLongPress: () {
+      final RenderObject? renderObject = context.findRenderObject();
+      if (renderObject is RenderBox && renderObject.hasSize) {
+        widget.onLongPress(
+          renderObject.localToGlobal(renderObject.size.center(Offset.zero)),
+        );
+      }
+    },
     onHover: (hovered) {
       if (_hovered == hovered) return;
       setState(() => _hovered = hovered);
@@ -519,6 +559,13 @@ class InstrumentRail extends ConsumerWidget {
                     palette: palette,
                     compact: geometry.isCompact,
                     onPressed: onPressed,
+                    onLongPress: (position) => _showInstrumentLongPressMenu(
+                      context: context,
+                      globalPosition: position,
+                      instrument: instrument,
+                      controller: controller,
+                      canDelete: state.visibleInstrumentIds.length > 1,
+                    ),
                   ),
                 ),
               ),
