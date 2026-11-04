@@ -6,6 +6,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/services/staff_rhythm.dart';
 import '../controllers/editor_state.dart';
 import 'staff_glyphs.dart';
@@ -15,6 +16,7 @@ class StaffPainter extends CustomPainter {
   StaffPainter({
     required this.pattern,
     required this.palette,
+    this.grid = GridSubdivision.sixteenth,
     this.selection,
     this.zoom = 1,
     this.playTick,
@@ -22,6 +24,7 @@ class StaffPainter extends CustomPainter {
   });
   final DrumPattern pattern;
   final StudioPalette palette;
+  final GridSubdivision grid;
   final NoteSelection? selection;
   final double zoom;
   final double? playTick;
@@ -42,7 +45,8 @@ class StaffPainter extends CustomPainter {
   double barWidth(int i) {
     final bar = pattern.measures[i];
     final tokens = [
-      for (final voice in voices) ...StaffRhythm.engraved(bar, voicing, voice),
+      for (final voice in voices)
+        ...StaffRhythm.engraved(bar, voicing, voice, grid),
     ];
     final shortest = tokens.map((t) => t.duration).reduce(math.min);
     // Dense tuplets need a minimum readable gap even when zoomed out.
@@ -154,7 +158,7 @@ class StaffPainter extends CustomPainter {
       for (final voice in voices) {
         final up = voice == 0;
         final stemEnd = up ? 47.0 : 169.0;
-        final tokens = StaffRhythm.engraved(m, voicing, voice);
+        final tokens = StaffRhythm.engraved(m, voicing, voice, grid);
         for (var ti = 0; ti < tokens.length; ti++) {
           final t = tokens[ti];
           if (!t.isRest && t.notes.every((note) => note.tick < t.tick)) {
@@ -242,8 +246,11 @@ class StaffPainter extends CustomPainter {
                 !other.isRest &&
                 other.beams > 0 &&
                 t.beams > 0 &&
-                other.tick ~/ m.timeSignature.pulseTicks ==
-                    t.tick ~/ m.timeSignature.pulseTicks &&
+                (grid.isTriplet
+                    ? other.tick ~/ (grid.tickStep * 3) ==
+                          t.tick ~/ (grid.tickStep * 3)
+                    : other.tick ~/ m.timeSignature.pulseTicks ==
+                          t.tick ~/ m.timeSignature.pulseTicks) &&
                 other.triplet == t.triplet;
             final forward = connects(next);
             final backward = connects(previous);
@@ -298,33 +305,85 @@ class StaffPainter extends CustomPainter {
             }
           }
         }
-        final groups = <String, List<StaffToken>>{};
-        for (final t in tokens.where((t) => t.triplet)) {
-          final span = t.baseDuration * 2;
-          final key = '${t.baseDuration}:${t.tick ~/ span}';
-          groups.putIfAbsent(key, () => []).add(t);
-        }
-        for (final group in groups.values) {
-          final x1 = x(group.first.tick) - 7;
-          final x2 = x(group.last.tick) + 10;
-          final y = up ? 30.0 : 192.0;
-          final middle = (x1 + x2) / 2;
-          final bracket = Paint()
-            ..color = palette.textSecondary
-            ..strokeWidth = 1;
-          canvas.drawLine(
-            Offset(x1, y + (up ? 4 : -4)),
-            Offset(x1, y),
-            bracket,
-          );
-          canvas.drawLine(Offset(x1, y), Offset(middle - 8, y), bracket);
-          canvas.drawLine(Offset(middle + 8, y), Offset(x2, y), bracket);
-          canvas.drawLine(
-            Offset(x2, y),
-            Offset(x2, y + (up ? 4 : -4)),
-            bracket,
-          );
-          text(canvas, group.length == 3 ? '3' : '3:2', middle, y, size: 10);
+        if (grid.isTriplet) {
+          final int unit = grid.tickStep;
+          final int groupSpan = unit * 3;
+          final int binaryStep = groupSpan ~/ 2;
+          for (
+            var groupStart = 0;
+            groupStart + groupSpan <= m.lengthTicks;
+            groupStart += groupSpan
+          ) {
+            final int groupEnd = groupStart + groupSpan;
+            final groupNotes = m.notes.where(
+              (note) =>
+                  voicing.voiceOf(DrumKit.requireById(note.instrumentId)) ==
+                      voice &&
+                  note.tick >= groupStart &&
+                  note.tick < groupEnd,
+            );
+            if (!groupNotes.any((note) => note.tick % binaryStep != 0)) {
+              continue;
+            }
+            final groupTokens = tokens
+                .where((token) =>
+                    token.tick >= groupStart && token.tick < groupEnd)
+                .toList();
+            final isFullyBeamed = List.generate(3, (slot) {
+              final tick = groupStart + slot * unit;
+              return groupTokens.any(
+                (token) => token.tick == tick &&
+                    !token.isRest && token.beams > 0,
+              );
+            }).every((hasAttack) => hasAttack) &&
+                groupTokens
+                    .where((token) => !token.isRest && token.beams > 0)
+                    .length == 3;
+            // Extend the bracket evenly past the outer rhythmic positions,
+            // matching the reference while keeping it centered on the group.
+            const bracketInset = 18.0;
+            final double x1 = x(groupStart) - bracketInset;
+            final double x2 = x(groupStart + unit * 2) + bracketInset;
+            // Center the tuplet numeral on the middle rhythmic position;
+            // bracket padding must not shift the numeral horizontally.
+            final middle = x(groupStart + unit);
+            if (isFullyBeamed) {
+              // A continuous beam replaces the tuplet bracket, as in
+              // conventional percussion engraving. Keep the numeral close
+              // to the beam while leaving the note stems unobstructed.
+              StaffGlyphs.draw(
+                canvas,
+                String.fromCharCode(0xE883),
+                Offset(middle, up ? 36 : 188),
+                palette.textPrimary,
+                size: 40,
+              );
+              continue;
+            }
+            final y = up ? 30.0 : 192.0;
+            final bracket = Paint()
+              ..color = palette.textPrimary
+              ..strokeWidth = 1.25;
+            canvas.drawLine(
+              Offset(x1, y + (up ? 4 : -4)),
+              Offset(x1, y),
+              bracket,
+            );
+            canvas.drawLine(Offset(x1, y), Offset(middle - 16, y), bracket);
+            canvas.drawLine(Offset(middle + 16, y), Offset(x2, y), bracket);
+            canvas.drawLine(
+              Offset(x2, y),
+              Offset(x2, y + (up ? 4 : -4)),
+              bracket,
+            );
+            StaffGlyphs.draw(
+              canvas,
+              String.fromCharCode(0xE883),
+              Offset(middle, y + (up ? 12 : 25)),
+              palette.textPrimary,
+              size: 40,
+            );
+          }
         }
       }
       canvas.drawLine(
@@ -353,6 +412,7 @@ class StaffPainter extends CustomPainter {
   @override
   bool shouldRepaint(StaffPainter old) =>
       voicing != old.voicing ||
+      grid != old.grid ||
       pattern != old.pattern ||
       selection != old.selection ||
       zoom != old.zoom ||

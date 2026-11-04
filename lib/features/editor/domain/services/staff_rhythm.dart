@@ -2,6 +2,7 @@ import '../entities/measure.dart';
 import '../entities/note.dart';
 import '../entities/instrument.dart';
 import '../entities/staff_voicing.dart';
+import '../entities/grid_subdivision.dart';
 
 /// Один непрерывный отрезок голоса, выраженный в тиках от начала такта.
 /// Пустой [notes] означает паузу. Если onset ноты раньше [tick], renderer
@@ -32,21 +33,47 @@ class StaffToken {
 /// sustained heads are tied, so a shorter simultaneous note is not lengthened.
 abstract final class StaffRhythm {
   static final _engravingCache =
-      Expando<Map<(StaffVoicing, int), List<StaffToken>>>();
+      Expando<Map<(StaffVoicing, int, GridSubdivision), List<StaffToken>>>();
 
   /// Percussion engraving follows attacks, not the playback gate length.
   /// Each chord lasts to the next attack in this voice, or the barline.
   /// Source notes are retained so selection and ties still refer to real hits.
-  static List<StaffToken> engraved(Measure bar, StaffVoicing mode, int voice) {
+  static List<StaffToken> engraved(
+    Measure bar,
+    StaffVoicing mode,
+    int voice, [
+    GridSubdivision grid = GridSubdivision.sixteenth,
+  ]) {
     final cache = _engravingCache[bar] ??= {};
-    return cache.putIfAbsent((mode, voice), () {
+    return cache.putIfAbsent((mode, voice, grid), () {
       final attacks = <int, List<DrumNote>>{};
       for (final note in bar.notes) {
         if (mode.voiceOf(DrumKit.requireById(note.instrumentId)) == voice) {
           attacks.putIfAbsent(note.tick, () => []).add(note);
         }
       }
-      final boundaries = {0, ...attacks.keys, bar.lengthTicks}.toList()..sort();
+      final boundarySet = <int>{0, ...attacks.keys, bar.lengthTicks};
+      if (grid.isTriplet) {
+        final int unit = grid.tickStep;
+        final int groupSpan = unit * 3;
+        final int binaryStep = groupSpan ~/ 2;
+        for (
+          var groupStart = 0;
+          groupStart < bar.lengthTicks;
+          groupStart += groupSpan
+        ) {
+          final int groupEnd = groupStart + groupSpan;
+          final bool containsTupletAttack = attacks.keys.any(
+            (tick) =>
+                tick >= groupStart && tick < groupEnd && tick % binaryStep != 0,
+          );
+          if (!containsTupletAttack) continue;
+          for (var tick = groupStart + unit; tick < groupEnd; tick += unit) {
+            boundarySet.add(tick);
+          }
+        }
+      }
+      final boundaries = boundarySet.toList()..sort();
       final result = <StaffToken>[];
       const values = [
         3840,

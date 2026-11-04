@@ -209,6 +209,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         final painter = StaffPainter(
           pattern: ref.read(editorControllerProvider).scorePattern,
           palette: palette,
+          grid: ref.read(editorControllerProvider).grid,
           voicing: ref.read(editorControllerProvider).voicing,
         );
         if (painter.width > 16000) {

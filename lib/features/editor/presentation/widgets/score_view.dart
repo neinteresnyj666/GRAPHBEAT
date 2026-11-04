@@ -16,6 +16,7 @@ class ScoreView extends ConsumerWidget {
     final painter = StaffPainter(
       pattern: state.scorePattern,
       palette: context.studio,
+      grid: state.grid,
       selection: state.selection,
       zoom: state.zoom,
       voicing: state.voicing,
