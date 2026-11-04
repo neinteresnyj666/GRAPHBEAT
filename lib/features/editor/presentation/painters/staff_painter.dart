@@ -134,18 +134,23 @@ class StaffPainter extends CustomPainter {
       final usable = w - 60;
       double x(int tick) => start + tick / m.lengthTicks * usable;
       text(canvas, '${index + 1}', left + 12, 24, color: palette.textSecondary);
-      StaffGlyphs.draw(
-        canvas,
-        StaffGlyphs.meter(m.timeSignature.numerator),
-        Offset(left + 13, 98),
-        palette.textPrimary,
-      );
-      StaffGlyphs.draw(
-        canvas,
-        StaffGlyphs.meter(m.timeSignature.denominator),
-        Offset(left + 13, 118),
-        palette.textPrimary,
-      );
+      final bool showTimeSignature =
+          index == 0 ||
+          m.timeSignature != pattern.measures[index - 1].timeSignature;
+      if (showTimeSignature) {
+        StaffGlyphs.draw(
+          canvas,
+          StaffGlyphs.meter(m.timeSignature.numerator),
+          Offset(left + 13, 98),
+          palette.textPrimary,
+        );
+        StaffGlyphs.draw(
+          canvas,
+          StaffGlyphs.meter(m.timeSignature.denominator),
+          Offset(left + 13, 118),
+          palette.textPrimary,
+        );
+      }
       for (final voice in voices) {
         final up = voice == 0;
         final stemEnd = up ? 47.0 : 169.0;

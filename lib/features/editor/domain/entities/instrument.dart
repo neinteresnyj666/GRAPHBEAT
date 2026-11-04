@@ -208,6 +208,17 @@ abstract final class DrumKit {
     glyph: NoteheadGlyph.triangle,
   );
 
+  static const DrumInstrument stack = DrumInstrument(
+    id: 'stack',
+    name: 'Stack',
+    shortName: 'ST',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 57,
+    glyph: NoteheadGlyph.circleCross,
+    supportsGhost: false,
+  );
+
   static const List<DrumInstrument> all = <DrumInstrument>[
     hiHat,
     snare,
@@ -224,6 +235,7 @@ abstract final class DrumKit {
     china,
     splash,
     cowbell,
+    stack,
   ];
 
   /// The three voices shown in the first editor milestone.
@@ -245,6 +257,7 @@ abstract final class DrumKit {
     'china': china,
     'splash': splash,
     'cowbell': cowbell,
+    'stack': stack,
   };
 
   /// Безопасный lookup известного инструмента; неизвестный ID возвращает null.

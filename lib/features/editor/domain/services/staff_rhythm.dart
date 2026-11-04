@@ -161,7 +161,7 @@ abstract final class StaffRhythm {
   static int position(String id) => switch (id) {
     'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' => -2,
     'crash' || 'splash' => -4,
-    'china' => -3,
+    'china' || 'stack' => -3,
     'ride' || 'ride-bell' => 0,
     'cowbell' => -1,
     'high-tom' => 1,

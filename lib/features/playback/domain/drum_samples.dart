@@ -17,6 +17,10 @@ abstract final class DrumSamples {
     'crash': 'crash.wav',
     'ride': 'ride.wav',
     'ride-bell': 'ride_bell.wav',
+    'china': 'china.wav',
+    'cowbell': 'cowbell.wav',
+    'splash': 'splash.wav',
+    'stack': 'stack.wav',
   };
 
   static String keyFor(DrumNote note) {
