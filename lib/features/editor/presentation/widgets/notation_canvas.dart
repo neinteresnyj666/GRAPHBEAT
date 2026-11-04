@@ -56,7 +56,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   Offset? _lastErase;
-  Offset? _doublePosition;
 
   void _eraseAt(Offset point) {
     final from = _lastErase ?? point;
@@ -147,7 +146,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     });
   }
 
-  /// Разделяет выбор заголовка такта и ввод/выбор ноты, используя одну геометрию canvas.
+  /// Selects a measure header, adds a note to an empty cell, or removes a hit.
   void _handleTapUp(TapUpDetails details) {
     final MeasureLayout? header = widget.geometry.measureHeaderAt(
       details.localPosition,
@@ -157,7 +156,15 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       return;
     }
     final NotationCell? cell = _cellFor(details.localPosition);
-    if (cell != null) widget.onCellTap(cell);
+    if (cell == null) return;
+    final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
+    if (note != null) {
+      ref
+          .read(editorControllerProvider.notifier)
+          .removeNote(measureId: cell.measure.id, noteId: note.id);
+    } else {
+      widget.onCellTap(cell);
+    }
   }
 
   void _handleSecondaryTap(TapDownDetails details) {
@@ -193,8 +200,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
     return Semantics(
       label: semantics,
-      hint:
-          'Tap a grid cell to write a note. Tap an existing note to select it.',
+      hint: 'Tap an empty grid cell to write a note. Tap an existing note to remove it.',
       container: true,
       child: ExcludeSemantics(
         child: MouseRegion(
@@ -228,22 +234,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
               behavior: HitTestBehavior.opaque,
               onTapUp: _handleTapUp,
               onSecondaryTapDown: _handleSecondaryTap,
-              onDoubleTapDown: (details) =>
-                  _doublePosition = details.localPosition,
-              onDoubleTap: () {
-                final cell = _doublePosition == null
-                    ? null
-                    : _cellFor(_doublePosition!);
-                if (cell == null) return;
-                final note = cell.measure.noteAt(cell.instrument.id, cell.tick);
-                if (note != null) {
-                  ref
-                      .read(editorControllerProvider.notifier)
-                      .removeNote(measureId: cell.measure.id, noteId: note.id);
-                } else {
-                  widget.onCellTap(cell);
-                }
-              },
               child: RepaintBoundary(
                 child: SizedBox(
                   width: widget.geometry.contentWidth,
