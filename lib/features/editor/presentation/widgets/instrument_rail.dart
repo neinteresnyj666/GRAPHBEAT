@@ -10,6 +10,76 @@ import '../../../../app/theme/app_spacing.dart';
 import '../layout/notation_geometry.dart';
 import 'grid_drag_handle.dart';
 
+class _InstrumentGroup {
+  const _InstrumentGroup(this.name, this.instrumentIds, {this.direct = false});
+
+  final String name;
+  final List<String> instrumentIds;
+  final bool direct;
+}
+
+const _instrumentGroups = <_InstrumentGroup>[
+  _InstrumentGroup('Snare', ['snare'], direct: true),
+  _InstrumentGroup('Kick', ['kick'], direct: true),
+  _InstrumentGroup('Hi-Hat', [
+    'hi-hat',
+    'closed-hi-hat',
+    'open-hi-hat',
+    'pedal-hi-hat',
+  ]),
+  _InstrumentGroup('Toms', ['high-tom', 'mid-tom', 'low-tom']),
+  _InstrumentGroup('Cymbals', [
+    'crash',
+    'ride',
+    'ride-bell',
+    'china',
+    'splash',
+    'stack',
+  ]),
+  _InstrumentGroup('Perc', ['cowbell']),
+];
+
+List<Widget> _instrumentMenuChildren({
+  required bool Function(DrumInstrument) isEnabled,
+  required ValueChanged<DrumInstrument> onSelected,
+  Set<String> checkedInstrumentIds = const {},
+}) => [
+  for (final group in _instrumentGroups)
+    if (group.direct)
+      _instrumentMenuItem(
+        DrumKit.requireById(group.instrumentIds.single),
+        isEnabled: isEnabled,
+        onSelected: onSelected,
+        checkedInstrumentIds: checkedInstrumentIds,
+      )
+    else
+      SubmenuButton(
+        menuChildren: [
+          for (final id in group.instrumentIds)
+            _instrumentMenuItem(
+              DrumKit.requireById(id),
+              isEnabled: isEnabled,
+              onSelected: onSelected,
+              checkedInstrumentIds: checkedInstrumentIds,
+            ),
+        ],
+        child: Text(group.name),
+      ),
+];
+
+MenuItemButton _instrumentMenuItem(
+  DrumInstrument instrument, {
+  required bool Function(DrumInstrument) isEnabled,
+  required ValueChanged<DrumInstrument> onSelected,
+  required Set<String> checkedInstrumentIds,
+}) => MenuItemButton(
+  onPressed: isEnabled(instrument) ? () => onSelected(instrument) : null,
+  leadingIcon: checkedInstrumentIds.contains(instrument.id)
+      ? const Icon(Icons.check_rounded, size: 16)
+      : const SizedBox(width: 16),
+  child: Text(instrument.name),
+);
+
 /// Закреплённые подписи инструментов; высота каждой строки строго совпадает
 /// с геометрией сетки. Рамка внутри строки не сдвигает центр относительно ромба.
 class InstrumentRail extends ConsumerWidget {
@@ -98,43 +168,40 @@ class InstrumentRail extends ConsumerWidget {
                 id: instrument.id,
                 label: instrument.name,
                 onMove: controller.moveInstrument,
-                child: PopupMenuButton<String>(
-                  tooltip: 'Change ${instrument.name}',
-                  onSelected: (target) =>
-                      controller.replaceInstrument(instrument.id, target),
-                  itemBuilder: (_) => [
-                    for (final target in DrumKit.all)
-                      PopupMenuItem(
-                        value: target.id,
-                        enabled: controller.canReplaceInstrument(
-                          instrument.id,
-                          target.id,
+                child: MenuAnchor(
+                  menuChildren: _instrumentMenuChildren(
+                    isEnabled: (candidate) => controller.canReplaceInstrument(
+                      instrument.id,
+                      candidate.id,
+                    ),
+                    onSelected: (target) =>
+                        controller.replaceInstrument(instrument.id, target.id),
+                  ),
+                  builder: (context, menuController, _) => InkWell(
+                    onTap: menuController.open,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 7,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadii.sm),
+                        border: Border.all(
+                          color: palette.textSecondary,
+                          width: 1,
                         ),
-                        child: Text(target.name),
                       ),
-                  ],
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 7,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(AppRadii.sm),
-                      border: Border.all(
-                        color: palette.textSecondary,
-                        width: 1,
-                      ),
-                    ),
-                    child: Text(
-                      instrument.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: geometry.isCompact ? 12 : 14,
-                        fontWeight: FontWeight.w500,
-                        color: palette.textPrimary,
+                      child: Text(
+                        instrument.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: geometry.isCompact ? 12 : 14,
+                          fontWeight: FontWeight.w500,
+                          color: palette.textPrimary,
+                        ),
                       ),
                     ),
                   ),
@@ -144,26 +211,19 @@ class InstrumentRail extends ConsumerWidget {
           SizedBox(
             height: 56,
             child: Center(
-              child: PopupMenuButton<String>(
-                tooltip: 'Visible instrument rows',
-                onSelected: controller.toggleInstrument,
-                itemBuilder: (_) => [
-                  for (final instrument in DrumKit.all)
-                    CheckedPopupMenuItem(
-                      value: instrument.id,
-                      checked: state.visibleInstrumentIds.contains(
-                        instrument.id,
-                      ),
-                      enabled:
-                          state.visibleInstrumentIds.length > 1 ||
-                          !state.visibleInstrumentIds.contains(instrument.id),
-                      child: Text(instrument.name),
-                    ),
-                ],
-                child: SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: Icon(
+              child: MenuAnchor(
+                menuChildren: _instrumentMenuChildren(
+                  isEnabled: (candidate) =>
+                      state.visibleInstrumentIds.length > 1 ||
+                      !state.visibleInstrumentIds.contains(candidate.id),
+                  checkedInstrumentIds: state.visibleInstrumentIds.toSet(),
+                  onSelected: (instrument) =>
+                      controller.toggleInstrument(instrument.id),
+                ),
+                builder: (context, menuController, _) => IconButton(
+                  tooltip: 'Visible instrument rows',
+                  onPressed: menuController.open,
+                  icon: Icon(
                     Icons.add_rounded,
                     size: 32,
                     color: palette.textPrimary,
