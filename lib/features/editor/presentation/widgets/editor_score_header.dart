@@ -210,16 +210,41 @@ class _PlaybackControls extends ConsumerWidget {
         ),
         const SizedBox(width: 8),
         IconButton(
-          tooltip: 'Metronome',
-          isSelected: playback.click,
+          style: IconButton.styleFrom(
+            minimumSize: const Size(40, 38),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+            side: BorderSide(color: palette.borderStrong),
+          ),
+          tooltip: playback.click ? 'Turn metronome off' : 'Turn metronome on',
           onPressed: controller.toggleClick,
-          icon: const Icon(Icons.timer_outlined, size: 19),
+          icon: Icon(
+            Icons.timer_outlined,
+            size: 19,
+            color: playback.click ? palette.textPrimary : null,
+          ),
         ),
         IconButton(
           tooltip: 'Loop playback',
-          isSelected: playback.loop,
           onPressed: controller.toggleLoop,
-          icon: const Icon(Icons.repeat, size: 19),
+          icon: Icon(
+            Icons.repeat,
+            size: 19,
+            color: playback.loop ? palette.textPrimary : null,
+            shadows: playback.loop
+                ? <Shadow>[
+                    Shadow(
+                      color: palette.textPrimary.withValues(alpha: .28),
+                      blurRadius: 3,
+                    ),
+                    Shadow(
+                      color: palette.textPrimary.withValues(alpha: .32),
+                      blurRadius: 1.3,
+                    ),
+                  ]
+                : null,
+          ),
         ),
       ],
     );
