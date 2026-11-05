@@ -8,6 +8,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_dropdown.dart';
 
 import '../../domain/entities/grid_subdivision.dart';
+import '../../domain/entities/pattern.dart';
 import '../controllers/editor_state.dart';
 import 'editor_choices.dart';
 import 'zoom_control.dart';
@@ -178,6 +179,7 @@ class _PlaybackControls extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final playback = ref.watch(playbackProvider);
     final controller = ref.read(playbackProvider.notifier);
+    final beat = _beatAtTick(state.pattern, playback.tick);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -198,10 +200,13 @@ class _PlaybackControls extends ConsumerWidget {
           ),
         ),
         const SizedBox(width: 8),
-        TempoControl(
+        _TempoPulse(
           tempo: state.pattern.tempo,
-          onChanged: onTempoChanged,
+          onTempoChanged: onTempoChanged,
           palette: palette,
+          active: playback.playing && playback.click,
+          beatKey: '${beat.$1}:${beat.$2}',
+          downbeat: beat.$2 == 0,
         ),
         const SizedBox(width: 8),
         IconButton(
@@ -219,4 +224,89 @@ class _PlaybackControls extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// A soft white shadow gives the tempo display a short pulse on each metronome
+/// beat. Beat changes come from the audio player's playhead position.
+class _TempoPulse extends StatefulWidget {
+  const _TempoPulse({
+    required this.tempo,
+    required this.onTempoChanged,
+    required this.palette,
+    required this.active,
+    required this.beatKey,
+    required this.downbeat,
+  });
+
+  final int tempo;
+  final ValueChanged<int> onTempoChanged;
+  final StudioPalette palette;
+  final bool active;
+  final String beatKey;
+  final bool downbeat;
+
+  @override
+  State<_TempoPulse> createState() => _TempoPulseState();
+}
+
+class _TempoPulseState extends State<_TempoPulse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+  );
+
+  @override
+  void didUpdateWidget(covariant _TempoPulse oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.active) {
+      _pulse.value = 0;
+    } else if (!oldWidget.active || widget.beatKey != oldWidget.beatKey) {
+      _pulse.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _pulse,
+    builder: (BuildContext context, Widget? child) {
+      final intensity = widget.active
+          ? (1 - Curves.easeOut.transform(_pulse.value)) *
+                (widget.downbeat ? 0.82 : 0.56)
+          : 0.0;
+      return TempoControl(
+        tempo: widget.tempo,
+        onChanged: widget.onTempoChanged,
+        palette: widget.palette,
+        pulseIntensity: intensity,
+      );
+    },
+  );
+}
+
+(int, int) _beatAtTick(DrumPattern pattern, double tick) {
+  var offset = 0;
+  for (
+    var measureIndex = 0;
+    measureIndex < pattern.measures.length;
+    measureIndex++
+  ) {
+    final measure = pattern.measures[measureIndex];
+    final end = offset + measure.lengthTicks;
+    if (tick < end || measureIndex == pattern.measures.length - 1) {
+      final beat =
+          ((tick - offset).clamp(0, measure.lengthTicks - 1) /
+                  measure.timeSignature.pulseTicks)
+              .floor();
+      return (measureIndex, beat);
+    }
+    offset = end;
+  }
+  return (0, 0);
 }

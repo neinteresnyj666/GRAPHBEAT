@@ -15,11 +15,13 @@ class TempoControl extends StatelessWidget {
     required this.tempo,
     required this.onChanged,
     required this.palette,
+    this.pulseIntensity = 0,
   });
 
   final int tempo;
   final ValueChanged<int> onChanged;
   final StudioPalette palette;
+  final double pulseIntensity;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +29,34 @@ class TempoControl extends StatelessWidget {
     return Container(
       height: 38,
       decoration: BoxDecoration(
+        gradient: pulseIntensity <= 0
+            ? null
+            : LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: <Color>[
+                  Colors.transparent,
+                  palette.textPrimary.withValues(alpha: pulseIntensity * 0.025),
+                  palette.textPrimary.withValues(alpha: pulseIntensity * 0.10),
+                  palette.textPrimary.withValues(alpha: pulseIntensity * 0.22),
+                  palette.textPrimary.withValues(alpha: pulseIntensity * 0.36),
+                  palette.textPrimary.withValues(alpha: pulseIntensity * 0.22),
+                  palette.textPrimary.withValues(alpha: pulseIntensity * 0.10),
+                  palette.textPrimary.withValues(alpha: pulseIntensity * 0.025),
+                  Colors.transparent,
+                ],
+                stops: const <double>[
+                  0,
+                  0.10,
+                  0.23,
+                  0.36,
+                  0.5,
+                  0.64,
+                  0.77,
+                  0.90,
+                  1,
+                ],
+              ),
         border: Border.all(color: palette.border),
         borderRadius: BorderRadius.circular(AppRadii.sm),
       ),
