@@ -195,6 +195,7 @@ class _TempoDialog extends StatefulWidget {
 class _TempoDialogState extends State<_TempoDialog> {
   late final TextEditingController _controller;
   late int _value;
+  final List<DateTime> _tapTimes = <DateTime>[];
   String? _error;
 
   @override
@@ -214,15 +215,45 @@ class _TempoDialogState extends State<_TempoDialog> {
     super.dispose();
   }
 
-  void _setFromSlider(double value) {
-    final int next = value.round();
+  void _tapTempo() {
+    final now = DateTime.now();
+    if (_tapTimes.isNotEmpty &&
+        now.difference(_tapTimes.last) > const Duration(seconds: 2)) {
+      _tapTimes
+        ..clear()
+        ..add(now);
+      setState(() => _error = null);
+      return;
+    }
+
+    _tapTimes.add(now);
+    if (_tapTimes.length > 5) _tapTimes.removeAt(0);
+    if (_tapTimes.length < 2) {
+      setState(() => _error = null);
+      return;
+    }
+
+    var totalMilliseconds = 0;
+    for (var i = 1; i < _tapTimes.length; i++) {
+      totalMilliseconds += _tapTimes[i]
+          .difference(_tapTimes[i - 1])
+          .inMilliseconds;
+    }
+    final intervalCount = _tapTimes.length - 1;
+    if (totalMilliseconds <= 0) return;
+    final next = (60000 * intervalCount / totalMilliseconds).round();
     setState(() {
-      _value = next;
-      _error = null;
-      _controller.text = '$next';
-      _controller.selection = TextSelection.collapsed(
-        offset: _controller.text.length,
-      );
+      if (next < MusicalTime.minTempo || next > MusicalTime.maxTempo) {
+        _error =
+            'Tap between ${MusicalTime.minTempo} and ${MusicalTime.maxTempo} BPM.';
+      } else {
+        _value = next;
+        _error = null;
+        _controller.text = '$next';
+        _controller.selection = TextSelection.collapsed(
+          offset: _controller.text.length,
+        );
+      }
     });
   }
 
@@ -286,30 +317,26 @@ class _TempoDialogState extends State<_TempoDialog> {
             onChanged: _onTextChanged,
             onSubmitted: (_) => _apply(),
           ),
-          const SizedBox(height: AppSpacing.lg),
-          Slider(
-            value: _value.toDouble().clamp(
-              MusicalTime.minTempo.toDouble(),
-              MusicalTime.maxTempo.toDouble(),
+          const SizedBox(height: AppSpacing.md),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: OutlinedButton.icon(
+              onPressed: _tapTempo,
+              icon: const Icon(Icons.touch_app_outlined, size: 18),
+              label: Text(
+                _tapTimes.length < 2
+                    ? 'Tap Tempo'
+                    : 'Tap Tempo  ·  $_value BPM',
+              ),
             ),
-            min: MusicalTime.minTempo.toDouble(),
-            max: MusicalTime.maxTempo.toDouble(),
-            divisions: MusicalTime.maxTempo - MusicalTime.minTempo,
-            label: '$_value BPM',
-            onChanged: _setFromSlider,
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              Text(
-                '${MusicalTime.minTempo}',
-                style: theme.textTheme.labelSmall,
-              ),
-              Text(
-                '${MusicalTime.maxTempo}',
-                style: theme.textTheme.labelSmall,
-              ),
-            ],
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Tap a few times at the desired pace',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
