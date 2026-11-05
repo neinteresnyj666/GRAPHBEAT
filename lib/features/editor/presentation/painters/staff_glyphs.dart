@@ -13,11 +13,28 @@ abstract final class StaffGlyphs {
     Color color, {
     double size = 40,
     bool centered = true,
+    bool glow = false,
   }) {
     final text = TextPainter(
       text: TextSpan(
         text: glyph,
-        style: TextStyle(fontFamily: 'Bravura', fontSize: size, color: color),
+        style: TextStyle(
+          fontFamily: 'Bravura',
+          fontSize: size,
+          color: color,
+          shadows: glow
+              ? [
+                  Shadow(
+                    color: color.withValues(alpha: .28),
+                    blurRadius: size * .16,
+                  ),
+                  Shadow(
+                    color: color.withValues(alpha: .32),
+                    blurRadius: size * .07,
+                  ),
+                ]
+              : null,
+        ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();

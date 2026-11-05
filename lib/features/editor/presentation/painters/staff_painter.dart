@@ -7,6 +7,7 @@ import '../../domain/entities/pattern.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/grid_subdivision.dart';
+import '../../domain/entities/time_signature.dart';
 import '../../domain/services/staff_rhythm.dart';
 import '../controllers/editor_state.dart';
 import 'staff_glyphs.dart';
@@ -21,6 +22,7 @@ class StaffPainter extends CustomPainter {
     this.zoom = 1,
     this.playTick,
     this.voicing = StaffVoicing.handsFeet,
+    this.hoveredTimeSignatureMeasureId,
   });
   final DrumPattern pattern;
   final StudioPalette palette;
@@ -29,6 +31,7 @@ class StaffPainter extends CustomPainter {
   final double zoom;
   final double? playTick;
   final StaffVoicing voicing;
+  final String? hoveredTimeSignatureMeasureId;
   static const scale = 1.2;
   static const height = 272.0;
 
@@ -95,6 +98,37 @@ class StaffPainter extends CustomPainter {
     return null;
   }
 
+  /// Hit-test visible meter glyphs; unchanged meters intentionally have no target.
+  String? timeSignatureMeasureAt(Offset point) {
+    point = point / scale;
+    var left = 60.0;
+    for (var i = 0; i < pattern.measureCount; i++) {
+      final measure = pattern.measures[i];
+      final bool visible =
+          i == 0 ||
+          measure.timeSignature != pattern.measures[i - 1].timeSignature;
+      if (visible &&
+          _timeSignatureBounds(left, measure.timeSignature).contains(point)) {
+        return measure.id;
+      }
+      left += barWidth(i);
+    }
+    return null;
+  }
+
+  Rect _timeSignatureBounds(double left, TimeSignature signature) {
+    final digits = math.max(
+      signature.numerator.toString().length,
+      signature.denominator.toString().length,
+    );
+    final width = math.max(34.0, digits * 22.0 + 8);
+    return Rect.fromCenter(
+      center: Offset(left + 13, 108),
+      width: width,
+      height: 58,
+    );
+  }
+
   /// Рисует текст центрированно; music выбирает Bravura для SMuFL-пауз.
   void text(
     Canvas c,
@@ -159,12 +193,14 @@ class StaffPainter extends CustomPainter {
           StaffGlyphs.meter(m.timeSignature.numerator),
           Offset(left + 13, 98),
           palette.textPrimary,
+          glow: hoveredTimeSignatureMeasureId == m.id,
         );
         StaffGlyphs.draw(
           canvas,
           StaffGlyphs.meter(m.timeSignature.denominator),
           Offset(left + 13, 118),
           palette.textPrimary,
+          glow: hoveredTimeSignatureMeasureId == m.id,
         );
       }
       for (final voice in voices) {
@@ -427,6 +463,7 @@ class StaffPainter extends CustomPainter {
   @override
   bool shouldRepaint(StaffPainter old) =>
       voicing != old.voicing ||
+      hoveredTimeSignatureMeasureId != old.hoveredTimeSignatureMeasureId ||
       grid != old.grid ||
       pattern != old.pattern ||
       selection != old.selection ||

@@ -210,7 +210,7 @@ class EditorScreen extends ConsumerWidget {
                         },
                         onCellContext: openNoteMenu,
                       ),
-                      onMeasureLongPress: openMeasureMenu,
+                      onMeasureTimeRequest: openMeasureMenu,
                     ),
                   ),
                   EditorSelectionBar(
@@ -230,10 +230,10 @@ class EditorScreen extends ConsumerWidget {
 }
 
 class _ScoreAndGrid extends StatefulWidget {
-  const _ScoreAndGrid({required this.grid, required this.onMeasureLongPress});
+  const _ScoreAndGrid({required this.grid, required this.onMeasureTimeRequest});
   final Widget grid;
   final void Function(String measureId, Offset globalPosition)
-  onMeasureLongPress;
+  onMeasureTimeRequest;
   @override
   State<_ScoreAndGrid> createState() => _ScoreAndGridState();
 }
@@ -315,7 +315,9 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
             ? widget.grid
             : view == 'score'
             ? SingleChildScrollView(
-                child: ScoreView(onMeasureLongPress: widget.onMeasureLongPress),
+                child: ScoreView(
+                  onMeasureTimeRequest: widget.onMeasureTimeRequest,
+                ),
               )
             : LayoutBuilder(
                 builder: (context, constraints) {
@@ -323,7 +325,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
                     child: Column(
                       children: [
                         ScoreView(
-                          onMeasureLongPress: widget.onMeasureLongPress,
+                          onMeasureTimeRequest: widget.onMeasureTimeRequest,
                         ),
                         SizedBox(
                           height: (constraints.maxHeight - StaffPainter.height)
