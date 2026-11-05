@@ -10,6 +10,7 @@ abstract final class DrumSamples {
     'pedal-hi-hat': 'pedal_hi-hat.wav',
     'snare': 'snare.wav',
     'snare-accent': 'snare_accent.wav',
+    'snare-ghost': 'snare_ghost.wav',
     'kick': 'kick.wav',
     'high-tom': 'high_tom.wav',
     'mid-tom': 'mid_tom.wav',
@@ -34,6 +35,9 @@ abstract final class DrumSamples {
     if (note.articulation == NoteArticulation.accent &&
         files.containsKey('$key-accent')) {
       return '$key-accent';
+    }
+    if (key == 'snare' && note.articulation == NoteArticulation.ghost) {
+      return 'snare-ghost';
     }
     return key;
   }
