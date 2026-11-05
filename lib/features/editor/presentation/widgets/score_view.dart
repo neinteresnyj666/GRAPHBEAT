@@ -39,6 +39,13 @@ class ScoreView extends ConsumerWidget {
                 ref
                     .read(editorControllerProvider.notifier)
                     .selectNote(measureId: note.measureId, noteId: note.noteId);
+              } else {
+                final measureId = painter.measureAt(details.localPosition);
+                if (measureId != null) {
+                  ref
+                      .read(editorControllerProvider.notifier)
+                      .selectMeasure(measureId);
+                }
               }
             },
             child: CustomPaint(

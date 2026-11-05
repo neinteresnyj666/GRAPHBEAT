@@ -83,6 +83,18 @@ class StaffPainter extends CustomPainter {
     return null;
   }
 
+  /// Returns the measure under a score tap, including empty rhythmic space.
+  String? measureAt(Offset point) {
+    final x = point.dx / scale;
+    var left = 60.0;
+    for (var i = 0; i < pattern.measureCount; i++) {
+      final right = left + barWidth(i);
+      if (x < right) return pattern.measures[i].id;
+      left = right;
+    }
+    return null;
+  }
+
   /// Рисует текст центрированно; music выбирает Bravura для SMuFL-пауз.
   void text(
     Canvas c,
