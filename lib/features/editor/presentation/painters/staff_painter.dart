@@ -338,19 +338,22 @@ class StaffPainter extends CustomPainter {
               continue;
             }
             final groupTokens = tokens
-                .where((token) =>
-                    token.tick >= groupStart && token.tick < groupEnd)
+                .where(
+                  (token) => token.tick >= groupStart && token.tick < groupEnd,
+                )
                 .toList();
-            final isFullyBeamed = List.generate(3, (slot) {
-              final tick = groupStart + slot * unit;
-              return groupTokens.any(
-                (token) => token.tick == tick &&
-                    !token.isRest && token.beams > 0,
-              );
-            }).every((hasAttack) => hasAttack) &&
+            final isFullyBeamed =
+                List.generate(3, (slot) {
+                  final tick = groupStart + slot * unit;
+                  return groupTokens.any(
+                    (token) =>
+                        token.tick == tick && !token.isRest && token.beams > 0,
+                  );
+                }).every((hasAttack) => hasAttack) &&
                 groupTokens
-                    .where((token) => !token.isRest && token.beams > 0)
-                    .length == 3;
+                        .where((token) => !token.isRest && token.beams > 0)
+                        .length ==
+                    3;
             // Extend the bracket evenly past the outer rhythmic positions,
             // matching the reference while keeping it centered on the group.
             const bracketInset = 18.0;

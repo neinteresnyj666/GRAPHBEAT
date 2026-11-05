@@ -8,7 +8,9 @@ import '../painters/staff_painter.dart';
 
 /// Нотное представление всей партии; выбор головки передаётся общему controller.
 class ScoreView extends ConsumerWidget {
-  const ScoreView({super.key});
+  const ScoreView({super.key, required this.onMeasureLongPress});
+  final void Function(String measureId, Offset globalPosition)
+  onMeasureLongPress;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(editorControllerProvider);
@@ -33,6 +35,12 @@ class ScoreView extends ConsumerWidget {
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: GestureDetector(
+            onLongPressStart: (details) {
+              final measureId = painter.measureAt(details.localPosition);
+              if (measureId != null) {
+                onMeasureLongPress(measureId, details.globalPosition);
+              }
+            },
             onTapUp: (details) {
               final note = painter.noteAt(details.localPosition);
               if (note != null) {

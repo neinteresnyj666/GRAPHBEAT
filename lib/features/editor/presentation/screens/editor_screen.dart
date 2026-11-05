@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../../app/widgets/studio_backdrop.dart';
 import '../widgets/score_view.dart';
 import '../painters/staff_painter.dart';
@@ -27,6 +29,7 @@ import '../widgets/editor_transport_bar.dart';
 import '../widgets/editor_workspace.dart';
 import '../widgets/help_dialog.dart';
 import '../widgets/note_context_menu.dart';
+import '../widgets/measure_time_menu.dart';
 
 class EditorScreen extends ConsumerWidget {
   const EditorScreen({super.key});
@@ -107,6 +110,23 @@ class EditorScreen extends ConsumerWidget {
       }
     }
 
+    void openMeasureMenu(String measureId, Offset globalPosition) {
+      controller.selectMeasure(measureId);
+      final measure = ref
+          .read(editorControllerProvider)
+          .pattern
+          .measureById(measureId);
+      if (measure == null) return;
+      showMeasureTimeMenu(
+        context: context,
+        globalPosition: globalPosition,
+        selected: measure.timeSignature,
+        onSelected: (signature) {
+          unawaited(requestTimeSignature(measureId, signature));
+        },
+      );
+    }
+
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.keyS, control: true):
@@ -181,7 +201,6 @@ class EditorScreen extends ConsumerWidget {
                       grid: EditorWorkspace(
                         state: state,
                         onMeasureTap: controller.selectMeasure,
-                        onTimeSignatureChanged: requestTimeSignature,
                         onCellTap: (NotationCell cell) {
                           controller.addNote(
                             measureId: cell.measure.id,
@@ -191,6 +210,7 @@ class EditorScreen extends ConsumerWidget {
                         },
                         onCellContext: openNoteMenu,
                       ),
+                      onMeasureLongPress: openMeasureMenu,
                     ),
                   ),
                   EditorSelectionBar(
@@ -210,8 +230,10 @@ class EditorScreen extends ConsumerWidget {
 }
 
 class _ScoreAndGrid extends StatefulWidget {
-  const _ScoreAndGrid({required this.grid});
+  const _ScoreAndGrid({required this.grid, required this.onMeasureLongPress});
   final Widget grid;
+  final void Function(String measureId, Offset globalPosition)
+  onMeasureLongPress;
   @override
   State<_ScoreAndGrid> createState() => _ScoreAndGridState();
 }
@@ -292,13 +314,17 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
         child: view == 'grid'
             ? widget.grid
             : view == 'score'
-            ? const SingleChildScrollView(child: ScoreView())
+            ? SingleChildScrollView(
+                child: ScoreView(onMeasureLongPress: widget.onMeasureLongPress),
+              )
             : LayoutBuilder(
                 builder: (context, constraints) {
                   return SingleChildScrollView(
                     child: Column(
                       children: [
-                        const ScoreView(),
+                        ScoreView(
+                          onMeasureLongPress: widget.onMeasureLongPress,
+                        ),
                         SizedBox(
                           height: (constraints.maxHeight - StaffPainter.height)
                               .clamp(280, 1200)

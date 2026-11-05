@@ -11,9 +11,7 @@ import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
-import '../../../../app/theme/app_typography.dart';
 import '../controllers/editor_state.dart';
-import '../../domain/entities/time_signature.dart';
 import '../layout/notation_geometry.dart';
 import 'instrument_rail.dart';
 import 'notation_canvas.dart';
@@ -29,15 +27,12 @@ class EditorWorkspace extends ConsumerStatefulWidget {
     super.key,
     required this.state,
     required this.onMeasureTap,
-    required this.onTimeSignatureChanged,
     required this.onCellTap,
     required this.onCellContext,
   });
 
   final EditorState state;
   final ValueChanged<String> onMeasureTap;
-  final void Function(String measureId, TimeSignature signature)
-  onTimeSignatureChanged;
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
 
@@ -50,7 +45,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   final ScrollController _vertical = ScrollController();
   late int _measureCount;
   bool _canScrollMeasures = false;
-  String? _hoveredTimeSignatureMeasureId;
 
   void _handleHorizontalScrollSignal(PointerSignalEvent event) {
     if (!kIsWeb ||
@@ -250,128 +244,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                             onCellContext: widget.onCellContext,
                                           ),
                                         ),
-                                        for (final measure in geometry.measures)
-                                          Positioned(
-                                            left:
-                                                measure.left +
-                                                (measure.width - 116) / 2,
-                                            top: 0,
-                                            width: 116,
-                                            height:
-                                                geometry.measureHeaderHeight,
-                                            child: PopupMenuButton<TimeSignature>(
-                                              tooltip: 'Time signature',
-                                              padding: EdgeInsets.zero,
-                                              onOpened: () =>
-                                                  widget.onMeasureTap(
-                                                    measure.measure.id,
-                                                  ),
-                                              onSelected: (signature) =>
-                                                  widget.onTimeSignatureChanged(
-                                                    measure.measure.id,
-                                                    signature,
-                                                  ),
-                                              itemBuilder: (context) => [
-                                                for (final signature
-                                                    in TimeSignature.presets)
-                                                  PopupMenuItem(
-                                                    value: signature,
-                                                    child: Text(
-                                                      signature.label,
-                                                    ),
-                                                  ),
-                                              ],
-                                              child: Center(
-                                                child: MouseRegion(
-                                                  onEnter: (_) => setState(() {
-                                                    _hoveredTimeSignatureMeasureId =
-                                                        measure.measure.id;
-                                                  }),
-                                                  onExit: (_) => setState(() {
-                                                    if (_hoveredTimeSignatureMeasureId ==
-                                                        measure.measure.id) {
-                                                      _hoveredTimeSignatureMeasureId =
-                                                          null;
-                                                    }
-                                                  }),
-                                                  child: Container(
-                                                    height: 27,
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 7,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: Colors.transparent,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            4,
-                                                          ),
-                                                      border: Border.all(
-                                                        color:
-                                                            _hoveredTimeSignatureMeasureId ==
-                                                                measure
-                                                                    .measure
-                                                                    .id
-                                                            ? palette
-                                                                  .borderStrong
-                                                                  .withValues(
-                                                                    alpha: .65,
-                                                                  )
-                                                            : Colors
-                                                                  .transparent,
-                                                      ),
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisAlignment:
-                                                          MainAxisAlignment
-                                                              .center,
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        Text(
-                                                          'TIME',
-                                                          style:
-                                                              StudioTypography.overline(
-                                                                palette,
-                                                                color: palette
-                                                                    .textSecondary,
-                                                              ).copyWith(
-                                                                fontSize: 9,
-                                                                letterSpacing:
-                                                                    .7,
-                                                              ),
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 5,
-                                                        ),
-                                                        Text(
-                                                          measure
-                                                              .measure
-                                                              .timeSignature
-                                                              .label,
-                                                          style:
-                                                              StudioTypography.figure(
-                                                                palette,
-                                                                size: 21,
-                                                              ),
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 2,
-                                                        ),
-                                                        Icon(
-                                                          Icons
-                                                              .expand_more_rounded,
-                                                          size: 16,
-                                                          color: palette
-                                                              .textSecondary,
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
                                         for (final measure in geometry.measures)
                                           Positioned(
                                             left: measure.left,

@@ -11,7 +11,6 @@ import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
-import '../../../../core/widgets/app_context_menu.dart';
 import '../layout/notation_geometry.dart';
 import 'grid_drag_handle.dart';
 
@@ -181,39 +180,11 @@ ButtonStyle _instrumentMenuButtonStyle(StudioPalette palette) => ButtonStyle(
   ),
 );
 
-Future<void> _showInstrumentLongPressMenu({
-  required BuildContext context,
-  required Offset globalPosition,
-  required DrumInstrument instrument,
-  required EditorController controller,
-  required bool canDelete,
-}) async {
-  const String deleteAction = '__delete_instrument__';
-  final List<AppMenuItem<String>> items = [
-    AppMenuItem<String>(
-      value: deleteAction,
-      label: 'Delete instrument',
-      icon: Icons.delete_outline_rounded,
-      destructive: true,
-      enabled: canDelete,
-    ),
-  ];
-
-  final String? action = await showAppContextMenu<String>(
-    context: context,
-    globalPosition: globalPosition,
-    items: items,
-  );
-  if (!context.mounted || action == null) return;
-  if (action == deleteAction) {
-    controller.toggleInstrument(instrument.id);
-  }
-}
-
 class _InstrumentMenuAnchor extends StatefulWidget {
   const _InstrumentMenuAnchor({
     required this.menuChildrenBuilder,
     required this.buttonBuilder,
+    this.deleteMenuChildrenBuilder,
     this.buttonVerticalInset = 0,
     this.preferBelow = false,
   });
@@ -225,7 +196,10 @@ class _InstrumentMenuAnchor extends StatefulWidget {
     GlobalKey Function(String) groupKey,
   )
   menuChildrenBuilder;
-  final Widget Function(VoidCallback onPressed) buttonBuilder;
+  final List<Widget> Function(ValueChanged<bool> onHover)?
+  deleteMenuChildrenBuilder;
+  final Widget Function(VoidCallback onPressed, VoidCallback onLongPress)
+  buttonBuilder;
   final double buttonVerticalInset;
   final bool preferBelow;
 
@@ -236,6 +210,7 @@ class _InstrumentMenuAnchor extends StatefulWidget {
 class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
   MenuController? _controller;
   Timer? _closeTimer;
+  bool _deleteMenuMode = false;
   final ValueNotifier<String?> _openAboveGroup = ValueNotifier(null);
   final ValueNotifier<double?> _rootMenuMaxHeight = ValueNotifier(null);
   final Map<String, GlobalKey> _groupKeys = {};
@@ -278,6 +253,7 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
     _closeTimer?.cancel();
     _openAboveGroup.value = null;
     _rootMenuMaxHeight.value = null;
+    _deleteMenuMode = false;
   }
 
   ({Offset position, double maxHeight})? _rootMenuPlacement() {
@@ -331,6 +307,19 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
     });
   }
 
+  void _openDeleteMenu(MenuController controller) {
+    if (widget.deleteMenuChildrenBuilder == null) return;
+    _closeTimer?.cancel();
+    final placement = _rootMenuPlacement();
+    setState(() => _deleteMenuMode = true);
+    _rootMenuMaxHeight.value = placement?.maxHeight;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !controller.isOpen) {
+        controller.open(position: placement?.position);
+      }
+    });
+  }
+
   void _onMenuHover(bool hovering) {
     _closeTimer?.cancel();
     if (!hovering) {
@@ -358,12 +347,14 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
         maximumHeight: maxHeight,
       ),
       animated: true,
-      menuChildren: widget.menuChildrenBuilder(
-        _onMenuHover,
-        _onGroupHover,
-        _openAboveGroup,
-        _groupKey,
-      ),
+      menuChildren: _deleteMenuMode
+          ? widget.deleteMenuChildrenBuilder!(_onMenuHover)
+          : widget.menuChildrenBuilder(
+              _onMenuHover,
+              _onGroupHover,
+              _openAboveGroup,
+              _groupKey,
+            ),
       onClose: _onRootMenuClose,
       builder: (context, controller, _) {
         _controller = controller;
@@ -371,7 +362,10 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
           key: _rootButtonKey,
           onEnter: (_) => _onMenuHover(true),
           onExit: (_) => _onMenuHover(false),
-          child: widget.buttonBuilder(() => _toggleRootMenu(controller)),
+          child: widget.buttonBuilder(
+            () => _toggleRootMenu(controller),
+            () => _openDeleteMenu(controller),
+          ),
         );
       },
     ),
@@ -391,7 +385,7 @@ class _InstrumentRailButton extends StatefulWidget {
   final StudioPalette palette;
   final bool compact;
   final VoidCallback onPressed;
-  final ValueChanged<Offset> onLongPress;
+  final VoidCallback onLongPress;
 
   @override
   State<_InstrumentRailButton> createState() => _InstrumentRailButtonState();
@@ -403,14 +397,7 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: widget.onPressed,
-    onLongPress: () {
-      final RenderObject? renderObject = context.findRenderObject();
-      if (renderObject is RenderBox && renderObject.hasSize) {
-        widget.onLongPress(
-          renderObject.localToGlobal(renderObject.size.center(Offset.zero)),
-        );
-      }
-    },
+    onLongPress: widget.onLongPress,
     onHover: (hovered) {
       if (_hovered == hovered) return;
       setState(() => _hovered = hovered);
@@ -538,6 +525,22 @@ class InstrumentRail extends ConsumerWidget {
                 child: _InstrumentMenuAnchor(
                   buttonVerticalInset: 7,
                   preferBelow: true,
+                  deleteMenuChildrenBuilder: (onHover) => [
+                    MenuItemButton(
+                      onPressed: state.visibleInstrumentIds.length > 1
+                          ? () => controller.toggleInstrument(instrument.id)
+                          : null,
+                      onHover: onHover,
+                      style: _instrumentMenuButtonStyle(palette).copyWith(
+                        foregroundColor: WidgetStatePropertyAll(palette.error),
+                      ),
+                      leadingIcon: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 16,
+                      ),
+                      child: const Text('Delete instrument'),
+                    ),
+                  ],
                   menuChildrenBuilder:
                       (onHover, onGroupHover, openAboveGroup, groupKey) =>
                           _instrumentMenuChildren(
@@ -554,19 +557,14 @@ class InstrumentRail extends ConsumerWidget {
                             openAboveGroup: openAboveGroup,
                             groupKey: groupKey,
                           ),
-                  buttonBuilder: (onPressed) => _InstrumentRailButton(
-                    label: instrument.name,
-                    palette: palette,
-                    compact: geometry.isCompact,
-                    onPressed: onPressed,
-                    onLongPress: (position) => _showInstrumentLongPressMenu(
-                      context: context,
-                      globalPosition: position,
-                      instrument: instrument,
-                      controller: controller,
-                      canDelete: state.visibleInstrumentIds.length > 1,
-                    ),
-                  ),
+                  buttonBuilder: (onPressed, onLongPress) =>
+                      _InstrumentRailButton(
+                        label: instrument.name,
+                        palette: palette,
+                        compact: geometry.isCompact,
+                        onPressed: onPressed,
+                        onLongPress: onLongPress,
+                      ),
                 ),
               ),
             ),
@@ -594,7 +592,7 @@ class InstrumentRail extends ConsumerWidget {
                       openAboveGroup: openAboveGroup,
                       groupKey: groupKey,
                     ),
-                buttonBuilder: (onPressed) => IconButton(
+                buttonBuilder: (onPressed, _) => IconButton(
                   tooltip: 'Visible instrument rows',
                   onPressed: onPressed,
                   icon: Icon(
