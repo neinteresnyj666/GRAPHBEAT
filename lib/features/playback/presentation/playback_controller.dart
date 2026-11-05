@@ -1,19 +1,17 @@
 import 'dart:async';
 
-import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
-import '../domain/pattern_audio.dart';
 import '../data/drum_sample_bank.dart';
+import '../data/web_audio_engine.dart';
 
 final playbackProvider = NotifierProvider<PlaybackController, PlaybackState>(
   PlaybackController.new,
 );
 
-/// Состояние транспорта для UI. Плеер и подписки принадлежат controller.
+/// Transport state and playhead shared with the browser audio engine.
 class PlaybackState {
   const PlaybackState({
     this.playing = false,
@@ -23,235 +21,190 @@ class PlaybackState {
     this.tick = 0,
     this.error,
   });
+
   final bool playing, busy, click, loop;
   final double tick;
   final String? error;
 }
 
-/// Top-level callback для compute: request содержит снимок музыки и click.
-Uint8List renderAudio((DrumPattern, bool, Map<String, Float32List>) request) =>
-    PatternAudio.render(request.$1, click: request.$2, bank: request.$3);
-
-/// Жизненный цикл аудио и защита от результатов отменённых async-запусков.
+/// Browser playback schedules each original drum sample directly in Web Audio.
 class PlaybackController extends Notifier<PlaybackState> {
-  AudioPlayer? _player;
-  StreamSubscription<Duration>? _position;
-  StreamSubscription<void>? _complete;
+  WebAudioEngine? _engine;
   Timer? _prepareTimer;
   var _generation = 0;
   var _prepareGeneration = 0;
   DrumPattern? _preparedPattern;
   String? _preparedStartMeasureId;
-  bool _preparedClick = false;
-  int _playbackStartTick = 0;
-  int _playbackRegionTicks = 0;
 
   @override
   PlaybackState build() {
+    _engine ??= WebAudioEngine(
+      onTick: (tick) {
+        if (!ref.mounted || !state.playing) return;
+        state = PlaybackState(
+          playing: true,
+          click: state.click,
+          loop: state.loop,
+          tick: tick,
+          error: state.error,
+        );
+      },
+      onComplete: () {
+        if (!ref.mounted) return;
+        state = PlaybackState(click: state.click, loop: state.loop);
+      },
+    );
+
     ref.listen(editorControllerProvider, (previous, next) {
       final patternChanged = !identical(previous?.pattern, next.pattern);
       final startMeasureChanged =
           previous?.selectedMeasureId != next.selectedMeasureId;
-      if (patternChanged) unawaited(stop());
-      if (patternChanged || (startMeasureChanged && !state.playing)) {
-        _schedulePrepare(
-          next.pattern,
-          startMeasureId: next.selectedMeasureId,
-          click: state.click,
-        );
+      final tempoOnlyChange =
+          previous != null &&
+          patternChanged &&
+          previous.pattern.tempo != next.pattern.tempo &&
+          previous.pattern.grid == next.pattern.grid &&
+          _sameMeasures(previous.pattern, next.pattern);
+
+      if (patternChanged && tempoOnlyChange && state.playing) {
+        _engine?.setTempo(next.pattern.tempo);
+      } else if (patternChanged) {
+        unawaited(stop());
+      }
+
+      if (!state.playing && (patternChanged || startMeasureChanged)) {
+        _schedulePrepare(next.pattern, next.selectedMeasureId);
       }
     });
+
     final editor = ref.read(editorControllerProvider);
-    _schedulePrepare(
-      editor.pattern,
-      startMeasureId: editor.selectedMeasureId,
-      click: const PlaybackState().click,
-    );
+    _schedulePrepare(editor.pattern, editor.selectedMeasureId);
     ref.onDispose(() {
       _generation++;
       _prepareGeneration++;
       _prepareTimer?.cancel();
-      _position?.cancel();
-      _complete?.cancel();
-      _player?.dispose();
+      _engine?.dispose();
     });
     return const PlaybackState();
   }
 
-  /// Запускает снимок партии или отменяет текущий запуск/проигрывание. generation отбрасывает устаревшие результаты.
   Future<void> toggle() async {
     if (state.playing || state.busy) {
       await stop();
       return;
     }
+
     final token = ++_generation;
     final editor = ref.read(editorControllerProvider);
-    final p = editor.pattern;
+    final pattern = editor.pattern;
     final startMeasureId = editor.selectedMeasureId;
-    final startIndex = p
+    final startIndex = pattern
         .indexOfMeasure(startMeasureId)
-        .clamp(0, p.measureCount - 1);
-    _playbackStartTick = p.measures
+        .clamp(0, pattern.measureCount - 1);
+    final startTick = pattern.measures
         .take(startIndex)
         .fold<int>(0, (total, measure) => total + measure.lengthTicks);
-    _playbackRegionTicks = p.totalTicks - _playbackStartTick;
+
     state = PlaybackState(busy: true, click: state.click, loop: state.loop);
     try {
-      if (!identical(_preparedPattern, p) ||
-          _preparedStartMeasureId != startMeasureId ||
-          _preparedClick != state.click) {
+      if (!identical(_preparedPattern, pattern) ||
+          _preparedStartMeasureId != startMeasureId) {
         _prepareTimer?.cancel();
         final prepareToken = ++_prepareGeneration;
-        await _prepare(
-          p,
-          startMeasureId: startMeasureId,
-          click: state.click,
-          token: prepareToken,
-        );
+        await _prepare(pattern, startMeasureId, prepareToken);
       }
       if (!ref.mounted || token != _generation) return;
-      if (!identical(_preparedPattern, p) ||
-          _preparedStartMeasureId != startMeasureId ||
-          _preparedClick != state.click) {
+      if (!identical(_preparedPattern, pattern) ||
+          _preparedStartMeasureId != startMeasureId) {
         throw StateError(state.error ?? 'Audio could not be prepared.');
       }
-      final player = _ensurePlayer();
-      await player.setReleaseMode(
-        state.loop ? ReleaseMode.loop : ReleaseMode.stop,
+
+      await _engine!.play(
+        startTick: startTick,
+        endTick: pattern.totalTicks,
+        tempo: pattern.tempo,
+        loop: state.loop,
+        metronome: state.click,
       );
-      if (!ref.mounted || token != _generation) return;
-      await player.resume();
       if (!ref.mounted || token != _generation) {
-        await player.stop();
+        _engine?.stop();
         return;
       }
       state = PlaybackState(
         playing: true,
         click: state.click,
         loop: state.loop,
-        tick: _playbackStartTick.toDouble(),
+        tick: startTick.toDouble(),
       );
-    } catch (e) {
+    } catch (error) {
       if (ref.mounted && token == _generation) {
         state = PlaybackState(
           click: state.click,
           loop: state.loop,
-          error: 'Audio could not start: $e',
+          error: 'Audio could not start: $error',
         );
       }
     }
   }
 
-  /// Инвалидирует pending render и останавливает аудио; сохраняет настройки click/loop.
   Future<void> stop() async {
     _generation++;
     if (!state.playing && !state.busy) return;
-    state = PlaybackState(click: state.click, loop: state.loop);
-    try {
-      await _player?.stop();
-    } catch (e) {
-      if (ref.mounted) {
-        state = PlaybackState(
-          click: state.click,
-          loop: state.loop,
-          error: 'Audio could not stop: $e',
-        );
-      }
-    }
+    final click = state.click;
+    final loop = state.loop;
+    state = PlaybackState(click: click, loop: loop);
+    _engine?.stop();
   }
 
-  /// Останавливает текущую запись перед сменой метронома: click является частью PCM-буфера.
   Future<void> toggleClick() async {
-    await stop();
-    if (ref.mounted) {
-      state = PlaybackState(click: !state.click, loop: state.loop);
-      _schedulePrepare(
-        ref.read(editorControllerProvider).pattern,
-        startMeasureId: ref.read(editorControllerProvider).selectedMeasureId,
-        click: state.click,
-      );
-    }
+    final current = state;
+    final enabled = !current.click;
+    _engine?.setMetronome(enabled);
+    state = PlaybackState(
+      playing: current.playing,
+      busy: current.busy,
+      click: enabled,
+      loop: current.loop,
+      tick: current.tick,
+      error: current.error,
+    );
   }
 
-  /// Останавливает транспорт перед сменой повторения. Режим применяется при следующем Play.
   Future<void> toggleLoop() async {
-    await stop();
-    if (ref.mounted) {
-      state = PlaybackState(click: state.click, loop: !state.loop);
-    }
+    final current = state;
+    final enabled = !current.loop;
+    _engine?.setLoop(enabled);
+    state = PlaybackState(
+      playing: current.playing,
+      busy: current.busy,
+      click: current.click,
+      loop: enabled,
+      tick: current.tick,
+      error: current.error,
+    );
   }
 
-  AudioPlayer _ensurePlayer() {
-    final existing = _player;
-    if (existing != null) return existing;
-
-    final player = AudioPlayer();
-    _player = player;
-    _position = player.onPositionChanged.listen((position) {
-      if (!ref.mounted || !state.playing) return;
-      final pattern = ref.read(editorControllerProvider).pattern;
-      state = PlaybackState(
-        playing: true,
-        click: state.click,
-        loop: state.loop,
-        tick:
-            _playbackStartTick +
-            (position.inMicroseconds * pattern.tempo * 960 / 60000000) %
-                _playbackRegionTicks,
-      );
-    });
-    _complete = player.onPlayerComplete.listen((_) {
-      if (ref.mounted && !state.loop) {
-        state = PlaybackState(click: state.click, loop: state.loop);
-      }
-    });
-    return player;
-  }
-
-  void _schedulePrepare(
-    DrumPattern pattern, {
-    required String startMeasureId,
-    required bool click,
-  }) {
+  void _schedulePrepare(DrumPattern pattern, String startMeasureId) {
     _prepareTimer?.cancel();
-    final int token = ++_prepareGeneration;
+    final token = ++_prepareGeneration;
     _preparedPattern = null;
     _prepareTimer = Timer(const Duration(milliseconds: 700), () {
-      unawaited(
-        _prepare(
-          pattern,
-          startMeasureId: startMeasureId,
-          click: click,
-          token: token,
-        ),
-      );
+      unawaited(_prepare(pattern, startMeasureId, token));
     });
   }
 
   Future<void> _prepare(
-    DrumPattern pattern, {
-    required String startMeasureId,
-    required bool click,
-    required int token,
-  }) async {
+    DrumPattern pattern,
+    String startMeasureId,
+    int token,
+  ) async {
     try {
-      final bank = await DrumSampleBank.load();
+      final samples = await DrumSampleBank.load();
       if (!ref.mounted || token != _prepareGeneration) return;
-      final startIndex = pattern
-          .indexOfMeasure(startMeasureId)
-          .clamp(0, pattern.measureCount - 1);
-      final playbackPattern = pattern.copyWith(
-        measures: pattern.measures.skip(startIndex).toList(growable: false),
-      );
-      final bytes = await compute(renderAudio, (playbackPattern, click, bank));
-      if (!ref.mounted || token != _prepareGeneration) return;
-
-      final player = _ensurePlayer();
-      await player.setSource(BytesSource(bytes, mimeType: 'audio/wav'));
+      await _engine!.prepare(pattern, samples);
       if (!ref.mounted || token != _prepareGeneration) return;
       _preparedPattern = pattern;
       _preparedStartMeasureId = startMeasureId;
-      _preparedClick = click;
     } catch (error) {
       if (ref.mounted && token == _prepareGeneration) {
         state = PlaybackState(
@@ -261,5 +214,13 @@ class PlaybackController extends Notifier<PlaybackState> {
         );
       }
     }
+  }
+
+  bool _sameMeasures(DrumPattern a, DrumPattern b) {
+    if (a.measures.length != b.measures.length) return false;
+    for (var i = 0; i < a.measures.length; i++) {
+      if (!identical(a.measures[i], b.measures[i])) return false;
+    }
+    return true;
   }
 }
