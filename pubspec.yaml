@@ -29,6 +29,7 @@ flutter:
   assets:
     - assets/branding/logo.jpg
     - assets/audio/drums/
+    - assets/audio/metronome/
   fonts:
     - family: Inter
       fonts:

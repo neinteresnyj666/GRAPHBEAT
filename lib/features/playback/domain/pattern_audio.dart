@@ -132,13 +132,20 @@ abstract final class PatternAudio {
           tick += m.timeSignature.pulseTicks
         ) {
           final start = sampleForTick(offset + tick, pattern.tempo);
-          for (var i = 0; i < 700 && start + i < length; i++) {
-            samples[start + i] +=
-                .2 *
-                math.sin(
-                  2 * math.pi * (tick == 0 ? 1600 : 1100) * i / sampleRate,
-                ) *
-                math.exp(-i / 100);
+          final clickSample = bank[tick == 0 ? 'metronome-up' : 'metronome'];
+          if (clickSample != null) {
+            for (var i = 0; i < clickSample.length && start + i < length; i++) {
+              samples[start + i] += clickSample[i] * .5;
+            }
+          } else {
+            for (var i = 0; i < 700 && start + i < length; i++) {
+              samples[start + i] +=
+                  .2 *
+                  math.sin(
+                    2 * math.pi * (tick == 0 ? 1600 : 1100) * i / sampleRate,
+                  ) *
+                  math.exp(-i / 100);
+            }
           }
         }
       }
