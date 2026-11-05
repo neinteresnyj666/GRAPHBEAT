@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../controllers/editor_controller.dart';
-import '../../../playback/presentation/playback_controller.dart';
 
 /// Компактные команды тактов, видимых строк и выбранной ноты.
 /// Горизонтальный scroll сохраняет доступность действий на узком экране.
@@ -12,8 +11,6 @@ class EditorTools extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(editorControllerProvider);
     final c = ref.read(editorControllerProvider.notifier);
-    final play = ref.watch(playbackProvider);
-    final audio = ref.read(playbackProvider.notifier);
     return SizedBox(
       height: 42,
       child: Center(
@@ -21,18 +18,6 @@ class EditorTools extends ConsumerWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              IconButton(
-                tooltip: 'Metronome',
-                isSelected: play.click,
-                onPressed: audio.toggleClick,
-                icon: const Icon(Icons.timer_outlined, size: 19),
-              ),
-              IconButton(
-                tooltip: 'Loop playback',
-                isSelected: play.loop,
-                onPressed: audio.toggleLoop,
-                icon: const Icon(Icons.repeat, size: 19),
-              ),
               if (state.selectedNote != null) ...[
                 IconButton(
                   tooltip: 'Move note left',
@@ -76,16 +61,6 @@ class EditorTools extends ConsumerWidget {
                   ],
                 ),
               ],
-              if (play.error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(
-                    play.error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
             ],
           ),
         ),

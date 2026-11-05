@@ -25,7 +25,6 @@ import '../widgets/editor_masthead.dart';
 import '../widgets/editor_score_header.dart';
 import '../widgets/editor_selection_bar.dart';
 import '../widgets/editor_status_bar.dart';
-import '../widgets/editor_transport_bar.dart';
 import '../widgets/editor_workspace.dart';
 import '../widgets/help_dialog.dart';
 import '../widgets/note_context_menu.dart';
@@ -177,10 +176,6 @@ class EditorScreen extends ConsumerWidget {
                     onRedo: controller.redo,
                     onShowHelp: () => showStudioHelp(context),
                   ),
-                  EditorTransportBar(
-                    state: state,
-                    onTempoChanged: controller.setTempo,
-                  ),
                   AppToolbar(
                     height: 56,
                     color: Colors.transparent,
@@ -190,6 +185,7 @@ class EditorScreen extends ConsumerWidget {
                     child: EditorScoreHeader(
                       state: state,
                       onGridChanged: controller.setGrid,
+                      onTempoChanged: controller.setTempo,
 
                       onZoomIn: controller.zoomIn,
                       onZoomOut: controller.zoomOut,
