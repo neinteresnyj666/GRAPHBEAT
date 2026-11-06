@@ -176,9 +176,6 @@ class NotationPainter extends CustomPainter {
     final Paint beatLine = Paint()
       ..color = palette.textPrimary.withValues(alpha: selected ? .48 : .38)
       ..strokeWidth = screenPixel;
-    final Paint offbeatLine = Paint()
-      ..color = palette.textSecondary.withValues(alpha: selected ? .43 : .34)
-      ..strokeWidth = screenPixel;
     final Paint rowLine = Paint()
       ..color = palette.textSecondary.withValues(alpha: selected ? .34 : .25)
       ..strokeWidth = screenPixel;
@@ -189,16 +186,11 @@ class NotationPainter extends CustomPainter {
         tick,
         layout.measure.timeSignature,
       );
-      final bool offbeat = _isEighthOffbeat(tick, geometry.grid);
       final double rawX = layout.centerXForTick(tick);
       // Accent lines may land on different fractional pixels as their x
-      // positions advance across a measure. Snap them consistently so
-      // corresponding beats and eighth offbeats have uniform weight.
-      final Paint line = strongBeat
-          ? beatLine
-          : offbeat
-          ? offbeatLine
-          : subdivisionLine;
+      // positions advance across a measure. Snap them consistently so beats
+      // 1/3 don't appear brighter or heavier than beats 2/4.
+      final Paint line = strongBeat ? beatLine : subdivisionLine;
       final double x = _snapStrokeCenter(rawX, line.strokeWidth);
       canvas.drawLine(
         Offset(x, geometry.gridTop),
@@ -224,16 +216,6 @@ class NotationPainter extends CustomPainter {
     final double centerOffset = physicalWidth.round().isOdd ? .5 : 0;
     final double physicalX = x * ratio;
     return ((physicalX - centerOffset).round() + centerOffset) / ratio;
-  }
-
-  bool _isEighthOffbeat(int tick, GridSubdivision grid) {
-    if (grid != GridSubdivision.eighth &&
-        grid != GridSubdivision.sixteenth &&
-        grid != GridSubdivision.thirtySecond) {
-      return false;
-    }
-    return tick % MusicalTime.ticksPerQuarterNote ==
-        MusicalTime.ticksPerEighthNote;
   }
 
   TextPainter _text(String value, TextStyle style) {
