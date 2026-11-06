@@ -557,6 +557,23 @@ class InstrumentRail extends ConsumerWidget {
                   preferBelow: true,
                   deleteMenuChildrenBuilder: (onHover) => [
                     MenuItemButton(
+                      onPressed:
+                          state.pattern.measures.any(
+                            (measure) => measure.notes.any(
+                              (note) => note.instrumentId == instrument.id,
+                            ),
+                          )
+                          ? () => controller.clearInstrumentNotes(instrument.id)
+                          : null,
+                      onHover: onHover,
+                      style: _instrumentMenuButtonStyle(palette),
+                      leadingIcon: const Icon(
+                        Icons.playlist_remove_rounded,
+                        size: 16,
+                      ),
+                      child: const Text('Clear instrument notes'),
+                    ),
+                    MenuItemButton(
                       onPressed: state.visibleInstrumentIds.length > 1
                           ? () => unawaited(deleteInstrument(instrument.id))
                           : null,

@@ -449,6 +449,32 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Clears an instrument's hits from every measure as one undoable edit.
+  void clearInstrumentNotes(String id) {
+    if (!state.visibleInstrumentIds.contains(id) ||
+        !state.pattern.measures.any(
+          (measure) => measure.notes.any((note) => note.instrumentId == id),
+        )) {
+      return;
+    }
+    final measures = [
+      for (final measure in state.pattern.measures)
+        measure.notes.every((note) => note.instrumentId != id)
+            ? measure
+            : measure.copyWith(
+                notes: [
+                  for (final note in measure.notes)
+                    if (note.instrumentId != id) note,
+                ],
+              ),
+    ];
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+      clearSelection: state.selectedNote?.instrumentId == id,
+    );
+  }
+
   /// Сдвигает onset на steps шагов сетки. Не переносит через тактовую черту или на занятый onset.
   void moveSelectedNote(int steps) {
     final n = state.selectedNote;
