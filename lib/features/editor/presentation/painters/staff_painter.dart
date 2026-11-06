@@ -235,6 +235,11 @@ class StaffPainter extends CustomPainter {
           } else {
             final ys = <double>[];
             for (final n in t.notes) {
+              final instrument = DrumKit.requireById(n.instrumentId);
+              final articulation =
+                  instrument.supportsArticulation(n.articulation)
+                  ? n.articulation
+                  : NoteArticulation.normal;
               final yy = top + StaffRhythm.position(n.instrumentId) * 5;
               ys.add(yy);
               if (yy <= top - 10 || yy >= top + 50) {
@@ -253,20 +258,22 @@ class StaffPainter extends CustomPainter {
               StaffGlyphs.head(
                 canvas,
                 Offset(xx, yy),
-                DrumKit.requireById(n.instrumentId),
+                instrument,
                 math.min(t.baseDuration, 960),
-                n.tick == t.tick && n.articulation != NoteArticulation.accent
-                    ? n.articulation
+                n.tick == t.tick && articulation != NoteArticulation.accent
+                    ? articulation
                     : NoteArticulation.normal,
                 palette.textPrimary,
                 selected: selection?.noteId == n.id,
               );
             }
             // Акцент находится снаружи штилей/связок, а не поверх головки.
-            if (t.notes.any(
-              (n) =>
-                  n.tick == t.tick && n.articulation == NoteArticulation.accent,
-            )) {
+            if (t.notes.any((n) {
+              final instrument = DrumKit.requireById(n.instrumentId);
+              return n.tick == t.tick &&
+                  n.articulation == NoteArticulation.accent &&
+                  instrument.supportsAccent;
+            })) {
               final accentY = up ? stemEnd - 12 : stemEnd + 12;
               canvas.drawPath(
                 Path()

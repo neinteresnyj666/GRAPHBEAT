@@ -20,6 +20,7 @@ final class DrumInstrument {
     required this.voice,
     required this.midiNote,
     required this.glyph,
+    this.supportsAccent = true,
     this.supportsGhost = true,
   });
 
@@ -30,6 +31,7 @@ final class DrumInstrument {
   final DrumVoice voice;
   final int midiNote;
   final NoteheadGlyph glyph;
+  final bool supportsAccent;
   final bool supportsGhost;
 
   bool get isCymbal => family == InstrumentFamily.cymbal;
@@ -41,10 +43,13 @@ final class DrumInstrument {
   /// across the kit.
   List<NoteArticulation> get supportedArticulations => <NoteArticulation>[
     NoteArticulation.normal,
-    NoteArticulation.accent,
+    if (supportsAccent) NoteArticulation.accent,
     if (supportsGhost) NoteArticulation.ghost,
     if (family == InstrumentFamily.hiHat) NoteArticulation.open,
   ];
+
+  bool supportsArticulation(NoteArticulation articulation) =>
+      supportedArticulations.contains(articulation);
 
   @override
   String toString() => name;
@@ -61,6 +66,7 @@ abstract final class DrumKit {
     voice: DrumVoice.hand,
     midiNote: 42,
     glyph: NoteheadGlyph.cross,
+    supportsGhost: false,
   );
 
   static const DrumInstrument closedHiHat = DrumInstrument(
@@ -71,6 +77,7 @@ abstract final class DrumKit {
     voice: DrumVoice.hand,
     midiNote: 42,
     glyph: NoteheadGlyph.cross,
+    supportsGhost: false,
   );
 
   static const DrumInstrument openHiHat = DrumInstrument(
@@ -81,6 +88,7 @@ abstract final class DrumKit {
     voice: DrumVoice.hand,
     midiNote: 46,
     glyph: NoteheadGlyph.circleCross,
+    supportsGhost: false,
   );
 
   static const DrumInstrument pedalHiHat = DrumInstrument(
@@ -91,6 +99,7 @@ abstract final class DrumKit {
     voice: DrumVoice.foot,
     midiNote: 44,
     glyph: NoteheadGlyph.cross,
+    supportsAccent: false,
     supportsGhost: false,
   );
 
@@ -164,6 +173,7 @@ abstract final class DrumKit {
     voice: DrumVoice.hand,
     midiNote: 51,
     glyph: NoteheadGlyph.cross,
+    supportsGhost: false,
   );
 
   static const DrumInstrument rideBell = DrumInstrument(
@@ -174,6 +184,7 @@ abstract final class DrumKit {
     voice: DrumVoice.hand,
     midiNote: 53,
     glyph: NoteheadGlyph.diamond,
+    supportsGhost: false,
   );
 
   static const DrumInstrument china = DrumInstrument(
@@ -206,6 +217,7 @@ abstract final class DrumKit {
     voice: DrumVoice.hand,
     midiNote: 56,
     glyph: NoteheadGlyph.triangle,
+    supportsGhost: false,
   );
 
   static const DrumInstrument stack = DrumInstrument(

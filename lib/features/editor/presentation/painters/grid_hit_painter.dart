@@ -20,6 +20,9 @@ abstract final class GridHitPainter {
     bool preview = false,
   }) {
     final r = diameter / 2;
+    final effectiveArticulation = instrument.supportsArticulation(articulation)
+        ? articulation
+        : NoteArticulation.normal;
     Path diamond(double radius) => Path()
       ..moveTo(center.dx, center.dy - radius)
       ..lineTo(center.dx + radius, center.dy)
@@ -47,12 +50,14 @@ abstract final class GridHitPainter {
     _paintInstrument(
       canvas,
       instrument.id,
-      articulation,
+      effectiveArticulation,
       center,
       diameter,
       palette,
     );
-    if (selected && !preview) {
+    if (!preview &&
+        effectiveArticulation == NoteArticulation.accent &&
+        !_usesAccentChevron(instrument.family)) {
       canvas.drawPath(
         diamond(r * .86),
         Paint()
@@ -63,7 +68,7 @@ abstract final class GridHitPainter {
     }
     if (preview ||
         _instrumentOwnsItsSymbol(instrument.id) ||
-        articulation == NoteArticulation.normal) {
+        effectiveArticulation == NoteArticulation.normal) {
       return;
     }
     // Масштабируется вместе с маркером, чтобы символ не выходил за ромб
@@ -75,7 +80,7 @@ abstract final class GridHitPainter {
       ..color = palette.background
       ..strokeWidth = 1.7
       ..style = PaintingStyle.stroke;
-    switch (articulation) {
+    switch (effectiveArticulation) {
       case NoteArticulation.accent:
         canvas.drawPath(
           Path()
@@ -110,6 +115,11 @@ abstract final class GridHitPainter {
     }
     canvas.restore();
   }
+
+  static bool _usesAccentChevron(InstrumentFamily family) =>
+      family == InstrumentFamily.bassDrum ||
+      family == InstrumentFamily.snare ||
+      family == InstrumentFamily.tom;
 
   static bool _instrumentOwnsItsSymbol(String id) => switch (id) {
     'hi-hat' ||
@@ -157,6 +167,7 @@ abstract final class GridHitPainter {
       case 'ride':
         canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), ink);
         canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), ink);
+        canvas.drawLine(const Offset(-8, 0), const Offset(8, 0), ink);
       case 'ride-bell':
         canvas.drawPath(
           Path()
