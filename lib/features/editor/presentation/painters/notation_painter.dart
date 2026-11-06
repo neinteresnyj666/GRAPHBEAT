@@ -163,39 +163,38 @@ class NotationPainter extends CustomPainter {
     }
   }
 
-  /// Вертикальный пунктир проходит по центрам временных ячеек, а
-  /// горизонтальный — по границам рядов, чтобы ромбики стояли между рядами.
-  /// Координаты совпадают с hit-test даже для последней неполной ячейки.
+  /// Вертикали совпадают с центрами временных ячеек, горизонтали идут по
+  /// границам рядов, чтобы ромбики стояли между линиями. Сильные доли
+  /// выделены чуть более светлой вертикалью.
   void _paintGrid(Canvas canvas, MeasureLayout layout, bool selected) {
-    final paint = Paint()
-      ..color = palette.textSecondary.withValues(alpha: selected ? .7 : .55)
-      ..style = PaintingStyle.stroke
+    final Paint subdivisionLine = Paint()
+      ..color = palette.textSecondary.withValues(alpha: selected ? .34 : .24)
+      ..strokeWidth = .8;
+    final Paint beatLine = Paint()
+      ..color = palette.textPrimary.withValues(alpha: selected ? .48 : .38)
       ..strokeWidth = 1;
-    final path = Path();
-    void dashed(Offset a, Offset b) {
-      final distance = (b - a).distance;
-      if (distance == 0) return;
-      final direction = (b - a) / distance;
-      for (double offset = 0; offset < distance; offset += 7) {
-        path
-          ..moveTo(a.dx + direction.dx * offset, a.dy + direction.dy * offset)
-          ..lineTo(
-            a.dx + direction.dx * math.min(offset + 3, distance),
-            a.dy + direction.dy * math.min(offset + 3, distance),
-          );
-      }
-    }
+    final Paint rowLine = Paint()
+      ..color = palette.textSecondary.withValues(alpha: selected ? .34 : .25)
+      ..strokeWidth = 1;
 
     for (var cell = 0; cell < layout.stepCount; cell++) {
-      final x = layout.centerXForTick(cell * geometry.grid.tickStep);
-      dashed(Offset(x, geometry.gridTop), Offset(x, geometry.contentHeight));
+      final int tick = cell * geometry.grid.tickStep;
+      final double x = layout.centerXForTick(tick);
+      final bool strongBeat = RhythmCalculator.isPulseStart(
+        tick,
+        layout.measure.timeSignature,
+      );
+      canvas.drawLine(
+        Offset(x, geometry.gridTop),
+        Offset(x, geometry.contentHeight),
+        strongBeat ? beatLine : subdivisionLine,
+      );
     }
     // Row guides follow lane boundaries so markers sit between the lines.
     for (var row = 1; row < geometry.instruments.length; row++) {
       final y = geometry.gridTop + row * geometry.rowHeight;
-      dashed(Offset(layout.left, y), Offset(layout.right, y));
+      canvas.drawLine(Offset(layout.left, y), Offset(layout.right, y), rowLine);
     }
-    canvas.drawPath(path, paint);
   }
 
   TextPainter _text(String value, TextStyle style) {
