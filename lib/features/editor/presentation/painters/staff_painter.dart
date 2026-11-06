@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../app/theme/app_typography.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
@@ -142,11 +143,17 @@ class StaffPainter extends CustomPainter {
     final p = TextPainter(
       text: TextSpan(
         text: s,
-        style: TextStyle(
-          fontFamily: music ? 'Bravura' : 'Inter',
-          fontSize: size,
-          color: color ?? palette.textPrimary,
-        ),
+        style: music
+            ? TextStyle(
+                fontFamily: 'Bravura',
+                fontSize: size,
+                color: color ?? palette.textPrimary,
+              )
+            : StudioTypography.figure(
+                palette,
+                size: size,
+                color: color ?? palette.textPrimary,
+              ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();

@@ -193,7 +193,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final StudioPalette palette = theme.extension<StudioPalette>()!;
-    final TextTheme text = theme.textTheme;
     final String semantics = _semanticsLabel();
 
     return Semantics(
@@ -264,21 +263,14 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                                   height: 0.95,
                                   fontWeight: FontWeight.w600,
                                 ),
-                            beatStyle: text.labelSmall!.copyWith(
-                              fontSize: 19,
-                              height: 1.1,
-                              letterSpacing: 0.2,
-                              fontWeight: FontWeight.w500,
-                              fontVariations: const [
-                                FontVariation('wght', 500),
-                              ],
-                            ),
-                            subdivisionStyle: text.labelSmall!.copyWith(
-                              fontSize: 17,
-                              height: 1.1,
-                              letterSpacing: 0.1,
-                              fontWeight: FontWeight.w500,
-                            ),
+                            beatStyle: StudioTypography.figure(
+                              palette,
+                              size: 19,
+                            ).copyWith(height: 1.1, letterSpacing: 0.2),
+                            subdivisionStyle: StudioTypography.figure(
+                              palette,
+                              size: 17,
+                            ).copyWith(height: 1.1, letterSpacing: 0.1),
                           ),
                         ),
                       ),

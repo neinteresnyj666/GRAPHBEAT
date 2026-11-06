@@ -32,7 +32,9 @@ abstract final class StudioTypography {
       letterSpacing: letterSpacing,
       height: height,
       color: color,
-      fontFeatures: features,
+      // Keep every UI numeral consistent with the measure counter reference.
+      // Music-font time signatures are drawn separately with Bravura glyphs.
+      fontFeatures: features ?? _numericFeatures,
       leadingDistribution: TextLeadingDistribution.even,
     );
   }
@@ -53,9 +55,11 @@ abstract final class StudioTypography {
 
   /// Numerals in musical metadata must not shift width while they change.
   static TextStyle numeric(TextStyle style) {
-    return style.copyWith(
-      fontFeatures: <FontFeature>[...?style.fontFeatures, ..._numericFeatures],
-    );
+    final List<FontFeature> features = <FontFeature>[...?style.fontFeatures];
+    for (final FontFeature feature in _numericFeatures) {
+      if (!features.contains(feature)) features.add(feature);
+    }
+    return style.copyWith(fontFamily: family, fontFeatures: features);
   }
 
   static TextTheme textTheme(StudioPalette palette) {

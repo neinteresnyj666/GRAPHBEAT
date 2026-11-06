@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../domain/entities/musical_time.dart';
@@ -102,14 +103,10 @@ class TempoControl extends StatelessWidget {
                       ),
                       Text(
                         '$tempo',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontSize: 13,
-                          height: 1.15,
-                          color: palette.textPrimary,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
-                        ),
+                        style: StudioTypography.figure(
+                          palette,
+                          size: 13,
+                        ).copyWith(height: 1.15),
                       ),
                     ],
                   ),
@@ -305,10 +302,10 @@ class _TempoDialogState extends State<_TempoDialog> {
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(3),
             ],
-            style: theme.textTheme.headlineMedium?.copyWith(
-              fontSize: 26,
-              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-            ),
+            style: StudioTypography.figure(
+              context.studio,
+              size: 26,
+            ).copyWith(letterSpacing: -0.8),
             decoration: InputDecoration(
               suffixText: 'BPM',
               errorText: _error,

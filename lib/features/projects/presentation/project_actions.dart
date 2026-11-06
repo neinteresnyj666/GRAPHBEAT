@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/app_dialog.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../app/theme/app_typography.dart';
 import '../../editor/presentation/painters/staff_painter.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
@@ -224,10 +225,12 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         final title = TextPainter(
           text: TextSpan(
             text: '${pattern.name} · ${pattern.tempo} BPM',
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 18,
-              color: Colors.black,
+            style: StudioTypography.numeric(
+              const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 18,
+                color: Colors.black,
+              ),
             ),
           ),
           textDirection: TextDirection.ltr,
