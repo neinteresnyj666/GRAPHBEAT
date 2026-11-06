@@ -425,6 +425,30 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Removes an instrument row and every hit assigned to it as one undoable edit.
+  void deleteInstrument(String id) {
+    final visible = [...state.visibleInstrumentIds];
+    if (!visible.contains(id) || visible.length <= 1) return;
+    visible.remove(id);
+    final measures = [
+      for (final measure in state.pattern.measures)
+        measure.notes.every((note) => note.instrumentId != id)
+            ? measure
+            : measure.copyWith(
+                notes: [
+                  for (final note in measure.notes)
+                    if (note.instrumentId != id) note,
+                ],
+              ),
+    ];
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+      clearSelection: state.selectedNote?.instrumentId == id,
+      visibleInstrumentIds: visible,
+    );
+  }
+
   /// Сдвигает onset на steps шагов сетки. Не переносит через тактовую черту или на занятый onset.
   void moveSelectedNote(int steps) {
     final n = state.selectedNote;
@@ -504,6 +528,7 @@ final class EditorController extends Notifier<EditorState> {
     required String selectedMeasureId,
     NoteSelection? selection,
     bool clearSelection = false,
+    List<String>? visibleInstrumentIds,
   }) {
     if (!_eraseGesture || !_eraseRecorded) {
       _undo.add(
@@ -520,6 +545,7 @@ final class EditorController extends Notifier<EditorState> {
     _redo.clear();
     state = state.copyWith(
       pattern: next,
+      visibleInstrumentIds: visibleInstrumentIds,
       selectedMeasureId: selectedMeasureId,
       selection: selection,
       clearSelection: clearSelection,

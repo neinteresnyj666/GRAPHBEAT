@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/widgets/app_dialog.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/staff_voicing.dart';
 import '../controllers/editor_controller.dart';
@@ -450,6 +451,35 @@ class InstrumentRail extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(editorControllerProvider);
     final controller = ref.read(editorControllerProvider.notifier);
+
+    Future<void> deleteInstrument(String id) async {
+      final current = ref.read(editorControllerProvider);
+      if (!current.visibleInstrumentIds.contains(id) ||
+          current.visibleInstrumentIds.length <= 1) {
+        return;
+      }
+      final hitCount = current.pattern.measures.fold<int>(
+        0,
+        (count, measure) =>
+            count +
+            measure.notes.where((note) => note.instrumentId == id).length,
+      );
+      if (hitCount == 0) {
+        controller.deleteInstrument(id);
+        return;
+      }
+      final instrumentName = DrumKit.requireById(id).name;
+      final confirmed = await showAppConfirmation(
+        context: context,
+        title: 'Delete $instrumentName?',
+        description: 'Delete this instrument and all its notes? You can undo this action.',
+        confirmLabel: 'Delete instrument',
+        destructive: true,
+      );
+      if (!context.mounted || !confirmed) return;
+      controller.deleteInstrument(id);
+    }
+
     return SizedBox(
       width: geometry.rowLabelWidth,
       height: height ?? geometry.contentHeight,
@@ -528,7 +558,7 @@ class InstrumentRail extends ConsumerWidget {
                   deleteMenuChildrenBuilder: (onHover) => [
                     MenuItemButton(
                       onPressed: state.visibleInstrumentIds.length > 1
-                          ? () => controller.toggleInstrument(instrument.id)
+                          ? () => unawaited(deleteInstrument(instrument.id))
                           : null,
                       onHover: onHover,
                       style: _instrumentMenuButtonStyle(palette).copyWith(
