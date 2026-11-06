@@ -342,34 +342,40 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                               ),
                                             ),
                                           ),
-                                        Positioned(
-                                          left: math.min(
-                                            geometry.contentWidth + 12,
-                                            math.max(0, canvasWidth - 72),
-                                          ),
-                                          top: geometry.gridTop,
-                                          width: 72,
-                                          height: math.max(
-                                            72,
-                                            geometry.contentHeight -
-                                                geometry.gridTop,
-                                          ),
-                                          child: Center(
-                                            child: IconButton(
-                                              key: const Key('add-measure'),
-                                              tooltip: 'Add measure',
-                                              onPressed: ref
-                                                  .read(
-                                                    editorControllerProvider
-                                                        .notifier,
-                                                  )
-                                                  .addMeasure,
-                                              style: IconButton.styleFrom(
-                                                minimumSize: const Size(64, 64),
-                                              ),
-                                              icon: const Icon(
-                                                Icons.add_rounded,
-                                                size: 48,
+                                        AnimatedBuilder(
+                                          animation: _vertical,
+                                          builder: (context, _) => Positioned(
+                                            left: math.min(
+                                              geometry.contentWidth + 12,
+                                              math.max(0, canvasWidth - 72),
+                                            ),
+                                            top:
+                                                (_vertical.hasClients
+                                                    ? _vertical.offset
+                                                    : 0) +
+                                                (viewportHeight - 72) / 2,
+                                            width: 72,
+                                            height: 72,
+                                            child: Center(
+                                              child: IconButton(
+                                                key: const Key('add-measure'),
+                                                tooltip: 'Add measure',
+                                                onPressed: ref
+                                                    .read(
+                                                      editorControllerProvider
+                                                          .notifier,
+                                                    )
+                                                    .addMeasure,
+                                                style: IconButton.styleFrom(
+                                                  minimumSize: const Size(
+                                                    64,
+                                                    64,
+                                                  ),
+                                                ),
+                                                icon: const Icon(
+                                                  Icons.add_rounded,
+                                                  size: 48,
+                                                ),
                                               ),
                                             ),
                                           ),
