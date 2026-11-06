@@ -459,7 +459,7 @@ class InstrumentRail extends ConsumerWidget {
           SizedBox(
             height: geometry.gridTop,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
               child: Align(
                 alignment: Alignment.bottomLeft,
                 child: PopupMenuButton<StaffVoicing>(

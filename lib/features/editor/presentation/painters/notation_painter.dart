@@ -109,30 +109,6 @@ class NotationPainter extends CustomPainter {
   }
 
   void _paintBeatLabels(Canvas canvas, MeasureLayout layout, bool selected) {
-    // Отдельная рамка каждой доли связывает счёт с четырьмя шестнадцатыми.
-    for (final tick in RhythmCalculator.pulseStartTicks(
-      layout.measure.timeSignature,
-    )) {
-      final rightTick = math.min(
-        tick + layout.measure.timeSignature.pulseTicks,
-        layout.measure.lengthTicks,
-      );
-      final rect = Rect.fromLTRB(
-        layout.xForTick(tick) + 2,
-        geometry.measureHeaderHeight + 4,
-        layout.xForTick(rightTick) - 2,
-        geometry.gridTop - 5,
-      );
-      if (rect.width > 8) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, const Radius.circular(7)),
-          Paint()
-            ..color = palette.textSecondary
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1,
-        );
-      }
-    }
     final List<SubdivisionLabel> labels = RhythmCalculator.subdivisionLabels(
       timeSignature: layout.measure.timeSignature,
       grid: geometry.grid,

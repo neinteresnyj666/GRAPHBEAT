@@ -8,7 +8,7 @@ import '../../domain/entities/measure.dart';
 /// Fixed visual constants for the notation surface.
 abstract final class NotationMetrics {
   static const double measureHeaderHeight = 42;
-  static const double beatLabelHeight = 48;
+  static const double beatLabelHeight = 30;
   static const double measureGap = 10;
   static const double quarterWidthAtFullZoom = 104;
   static const double minZoom = 0.65;
