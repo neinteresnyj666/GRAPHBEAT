@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_spacing.dart';
 
 class AppMenuItem<T> {
@@ -24,98 +27,213 @@ class AppMenuItem<T> {
   final Key? key;
 }
 
-/// A typed right-click/long-press menu with the same surface treatment as the
-/// rest of the studio. Callers receive the chosen value, not a callback list.
+/// Opens a context menu in its own overlay so the pointer can move smoothly
+/// between the target note and the menu without a modal barrier dropping hover.
 Future<T?> showAppContextMenu<T>({
   required BuildContext context,
   required Offset globalPosition,
   required List<AppMenuItem<T>> items,
   ValueChanged<bool>? onHoverChanged,
-}) async {
-  final OverlayState overlay = Overlay.of(context);
-  final RenderBox box = overlay.context.findRenderObject() as RenderBox;
-  final RelativeRect position = RelativeRect.fromRect(
-    Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
-    Offset.zero & box.size,
+}) {
+  final Completer<T?> result = Completer<T?>();
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _AppContextMenuLayer<T>(
+      globalPosition: globalPosition,
+      items: items,
+      onHoverChanged: onHoverChanged,
+      onDismiss: (value) {
+        entry.remove();
+        entry.dispose();
+        if (!result.isCompleted) result.complete(value);
+      },
+    ),
   );
-  final ThemeData theme = Theme.of(context);
+  Overlay.of(context).insert(entry);
+  return result.future;
+}
 
-  return showMenu<T>(
-    context: context,
-    position: position,
-    items: <PopupMenuEntry<T>>[
-      for (final AppMenuItem<T> item in items)
-        PopupMenuItem<T>(
-          key: item.key,
-          value: item.value,
-          enabled: item.enabled,
-          height: 38,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-          child: MouseRegion(
-            onEnter: onHoverChanged == null
-                ? null
-                : (_) => onHoverChanged(true),
-            onExit: onHoverChanged == null
-                ? null
-                : (_) => onHoverChanged(false),
-            child: Row(
-              children: <Widget>[
-                SizedBox(
-                  width: 24,
-                  child: item.icon == null
-                      ? null
-                      : Icon(
-                          item.icon,
-                          size: 16,
-                          color: item.enabled
-                              ? (item.destructive
-                                    ? theme.colorScheme.error
-                                    : theme.colorScheme.onSurfaceVariant)
-                              : theme.colorScheme.onSurface.withValues(
-                                  alpha: 0.3,
-                                ),
+class _AppContextMenuLayer<T> extends StatefulWidget {
+  const _AppContextMenuLayer({
+    required this.globalPosition,
+    required this.items,
+    required this.onDismiss,
+    this.onHoverChanged,
+  });
+
+  final Offset globalPosition;
+  final List<AppMenuItem<T>> items;
+  final ValueChanged<bool>? onHoverChanged;
+  final ValueChanged<T?> onDismiss;
+
+  @override
+  State<_AppContextMenuLayer<T>> createState() =>
+      _AppContextMenuLayerState<T>();
+}
+
+class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
+  static const double _anchorSize = 28;
+  static const Duration _closeDelay = Duration(milliseconds: 250);
+
+  final MenuController _controller = MenuController();
+  Timer? _closeTimer;
+  bool _dismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_controller.isOpen) {
+        _controller.open(position: const Offset(_anchorSize + 8, 0));
+      }
+    });
+  }
+
+  void _onHover(bool hovering) {
+    _closeTimer?.cancel();
+    widget.onHoverChanged?.call(hovering);
+    if (!hovering) {
+      _closeTimer = Timer(_closeDelay, () {
+        if (!mounted || _dismissed) return;
+        if (_controller.isOpen) {
+          _controller.close();
+        } else {
+          _dismiss();
+        }
+      });
+    }
+  }
+
+  void _dismiss([T? value]) {
+    if (_dismissed) return;
+    _dismissed = true;
+    _closeTimer?.cancel();
+    widget.onDismiss(value);
+  }
+
+  @override
+  void dispose() {
+    _closeTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final StudioPalette palette = theme.extension<StudioPalette>()!;
+    final MenuStyle menuStyle = MenuStyle(
+      backgroundColor: WidgetStatePropertyAll(
+        theme.colorScheme.surfaceContainerHighest,
+      ),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      elevation: const WidgetStatePropertyAll(0),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      ),
+      minimumSize: const WidgetStatePropertyAll(Size(208, 0)),
+      alignment: AlignmentDirectional.topStart,
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          side: BorderSide(color: theme.colorScheme.outline),
+        ),
+      ),
+    );
+    final ButtonStyle itemStyle = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(208, 38)),
+      fixedSize: const WidgetStatePropertyAll(Size.fromHeight(38)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      alignment: Alignment.centerLeft,
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return palette.textDisabled;
+        }
+        return palette.textPrimary;
+      }),
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return palette.hoverOverlay;
+        }
+        return Colors.transparent;
+      }),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      shape: WidgetStateProperty.resolveWith<OutlinedBorder>((states) {
+        final bool highlighted =
+            states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused);
+        return RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          side: BorderSide(
+            color: highlighted ? palette.borderStrong : Colors.transparent,
+            width: 1,
+          ),
+        );
+      }),
+    );
+
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => _dismiss(),
+            child: const SizedBox.expand(),
+          ),
+          Positioned(
+            left: widget.globalPosition.dx - _anchorSize / 2,
+            top: widget.globalPosition.dy - _anchorSize / 2,
+            child: MouseRegion(
+              onEnter: (_) => _onHover(true),
+              onExit: (_) => _onHover(false),
+              child: MenuAnchor(
+                controller: _controller,
+                style: menuStyle,
+                animated: true,
+                onClose: _dismiss,
+                menuChildren: [
+                  for (final AppMenuItem<T> item in widget.items)
+                    MenuItemButton(
+                      key: item.key,
+                      onPressed: item.enabled
+                          ? () => _dismiss(item.value)
+                          : null,
+                      onHover: _onHover,
+                      style: itemStyle.copyWith(
+                        foregroundColor: WidgetStatePropertyAll(
+                          !item.enabled
+                              ? palette.textDisabled
+                              : item.destructive
+                              ? palette.error
+                              : palette.textPrimary,
                         ),
-                ),
-                Expanded(
-                  child: Text(
-                    item.label,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: !item.enabled
-                          ? theme.colorScheme.onSurface.withValues(alpha: 0.3)
-                          : item.destructive
-                          ? theme.colorScheme.error
-                          : theme.colorScheme.onSurface,
+                      ),
+                      leadingIcon: item.icon == null
+                          ? const SizedBox(width: 16)
+                          : Icon(item.icon, size: 16),
+                      trailingIcon: item.checked
+                          ? const Icon(Icons.check_rounded, size: 15)
+                          : item.shortcut == null
+                          ? null
+                          : Text(
+                              item.shortcut!,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                      child: Text(item.label),
                     ),
-                  ),
-                ),
-                if (item.shortcut != null)
-                  Text(
-                    item.shortcut!,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                if (item.checked)
-                  Padding(
-                    padding: const EdgeInsets.only(left: AppSpacing.sm),
-                    child: Icon(
-                      Icons.check_rounded,
-                      size: 15,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-              ],
+                ],
+                builder: (context, controller, child) =>
+                    SizedBox.square(dimension: _anchorSize),
+              ),
             ),
           ),
-        ),
-    ],
-    color: theme.colorScheme.surfaceContainerHighest,
-    elevation: 0,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadii.md),
-      side: BorderSide(color: theme.colorScheme.outline),
-    ),
-    constraints: const BoxConstraints(minWidth: 208),
-  );
+        ],
+      ),
+    );
+  }
 }
