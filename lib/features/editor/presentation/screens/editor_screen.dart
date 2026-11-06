@@ -208,7 +208,10 @@ class EditorScreen extends ConsumerWidget {
                       onMeasureTimeRequest: openMeasureMenu,
                     ),
                   ),
-                  EditorSelectionBar(onGridChanged: controller.setGrid),
+                  EditorSelectionBar(
+                    onGridChanged: controller.setGrid,
+                    onGridModeChanged: controller.setGridMode,
+                  ),
                   const EditorStatusBar(),
                 ],
               ),

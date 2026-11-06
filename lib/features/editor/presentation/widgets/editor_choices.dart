@@ -17,12 +17,22 @@ abstract final class EditorChoices {
 
   static List<AppDropdownItem<GridSubdivision>> get grids =>
       <AppDropdownItem<GridSubdivision>>[
-        for (final GridSubdivision subdivision in GridSubdivision.values)
+        for (final GridSubdivision subdivision in const <GridSubdivision>[
+          GridSubdivision.quarter,
+          GridSubdivision.eighth,
+          GridSubdivision.sixteenth,
+          GridSubdivision.thirtySecond,
+        ])
           AppDropdownItem<GridSubdivision>(
             value: subdivision,
             label: subdivision.label,
-            detail: subdivision.isTriplet ? 'Triplet' : null,
           ),
+      ];
+
+  static List<AppDropdownItem<GridMode>> get gridModes =>
+      const <AppDropdownItem<GridMode>>[
+        AppDropdownItem<GridMode>(value: GridMode.straight, label: 'Straight'),
+        AppDropdownItem<GridMode>(value: GridMode.triplet, label: 'Triplet'),
       ];
 
   static String? _describeTimeSignature(TimeSignature signature) {

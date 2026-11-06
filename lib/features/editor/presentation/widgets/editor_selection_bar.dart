@@ -11,9 +11,14 @@ import 'editor_choices.dart';
 
 /// Lower control panel for measure position and grid subdivision.
 class EditorSelectionBar extends ConsumerWidget {
-  const EditorSelectionBar({super.key, required this.onGridChanged});
+  const EditorSelectionBar({
+    super.key,
+    required this.onGridChanged,
+    required this.onGridModeChanged,
+  });
 
   final ValueChanged<GridSubdivision> onGridChanged;
+  final ValueChanged<GridMode> onGridModeChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -61,11 +66,27 @@ class EditorSelectionBar extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
           AppDropdown<GridSubdivision>(
-            value: state.grid,
+            value: state.grid.straightEquivalent,
             items: EditorChoices.grids,
-            onSelected: onGridChanged,
+            onSelected: (GridSubdivision subdivision) {
+              onGridChanged(
+                state.grid.isTriplet
+                    ? subdivision.tripletEquivalent
+                    : subdivision,
+              );
+            },
             tooltip: 'Grid subdivision',
             eyebrow: 'GRID',
+            minWidth: 140,
+            triggerHeight: 34,
+          ),
+          const SizedBox(width: 8),
+          AppDropdown<GridMode>(
+            value: state.grid.isTriplet ? GridMode.triplet : GridMode.straight,
+            items: EditorChoices.gridModes,
+            onSelected: onGridModeChanged,
+            tooltip: 'Grid mode',
+            eyebrow: 'MODE',
             minWidth: 140,
             triggerHeight: 34,
           ),

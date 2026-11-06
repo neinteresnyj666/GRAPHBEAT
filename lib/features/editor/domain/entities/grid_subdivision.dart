@@ -7,6 +7,13 @@ import 'time_signature.dart';
 /// exact: one triplet eighth is 960 / 3 = 320 ticks. The tick grid is chosen so
 /// every supported subdivision is an integer.
 enum GridSubdivision {
+  quarter(label: '1/4', divisionsPerQuarter: 1),
+  quarterTriplet(
+    label: '1/4T',
+    divisionsPerQuarter: 1,
+    tickStepOverride: 640,
+    isTriplet: true,
+  ),
   eighth(label: '1/8', divisionsPerQuarter: 2),
   eighthTriplet(label: '1/8T', divisionsPerQuarter: 3, isTriplet: true),
   sixteenth(label: '1/16', divisionsPerQuarter: 4),
@@ -17,14 +24,17 @@ enum GridSubdivision {
   const GridSubdivision({
     required this.label,
     required this.divisionsPerQuarter,
+    this.tickStepOverride,
     this.isTriplet = false,
   });
 
   final String label;
   final int divisionsPerQuarter;
+  final int? tickStepOverride;
   final bool isTriplet;
 
   int get tickStep {
+    if (tickStepOverride case final int override) return override;
     assert(
       MusicalTime.ticksPerQuarterNote % divisionsPerQuarter == 0,
       'The PPQ must be divisible by the selected grid.',
@@ -35,6 +45,25 @@ enum GridSubdivision {
   int stepCount(TimeSignature timeSignature) =>
       (timeSignature.measureTicks / tickStep).ceil();
 
+  GridSubdivision get straightEquivalent => switch (this) {
+    quarter || quarterTriplet => quarter,
+    eighth || eighthTriplet => eighth,
+    sixteenth || sixteenthTriplet => sixteenth,
+    thirtySecond || thirtySecondTriplet => thirtySecond,
+  };
+
+  GridSubdivision get tripletEquivalent => switch (this) {
+    quarter || quarterTriplet => quarterTriplet,
+    eighth || eighthTriplet => eighthTriplet,
+    sixteenth || sixteenthTriplet => sixteenthTriplet,
+    thirtySecond || thirtySecondTriplet => thirtySecondTriplet,
+  };
+
+  GridSubdivision withMode(GridMode mode) =>
+      mode == GridMode.triplet ? tripletEquivalent : straightEquivalent;
+
   @override
   String toString() => label;
 }
+
+enum GridMode { straight, triplet }

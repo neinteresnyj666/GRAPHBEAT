@@ -377,6 +377,8 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  void setGridMode(GridMode mode) => setGrid(state.grid.withMode(mode));
+
   /// Ограничивает визуальный масштаб 65–160%; Undo и музыкальные данные не затрагивает.
   void setZoomPercent(int percent) {
     final int nextPercent = percent.clamp(_minZoomPercent, _maxZoomPercent);
