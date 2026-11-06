@@ -117,6 +117,9 @@ abstract final class GridHitPainter {
     'open-hi-hat' ||
     'pedal-hi-hat' ||
     'ride' ||
+    'ride-bell' ||
+    'cowbell' ||
+    'crash' ||
     'china' ||
     'stack' ||
     'splash' => true,
