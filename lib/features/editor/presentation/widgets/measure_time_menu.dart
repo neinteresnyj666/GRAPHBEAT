@@ -1,208 +1,240 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_dialog.dart';
 import '../../domain/entities/time_signature.dart';
+import '../painters/staff_glyphs.dart';
 
-/// Opens the score's meter picker using the same anchored hover menus as the
-/// instrument picker. The tiny anchor stays at the long-press location while
-/// MenuAnchor handles submenu placement and transitions.
-void showMeasureTimeMenu({
+/// Opens the time-signature picker in a centered dialog, matching the tempo
+/// editor's modal interaction.
+Future<void> showMeasureTimeMenu({
   required BuildContext context,
   required Offset globalPosition,
   required TimeSignature selected,
   required ValueChanged<TimeSignature> onSelected,
-}) {
-  late final OverlayEntry entry;
-  entry = OverlayEntry(
-    builder: (_) => _MeasureTimeMenuLayer(
-      globalPosition: globalPosition,
-      selected: selected,
-      onSelected: onSelected,
-      onDismiss: () {
-        entry.remove();
-        entry.dispose();
-      },
-    ),
+}) async {
+  final TimeSignature? result = await showDialog<TimeSignature>(
+    context: context,
+    barrierColor: Theme.of(context).colorScheme.scrim,
+    builder: (BuildContext context) =>
+        _TimeSignatureDialog(initialSelection: selected),
   );
-  Overlay.of(context).insert(entry);
+  if (result != null) onSelected(result);
 }
 
-class _MeasureTimeMenuLayer extends StatefulWidget {
-  const _MeasureTimeMenuLayer({
-    required this.globalPosition,
-    required this.selected,
-    required this.onSelected,
-    required this.onDismiss,
-  });
+class _TimeSignatureDialog extends StatefulWidget {
+  const _TimeSignatureDialog({required this.initialSelection});
 
-  final Offset globalPosition;
-  final TimeSignature selected;
-  final ValueChanged<TimeSignature> onSelected;
-  final VoidCallback onDismiss;
+  final TimeSignature initialSelection;
 
   @override
-  State<_MeasureTimeMenuLayer> createState() => _MeasureTimeMenuLayerState();
+  State<_TimeSignatureDialog> createState() => _TimeSignatureDialogState();
 }
 
-class _MeasureTimeMenuLayerState extends State<_MeasureTimeMenuLayer> {
-  final MenuController _controller = MenuController();
-  final MenuController _submenuController = MenuController();
-  Timer? _closeTimer;
-  bool _dismissed = false;
+class _TimeSignatureDialogState extends State<_TimeSignatureDialog> {
+  late TimeSignature _selected = widget.initialSelection;
+  late final TextEditingController _numeratorController = TextEditingController(
+    text: '${widget.initialSelection.numerator}',
+  );
+  late int _denominator = widget.initialSelection.denominator;
+  bool _customMode = false;
 
-  StudioPalette get _palette => Theme.of(context).extension<StudioPalette>()!;
-
-  void _onHover(bool hovering) {
-    _closeTimer?.cancel();
-    if (!hovering) {
-      _closeTimer = Timer(const Duration(milliseconds: 250), () {
-        if (!mounted) return;
-        if (_controller.isOpen) {
-          _controller.close();
-        } else {
-          _dismiss();
-        }
-      });
-    }
-  }
-
-  void _dismiss() {
-    if (_dismissed) return;
-    _dismissed = true;
-    _closeTimer?.cancel();
-    widget.onDismiss();
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_controller.isOpen) {
-        _controller.open(position: const Offset(14, 0));
-      }
-    });
+  int? get _customNumerator {
+    final int? value = int.tryParse(_numeratorController.text);
+    if (value == null || value < 1 || value > 32) return null;
+    return value;
   }
 
   @override
   void dispose() {
-    _closeTimer?.cancel();
+    _numeratorController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final palette = _palette;
-    final rootMenuStyle = _menuStyle(
-      palette,
-      alignment: AlignmentDirectional.topStart,
+    final StudioPalette palette = context.studio;
+    return AppDialog(
+      eyebrow: _customMode ? 'CUSTOM' : 'MEASURE',
+      title: _customMode ? 'Custom time signature' : 'Time signature',
+      description: _customMode
+          ? 'Set the number of beats and the note value.'
+          : 'Choose a time signature for this measure.',
+      maxWidth: 456,
+      content: _customMode ? _buildCustomFields() : _buildPresets(palette),
+      actions: <Widget>[
+        AppButton(
+          label: 'Cancel',
+          variant: AppButtonVariant.ghost,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        if (_customMode)
+          AppButton(
+            label: 'Presets',
+            variant: AppButtonVariant.ghost,
+            onPressed: () => setState(() => _customMode = false),
+          ),
+        AppButton(
+          label: 'Set meter',
+          variant: AppButtonVariant.primary,
+          onPressed: _customMode
+              ? _customNumerator == null
+                    ? null
+                    : () => Navigator.of(context)
+                          .pop(TimeSignature(_customNumerator!, _denominator))
+              : () => Navigator.of(context).pop(_selected),
+        ),
+      ],
     );
-    final submenuStyle = _menuStyle(
-      palette,
-      alignment: AlignmentDirectional.topEnd,
-    );
-    final buttonStyle = _menuButtonStyle(palette);
+  }
 
-    return Positioned(
-      left: widget.globalPosition.dx - 7,
-      top: widget.globalPosition.dy - 7,
-      child: MouseRegion(
-        onEnter: (_) => _onHover(true),
-        onExit: (_) => _onHover(false),
-        child: MenuAnchor(
-          controller: _controller,
-          style: rootMenuStyle,
-          animated: true,
-          onClose: _dismiss,
-          menuChildren: [
-            MenuAnchor(
-              controller: _submenuController,
-              style: submenuStyle,
-              alignmentOffset: const Offset(12, 0),
-              animated: true,
-              menuChildren: [
-                for (final signature in TimeSignature.presets)
-                  MenuItemButton(
-                    onHover: _onHover,
-                    onPressed: () {
-                      _closeTimer?.cancel();
-                      final onSelected = widget.onSelected;
-                      _controller.close();
-                      onSelected(signature);
-                    },
-                    style: buttonStyle,
-                    leadingIcon: signature == widget.selected
-                        ? const Icon(Icons.check_rounded, size: 16)
-                        : const SizedBox(width: 16),
-                    child: Text(signature.label),
-                  ),
-              ],
-              builder: (context, submenu, child) => MouseRegion(
-                onEnter: (_) {
-                  _onHover(true);
-                  submenu.open();
-                },
-                onExit: (_) => _onHover(false),
-                child: MenuItemButton(
-                  onPressed: null,
-                  onHover: _onHover,
-                  style: buttonStyle,
-                  trailingIcon: Icon(
-                    Icons.chevron_right_rounded,
-                    size: 16,
-                    color: palette.textSecondary,
-                  ),
-                  child: const Text('Time'),
-                ),
+  Widget _buildPresets(StudioPalette palette) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: <Widget>[
+      Wrap(
+        alignment: WrapAlignment.center,
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: <Widget>[
+          for (final TimeSignature signature in TimeSignature.presets)
+            _TimeSignatureOption(
+              signature: signature,
+              selected: signature == _selected,
+              palette: palette,
+              onTap: () => setState(() => _selected = signature),
+            ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.md),
+      AppButton(
+        label: 'CUSTOM',
+        icon: Icons.tune_rounded,
+        variant: AppButtonVariant.secondary,
+        onPressed: () => setState(() => _customMode = true),
+      ),
+    ],
+  );
+
+  Widget _buildCustomFields() => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: <Widget>[
+      Expanded(
+        child: TextField(
+          controller: _numeratorController,
+          keyboardType: TextInputType.number,
+          inputFormatters: <TextInputFormatter>[
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(2),
+          ],
+          decoration: InputDecoration(
+            labelText: 'Numerator',
+            helperText: '1–32',
+            errorText:
+                _numeratorController.text.isEmpty || _customNumerator != null
+                ? null
+                : 'Enter 1–32',
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+      ),
+      const SizedBox(width: AppSpacing.md),
+      Expanded(
+        child: DropdownButtonFormField<int>(
+          initialValue: _denominator,
+          decoration: const InputDecoration(labelText: 'Denominator'),
+          items: <int>[1, 2, 4, 8, 16, 32]
+              .map(
+                (value) =>
+                    DropdownMenuItem<int>(value: value, child: Text('$value')),
+              )
+              .toList(growable: false),
+          onChanged: (value) {
+            if (value != null) setState(() => _denominator = value);
+          },
+        ),
+      ),
+    ],
+  );
+}
+
+class _TimeSignatureOption extends StatelessWidget {
+  const _TimeSignatureOption({
+    required this.signature,
+    required this.selected,
+    required this.palette,
+    required this.onTap,
+  });
+
+  final TimeSignature signature;
+  final bool selected;
+  final StudioPalette palette;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: signature.label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          hoverColor: palette.hoverOverlay,
+          splashFactory: NoSplash.splashFactory,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+              color: selected ? palette.selectedOverlay : palette.surface,
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              border: Border.all(
+                color: selected ? palette.borderStrong : palette.border,
               ),
             ),
-          ],
-          builder: (context, controller, child) =>
-              const SizedBox.square(dimension: 14),
+            child: CustomPaint(
+              painter: _MeterGlyphPainter(
+                signature: signature,
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-MenuStyle _menuStyle(
-  StudioPalette palette, {
-  AlignmentGeometry alignment = AlignmentDirectional.topEnd,
-}) => MenuStyle(
-  backgroundColor: WidgetStatePropertyAll(palette.surfaceElevated),
-  surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-  elevation: const WidgetStatePropertyAll(0),
-  padding: const WidgetStatePropertyAll(
-    EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-  ),
-  minimumSize: const WidgetStatePropertyAll(Size(140, 0)),
-  alignment: alignment,
-  shape: WidgetStatePropertyAll(
-    RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadii.md),
-      side: BorderSide(color: palette.borderStrong),
-    ),
-  ),
-);
+class _MeterGlyphPainter extends CustomPainter {
+  const _MeterGlyphPainter({required this.signature, required this.color});
 
-ButtonStyle _menuButtonStyle(StudioPalette palette) => ButtonStyle(
-  minimumSize: const WidgetStatePropertyAll(Size(128, 38)),
-  fixedSize: const WidgetStatePropertyAll(Size.fromHeight(38)),
-  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  alignment: Alignment.centerLeft,
-  foregroundColor: WidgetStatePropertyAll(palette.textPrimary),
-  backgroundColor: WidgetStateProperty.resolveWith((states) {
-    if (states.contains(WidgetState.hovered) ||
-        states.contains(WidgetState.focused)) {
-      return palette.hoverOverlay;
-    }
-    return Colors.transparent;
-  }),
-  overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-  shape: WidgetStatePropertyAll(
-    RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.sm)),
-  ),
-);
+  final TimeSignature signature;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double centerX = size.width / 2;
+    final double centerY = size.height / 2;
+    StaffGlyphs.draw(
+      canvas,
+      StaffGlyphs.meter(signature.numerator),
+      Offset(centerX, centerY - 8),
+      color,
+      size: 30,
+    );
+    StaffGlyphs.draw(
+      canvas,
+      StaffGlyphs.meter(signature.denominator),
+      Offset(centerX, centerY + 8),
+      color,
+      size: 30,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MeterGlyphPainter oldDelegate) =>
+      oldDelegate.signature != signature || oldDelegate.color != color;
+}
