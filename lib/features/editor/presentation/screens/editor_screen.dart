@@ -209,11 +209,7 @@ class EditorScreen extends ConsumerWidget {
                       onMeasureTimeRequest: openMeasureMenu,
                     ),
                   ),
-                  EditorSelectionBar(
-                    state: state,
-                    onArticulationChanged: controller.setArticulation,
-                    onDeleteSelected: controller.removeSelectedNote,
-                  ),
+                  const EditorSelectionBar(),
                   const EditorStatusBar(),
                 ],
               ),
