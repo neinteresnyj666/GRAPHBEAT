@@ -86,7 +86,7 @@ class NotationPainter extends CustomPainter {
       tab,
       Paint()
         ..style = PaintingStyle.stroke
-        ..color = selected ? palette.textSecondary : palette.borderStrong
+        ..color = palette.borderStrong
         ..strokeWidth = .8,
     );
 
