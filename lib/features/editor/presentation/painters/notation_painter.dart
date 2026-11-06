@@ -20,6 +20,7 @@ class NotationPainter extends CustomPainter {
   const NotationPainter({
     required this.geometry,
     required this.palette,
+    required this.devicePixelRatio,
     required this.selectedMeasureId,
     required this.measureNumberStyle,
     required this.timeSignatureStyle,
@@ -29,6 +30,7 @@ class NotationPainter extends CustomPainter {
 
   final NotationGeometry geometry;
   final StudioPalette palette;
+  final double devicePixelRatio;
   final String selectedMeasureId;
   final TextStyle measureNumberStyle;
   final TextStyle timeSignatureStyle;
@@ -167,34 +169,71 @@ class NotationPainter extends CustomPainter {
   /// границам рядов, чтобы ромбики стояли между линиями. Сильные доли
   /// выделены чуть более светлой вертикалью.
   void _paintGrid(Canvas canvas, MeasureLayout layout, bool selected) {
+    final double screenPixel = 1 / devicePixelRatio;
     final Paint subdivisionLine = Paint()
       ..color = palette.textSecondary.withValues(alpha: selected ? .34 : .24)
-      ..strokeWidth = .8;
+      ..strokeWidth = screenPixel;
     final Paint beatLine = Paint()
       ..color = palette.textPrimary.withValues(alpha: selected ? .48 : .38)
-      ..strokeWidth = 1;
+      ..strokeWidth = screenPixel;
+    final Paint offbeatLine = Paint()
+      ..color = palette.textSecondary.withValues(alpha: selected ? .43 : .34)
+      ..strokeWidth = screenPixel;
     final Paint rowLine = Paint()
       ..color = palette.textSecondary.withValues(alpha: selected ? .34 : .25)
-      ..strokeWidth = 1;
+      ..strokeWidth = screenPixel;
 
     for (var cell = 0; cell < layout.stepCount; cell++) {
       final int tick = cell * geometry.grid.tickStep;
-      final double x = layout.centerXForTick(tick);
       final bool strongBeat = RhythmCalculator.isPulseStart(
         tick,
         layout.measure.timeSignature,
       );
+      final bool offbeat = _isEighthOffbeat(tick, geometry.grid);
+      final double rawX = layout.centerXForTick(tick);
+      // Accent lines may land on different fractional pixels as their x
+      // positions advance across a measure. Snap them consistently so
+      // corresponding beats and eighth offbeats have uniform weight.
+      final Paint line = strongBeat
+          ? beatLine
+          : offbeat
+          ? offbeatLine
+          : subdivisionLine;
+      final double x = _snapStrokeCenter(rawX, line.strokeWidth);
       canvas.drawLine(
         Offset(x, geometry.gridTop),
         Offset(x, geometry.contentHeight),
-        strongBeat ? beatLine : subdivisionLine,
+        line,
       );
     }
     // Row guides follow lane boundaries so markers sit between the lines.
     for (var row = 1; row < geometry.instruments.length; row++) {
       final y = geometry.gridTop + row * geometry.rowHeight;
-      canvas.drawLine(Offset(layout.left, y), Offset(layout.right, y), rowLine);
+      final double pixelAlignedY = _snapStrokeCenter(y, rowLine.strokeWidth);
+      canvas.drawLine(
+        Offset(layout.left, pixelAlignedY),
+        Offset(layout.right, pixelAlignedY),
+        rowLine,
+      );
     }
+  }
+
+  double _snapStrokeCenter(double x, double strokeWidth) {
+    final double ratio = devicePixelRatio;
+    final double physicalWidth = strokeWidth * ratio;
+    final double centerOffset = physicalWidth.round().isOdd ? .5 : 0;
+    final double physicalX = x * ratio;
+    return ((physicalX - centerOffset).round() + centerOffset) / ratio;
+  }
+
+  bool _isEighthOffbeat(int tick, GridSubdivision grid) {
+    if (grid != GridSubdivision.eighth &&
+        grid != GridSubdivision.sixteenth &&
+        grid != GridSubdivision.thirtySecond) {
+      return false;
+    }
+    return tick % MusicalTime.ticksPerQuarterNote ==
+        MusicalTime.ticksPerEighthNote;
   }
 
   TextPainter _text(String value, TextStyle style) {

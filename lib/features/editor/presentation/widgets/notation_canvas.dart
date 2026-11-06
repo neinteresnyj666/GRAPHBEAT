@@ -246,6 +246,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                           painter: NotationPainter(
                             geometry: widget.geometry,
                             palette: palette,
+                            devicePixelRatio: MediaQuery.devicePixelRatioOf(
+                              context,
+                            ),
                             selectedMeasureId: widget.selectedMeasureId,
                             measureNumberStyle:
                                 StudioTypography.figure(
