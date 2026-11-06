@@ -218,7 +218,7 @@ class _SingleMeterGlyphPainter extends CustomPainter {
       oldDelegate.value != value || oldDelegate.color != color;
 }
 
-class _TimeSignatureOption extends StatelessWidget {
+class _TimeSignatureOption extends StatefulWidget {
   const _TimeSignatureOption({
     required this.signature,
     required this.selected,
@@ -232,32 +232,48 @@ class _TimeSignatureOption extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_TimeSignatureOption> createState() => _TimeSignatureOptionState();
+}
+
+class _TimeSignatureOptionState extends State<_TimeSignatureOption> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: signature.label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadii.md),
-          hoverColor: palette.hoverOverlay,
-          splashFactory: NoSplash.splashFactory,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              color: selected ? palette.selectedOverlay : palette.surface,
-              borderRadius: BorderRadius.circular(AppRadii.md),
-              border: Border.all(
-                color: selected ? palette.borderStrong : palette.border,
-              ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: widget.onTap,
+        onHover: (hovered) {
+          if (_hovered != hovered) setState(() => _hovered = hovered);
+        },
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        hoverColor: Colors.transparent,
+        splashFactory: NoSplash.splashFactory,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: 68,
+          height: 68,
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? widget.palette.selectedOverlay
+                : _hovered
+                ? Color.alphaBlend(
+                    widget.palette.hoverOverlay,
+                    widget.palette.surface,
+                  )
+                : widget.palette.surface,
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(
+              color: widget.selected
+                  ? widget.palette.borderStrong
+                  : widget.palette.border,
             ),
-            child: CustomPaint(
-              painter: _MeterGlyphPainter(
-                signature: signature,
-                color: palette.textPrimary,
-              ),
+          ),
+          child: CustomPaint(
+            painter: _MeterGlyphPainter(
+              signature: widget.signature,
+              color: widget.palette.textPrimary,
             ),
           ),
         ),
