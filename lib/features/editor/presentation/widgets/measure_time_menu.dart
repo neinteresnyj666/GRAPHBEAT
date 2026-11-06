@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -35,23 +34,23 @@ class _TimeSignatureDialog extends StatefulWidget {
 }
 
 class _TimeSignatureDialogState extends State<_TimeSignatureDialog> {
+  static const List<int> _denominatorValues = <int>[1, 2, 4, 8, 16, 32];
+
   late TimeSignature _selected = widget.initialSelection;
-  late final TextEditingController _numeratorController = TextEditingController(
-    text: '${widget.initialSelection.numerator}',
-  );
+  late int _numerator = widget.initialSelection.numerator;
   late int _denominator = widget.initialSelection.denominator;
   bool _customMode = false;
 
-  int? get _customNumerator {
-    final int? value = int.tryParse(_numeratorController.text);
-    if (value == null || value < 1 || value > 32) return null;
-    return value;
+  void _changeNumerator(int delta) {
+    setState(() => _numerator = (_numerator + delta).clamp(1, 32).toInt());
   }
 
-  @override
-  void dispose() {
-    _numeratorController.dispose();
-    super.dispose();
+  void _changeDenominator(int delta) {
+    final int index = _denominatorValues.indexOf(_denominator);
+    final int nextIndex = (index + delta)
+        .clamp(0, _denominatorValues.length - 1)
+        .toInt();
+    setState(() => _denominator = _denominatorValues[nextIndex]);
   }
 
   @override
@@ -81,10 +80,9 @@ class _TimeSignatureDialogState extends State<_TimeSignatureDialog> {
           label: 'Set meter',
           variant: AppButtonVariant.primary,
           onPressed: _customMode
-              ? _customNumerator == null
-                    ? null
-                    : () => Navigator.of(context)
-                          .pop(TimeSignature(_customNumerator!, _denominator))
+              ? () =>
+                    Navigator.of(context)
+                        .pop(TimeSignature(_numerator, _denominator))
               : () => Navigator.of(context).pop(_selected),
         ),
       ],
@@ -119,45 +117,105 @@ class _TimeSignatureDialogState extends State<_TimeSignatureDialog> {
   );
 
   Widget _buildCustomFields() => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: <Widget>[
-      Expanded(
-        child: TextField(
-          controller: _numeratorController,
-          keyboardType: TextInputType.number,
-          inputFormatters: <TextInputFormatter>[
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(2),
-          ],
-          decoration: InputDecoration(
-            labelText: 'Numerator',
-            helperText: '1–32',
-            errorText:
-                _numeratorController.text.isEmpty || _customNumerator != null
-                ? null
-                : 'Enter 1–32',
-          ),
-          onChanged: (_) => setState(() {}),
-        ),
+      _MeterStepper(
+        label: 'NUMERATOR',
+        value: _numerator,
+        palette: context.studio,
+        onIncrease: _numerator < 32 ? () => _changeNumerator(1) : null,
+        onDecrease: _numerator > 1 ? () => _changeNumerator(-1) : null,
       ),
-      const SizedBox(width: AppSpacing.md),
-      Expanded(
-        child: DropdownButtonFormField<int>(
-          initialValue: _denominator,
-          decoration: const InputDecoration(labelText: 'Denominator'),
-          items: <int>[1, 2, 4, 8, 16, 32]
-              .map(
-                (value) =>
-                    DropdownMenuItem<int>(value: value, child: Text('$value')),
-              )
-              .toList(growable: false),
-          onChanged: (value) {
-            if (value != null) setState(() => _denominator = value);
-          },
-        ),
+      const SizedBox(width: AppSpacing.xl),
+      _MeterStepper(
+        label: 'DENOMINATOR',
+        value: _denominator,
+        palette: context.studio,
+        onIncrease: _denominatorValues.last != _denominator
+            ? () => _changeDenominator(1)
+            : null,
+        onDecrease: _denominatorValues.first != _denominator
+            ? () => _changeDenominator(-1)
+            : null,
       ),
     ],
   );
+}
+
+class _MeterStepper extends StatelessWidget {
+  const _MeterStepper({
+    required this.label,
+    required this.value,
+    required this.palette,
+    required this.onIncrease,
+    required this.onDecrease,
+  });
+
+  final String label;
+  final int value;
+  final StudioPalette palette;
+  final VoidCallback? onIncrease;
+  final VoidCallback? onDecrease;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: <Widget>[
+      Text(
+        label,
+        style: TextStyle(
+          fontSize: 9,
+          letterSpacing: .8,
+          color: palette.textSecondary,
+        ),
+      ),
+      IconButton(
+        tooltip: 'Increase ${label.toLowerCase()}',
+        onPressed: onIncrease,
+        icon: const Icon(Icons.add_rounded),
+      ),
+      Container(
+        width: 92,
+        height: 60,
+        decoration: BoxDecoration(
+          color: palette.surface,
+          border: Border.all(color: palette.borderStrong),
+          borderRadius: BorderRadius.circular(AppRadii.md),
+        ),
+        child: CustomPaint(
+          painter: _SingleMeterGlyphPainter(value, palette.textPrimary),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Decrease ${label.toLowerCase()}',
+        onPressed: onDecrease,
+        icon: const Icon(Icons.remove_rounded),
+      ),
+    ],
+  );
+}
+
+class _SingleMeterGlyphPainter extends CustomPainter {
+  const _SingleMeterGlyphPainter(this.value, this.color);
+
+  final int value;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    StaffGlyphs.draw(
+      canvas,
+      StaffGlyphs.meter(value),
+      Offset(size.width / 2, size.height / 2 + 2),
+      color,
+      size: 42,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SingleMeterGlyphPainter oldDelegate) =>
+      oldDelegate.value != value || oldDelegate.color != color;
 }
 
 class _TimeSignatureOption extends StatelessWidget {
