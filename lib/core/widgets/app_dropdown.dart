@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_colors.dart';
+import 'dart:async';
+
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/app_spacing.dart';
 
@@ -31,6 +32,7 @@ class AppDropdown<T> extends StatelessWidget {
     this.icon,
     this.minWidth = 168,
     this.triggerHeight = 38,
+    this.autoCloseOnExit = false,
   });
 
   final T value;
@@ -41,9 +43,14 @@ class AppDropdown<T> extends StatelessWidget {
   final IconData? icon;
   final double minWidth;
   final double triggerHeight;
+  final bool autoCloseOnExit;
 
   @override
   Widget build(BuildContext context) {
+    if (autoCloseOnExit) {
+      return _HoverCloseDropdown<T>(dropdown: this);
+    }
+
     final ThemeData theme = Theme.of(context);
     final AppDropdownItem<T>? current = _findCurrent();
 
@@ -87,6 +94,136 @@ class AppDropdown<T> extends StatelessWidget {
       if (item.value == value) return item;
     }
     return null;
+  }
+}
+
+class _HoverCloseDropdown<T> extends StatefulWidget {
+  const _HoverCloseDropdown({required this.dropdown});
+
+  final AppDropdown<T> dropdown;
+
+  @override
+  State<_HoverCloseDropdown<T>> createState() => _HoverCloseDropdownState<T>();
+}
+
+class _HoverCloseDropdownState<T> extends State<_HoverCloseDropdown<T>> {
+  static const Duration _closeDelay = Duration(milliseconds: 250);
+
+  final MenuController _controller = MenuController();
+  Timer? _closeTimer;
+
+  void _onHover(bool hovering) {
+    _closeTimer?.cancel();
+    if (!hovering) {
+      _closeTimer = Timer(_closeDelay, () {
+        if (mounted && _controller.isOpen) _controller.close();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _closeTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppDropdown<T> dropdown = widget.dropdown;
+    final ThemeData theme = Theme.of(context);
+    final MenuStyle menuStyle = MenuStyle(
+      backgroundColor: WidgetStatePropertyAll(
+        theme.colorScheme.surfaceContainerHighest,
+      ),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      elevation: const WidgetStatePropertyAll(0),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      ),
+      minimumSize: WidgetStatePropertyAll(Size(dropdown.minWidth, 0)),
+      maximumSize: const WidgetStatePropertyAll(Size(300, double.infinity)),
+      alignment: AlignmentDirectional.topStart,
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          side: BorderSide(color: theme.colorScheme.outline),
+        ),
+      ),
+    );
+    final ButtonStyle itemStyle = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(dropdown.minWidth - 12, 40)),
+      fixedSize: const WidgetStatePropertyAll(Size.fromHeight(40)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      alignment: Alignment.centerLeft,
+      foregroundColor: WidgetStatePropertyAll(theme.colorScheme.onSurface),
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return theme.colorScheme.onSurface.withValues(alpha: 0.06);
+        }
+        return Colors.transparent;
+      }),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+        ),
+      ),
+    );
+
+    return MenuAnchor(
+      controller: _controller,
+      style: menuStyle,
+      alignmentOffset: const Offset(0, 6),
+      onClose: () => _closeTimer?.cancel(),
+      menuChildren: <Widget>[
+        for (final AppDropdownItem<T> item in dropdown.items)
+          MenuItemButton(
+            onPressed: () => dropdown.onSelected(item.value),
+            onHover: _onHover,
+            style: itemStyle,
+            child: _DropdownMenuRow<T>(
+              item: item,
+              selected: item.value == dropdown.value,
+            ),
+          ),
+      ],
+      builder:
+          (BuildContext context, MenuController controller, Widget? child) {
+            final AppDropdownItem<T>? current = dropdown._findCurrent();
+            return MouseRegion(
+              onEnter: (_) => _onHover(true),
+              onExit: (_) => _onHover(false),
+              child: Tooltip(
+                message: dropdown.tooltip,
+                child: Semantics(
+                  button: true,
+                  expanded: controller.isOpen,
+                  child: InkWell(
+                    onTap: () {
+                      _closeTimer?.cancel();
+                      if (controller.isOpen) {
+                        controller.close();
+                      } else {
+                        controller.open();
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
+                    child: _DropdownTrigger(
+                      eyebrow: dropdown.eyebrow,
+                      label: current?.label ?? dropdown.value.toString(),
+                      icon: dropdown.icon,
+                      height: dropdown.triggerHeight,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+    );
   }
 }
 

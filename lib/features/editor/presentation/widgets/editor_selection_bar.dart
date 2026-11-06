@@ -79,6 +79,7 @@ class EditorSelectionBar extends ConsumerWidget {
             eyebrow: 'GRID',
             minWidth: 140,
             triggerHeight: 34,
+            autoCloseOnExit: true,
           ),
           const SizedBox(width: 8),
           AppDropdown<GridMode>(
@@ -89,6 +90,7 @@ class EditorSelectionBar extends ConsumerWidget {
             eyebrow: 'MODE',
             minWidth: 140,
             triggerHeight: 34,
+            autoCloseOnExit: true,
           ),
         ],
       ),
