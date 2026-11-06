@@ -194,7 +194,8 @@ class NotationPainter extends CustomPainter {
     }
   }
 
-  /// Пунктир проходит через центры ячеек, то есть точно через точки ввода.
+  /// Вертикальный пунктир проходит по центрам временных ячеек, а
+  /// горизонтальный — по границам рядов, чтобы ромбики стояли между рядами.
   /// Координаты совпадают с hit-test даже для последней неполной ячейки.
   void _paintGrid(Canvas canvas, MeasureLayout layout, bool selected) {
     final paint = Paint()
@@ -219,12 +220,13 @@ class NotationPainter extends CustomPainter {
     for (var cell = 0; cell < layout.stepCount; cell++) {
       final x = layout.centerXForTick(cell * geometry.grid.tickStep);
       dashed(
-        Offset(x, geometry.gridTop + 6),
-        Offset(x, geometry.contentHeight - 6),
+        Offset(x, geometry.gridTop),
+        Offset(x, geometry.contentHeight),
       );
     }
-    for (var row = 0; row < geometry.instruments.length; row++) {
-      final y = geometry.gridTop + (row + .5) * geometry.rowHeight;
+    // Row guides follow lane boundaries so markers sit between the lines.
+    for (var row = 1; row < geometry.instruments.length; row++) {
+      final y = geometry.gridTop + row * geometry.rowHeight;
       dashed(Offset(layout.left, y), Offset(layout.right, y));
     }
     canvas.drawPath(path, paint);
