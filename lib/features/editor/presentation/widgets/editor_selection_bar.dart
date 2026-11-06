@@ -25,7 +25,7 @@ class EditorSelectionBar extends ConsumerWidget {
     return Container(
       width: double.infinity,
       height: 42,
-      margin: EdgeInsets.symmetric(horizontal: context.isCompact ? 10 : 18),
+      margin: EdgeInsets.symmetric(horizontal: context.isCompact ? 10 : 22),
       padding: const EdgeInsets.symmetric(horizontal: 3),
       decoration: BoxDecoration(
         color: palette.surface,

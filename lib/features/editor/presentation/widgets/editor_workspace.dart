@@ -211,7 +211,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                         ),
                         Expanded(
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(8),
                             child: Scrollbar(
                               controller: _horizontal,
                               interactive: _canScrollMeasures,

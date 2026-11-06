@@ -68,7 +68,7 @@ class NotationPainter extends CustomPainter {
     );
     final tab = RRect.fromRectAndRadius(
       headerRect.deflate(.5),
-      const Radius.circular(10),
+      const Radius.circular(8),
     );
     canvas.drawRRect(
       tab,
