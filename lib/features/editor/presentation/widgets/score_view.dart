@@ -58,7 +58,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
               }
             },
             child: GestureDetector(
-              onLongPressStart: (details) {
+              onSecondaryTapDown: (details) {
                 final measureId = painter.measureAt(details.localPosition);
                 if (measureId != null) {
                   widget.onMeasureTimeRequest(

@@ -198,7 +198,7 @@ class _InstrumentMenuAnchor extends StatefulWidget {
   menuChildrenBuilder;
   final List<Widget> Function(ValueChanged<bool> onHover)?
   deleteMenuChildrenBuilder;
-  final Widget Function(VoidCallback onPressed, VoidCallback onLongPress)
+  final Widget Function(VoidCallback onPressed, VoidCallback onSecondaryTap)
   buttonBuilder;
   final double buttonVerticalInset;
   final bool preferBelow;
@@ -378,14 +378,14 @@ class _InstrumentRailButton extends StatefulWidget {
     required this.palette,
     required this.compact,
     required this.onPressed,
-    required this.onLongPress,
+    required this.onSecondaryTap,
   });
 
   final String label;
   final StudioPalette palette;
   final bool compact;
   final VoidCallback onPressed;
-  final VoidCallback onLongPress;
+  final VoidCallback onSecondaryTap;
 
   @override
   State<_InstrumentRailButton> createState() => _InstrumentRailButtonState();
@@ -397,7 +397,7 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: widget.onPressed,
-    onLongPress: widget.onLongPress,
+    onSecondaryTap: widget.onSecondaryTap,
     onHover: (hovered) {
       if (_hovered == hovered) return;
       setState(() => _hovered = hovered);
@@ -557,13 +557,13 @@ class InstrumentRail extends ConsumerWidget {
                             openAboveGroup: openAboveGroup,
                             groupKey: groupKey,
                           ),
-                  buttonBuilder: (onPressed, onLongPress) =>
+                  buttonBuilder: (onPressed, onSecondaryTap) =>
                       _InstrumentRailButton(
                         label: instrument.name,
                         palette: palette,
                         compact: geometry.isCompact,
                         onPressed: onPressed,
-                        onLongPress: onLongPress,
+                        onSecondaryTap: onSecondaryTap,
                       ),
                 ),
               ),

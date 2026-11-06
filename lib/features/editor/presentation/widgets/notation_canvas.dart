@@ -179,16 +179,13 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final NotationCell? cell = _cellFor(details.localPosition);
     if (cell == null) return;
     final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
-    if (note == null) {
-      _eraseController = ref.read(editorControllerProvider.notifier);
-      _eraseController!.beginEraseGesture();
-      setState(() {
-        _erasing = true;
-        _lastErase = details.localPosition;
-      });
-      return;
-    }
-    widget.onCellContext(cell, details.globalPosition);
+    if (note != null) return;
+    _eraseController = ref.read(editorControllerProvider.notifier);
+    _eraseController!.beginEraseGesture();
+    setState(() {
+      _erasing = true;
+      _lastErase = details.localPosition;
+    });
   }
 
   @override
