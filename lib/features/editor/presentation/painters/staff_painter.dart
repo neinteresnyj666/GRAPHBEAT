@@ -274,25 +274,6 @@ class StaffPainter extends CustomPainter {
                 selected: selection?.noteId == n.id,
               );
             }
-            // Акцент находится снаружи штилей/связок, а не поверх головки.
-            if (t.notes.any((n) {
-              final instrument = DrumKit.requireById(n.instrumentId);
-              return n.tick == t.tick &&
-                  n.articulation == NoteArticulation.accent &&
-                  instrument.supportsAccent;
-            })) {
-              final accentY = up ? stemEnd - 12 : stemEnd + 12;
-              canvas.drawPath(
-                Path()
-                  ..moveTo(xx - 5, accentY - 3)
-                  ..lineTo(xx + 5, accentY)
-                  ..lineTo(xx - 5, accentY + 3),
-                Paint()
-                  ..color = palette.textPrimary
-                  ..style = PaintingStyle.stroke
-                  ..strokeWidth = 1.3,
-              );
-            }
             final stemX = xx + (up ? 5.4 : -5.4);
             {
               canvas.drawLine(
@@ -308,11 +289,12 @@ class StaffPainter extends CustomPainter {
                 !other.isRest &&
                 other.beams > 0 &&
                 t.beams > 0 &&
-                (grid.isTriplet
-                    ? other.tick ~/ (grid.tickStep * 3) ==
-                          t.tick ~/ (grid.tickStep * 3)
-                    : other.tick ~/ m.timeSignature.pulseTicks ==
-                          t.tick ~/ m.timeSignature.pulseTicks) &&
+                (t.triplet
+                    ? other.triplet &&
+                          other.tick ~/ (grid.tripletEquivalent.tickStep * 3) ==
+                              t.tick ~/ (grid.tripletEquivalent.tickStep * 3)
+                    : m.timeSignature.beamGroupIndexAt(other.tick) ==
+                          m.timeSignature.beamGroupIndexAt(t.tick)) &&
                 other.triplet == t.triplet;
             final forward = connects(next);
             final backward = connects(previous);
@@ -367,8 +349,8 @@ class StaffPainter extends CustomPainter {
             }
           }
         }
-        if (grid.isTriplet) {
-          final int unit = grid.tickStep;
+        {
+          final int unit = grid.tripletEquivalent.tickStep;
           final int groupSpan = unit * 3;
           final int binaryStep = groupSpan ~/ 2;
           for (
@@ -387,45 +369,16 @@ class StaffPainter extends CustomPainter {
             if (!groupNotes.any((note) => note.tick % binaryStep != 0)) {
               continue;
             }
-            final groupTokens = tokens
-                .where(
-                  (token) => token.tick >= groupStart && token.tick < groupEnd,
-                )
-                .toList();
-            final isFullyBeamed =
-                List.generate(3, (slot) {
-                  final tick = groupStart + slot * unit;
-                  return groupTokens.any(
-                    (token) =>
-                        token.tick == tick && !token.isRest && token.beams > 0,
-                  );
-                }).every((hasAttack) => hasAttack) &&
-                groupTokens
-                        .where((token) => !token.isRest && token.beams > 0)
-                        .length ==
-                    3;
-            // Extend the bracket evenly past the outer rhythmic positions,
-            // matching the reference while keeping it centered on the group.
-            const bracketInset = 18.0;
+            // Keep the bracket over this tuplet only; a small overhang avoids
+            // touching rests in the following rhythmic group.
+            const bracketInset = 7.0;
             final double x1 = x(groupStart) - bracketInset;
             final double x2 = x(groupStart + unit * 2) + bracketInset;
-            // Center the tuplet numeral on the middle rhythmic position;
-            // bracket padding must not shift the numeral horizontally.
-            final middle = x(groupStart + unit);
-            if (isFullyBeamed) {
-              // A continuous beam replaces the tuplet bracket, as in
-              // conventional percussion engraving. Keep the numeral close
-              // to the beam while leaving the note stems unobstructed.
-              StaffGlyphs.draw(
-                canvas,
-                String.fromCharCode(0xE883),
-                Offset(middle, up ? 36 : 188),
-                palette.textPrimary,
-                size: 40,
-              );
-              continue;
-            }
-            final y = up ? 30.0 : 192.0;
+            // Center between the outer note positions, independent of beam
+            // state and bracket padding.
+            final double middle =
+                (x(groupStart) + x(groupStart + unit * 2)) / 2;
+            final y = up ? 12.0 : 192.0;
             final bracket = Paint()
               ..color = palette.textPrimary
               ..strokeWidth = 1.25;
@@ -441,15 +394,39 @@ class StaffPainter extends CustomPainter {
               Offset(x2, y + (up ? 4 : -4)),
               bracket,
             );
-            StaffGlyphs.draw(
+            StaffGlyphs.drawCentered(
               canvas,
               String.fromCharCode(0xE883),
-              Offset(middle, y + (up ? 12 : 25)),
+              Offset(middle, y + 4),
               palette.textPrimary,
               size: 40,
             );
           }
         }
+      }
+      final accentsByTick = <int, List<DrumNote>>{};
+      for (final note in m.notes) {
+        final instrument = DrumKit.requireById(note.instrumentId);
+        if (note.articulation == NoteArticulation.accent &&
+            instrument.supportsAccent) {
+          accentsByTick.putIfAbsent(note.tick, () => []).add(note);
+        }
+      }
+      for (final entry in accentsByTick.entries) {
+        // One shared accent lane above the staff, regardless of which kit
+        // pieces in the simultaneous chord are accented.
+        final double accentY = top - 53;
+        final double accentX = x(entry.key);
+        canvas.drawPath(
+          Path()
+            ..moveTo(accentX - 5, accentY - 3)
+            ..lineTo(accentX + 5, accentY)
+            ..lineTo(accentX - 5, accentY + 3),
+          Paint()
+            ..color = palette.textPrimary
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.3,
+        );
       }
       canvas.drawLine(
         Offset(left + w - 8, top),

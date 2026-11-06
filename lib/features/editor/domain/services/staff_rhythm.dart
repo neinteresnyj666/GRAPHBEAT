@@ -3,10 +3,11 @@ import '../entities/note.dart';
 import '../entities/instrument.dart';
 import '../entities/staff_voicing.dart';
 import '../entities/grid_subdivision.dart';
+import '../entities/time_signature.dart';
 
-/// Один непрерывный отрезок голоса, выраженный в тиках от начала такта.
-/// Пустой [notes] означает паузу. Если onset ноты раньше [tick], renderer
-/// рисует продолжение с лигой, а не дополнительный удар.
+/// One notated event or rest, measured in ticks from the start of a bar.
+/// Notes are attached only to their exact attack tick; later tokens in the
+/// same rhythmic gap are rests rather than hidden note continuations.
 class StaffToken {
   const StaffToken(this.tick, this.duration, this.notes);
   final int tick;
@@ -29,15 +30,36 @@ class StaffToken {
   };
 }
 
-/// Two complete rhythmic voices. Boundaries include every onset and release;
-/// sustained heads are tied, so a shorter simultaneous note is not lengthened.
+/// Rhythm engraving for the editor's selectable drum voices.
 abstract final class StaffRhythm {
   static final _engravingCache =
       Expando<Map<(StaffVoicing, int, GridSubdivision), List<StaffToken>>>();
 
-  /// Percussion engraving follows attacks, not the playback gate length.
-  /// Each chord lasts to the next attack in this voice, or the barline.
-  /// Source notes are retained so selection and ties still refer to real hits.
+  static const List<int> _notationValues = <int>[
+    3840,
+    2880,
+    1920,
+    1440,
+    960,
+    720,
+    640,
+    480,
+    360,
+    320,
+    240,
+    180,
+    160,
+    120,
+    90,
+    80,
+    60,
+    40,
+  ];
+
+  /// Turns each voice into a complete, measure-length notation stream.
+  /// Attacks keep their exact ticks; rests fill genuine gaps. Sounding notes
+  /// are capped at dotted-quarter duration, while longer values are reserved
+  /// for rests so long gaps do not become whole/half notes on the drum part.
   static List<StaffToken> engraved(
     Measure bar,
     StaffVoicing mode,
@@ -52,71 +74,187 @@ abstract final class StaffRhythm {
           attacks.putIfAbsent(note.tick, () => []).add(note);
         }
       }
-      final boundarySet = <int>{0, ...attacks.keys, bar.lengthTicks};
-      if (grid.isTriplet) {
-        final int unit = grid.tickStep;
-        final int groupSpan = unit * 3;
-        final int binaryStep = groupSpan ~/ 2;
-        for (
-          var groupStart = 0;
-          groupStart < bar.lengthTicks;
-          groupStart += groupSpan
-        ) {
-          final int groupEnd = groupStart + groupSpan;
-          final bool containsTupletAttack = attacks.keys.any(
-            (tick) =>
-                tick >= groupStart && tick < groupEnd && tick % binaryStep != 0,
-          );
-          if (!containsTupletAttack) continue;
-          for (var tick = groupStart + unit; tick < groupEnd; tick += unit) {
-            boundarySet.add(tick);
-          }
-        }
-      }
-      final boundaries = boundarySet.toList()..sort();
       final result = <StaffToken>[];
-      const values = [
-        3840,
-        2880,
-        1920,
-        1440,
-        960,
-        720,
-        640,
-        480,
-        360,
-        320,
-        240,
-        180,
-        160,
-        120,
-        90,
-        80,
-        60,
-        40,
-      ];
-      for (var i = 0; i < boundaries.length - 1; i++) {
-        var tick = boundaries[i];
-        final end = boundaries[i + 1];
-        final notes = List<DrumNote>.unmodifiable(attacks[tick] ?? []);
-        while (tick < end) {
-          final duration = values.firstWhere((v) {
-            if (v > end - tick) return false;
-            final token = StaffToken(tick, v, notes);
-            // Attack spacing is authoritative, including syncopated dots.
-            // Do not recursively split an offbeat dotted quarter into
-            // dotted eighths/sixteenths merely to align it to the bar start.
-            if (v == end - tick) return true;
-            final ternarySpan = (end - tick) % 60 != 0;
-            return ternarySpan ? token.triplet : !token.triplet;
-          }, orElse: () => end - tick);
-          result.add(StaffToken(tick, duration, notes));
-          tick += duration;
+      final ticks = attacks.keys.toList()..sort();
+      var cursor = 0;
+      if (ticks.isEmpty) {
+        result.addAll(_rests(0, bar.lengthTicks, bar, grid));
+      } else {
+        for (var index = 0; index < ticks.length; index++) {
+          final int tick = ticks[index];
+          final int nextTick = index + 1 < ticks.length
+              ? ticks[index + 1]
+              : bar.lengthTicks;
+          if (tick > cursor) {
+            result.addAll(_rests(cursor, tick, bar, grid));
+          }
+          if (nextTick <= tick) continue;
+          final int tupletUnit = grid.tripletEquivalent.tickStep;
+          final int tupletSpan = tupletUnit * 3;
+          final int tupletStart = tick ~/ tupletSpan * tupletSpan;
+          final int binaryStep = tupletSpan ~/ 2;
+          final bool belongsToTuplet = ticks.any(
+            (attackTick) =>
+                attackTick >= tupletStart &&
+                attackTick < tupletStart + tupletSpan &&
+                attackTick % binaryStep != 0,
+          );
+          result.addAll(
+            _attackAndRests(
+              tick,
+              nextTick,
+              List<DrumNote>.unmodifiable(attacks[tick]!),
+              bar,
+              grid,
+              noteDuration: belongsToTuplet && tick % tupletUnit == 0
+                  ? tupletUnit
+                  : null,
+            ),
+          );
+          cursor = nextTick;
         }
       }
       return List.unmodifiable(result);
     });
   }
+
+  static List<StaffToken> _rests(
+    int start,
+    int end,
+    Measure bar,
+    GridSubdivision grid,
+  ) {
+    if (end <= start) return const <StaffToken>[];
+    final _Spelling spelling = _bestSpelling(
+      start,
+      end,
+      bar.timeSignature,
+      grid,
+      allowLongNotes: true,
+    );
+    var tick = start;
+    final result = <StaffToken>[];
+    for (final int duration in spelling.durations) {
+      result.add(StaffToken(tick, duration, const <DrumNote>[]));
+      tick += duration;
+    }
+    return result;
+  }
+
+  static List<StaffToken> _attackAndRests(
+    int start,
+    int end,
+    List<DrumNote> notes,
+    Measure bar,
+    GridSubdivision grid, {
+    int? noteDuration,
+  }) {
+    if (end <= start) return const <StaffToken>[];
+    if (noteDuration != null) {
+      final int duration = end - start < noteDuration
+          ? end - start
+          : noteDuration;
+      return <StaffToken>[
+        StaffToken(start, duration, notes),
+        ..._rests(start + duration, end, bar, grid),
+      ];
+    }
+    final _Spelling spelling = _bestSpelling(
+      start,
+      end,
+      bar.timeSignature,
+      grid,
+      allowLongNotes: false,
+    );
+    var tick = start;
+    final result = <StaffToken>[];
+    for (var index = 0; index < spelling.durations.length; index++) {
+      final int duration = spelling.durations[index];
+      result.add(
+        StaffToken(tick, duration, index == 0 ? notes : const <DrumNote>[]),
+      );
+      tick += duration;
+    }
+    return result;
+  }
+
+  static _Spelling _bestSpelling(
+    int start,
+    int end,
+    TimeSignature meter,
+    GridSubdivision grid, {
+    required bool allowLongNotes,
+  }) {
+    final Map<int, _Spelling?> memo = <int, _Spelling?>{};
+
+    _Spelling? restSuffix(int tick) {
+      if (tick == end) return const _Spelling.empty();
+      if (memo.containsKey(tick)) return memo[tick];
+      _Spelling? best;
+      for (final int value in _notationValues) {
+        if (tick + value > end) continue;
+        final _Spelling? tail = restSuffix(tick + value);
+        if (tail == null) continue;
+        final _Spelling candidate = tail.prepend(
+          value,
+          _cost(value, tick, meter, grid),
+        );
+        if (best == null || candidate.compareTo(best) < 0) best = candidate;
+      }
+      memo[tick] = best;
+      return best;
+    }
+
+    _Spelling? best;
+    for (final int value in _notationValues) {
+      if (start + value > end || (!allowLongNotes && value > 1440)) continue;
+      final _Spelling? tail = restSuffix(start + value);
+      if (tail == null) continue;
+      final _Spelling candidate = tail.prepend(
+        value,
+        _cost(value, start, meter, grid),
+      );
+      if (best == null || candidate.compareTo(best) < 0) best = candidate;
+    }
+
+    // Imported patterns can contain a tick interval finer than the current
+    // engraving vocabulary. Preserve it exactly instead of moving an attack.
+    if (best != null) return best;
+    if (allowLongNotes) {
+      return _Spelling(<int>[
+        end - start,
+      ], _cost(end - start, start, meter, grid));
+    }
+    final int noteDuration = end - start < 1440 ? end - start : 1440;
+    final int restDuration = end - start - noteDuration;
+    return _Spelling(
+      <int>[
+        if (noteDuration > 0) noteDuration,
+        if (restDuration > 0) restDuration,
+      ],
+      _cost(noteDuration, start, meter, grid) +
+          (restDuration > 0
+              ? _cost(restDuration, start + noteDuration, meter, grid)
+              : const _SpellingCost()),
+    );
+  }
+
+  static _SpellingCost _cost(
+    int duration,
+    int start,
+    TimeSignature meter,
+    GridSubdivision grid,
+  ) => _SpellingCost(
+    symbols: 1,
+    complexity:
+        (StaffToken(start, duration, const <DrumNote>[]).dotted ? 1 : 0) +
+        (StaffToken(start, duration, const <DrumNote>[]).triplet &&
+                !grid.isTriplet
+            ? 1
+            : 0),
+    groupCrossings: meter.beamGroupBoundariesCrossed(start, start + duration),
+    offGroupStart: start == 0 || meter.isBeamGroupStart(start) ? 0 : 1,
+  );
 
   static final _cache = Expando<Map<DrumVoice, List<StaffToken>>>();
 
@@ -199,4 +337,66 @@ abstract final class StaffRhythm {
     'pedal-hi-hat' => 9,
     _ => 3,
   };
+}
+
+final class _Spelling {
+  const _Spelling(this.durations, this.cost);
+
+  const _Spelling.empty()
+    : durations = const <int>[],
+      cost = const _SpellingCost();
+
+  final List<int> durations;
+  final _SpellingCost cost;
+
+  _Spelling prepend(int duration, _SpellingCost itemCost) =>
+      _Spelling(<int>[duration, ...durations], itemCost + cost);
+
+  int compareTo(_Spelling other) {
+    final int costOrder = cost.compareTo(other.cost);
+    if (costOrder != 0) return costOrder;
+    return durations.length.compareTo(other.durations.length);
+  }
+}
+
+final class _SpellingCost implements Comparable<_SpellingCost> {
+  const _SpellingCost({
+    this.symbols = 0,
+    this.complexity = 0,
+    this.groupCrossings = 0,
+    this.offGroupStart = 0,
+  });
+
+  final int symbols;
+  final int complexity;
+  final int groupCrossings;
+  final int offGroupStart;
+
+  _SpellingCost operator +(_SpellingCost other) => _SpellingCost(
+    symbols: symbols + other.symbols,
+    complexity: complexity + other.complexity,
+    groupCrossings: groupCrossings + other.groupCrossings,
+    offGroupStart: offGroupStart + other.offGroupStart,
+  );
+
+  @override
+  int compareTo(_SpellingCost other) {
+    final List<int> left = <int>[
+      symbols,
+      complexity,
+      groupCrossings,
+      offGroupStart,
+    ];
+    final List<int> right = <int>[
+      other.symbols,
+      other.complexity,
+      other.groupCrossings,
+      other.offGroupStart,
+    ];
+    for (var index = 0; index < left.length; index++) {
+      final int result = left[index].compareTo(right[index]);
+      if (result != 0) return result;
+    }
+    return 0;
+  }
 }

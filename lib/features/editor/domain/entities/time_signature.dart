@@ -60,6 +60,53 @@ final class TimeSignature {
   int get pulseTicks =>
       isCompound ? denominatorUnitTicks * 3 : denominatorUnitTicks;
 
+  /// Default engraving groups used to keep beams aligned with the meter.
+  /// Additive meters use a stable house style until custom groupings are added:
+  /// 5/8 = 3+2 and 7/8 = 2+2+3.
+  List<int> get beamGroupLengths {
+    final int unit = denominatorUnitTicks;
+    if (isCompound) {
+      return List<int>.filled(numerator ~/ 3, unit * 3);
+    }
+    if (denominator == 8 && numerator == 5) {
+      return <int>[unit * 3, unit * 2];
+    }
+    if (denominator == 8 && numerator == 7) {
+      return <int>[unit * 2, unit * 2, unit * 3];
+    }
+    return List<int>.filled(numerator, unit);
+  }
+
+  int beamGroupIndexAt(int tick) {
+    var groupStart = 0;
+    final List<int> groups = beamGroupLengths;
+    for (var index = 0; index < groups.length; index++) {
+      final int groupEnd = groupStart + groups[index];
+      if (tick < groupEnd || index == groups.length - 1) return index;
+      groupStart = groupEnd;
+    }
+    return groups.length - 1;
+  }
+
+  bool isBeamGroupStart(int tick) {
+    var groupStart = 0;
+    for (final int length in beamGroupLengths) {
+      if (tick == groupStart) return true;
+      groupStart += length;
+    }
+    return false;
+  }
+
+  int beamGroupBoundariesCrossed(int start, int end) {
+    var groupStart = 0;
+    var crossed = 0;
+    for (final int length in beamGroupLengths) {
+      groupStart += length;
+      if (groupStart > start && groupStart < end) crossed++;
+    }
+    return crossed;
+  }
+
   String get label => '$numerator/$denominator';
 
   @override

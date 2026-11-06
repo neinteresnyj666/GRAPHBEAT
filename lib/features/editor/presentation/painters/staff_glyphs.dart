@@ -6,6 +6,33 @@ import '../../domain/entities/note.dart';
 /// Bravura uses four staff spaces per em. Draw at the musical baseline,
 /// not the centre of the font's (much taller) text line box.
 abstract final class StaffGlyphs {
+  static void drawCentered(
+    Canvas canvas,
+    String glyph,
+    Offset center,
+    Color color, {
+    double size = 40,
+  }) {
+    final text = TextPainter(
+      text: TextSpan(
+        text: glyph,
+        style: TextStyle(fontFamily: 'Bravura', fontSize: size, color: color),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final metrics = text.computeLineMetrics().first;
+    final double targetBaseline =
+        center.dy + (metrics.ascent - metrics.descent) / 2;
+    final double actualBaseline = text.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+    text.paint(
+      canvas,
+      Offset(center.dx - text.width / 2, targetBaseline - actualBaseline),
+    );
+    text.dispose();
+  }
+
   static void draw(
     Canvas canvas,
     String glyph,

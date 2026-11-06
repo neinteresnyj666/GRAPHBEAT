@@ -13,54 +13,52 @@ DrumNote hit(String id, int tick, [String instrument = 'kick']) =>
     DrumNote(id: id, instrumentId: instrument, tick: tick, durationTicks: 40);
 
 void main() {
-  test('syncopated dotted quarter is not fragmented into progressively shorter ties', () {
-    final bar = Measure(
-      id: 'm',
-      timeSignature: TimeSignature.fourFour,
-      notes: [hit('a', 0), hit('b', 1920), hit('c', 2400)],
-    );
-    final tokens = StaffRhythm.engraved(bar, StaffVoicing.handsFeet, 1);
-    expect(tokens.map((t) => t.duration), [1920, 480, 1440]);
-    expect(tokens.last.dotted, isTrue);
-  });
   test(
-    'short gates engrave as whole, half and dotted notes without changing hits',
-    () {
-      final one = Measure(
-        id: 'one',
-        timeSignature: TimeSignature.fourFour,
-        notes: [hit('a', 0)],
-      );
-      final whole = StaffRhythm.engraved(one, StaffVoicing.linear, 0);
-      expect(whole.single.duration, 3840);
-      expect(whole.single.notes.single.durationTicks, 40);
-      final dotted = Measure(
-        id: 'dots',
-        timeSignature: TimeSignature.fourFour,
-        notes: [hit('a', 0), hit('b', 1440), hit('c', 1920)],
-      );
-      final tokens = StaffRhythm.engraved(dotted, StaffVoicing.linear, 0);
-      expect(tokens.map((t) => t.duration), [1440, 480, 1920]);
-      expect(tokens.first.dotted, isTrue);
-      expect(tokens.any((t) => t.isRest), isFalse);
-    },
-  );
-  test(
-    'rests before first attack remain; offbeat continuations tie to source',
+    'syncopated gaps use readable notes and rests without long note values',
     () {
       final bar = Measure(
         id: 'm',
         timeSignature: TimeSignature.fourFour,
-        notes: [hit('a', 480)],
+        notes: [hit('a', 0), hit('b', 1920), hit('c', 2400)],
       );
-      final tokens = StaffRhythm.engraved(bar, StaffVoicing.linear, 0);
-      expect(tokens.first.isRest, isTrue);
-      expect(tokens.first.duration, 480);
-      expect(tokens.skip(1).every((t) => !t.isRest), isTrue);
-      expect(tokens.last.notes.single.tick, 480);
-      expect(tokens.last.tick, greaterThan(480));
+      final tokens = StaffRhythm.engraved(bar, StaffVoicing.handsFeet, 1);
+      expect(tokens.map((t) => t.duration), [960, 960, 480, 1440]);
+      expect(tokens.map((t) => t.isRest), [false, true, false, false]);
+      expect(tokens.last.dotted, isTrue);
     },
   );
+  test('long rests use half/whole values while sounding notes stay at dotted quarter or shorter', () {
+    final one = Measure(
+      id: 'one',
+      timeSignature: TimeSignature.fourFour,
+      notes: [hit('a', 0)],
+    );
+    final whole = StaffRhythm.engraved(one, StaffVoicing.linear, 0);
+    expect(whole.map((t) => t.duration), [960, 2880]);
+    expect(whole.first.notes.single.durationTicks, 40);
+    expect(whole.last.isRest, isTrue);
+    final dotted = Measure(
+      id: 'dots',
+      timeSignature: TimeSignature.fourFour,
+      notes: [hit('a', 0), hit('b', 1440), hit('c', 1920)],
+    );
+    final tokens = StaffRhythm.engraved(dotted, StaffVoicing.linear, 0);
+    expect(tokens.map((t) => t.duration), [1440, 480, 960, 960]);
+    expect(tokens.first.dotted, isTrue);
+    expect(tokens.last.isRest, isTrue);
+  });
+  test('leading rests and long post-attack gaps remain explicit', () {
+    final bar = Measure(
+      id: 'm',
+      timeSignature: TimeSignature.fourFour,
+      notes: [hit('a', 480)],
+    );
+    final tokens = StaffRhythm.engraved(bar, StaffVoicing.linear, 0);
+    expect(tokens.first.isRest, isTrue);
+    expect(tokens.first.duration, 480);
+    expect(tokens[1].notes.single.tick, 480);
+    expect(tokens.last.isRest, isTrue);
+  });
   test('voicing separates pedal hats by limbs or instrument family', () {
     expect(StaffVoicing.handsFeet.voiceOf(DrumKit.pedalHiHat), 1);
     expect(StaffVoicing.drumsCymbals.voiceOf(DrumKit.pedalHiHat), 0);
