@@ -2,14 +2,16 @@ import 'app/widgets/studio_brand.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 
 import 'app/ostinato_app.dart';
 import 'app/theme/app_theme.dart';
 import 'features/editor/presentation/controllers/editor_controller.dart';
 import 'features/projects/presentation/project_actions.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await BrowserContextMenu.disableContextMenu();
   runApp(const _Startup());
 }
 
