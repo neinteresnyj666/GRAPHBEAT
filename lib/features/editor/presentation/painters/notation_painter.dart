@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/instrument.dart';
+import '../../domain/entities/musical_time.dart';
 import '../../domain/services/rhythm_calculator.dart';
 import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
@@ -109,64 +111,55 @@ class NotationPainter extends CustomPainter {
   }
 
   void _paintBeatLabels(Canvas canvas, MeasureLayout layout, bool selected) {
-    final List<SubdivisionLabel> labels = RhythmCalculator.subdivisionLabels(
-      timeSignature: layout.measure.timeSignature,
-      grid: geometry.grid,
-      pixelsPerCell: layout.cellWidth,
+    final timeSignature = layout.measure.timeSignature;
+    final int step = geometry.grid.tickStep;
+    final TextPainter beatMetrics = _text(
+      '1',
+      beatStyle.copyWith(
+        color: selected ? palette.textPrimary : palette.textSecondary,
+      ),
     );
+    final double beatLabelTop =
+        geometry.measureHeaderHeight +
+        (geometry.beatLabelHeight - beatMetrics.height) / 2 -
+        2;
+    final double tickCenterY = beatLabelTop + beatMetrics.height / 2;
+    final bool emphasizeEAndA =
+        geometry.grid == GridSubdivision.sixteenth ||
+        geometry.grid == GridSubdivision.thirtySecond;
+    final Paint tickPaint = Paint()
+      ..color = selected ? palette.textSecondary : palette.textDisabled
+      ..strokeWidth = layout.cellWidth < 12 ? 1 : 1.5
+      ..strokeCap = StrokeCap.round;
 
-    if (labels.isEmpty) {
-      final List<int> pulses = RhythmCalculator.pulseStartTicks(
-        layout.measure.timeSignature,
-      );
-      for (var i = 0; i < pulses.length; i++) {
-        final double x = layout.centerXForTick(pulses[i]);
+    for (var cell = 0; cell < layout.stepCount; cell++) {
+      final int tick = cell * step;
+      if (tick >= layout.measure.lengthTicks) continue;
+      final double x = layout.centerXForTick(tick);
+
+      if (RhythmCalculator.isPulseStart(tick, timeSignature)) {
+        final int pulseNumber = tick ~/ timeSignature.pulseTicks + 1;
         final TextPainter label = _text(
-          '${i + 1}',
+          '$pulseNumber',
           beatStyle.copyWith(
-            color: selected ? palette.textSecondary : palette.textDisabled,
+            color: selected ? palette.textPrimary : palette.textSecondary,
           ),
         );
-        label.paint(
-          canvas,
-          Offset(
-            x - label.width / 2,
-            geometry.measureHeaderHeight +
-                (geometry.beatLabelHeight - label.height) / 2 -
-                2,
-          ),
+        label.paint(canvas, Offset(x - label.width / 2, beatLabelTop));
+      } else {
+        // Short ruler ticks replace subdivision text at every grid density,
+        // including 1/32T where text labels would overlap.
+        final int quarterPosition = tick % MusicalTime.ticksPerQuarterNote;
+        final bool isEOrA =
+            quarterPosition == MusicalTime.ticksPerQuarterNote ~/ 4 ||
+            quarterPosition == MusicalTime.ticksPerQuarterNote * 3 ~/ 4;
+        final double halfHeight = emphasizeEAndA && isEOrA ? 2.5 : 4;
+        canvas.drawLine(
+          Offset(x, tickCenterY - halfHeight),
+          Offset(x, tickCenterY + halfHeight),
+          tickPaint,
         );
       }
-      return;
-    }
-
-    for (final SubdivisionLabel label in labels) {
-      final TextStyle style = label.isPulse
-          ? beatStyle.copyWith(
-              color: selected ? palette.textPrimary : palette.textSecondary,
-            )
-          : subdivisionStyle.copyWith(
-              color: selected ? palette.textSecondary : palette.textDisabled,
-            );
-      final TextPainter painter = _text(
-        label.text,
-        style.copyWith(
-          fontSize: math.min(
-            style.fontSize ?? 16,
-            layout.cellWidth / (label.text.length > 1 ? 2.1 : 1.3),
-          ),
-        ),
-      );
-      final double x = layout.centerXForTick(label.tick);
-      painter.paint(
-        canvas,
-        Offset(
-          x - painter.width / 2,
-          geometry.measureHeaderHeight +
-              (geometry.beatLabelHeight - painter.height) / 2 -
-              1,
-        ),
-      );
     }
   }
 
@@ -195,10 +188,7 @@ class NotationPainter extends CustomPainter {
 
     for (var cell = 0; cell < layout.stepCount; cell++) {
       final x = layout.centerXForTick(cell * geometry.grid.tickStep);
-      dashed(
-        Offset(x, geometry.gridTop),
-        Offset(x, geometry.contentHeight),
-      );
+      dashed(Offset(x, geometry.gridTop), Offset(x, geometry.contentHeight));
     }
     // Row guides follow lane boundaries so markers sit between the lines.
     for (var row = 1; row < geometry.instruments.length; row++) {
