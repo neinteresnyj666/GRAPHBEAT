@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_typography.dart';
 import '../../app/theme/app_spacing.dart';
 
 class AppDropdownItem<T> {
@@ -133,8 +135,9 @@ class _DropdownTrigger extends StatelessWidget {
           ],
           Text(
             label,
-            style: text.titleSmall?.copyWith(
-              fontSize: context.isCompact ? 12 : 14,
+            style: StudioTypography.figure(
+              context.studio,
+              size: 12,
               color: theme.colorScheme.onSurface,
             ),
           ),
