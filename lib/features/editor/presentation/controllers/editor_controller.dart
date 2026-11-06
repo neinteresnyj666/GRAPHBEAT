@@ -27,17 +27,33 @@ final class EditorController extends Notifier<EditorState> {
   final List<_HistorySnapshot> _redo = <_HistorySnapshot>[];
 
   DateTime get _now => DateTime.now();
-  bool _eraseGesture = false;
-  bool _eraseRecorded = false;
+  bool _groupedEditGesture = false;
+  bool _groupedEditRecorded = false;
 
   void beginEraseGesture() {
-    _eraseGesture = true;
-    _eraseRecorded = false;
+    _beginGroupedEditGesture();
   }
 
   void endEraseGesture() {
-    _eraseGesture = false;
-    _eraseRecorded = false;
+    _endGroupedEditGesture();
+  }
+
+  void beginNoteMoveGesture() {
+    _beginGroupedEditGesture();
+  }
+
+  void endNoteMoveGesture() {
+    _endGroupedEditGesture();
+  }
+
+  void _beginGroupedEditGesture() {
+    _groupedEditGesture = true;
+    _groupedEditRecorded = false;
+  }
+
+  void _endGroupedEditGesture() {
+    _groupedEditGesture = false;
+    _groupedEditRecorded = false;
   }
 
   void moveMeasure(String source, String target) {
@@ -202,6 +218,81 @@ final class EditorController extends Notifier<EditorState> {
       next,
       selectedMeasureId: state.selectedMeasureId,
       clearSelection: removedSelection,
+    );
+  }
+
+  /// Перемещает существующую ноту в другую ячейку или строку без перезаписи
+  /// уже занятого удара; серия обновлений во время drag объединяется в один Undo.
+  void moveNote({
+    required String noteId,
+    required String destinationMeasureId,
+    required String instrumentId,
+    required int tick,
+  }) {
+    Measure? sourceMeasure;
+    DrumNote? note;
+    for (final Measure measure in state.pattern.measures) {
+      final DrumNote? candidate = measure.noteById(noteId);
+      if (candidate != null) {
+        sourceMeasure = measure;
+        note = candidate;
+        break;
+      }
+    }
+    final Measure? destinationMeasure = state.pattern.measureById(
+      destinationMeasureId,
+    );
+    if (sourceMeasure == null || note == null || destinationMeasure == null) {
+      return;
+    }
+
+    final int snappedTick = RhythmCalculator.snapTick(
+      tick: tick,
+      grid: state.grid,
+      timeSignature: destinationMeasure.timeSignature,
+    );
+    if (snappedTick < 0 ||
+        snappedTick + note.durationTicks > destinationMeasure.lengthTicks) {
+      return;
+    }
+    final DrumNote? occupied = destinationMeasure.noteAt(
+      instrumentId,
+      snappedTick,
+    );
+    if (occupied != null && occupied.id != noteId) return;
+    if (sourceMeasure.id == destinationMeasure.id &&
+        note.instrumentId == instrumentId &&
+        note.tick == snappedTick) {
+      return;
+    }
+
+    final DrumInstrument? targetInstrument = DrumKit.byId(instrumentId);
+    if (targetInstrument == null) return;
+    final bool keepsArticulation = targetInstrument.supportsArticulation(
+      note.articulation,
+    );
+    final DrumNote noteToMove = keepsArticulation
+        ? note
+        : note.copyWith(
+            articulation: NoteArticulation.normal,
+            velocity: NoteArticulation.normal.defaultVelocity,
+          );
+    final DrumPattern next = PatternEditing.moveNote(
+      pattern: state.pattern,
+      sourceMeasureId: sourceMeasure.id,
+      destinationMeasureId: destinationMeasure.id,
+      note: noteToMove,
+      instrumentId: instrumentId,
+      tick: snappedTick,
+      now: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: destinationMeasure.id,
+      selection: NoteSelection(
+        measureId: destinationMeasure.id,
+        noteId: noteId,
+      ),
     );
   }
 
@@ -556,7 +647,7 @@ final class EditorController extends Notifier<EditorState> {
     bool clearSelection = false,
     List<String>? visibleInstrumentIds,
   }) {
-    if (!_eraseGesture || !_eraseRecorded) {
+    if (!_groupedEditGesture || !_groupedEditRecorded) {
       _undo.add(
         _HistorySnapshot(
           visibleInstrumentIds: state.visibleInstrumentIds,
@@ -566,7 +657,7 @@ final class EditorController extends Notifier<EditorState> {
         ),
       );
     }
-    if (_eraseGesture) _eraseRecorded = true;
+    if (_groupedEditGesture) _groupedEditRecorded = true;
     if (_undo.length > _historyLimit) _undo.removeAt(0);
     _redo.clear();
     state = state.copyWith(

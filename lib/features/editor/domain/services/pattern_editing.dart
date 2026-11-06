@@ -83,6 +83,51 @@ abstract final class PatternEditing {
     return pattern.copyWith(measures: measures, modifiedAt: now);
   }
 
+  /// Перемещает ноту между позициями, сохраняя её ID и артикуляцию.
+  static DrumPattern moveNote({
+    required DrumPattern pattern,
+    required String sourceMeasureId,
+    required String destinationMeasureId,
+    required DrumNote note,
+    required String instrumentId,
+    required int tick,
+    required DateTime now,
+  }) {
+    _ensureMeasureExists(pattern, sourceMeasureId);
+    _ensureMeasureExists(pattern, destinationMeasureId);
+    final DrumNote moved = note.copyWith(
+      instrumentId: instrumentId,
+      tick: tick,
+    );
+    final List<Measure> measures = pattern.measures
+        .map((Measure measure) {
+          if (sourceMeasureId == destinationMeasureId &&
+              measure.id == sourceMeasureId) {
+            return measure.copyWith(
+              notes: _trimOverlaps(<DrumNote>[
+                ...measure.notes.where((DrumNote item) => item.id != note.id),
+                moved,
+              ]),
+            );
+          }
+          if (measure.id == sourceMeasureId) {
+            return measure.copyWith(
+              notes: measure.notes
+                  .where((DrumNote item) => item.id != note.id)
+                  .toList(growable: false),
+            );
+          }
+          if (measure.id == destinationMeasureId) {
+            return measure.copyWith(
+              notes: _trimOverlaps(<DrumNote>[...measure.notes, moved]),
+            );
+          }
+          return measure;
+        })
+        .toList(growable: false);
+    return pattern.copyWith(measures: measures, modifiedAt: now);
+  }
+
   /// Копирует партию с темпом и modifiedAt; диапазон проверяет вызывающий controller.
   static DrumPattern setTempo({
     required DrumPattern pattern,
