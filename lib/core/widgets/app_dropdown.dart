@@ -28,6 +28,7 @@ class AppDropdown<T> extends StatelessWidget {
     this.eyebrow,
     this.icon,
     this.minWidth = 168,
+    this.triggerHeight = 38,
   });
 
   final T value;
@@ -37,6 +38,7 @@ class AppDropdown<T> extends StatelessWidget {
   final String? eyebrow;
   final IconData? icon;
   final double minWidth;
+  final double triggerHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -73,6 +75,7 @@ class AppDropdown<T> extends StatelessWidget {
         eyebrow: eyebrow,
         label: current?.label ?? value.toString(),
         icon: icon,
+        height: triggerHeight,
       ),
     );
   }
@@ -90,18 +93,20 @@ class _DropdownTrigger extends StatelessWidget {
     required this.eyebrow,
     required this.label,
     required this.icon,
+    required this.height,
   });
 
   final String? eyebrow;
   final String label;
   final IconData? icon;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final TextTheme text = theme.textTheme;
     return Container(
-      height: 38,
+      height: height,
       padding: const EdgeInsets.only(left: 10, right: 6),
       decoration: BoxDecoration(
         color: Colors.transparent,

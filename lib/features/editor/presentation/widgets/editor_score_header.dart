@@ -2,15 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_colors.dart';
-import '../../../../app/theme/app_spacing.dart';
-import '../../../../app/theme/app_typography.dart';
 
-import '../../../../core/widgets/app_dropdown.dart';
-
-import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/pattern.dart';
 import '../controllers/editor_state.dart';
-import 'editor_choices.dart';
 import 'zoom_control.dart';
 import 'tempo_control.dart';
 import '../../../playback/presentation/playback_controller.dart';
@@ -20,7 +14,6 @@ class EditorScoreHeader extends ConsumerWidget {
   const EditorScoreHeader({
     super.key,
     required this.state,
-    required this.onGridChanged,
     required this.onTempoChanged,
 
     required this.onZoomIn,
@@ -29,7 +22,6 @@ class EditorScoreHeader extends ConsumerWidget {
   });
 
   final EditorState state;
-  final ValueChanged<GridSubdivision> onGridChanged;
   final ValueChanged<int> onTempoChanged;
 
   final VoidCallback onZoomIn;
@@ -44,99 +36,32 @@ class EditorScoreHeader extends ConsumerWidget {
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compact = constraints.maxWidth < 600;
         final bool showZoom = constraints.maxWidth >= 340;
-        final String measure =
-            '${(state.selectedMeasureIndex + 1).toString().padLeft(2, '0')} / '
-            '${state.pattern.measureCount.toString().padLeft(2, '0')}';
 
         final controls = _PlaybackControls(
           state: state,
           onTempoChanged: onTempoChanged,
           palette: palette,
         );
-        final settings = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            if (compact)
-              Expanded(
-                child: Row(
-                  children: <Widget>[
-                    Flexible(
-                      child: Text(
-                        state.pattern.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Text(
-                      measure,
-                      style: StudioTypography.figure(
-                        palette,
-                        size: 10.5,
-                      ).copyWith(color: palette.textSecondary),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                  ],
+        final settings = compact
+            ? SizedBox(
+                width: constraints.maxWidth * .25,
+                child: Text(
+                  state.pattern.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(fontSize: 12),
                 ),
               )
-            else ...<Widget>[
-              Container(
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  border: Border.all(color: palette.borderStrong),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Text(
-                      'MEASURE',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: 18),
-                    Text(
-                      measure,
-                      style: StudioTypography.figure(palette, size: 14),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 24),
-              Text(
-                'GRID',
-                style: StudioTypography.overline(
-                  palette,
-                  color: palette.textDisabled,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-            ],
-            AppDropdown<GridSubdivision>(
-              value: state.grid,
-              items: EditorChoices.grids,
-              onSelected: onGridChanged,
-              tooltip: 'Grid subdivision',
-              eyebrow: compact ? null : 'SNAP',
-              minWidth: 160,
-            ),
-            if (showZoom) ...<Widget>[
-              const SizedBox(width: AppSpacing.sm),
-              ZoomControl(
+            : const SizedBox.shrink();
+        final zoom = showZoom
+            ? ZoomControl(
                 zoomPercent: state.zoomPercent,
                 onZoomOut: state.zoomPercent > 65 ? onZoomOut : null,
                 onZoomIn: state.zoomPercent < 160 ? onZoomIn : null,
                 onReset: onZoomReset,
                 palette: palette,
-              ),
-            ],
-          ],
-        );
+              )
+            : const SizedBox.shrink();
 
         return SizedBox(
           height: 40,
@@ -145,17 +70,7 @@ class EditorScoreHeader extends ConsumerWidget {
             children: <Widget>[
               Align(alignment: Alignment.centerLeft, child: settings),
               Align(alignment: Alignment.center, child: controls),
-              if (constraints.maxWidth >= 900)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    '${state.pattern.totalNotes.toString().padLeft(2, '0')} HITS   ·   ${state.pattern.measureCount.toString().padLeft(2, '0')} MEASURES',
-                    style: StudioTypography.overline(
-                      palette,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ),
+              Align(alignment: Alignment.centerRight, child: zoom),
             ],
           ),
         );

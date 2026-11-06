@@ -184,7 +184,6 @@ class EditorScreen extends ConsumerWidget {
                     ),
                     child: EditorScoreHeader(
                       state: state,
-                      onGridChanged: controller.setGrid,
                       onTempoChanged: controller.setTempo,
 
                       onZoomIn: controller.zoomIn,
@@ -209,7 +208,7 @@ class EditorScreen extends ConsumerWidget {
                       onMeasureTimeRequest: openMeasureMenu,
                     ),
                   ),
-                  const EditorSelectionBar(),
+                  EditorSelectionBar(onGridChanged: controller.setGrid),
                   const EditorStatusBar(),
                 ],
               ),

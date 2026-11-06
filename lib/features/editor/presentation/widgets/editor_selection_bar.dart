@@ -1,23 +1,75 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../app/theme/app_typography.dart';
+import '../../../../core/widgets/app_dropdown.dart';
+import '../../domain/entities/grid_subdivision.dart';
+import '../controllers/editor_controller.dart';
+import 'editor_choices.dart';
 
-/// Empty lower panel reserved for future editor controls.
-class EditorSelectionBar extends StatelessWidget {
-  const EditorSelectionBar({super.key});
+/// Lower control panel for measure position and grid subdivision.
+class EditorSelectionBar extends ConsumerWidget {
+  const EditorSelectionBar({super.key, required this.onGridChanged});
+
+  final ValueChanged<GridSubdivision> onGridChanged;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final StudioPalette palette = context.studio;
+    final state = ref.watch(editorControllerProvider);
+    final String measure =
+        '${(state.selectedMeasureIndex + 1).toString().padLeft(2, '0')} / '
+        '${state.pattern.measureCount.toString().padLeft(2, '0')}';
     return Container(
       width: double.infinity,
       height: 42,
       margin: EdgeInsets.symmetric(horizontal: context.isCompact ? 10 : 18),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: palette.surface,
         border: Border.all(color: palette.border),
         borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              border: Border.all(color: palette.borderStrong),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  'MEASURE',
+                  style: StudioTypography.overline(
+                    palette,
+                    color: palette.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  measure,
+                  style: StudioTypography.figure(palette, size: 12),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          AppDropdown<GridSubdivision>(
+            value: state.grid,
+            items: EditorChoices.grids,
+            onSelected: onGridChanged,
+            tooltip: 'Grid subdivision',
+            eyebrow: 'GRID',
+            minWidth: 140,
+            triggerHeight: 34,
+          ),
+        ],
       ),
     );
   }
