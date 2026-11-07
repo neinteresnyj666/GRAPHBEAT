@@ -4,6 +4,7 @@ import 'dart:ui';
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
+import '../../domain/entities/musical_time.dart';
 
 /// Fixed visual constants for the notation surface.
 abstract final class NotationMetrics {
@@ -82,19 +83,67 @@ final class MeasureLayout {
     return left + (tick / measure.lengthTicks) * width;
   }
 
-  /// Center of the grid cell that starts at [tick]. Noteheads are drawn in the
-  /// center of their cell while their musical position remains the cell onset.
+  /// Stable visual position for the onset at [tick]. Beat starts use a fixed
+  /// anchor; subdivisions are distributed between adjacent beat anchors.
   double centerXForTick(int tick) {
-    final onset = xForTick(tick);
-    // Последняя триольная ячейка в нечётном размере может быть неполной.
-    // Головка должна оставаться внутри такта и совпадать с hit-test областью.
-    return onset + math.min(cellWidth, right - onset) / 2;
+    return centerXForTimelineTick(tick.toDouble());
+  }
+
+  double centerXForTimelineTick(double tick) {
+    final double boundedTick = tick
+        .clamp(0.0, measure.lengthTicks.toDouble())
+        .toDouble();
+    if (boundedTick >= measure.lengthTicks) return right;
+
+    final int pulseTicks = measure.timeSignature.pulseTicks;
+    final int pulseStart = (boundedTick ~/ pulseTicks) * pulseTicks;
+    final int pulseEnd = math.min(pulseStart + pulseTicks, measure.lengthTicks);
+    final int offset = math.min(
+      MusicalTime.ticksPerSixteenthNote ~/ 2,
+      pulseEnd - pulseStart,
+    );
+    final double leftAnchor = xForTick(pulseStart + offset);
+    final double rightAnchor = pulseEnd == measure.lengthTicks
+        ? right
+        : xForTick(pulseEnd + offset);
+    final double progress =
+        (boundedTick - pulseStart) / (pulseEnd - pulseStart);
+    return leftAnchor + (rightAnchor - leftAnchor) * progress;
+  }
+
+  int? cellIndexForX(double x, GridSubdivision grid) {
+    if (x < left || x >= right) return null;
+    var low = 0;
+    var high = stepCount - 1;
+    while (low < high) {
+      final int middle = (low + high) ~/ 2;
+      final double center = centerXForTick(middle * grid.tickStep);
+      if (center < x) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    if (low == 0) return 0;
+    final double current = centerXForTick(low * grid.tickStep);
+    final double previous = centerXForTick((low - 1) * grid.tickStep);
+    return (x - previous) <= (current - x) ? low - 1 : low;
+  }
+
+  Rect cellRectFor(int index, GridSubdivision grid, double top, double height) {
+    final double center = centerXForTick(index * grid.tickStep);
+    final double cellLeft = index == 0
+        ? left
+        : (centerXForTick((index - 1) * grid.tickStep) + center) / 2;
+    final double cellRight = index == stepCount - 1
+        ? right
+        : (center + centerXForTick((index + 1) * grid.tickStep)) / 2;
+    return Rect.fromLTRB(cellLeft, top, cellRight, top + height);
   }
 
   int? tickForX(double x, GridSubdivision grid) {
-    if (x < left || x >= right) return null;
-    final int index = ((x - left) / cellWidth).floor();
-    return index.clamp(0, stepCount - 1) * grid.tickStep;
+    final int? index = cellIndexForX(x, grid);
+    return index == null ? null : index * grid.tickStep;
   }
 
   bool contains(double x) => x >= left && x < right;
@@ -218,18 +267,7 @@ final class NotationGeometry {
         final double localTick = (timelineTick - measureStartTick)
             .clamp(0.0, layout.measure.lengthTicks.toDouble())
             .toDouble();
-        final double onset =
-            layout.left + localTick / layout.measure.lengthTicks * layout.width;
-        final int cellIndex = (localTick / grid.tickStep)
-            .floor()
-            .clamp(0, layout.stepCount - 1)
-            .toInt();
-        final double cellOnset = layout.left + cellIndex * layout.cellWidth;
-        final double cellVisualWidth = math.min(
-          layout.cellWidth,
-          layout.right - cellOnset,
-        );
-        return math.min(layout.right, onset + cellVisualWidth / 2);
+        return layout.centerXForTimelineTick(localTick);
       }
       measureStartTick = measureEndTick;
     }
@@ -261,20 +299,18 @@ final class NotationGeometry {
     }
     final layout = nearestLayout;
     if (layout == null) return 0;
-    final double localX = (x - layout.left).clamp(0.0, layout.width).toDouble();
-    final int cellIndex = (localX / layout.cellWidth)
-        .floor()
-        .clamp(0, layout.stepCount - 1)
-        .toInt();
-    final double cellOnset = layout.left + cellIndex * layout.cellWidth;
-    final double cellVisualWidth = math.min(
-      layout.cellWidth,
-      layout.right - cellOnset,
-    );
-    final double onsetX = (localX - cellVisualWidth / 2)
-        .clamp(0.0, layout.width)
-        .toDouble();
-    final double localTick = onsetX / layout.width * layout.measure.lengthTicks;
+    final double boundedX = x.clamp(layout.left, layout.right).toDouble();
+    var low = 0.0;
+    var high = layout.measure.lengthTicks.toDouble();
+    for (var iteration = 0; iteration < 32; iteration++) {
+      final double middle = (low + high) / 2;
+      if (layout.centerXForTimelineTick(middle) < boundedX) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    }
+    final double localTick = (low + high) / 2;
     return nearestMeasureStartTick + localTick;
   }
 
@@ -321,17 +357,14 @@ final class NotationGeometry {
     if (measure == null) return null;
     final int rowIndex = ((position.dy - gridTop) / rowHeight).floor();
     if (rowIndex < 0 || rowIndex >= instruments.length) return null;
-    final int cellIndex = ((position.dx - measure.left) / measure.cellWidth)
-        .floor();
-    if (cellIndex < 0 || cellIndex >= measure.stepCount) return null;
+    final int? nearestCell = measure.cellIndexForX(position.dx, grid);
+    if (nearestCell == null) return null;
+    final int cellIndex = nearestCell;
     final int tick = cellIndex * grid.tickStep;
-    final Rect cellRect = Rect.fromLTWH(
-      measure.left + cellIndex * measure.cellWidth,
+    final Rect cellRect = measure.cellRectFor(
+      cellIndex,
+      grid,
       gridTop + rowIndex * rowHeight,
-      math.min(
-        measure.cellWidth,
-        measure.right - (measure.left + cellIndex * measure.cellWidth),
-      ),
       rowHeight,
     );
     return NotationCell(
@@ -363,13 +396,10 @@ final class NotationGeometry {
       (tick ~/ grid.tickStep),
       measure.stepCount - 1,
     );
-    return Rect.fromLTWH(
-      measure.left + cellIndex * measure.cellWidth,
+    return measure.cellRectFor(
+      cellIndex,
+      grid,
       gridTop + rowIndex * rowHeight,
-      math.min(
-        measure.cellWidth,
-        measure.right - (measure.left + cellIndex * measure.cellWidth),
-      ),
       rowHeight,
     );
   }

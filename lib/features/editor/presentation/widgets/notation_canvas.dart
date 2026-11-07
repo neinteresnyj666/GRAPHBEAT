@@ -144,9 +144,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     double closestX = 0;
     double closestDistance = double.infinity;
     for (final MeasureLayout layout in widget.geometry.measures) {
-      final int cell = ((boundedX - layout.left) / layout.cellWidth)
-          .round()
-          .clamp(0, layout.stepCount - 1);
+      final int cell = boundedX <= layout.left
+          ? 0
+          : boundedX >= layout.right
+          ? layout.stepCount - 1
+          : layout.cellIndexForX(boundedX, widget.geometry.grid) ?? 0;
       final double candidate = layout.centerXForTick(
         cell * widget.geometry.grid.tickStep,
       );
