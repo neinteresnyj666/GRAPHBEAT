@@ -25,6 +25,10 @@ final class EditorController extends Notifier<EditorState> {
 
   final List<_HistorySnapshot> _undo = <_HistorySnapshot>[];
   final List<_HistorySnapshot> _redo = <_HistorySnapshot>[];
+  List<_ClipboardNote> _noteClipboard = <_ClipboardNote>[];
+  int _clipboardSourceStartTick = 0;
+  int _clipboardLengthTicks = 0;
+  String? _clipboardSourceMeasureId;
 
   DateTime get _now => DateTime.now();
   bool _groupedEditGesture = false;
@@ -132,10 +136,7 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   /// Выбирает существующий такт и снимает выделение ноты. Музыку и историю не меняет.
-  void selectMeasure(
-    String measureId, {
-    bool preserveRangeSelection = false,
-  }) {
+  void selectMeasure(String measureId, {bool preserveRangeSelection = false}) {
     if (state.pattern.measureById(measureId) == null) return;
     if (preserveRangeSelection) {
       state = state.copyWith(selectedMeasureId: measureId);
@@ -361,12 +362,186 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Удаляет выделение; false означает, что выбранной ноты нет.
+  /// Удаляет все ноты из текущего выделения одним действием Undo.
   bool removeSelectedNote() {
-    final NoteSelection? selection = state.selection;
-    if (selection == null) return false;
-    removeNote(measureId: selection.measureId, noteId: selection.noteId);
+    final selected = _selectedNoteRefs();
+    if (selected.isEmpty) return false;
+    final measures = state.pattern.measures
+        .map(
+          (measure) => measure.copyWith(
+            notes: measure.notes
+                .where(
+                  (note) => !selected.contains(
+                    NoteSelection(measureId: measure.id, noteId: note.id),
+                  ),
+                )
+                .toList(growable: false),
+          ),
+        )
+        .toList(growable: false);
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+      clearSelection: true,
+    );
     return true;
+  }
+
+  bool copySelectedNotes() {
+    final selected = _selectedNoteRefs();
+    final copied = <_ClipboardNote>[];
+    var measureOffset = 0;
+    var minTick = state.pattern.totalTicks;
+    var maxEndTick = 0;
+    var firstMeasureId = state.selectedMeasureId;
+    for (final measure in state.pattern.measures) {
+      for (final note in measure.notes) {
+        if (!selected.contains(
+          NoteSelection(measureId: measure.id, noteId: note.id),
+        )) {
+          continue;
+        }
+        final absoluteTick = measureOffset + note.tick;
+        if (absoluteTick < minTick) {
+          minTick = absoluteTick;
+          firstMeasureId = measure.id;
+        }
+        maxEndTick = maxEndTick > absoluteTick + note.durationTicks
+            ? maxEndTick
+            : absoluteTick + note.durationTicks;
+        copied.add(
+          _ClipboardNote(
+            relativeTick: absoluteTick,
+            instrumentId: note.instrumentId,
+            durationTicks: note.durationTicks,
+            articulation: note.articulation,
+            velocity: note.velocity,
+          ),
+        );
+      }
+      measureOffset += measure.lengthTicks;
+    }
+    if (copied.isEmpty) return false;
+
+    final range = state.selectionRange;
+    final rangeStart = range == null
+        ? minTick
+        : (range.startTick < range.endTick ? range.startTick : range.endTick)
+              .round();
+    final rangeEnd = range == null
+        ? maxEndTick
+        : (range.startTick > range.endTick ? range.startTick : range.endTick)
+              .round();
+    _noteClipboard = copied
+        .map(
+          (note) => note.copyWith(relativeTick: note.relativeTick - rangeStart),
+        )
+        .toList(growable: false);
+    _clipboardSourceStartTick = rangeStart;
+    _clipboardLengthTicks = (rangeEnd - rangeStart)
+        .clamp(1, state.pattern.totalTicks)
+        .toInt();
+    _clipboardSourceMeasureId = firstMeasureId;
+    return true;
+  }
+
+  bool cutSelectedNotes() {
+    if (!copySelectedNotes()) return false;
+    return removeSelectedNote();
+  }
+
+  bool pasteNotes() {
+    if (_noteClipboard.isEmpty) return false;
+    final range = state.selectionRange;
+    final int destinationTick;
+    if (range != null) {
+      final rangeStart =
+          (range.startTick < range.endTick ? range.startTick : range.endTick)
+              .round();
+      destinationTick = rangeStart != _clipboardSourceStartTick
+          ? rangeStart
+          : _clipboardSourceStartTick + _clipboardLengthTicks;
+    } else if (state.selection case final selected?) {
+      final selectedIsCopied = _selectedNoteRefs().contains(selected);
+      final measure = state.pattern.measureById(selected.measureId);
+      final note = measure?.noteById(selected.noteId);
+      if (!selectedIsCopied && measure != null && note != null) {
+        destinationTick = _absoluteTickFor(measure.id, note.tick);
+      } else {
+        destinationTick = _clipboardSourceStartTick + _clipboardLengthTicks;
+      }
+    } else if (state.selectedMeasureId != _clipboardSourceMeasureId) {
+      destinationTick = _absoluteTickFor(state.selectedMeasureId, 0);
+    } else {
+      destinationTick = _clipboardSourceStartTick + _clipboardLengthTicks;
+    }
+
+    var next = state.pattern;
+    final pasted = <NoteSelection>{};
+    for (final item in _noteClipboard) {
+      final absoluteTick = destinationTick + item.relativeTick;
+      if (absoluteTick < 0 || absoluteTick >= next.totalTicks) continue;
+      var offset = 0;
+      Measure? destinationMeasure;
+      for (final measure in next.measures) {
+        if (absoluteTick < offset + measure.lengthTicks) {
+          destinationMeasure = measure;
+          break;
+        }
+        offset += measure.lengthTicks;
+      }
+      if (destinationMeasure == null) continue;
+      final localTick = absoluteTick - offset;
+      final note = DrumNote(
+        id: IdFactory.next('note'),
+        instrumentId: item.instrumentId,
+        tick: localTick,
+        durationTicks: item.durationTicks
+            .clamp(1, destinationMeasure.lengthTicks - localTick)
+            .toInt(),
+        articulation: item.articulation,
+        velocity: item.velocity,
+      );
+      next = PatternEditing.addNote(
+        pattern: next,
+        measureId: destinationMeasure.id,
+        note: note,
+        now: _now,
+      );
+      pasted.add(
+        NoteSelection(measureId: destinationMeasure.id, noteId: note.id),
+      );
+    }
+    final validPasted = <NoteSelection>{
+      for (final selection in pasted)
+        if (next.measureById(selection.measureId)?.noteById(selection.noteId) !=
+            null)
+          selection,
+    };
+    if (validPasted.isEmpty) return false;
+    final primary = validPasted.first;
+    _commit(
+      next,
+      selectedMeasureId: primary.measureId,
+      selection: primary,
+      selectedNotes: validPasted,
+    );
+    state = state.copyWith(clearSelectionOrigin: true);
+    return true;
+  }
+
+  Set<NoteSelection> _selectedNoteRefs() => <NoteSelection>{
+    ...state.selectedNotes,
+    if (state.selection != null) state.selection!,
+  };
+
+  int _absoluteTickFor(String measureId, int localTick) {
+    var offset = 0;
+    for (final measure in state.pattern.measures) {
+      if (measure.id == measureId) return offset + localTick;
+      offset += measure.lengthTicks;
+    }
+    return localTick;
   }
 
   /// Проверяет допустимость артикуляции для инструмента и обновляет её default velocity.
@@ -771,4 +946,28 @@ final class _HistorySnapshot {
   final DrumPattern pattern;
   final String selectedMeasureId;
   final NoteSelection? selection;
+}
+
+final class _ClipboardNote {
+  const _ClipboardNote({
+    required this.relativeTick,
+    required this.instrumentId,
+    required this.durationTicks,
+    required this.articulation,
+    required this.velocity,
+  });
+
+  final int relativeTick;
+  final String instrumentId;
+  final int durationTicks;
+  final NoteArticulation articulation;
+  final int velocity;
+
+  _ClipboardNote copyWith({int? relativeTick}) => _ClipboardNote(
+    relativeTick: relativeTick ?? this.relativeTick,
+    instrumentId: instrumentId,
+    durationTicks: durationTicks,
+    articulation: articulation,
+    velocity: velocity,
+  );
 }

@@ -11,5 +11,8 @@ abstract final class PlatformShortcuts {
   static String get undo => isApple ? '⌘Z' : 'Ctrl Z';
   static String get redo => isApple ? '⇧⌘Z' : 'Ctrl ⇧ Z';
   static String get delete => isApple ? '⌫' : 'Del';
+  static String get copy => isApple ? '⌘C' : 'Ctrl C';
+  static String get cut => isApple ? '⌘X' : 'Ctrl X';
+  static String get paste => isApple ? '⌘V' : 'Ctrl V';
   static String get deselect => 'Esc';
 }

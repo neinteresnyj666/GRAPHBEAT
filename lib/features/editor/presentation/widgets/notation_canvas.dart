@@ -58,6 +58,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   EditorController? _noteMoveController;
   double? _rangeStartX;
   double? _rangeCurrentX;
+  int? _secondaryPointer;
+  Offset? _secondaryDownPosition;
+  Offset? _secondaryCurrentPosition;
+  bool _secondaryRangeActive = false;
+  bool _suppressSecondaryTap = false;
 
   @override
   void dispose() {
@@ -160,7 +165,39 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     };
   }
 
+  Set<NoteSelection> _notesInFreeRect(Rect rect) {
+    return <NoteSelection>{
+      for (final MeasureLayout layout in widget.geometry.measures)
+        for (final DrumNote note in layout.measure.notes)
+          if (widget.geometry.rowIndexById.containsKey(note.instrumentId))
+            if (rect.contains(
+              Offset(
+                layout.centerXForTick(note.tick),
+                widget.geometry.gridTop +
+                    widget.geometry.rowIndexById[note.instrumentId]! *
+                        widget.geometry.rowHeight +
+                    widget.geometry.rowHeight / 2,
+              ),
+            ))
+              NoteSelection(measureId: layout.measure.id, noteId: note.id),
+    };
+  }
+
   Rect? get _rangeSelectionRect {
+    final Offset? freeStart = _secondaryDownPosition;
+    final Offset? freeCurrent = _secondaryCurrentPosition;
+    if (_secondaryRangeActive && freeStart != null && freeCurrent != null) {
+      final double left = math.min(freeStart.dx, freeCurrent.dx);
+      final double top = math.min(freeStart.dy, freeCurrent.dy);
+      final double right = math.max(freeStart.dx, freeCurrent.dx);
+      final double bottom = math.max(freeStart.dy, freeCurrent.dy);
+      return Rect.fromLTRB(
+        left,
+        top,
+        math.max(right, left + 1),
+        math.max(bottom, top + 1),
+      );
+    }
     final double? start = _rangeStartX;
     final double? current = _rangeCurrentX;
     if (start != null && current != null) {
@@ -172,6 +209,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
         math.max(right, left + 1),
         widget.geometry.contentHeight,
       );
+    }
+    if (widget.selectionOrigin == SelectionOrigin.gridMarquee ||
+        widget.selectionOrigin == SelectionOrigin.scoreMarquee) {
+      return null;
     }
     final TimelineRangeSelection? range = widget.selectionRange;
     if (range == null) return null;
@@ -191,12 +232,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final Rect? range = _rangeSelectionRect;
     if (range == null) return false;
     final RRect shape = RRect.fromRectAndRadius(
-      Rect.fromLTRB(
-        range.left - 12,
-        range.top,
-        range.right + 12,
-        range.bottom,
-      ),
+      Rect.fromLTRB(range.left - 12, range.top, range.right + 12, range.bottom),
       const Radius.circular(11),
     );
     return shape.contains(point);
@@ -242,15 +278,94 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
         .selectNotes(
           _notesInRange(start, current),
           origin: SelectionOrigin.grid,
-          range: TimelineRangeSelection(
-            startTick: startTick,
-            endTick: endTick,
-          ),
+          range: TimelineRangeSelection(startTick: startTick, endTick: endTick),
         );
     setState(() {
       _rangeStartX = null;
       _rangeCurrentX = null;
     });
+  }
+
+  void _finishFreeRangeSelection() {
+    final Offset? start = _secondaryDownPosition;
+    final Offset? current = _secondaryCurrentPosition;
+    if (start == null || current == null) return;
+    final Rect rect = Rect.fromLTRB(
+      math.min(start.dx, current.dx),
+      math.min(start.dy, current.dy),
+      math.max(start.dx, current.dx),
+      math.max(start.dy, current.dy),
+    );
+    ref
+        .read(editorControllerProvider.notifier)
+        .selectNotes(
+          _notesInFreeRect(rect),
+          origin: SelectionOrigin.gridMarquee,
+          range: TimelineRangeSelection(
+            startTick: widget.geometry.continuousTimelineTickForX(start.dx),
+            endTick: widget.geometry.continuousTimelineTickForX(current.dx),
+          ),
+        );
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    if (event.kind != PointerDeviceKind.mouse ||
+        (event.buttons & kSecondaryMouseButton) == 0) {
+      return;
+    }
+    _secondaryPointer = event.pointer;
+    _secondaryDownPosition = event.localPosition;
+    _secondaryRangeActive = false;
+    _suppressSecondaryTap = false;
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (event.pointer != _secondaryPointer ||
+        (event.buttons & kSecondaryMouseButton) == 0) {
+      return;
+    }
+    final origin = _secondaryDownPosition;
+    if (origin == null) return;
+    if (!_secondaryRangeActive &&
+        (event.localPosition - origin).distance >= 3) {
+      ref
+          .read(editorControllerProvider.notifier)
+          .beginRangeSelection(SelectionOrigin.gridMarquee);
+      _secondaryRangeActive = true;
+      _suppressSecondaryTap = true;
+      setState(() {
+        _secondaryCurrentPosition = origin;
+      });
+    }
+    if (_secondaryRangeActive) {
+      setState(() {
+        _secondaryCurrentPosition = Offset(
+          event.localPosition.dx.clamp(0.0, widget.geometry.contentWidth),
+          event.localPosition.dy.clamp(0.0, widget.geometry.contentHeight),
+        );
+      });
+    }
+  }
+
+  void _handlePointerUp(PointerEvent event) {
+    if (event.pointer != _secondaryPointer) return;
+    if (_secondaryRangeActive) _finishFreeRangeSelection();
+    _secondaryPointer = null;
+    _secondaryDownPosition = null;
+    _secondaryCurrentPosition = null;
+    _secondaryRangeActive = false;
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event) {
+    if (event.pointer != _secondaryPointer) return;
+    if (_secondaryRangeActive) {
+      _cancelRangeSelection();
+      ref.read(editorControllerProvider.notifier).clearSelection();
+    }
+    _secondaryPointer = null;
+    _secondaryDownPosition = null;
+    _secondaryCurrentPosition = null;
+    _secondaryRangeActive = false;
   }
 
   void _cancelRangeSelection() {
@@ -341,9 +456,17 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final NotationCell? cell = header == null
         ? _cellFor(details.localPosition)
         : null;
+    final DrumNote? note = cell?.measure.noteAt(cell.instrument.id, cell.tick);
     final bool preserveRangeSelection =
         (cell != null &&
-            (_isInsideRangeSelection(details.localPosition) ||
+            ((note != null &&
+                    widget.selectedNotes.contains(
+                      NoteSelection(
+                        measureId: cell.measure.id,
+                        noteId: note.id,
+                      ),
+                    )) ||
+                _isInsideRangeSelection(details.localPosition) ||
                 cell.measure.id != widget.selectedMeasureId)) ||
         (header != null && header.measure.id != widget.selectedMeasureId);
     final bool dismissRangeSelection =
@@ -356,7 +479,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       return;
     }
     if (cell == null) return;
-    final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
     if (note != null) {
       ref
           .read(editorControllerProvider.notifier)
@@ -366,16 +488,21 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     }
   }
 
-  void _handleSecondaryTap(TapDownDetails details) {
+  void _handleSecondaryTap(TapUpDetails details) {
+    if (_suppressSecondaryTap) {
+      _suppressSecondaryTap = false;
+      return;
+    }
     final NotationCell? cell = _cellFor(details.localPosition);
-    final DrumNote? note = cell?.measure.noteAt(
-      cell.instrument.id,
-      cell.tick,
-    );
+    final DrumNote? note = cell?.measure.noteAt(cell.instrument.id, cell.tick);
     final bool preserveRangeSelection =
         note != null &&
-        (_isInsideRangeSelection(details.localPosition) ||
-            cell!.measure.id != widget.selectedMeasureId);
+        cell != null &&
+        (widget.selectedNotes.contains(
+              NoteSelection(measureId: cell.measure.id, noteId: note.id),
+            ) ||
+            _isInsideRangeSelection(details.localPosition) ||
+            cell.measure.id != widget.selectedMeasureId);
     final bool dismissRangeSelection =
         widget.selectionOrigin != null && !preserveRangeSelection;
     if (dismissRangeSelection) {
@@ -490,88 +617,95 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                       ..onLongPressCancel = _finishPointerGesture,
                   ),
             },
-            child: GestureDetector(
-              key: const Key('notation-canvas'),
-              behavior: HitTestBehavior.opaque,
-              onTapUp: _handleTapUp,
-              onSecondaryTapDown: _handleSecondaryTap,
-              child: RepaintBoundary(
-                child: SizedBox(
-                  width: widget.geometry.contentWidth,
-                  height: widget.geometry.contentHeight,
-                  child: Stack(
-                    children: [
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          size: Size(
-                            widget.geometry.contentWidth,
-                            widget.geometry.contentHeight,
-                          ),
-                          painter: NotationPainter(
-                            geometry: widget.geometry,
-                            palette: palette,
-                            devicePixelRatio: MediaQuery.devicePixelRatioOf(
-                              context,
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: _handlePointerDown,
+              onPointerMove: _handlePointerMove,
+              onPointerUp: _handlePointerUp,
+              onPointerCancel: _handlePointerCancel,
+              child: GestureDetector(
+                key: const Key('notation-canvas'),
+                behavior: HitTestBehavior.opaque,
+                onTapUp: _handleTapUp,
+                onSecondaryTapUp: _handleSecondaryTap,
+                child: RepaintBoundary(
+                  child: SizedBox(
+                    width: widget.geometry.contentWidth,
+                    height: widget.geometry.contentHeight,
+                    child: Stack(
+                      children: [
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            size: Size(
+                              widget.geometry.contentWidth,
+                              widget.geometry.contentHeight,
                             ),
-                            selectedMeasureId: widget.selectedMeasureId,
-                            measureNumberStyle:
-                                StudioTypography.figure(
-                                  palette,
-                                  size: 14,
-                                ).copyWith(
-                                  letterSpacing: 0.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                            timeSignatureStyle:
-                                StudioTypography.figure(
-                                  palette,
-                                  size: 12,
-                                ).copyWith(
-                                  height: 0.95,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                            beatStyle: StudioTypography.figure(
-                              palette,
-                              size: 19,
-                            ).copyWith(height: 1.1, letterSpacing: 0.2),
-                            subdivisionStyle: StudioTypography.figure(
-                              palette,
-                              size: 17,
-                            ).copyWith(height: 1.1, letterSpacing: 0.1),
+                            painter: NotationPainter(
+                              geometry: widget.geometry,
+                              palette: palette,
+                              devicePixelRatio: MediaQuery.devicePixelRatioOf(
+                                context,
+                              ),
+                              selectedMeasureId: widget.selectedMeasureId,
+                              measureNumberStyle:
+                                  StudioTypography.figure(
+                                    palette,
+                                    size: 14,
+                                  ).copyWith(
+                                    letterSpacing: 0.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                              timeSignatureStyle:
+                                  StudioTypography.figure(
+                                    palette,
+                                    size: 12,
+                                  ).copyWith(
+                                    height: 0.95,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                              beatStyle: StudioTypography.figure(
+                                palette,
+                                size: 19,
+                              ).copyWith(height: 1.1, letterSpacing: 0.2),
+                              subdivisionStyle: StudioTypography.figure(
+                                palette,
+                                size: 17,
+                              ).copyWith(height: 1.1, letterSpacing: 0.1),
+                            ),
                           ),
                         ),
-                      ),
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          size: Size(
-                            widget.geometry.contentWidth,
-                            widget.geometry.contentHeight,
-                          ),
-                          painter: NotationNotesPainter(
-                            geometry: widget.geometry,
-                            palette: palette,
-                            selection: widget.selection,
-                            selectedNotes: _previewSelectedNotes,
-                          ),
-                        ),
-                      ),
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          size: Size(
-                            widget.geometry.contentWidth,
-                            widget.geometry.contentHeight,
-                          ),
-                          painter: NotationInteractionPainter(
-                            geometry: widget.geometry,
-                            palette: palette,
-                            hoveredCell: _hoveredCell,
-                            selection: widget.selection,
-                            selectedNotes: _previewSelectedNotes,
-                            rangeSelectionRect: _rangeSelectionRect,
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            size: Size(
+                              widget.geometry.contentWidth,
+                              widget.geometry.contentHeight,
+                            ),
+                            painter: NotationNotesPainter(
+                              geometry: widget.geometry,
+                              palette: palette,
+                              selection: widget.selection,
+                              selectedNotes: _previewSelectedNotes,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            size: Size(
+                              widget.geometry.contentWidth,
+                              widget.geometry.contentHeight,
+                            ),
+                            painter: NotationInteractionPainter(
+                              geometry: widget.geometry,
+                              palette: palette,
+                              hoveredCell: _hoveredCell,
+                              selection: widget.selection,
+                              selectedNotes: _previewSelectedNotes,
+                              rangeSelectionRect: _rangeSelectionRect,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -599,6 +733,9 @@ class _NoteDragPanGestureRecognizer extends PanGestureRecognizer {
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
-    if (canStart(event.localPosition)) super.addAllowedPointer(event);
+    if ((event.buttons & kPrimaryButton) != 0 &&
+        canStart(event.localPosition)) {
+      super.addAllowedPointer(event);
+    }
   }
 }

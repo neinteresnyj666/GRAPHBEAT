@@ -206,7 +206,8 @@ final class NotationGeometry {
     return last.right;
   }
 
-  /// Converts an absolute musical tick to the center of its grid cell.
+  /// Maps a timeline tick to its horizontal marker position. Exact grid
+  /// onsets land at their cell centres; fractional ticks stay continuous.
   double xForTimelineTick(double timelineTick) {
     var measureStartTick = 0.0;
     for (var index = 0; index < measures.length; index++) {
@@ -214,22 +215,70 @@ final class NotationGeometry {
       final double measureEndTick =
           measureStartTick + layout.measure.lengthTicks;
       if (timelineTick < measureEndTick || index == measures.length - 1) {
-        final double localTick = (timelineTick - measureStartTick).clamp(
-          0.0,
-          layout.measure.lengthTicks.toDouble(),
-        ).toDouble();
+        final double localTick = (timelineTick - measureStartTick)
+            .clamp(0.0, layout.measure.lengthTicks.toDouble())
+            .toDouble();
+        final double onset =
+            layout.left + localTick / layout.measure.lengthTicks * layout.width;
         final int cellIndex = (localTick / grid.tickStep)
-            .round()
+            .floor()
             .clamp(0, layout.stepCount - 1)
             .toInt();
-        return layout.centerXForTick(cellIndex * grid.tickStep);
+        final double cellOnset = layout.left + cellIndex * layout.cellWidth;
+        final double cellVisualWidth = math.min(
+          layout.cellWidth,
+          layout.right - cellOnset,
+        );
+        return math.min(layout.right, onset + cellVisualWidth / 2);
       }
       measureStartTick = measureEndTick;
     }
     return contentWidth;
   }
 
-  /// Converts a snapped grid-cell center to an absolute musical tick.
+  /// Converts a pointer position to an unsnapped absolute musical tick.
+  ///
+  /// Grid markers sit at the centre of each cell, so remove half a cell width
+  /// before mapping the pointer to the measure's continuous timeline.
+  double continuousTimelineTickForX(double x) {
+    MeasureLayout? nearestLayout;
+    var nearestMeasureStartTick = 0;
+    var measureStartTick = 0;
+    double nearestDistance = double.infinity;
+    for (final MeasureLayout layout in measures) {
+      final double distance = x < layout.left
+          ? layout.left - x
+          : x > layout.right
+          ? x - layout.right
+          : 0;
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestLayout = layout;
+        nearestMeasureStartTick = measureStartTick;
+      }
+      if (distance == 0) break;
+      measureStartTick += layout.measure.lengthTicks;
+    }
+    final layout = nearestLayout;
+    if (layout == null) return 0;
+    final double localX = (x - layout.left).clamp(0.0, layout.width).toDouble();
+    final int cellIndex = (localX / layout.cellWidth)
+        .floor()
+        .clamp(0, layout.stepCount - 1)
+        .toInt();
+    final double cellOnset = layout.left + cellIndex * layout.cellWidth;
+    final double cellVisualWidth = math.min(
+      layout.cellWidth,
+      layout.right - cellOnset,
+    );
+    final double onsetX = (localX - cellVisualWidth / 2)
+        .clamp(0.0, layout.width)
+        .toDouble();
+    final double localTick = onsetX / layout.width * layout.measure.lengthTicks;
+    return nearestMeasureStartTick + localTick;
+  }
+
+  /// Converts a pointer position to the nearest grid-cell onset.
   double timelineTickForX(double x) {
     var measureStartTick = 0.0;
     double nearestTick = 0;
@@ -237,8 +286,7 @@ final class NotationGeometry {
     for (final MeasureLayout layout in measures) {
       for (var cellIndex = 0; cellIndex < layout.stepCount; cellIndex++) {
         final int localTick = cellIndex * grid.tickStep;
-        final double distance =
-            (layout.centerXForTick(localTick) - x).abs();
+        final double distance = (layout.centerXForTick(localTick) - x).abs();
         if (distance < nearestDistance) {
           nearestDistance = distance;
           nearestTick = measureStartTick + localTick;

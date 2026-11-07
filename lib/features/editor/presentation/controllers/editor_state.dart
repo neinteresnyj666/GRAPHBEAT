@@ -25,10 +25,13 @@ final class NoteSelection {
   String toString() => 'NoteSelection($measureId/$noteId)';
 }
 
-enum SelectionOrigin { grid, score }
+enum SelectionOrigin { grid, score, gridMarquee, scoreMarquee }
 
 final class TimelineRangeSelection {
-  const TimelineRangeSelection({required this.startTick, required this.endTick});
+  const TimelineRangeSelection({
+    required this.startTick,
+    required this.endTick,
+  });
 
   final double startTick;
   final double endTick;

@@ -49,7 +49,7 @@ class _StudioHelpDialog extends StatelessWidget {
           ),
           _HelpBullet(
             icon: Icons.mouse_outlined,
-            text: 'Right-click or long-press for actions, including delete.',
+            text: 'Right-click and drag to select notes. Double-click a measure to change its time signature.',
             palette: palette,
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -58,9 +58,12 @@ class _StudioHelpDialog extends StatelessWidget {
           _ShortcutRow(label: 'Undo', keys: PlatformShortcuts.undo),
           _ShortcutRow(label: 'Redo', keys: PlatformShortcuts.redo),
           _ShortcutRow(
-            label: 'Delete selected hit',
+            label: 'Delete selected notes',
             keys: PlatformShortcuts.delete,
           ),
+          _ShortcutRow(label: 'Copy', keys: PlatformShortcuts.copy),
+          _ShortcutRow(label: 'Cut', keys: PlatformShortcuts.cut),
+          _ShortcutRow(label: 'Paste', keys: PlatformShortcuts.paste),
           _ShortcutRow(
             label: 'Clear selection',
             keys: PlatformShortcuts.deselect,

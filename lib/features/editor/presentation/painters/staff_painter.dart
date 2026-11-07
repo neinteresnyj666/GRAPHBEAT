@@ -124,14 +124,11 @@ class StaffPainter extends CustomPainter {
       final m = pattern.measures[index];
       final double measureEndTick = measureStartTick + m.lengthTicks;
       final double width = barWidth(index);
-      if (timelineTick < measureEndTick ||
-          index == pattern.measureCount - 1) {
-        final double localTick = (timelineTick - measureStartTick).clamp(
-          0.0,
-          m.lengthTicks.toDouble(),
-        ).toDouble();
-        return (left + 42 + localTick / m.lengthTicks * (width - 60)) *
-            scale;
+      if (timelineTick < measureEndTick || index == pattern.measureCount - 1) {
+        final double localTick = (timelineTick - measureStartTick)
+            .clamp(0.0, m.lengthTicks.toDouble())
+            .toDouble();
+        return (left + 42 + localTick / m.lengthTicks * (width - 60)) * scale;
       }
       measureStartTick = measureEndTick;
       left += width;
@@ -159,20 +156,46 @@ class StaffPainter extends CustomPainter {
           nearestTick = measureStartTick + note.tick;
         }
       }
-      final double projectedX = x
-          .clamp(start, left + bar - 18)
-          .toDouble();
+      final double projectedX = x.clamp(start, left + bar - 18).toDouble();
       final double projectedDistance = (x - projectedX).abs();
       if (projectedDistance < nearestDistance) {
         nearestDistance = projectedDistance;
         nearestTick =
             measureStartTick +
-            ((projectedX - start) / usable * m.lengthTicks).clamp(
-              0.0,
-              m.lengthTicks.toDouble(),
-            ).toDouble();
+            ((projectedX - start) / usable * m.lengthTicks)
+                .clamp(0.0, m.lengthTicks.toDouble())
+                .toDouble();
       }
       measureStartTick += m.lengthTicks;
+      left += bar;
+    }
+    return nearestTick;
+  }
+
+  /// Maps a marquee pointer coordinate directly to the continuous score
+  /// timeline without snapping it to a note onset.
+  double continuousTimelineTickForX(double screenX) {
+    final double x = screenX / scale;
+    var measureStartTick = 0.0;
+    var left = 60.0;
+    double nearestTick = 0;
+    double nearestDistance = double.infinity;
+    for (var index = 0; index < pattern.measureCount; index++) {
+      final measure = pattern.measures[index];
+      final double bar = barWidth(index);
+      final double start = left + 42;
+      final double end = left + bar - 18;
+      final double projectedX = x.clamp(start, end).toDouble();
+      final double distance = (x - projectedX).abs();
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestTick =
+            measureStartTick +
+            ((projectedX - start) / (end - start) * measure.lengthTicks)
+                .clamp(0.0, measure.lengthTicks.toDouble())
+                .toDouble();
+      }
+      measureStartTick += measure.lengthTicks;
       left += bar;
     }
     return nearestTick;
@@ -184,12 +207,7 @@ class StaffPainter extends CustomPainter {
     final double lastX = xForTimelineTick(range.endTick);
     final double left = math.min(firstX, lastX);
     final double right = math.max(firstX, lastX);
-    return Rect.fromLTRB(
-      left,
-      2,
-      right > left ? right : left + 1,
-      height - 26,
-    );
+    return Rect.fromLTRB(left, 2, right > left ? right : left + 1, height - 26);
   }
 
   bool isInsideRangeSelection(Offset point, TimelineRangeSelection? range) {

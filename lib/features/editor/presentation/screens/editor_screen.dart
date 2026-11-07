@@ -161,6 +161,24 @@ class EditorScreen extends ConsumerWidget {
             controller.redo,
         const SingleActivator(LogicalKeyboardKey.keyY, meta: true):
             controller.redo,
+        const SingleActivator(LogicalKeyboardKey.keyC, control: true): () {
+          controller.copySelectedNotes();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyC, meta: true): () {
+          controller.copySelectedNotes();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyX, control: true): () {
+          controller.cutSelectedNotes();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyX, meta: true): () {
+          controller.cutSelectedNotes();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyV, control: true): () {
+          controller.pasteNotes();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyV, meta: true): () {
+          controller.pasteNotes();
+        },
         const SingleActivator(LogicalKeyboardKey.delete): () {
           controller.removeSelectedNote();
         },
@@ -269,9 +287,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
           ),
         ),
         Positioned.fill(
-          child: ScoreView(
-            onMeasureTimeRequest: widget.onMeasureTimeRequest,
-          ),
+          child: ScoreView(onMeasureTimeRequest: widget.onMeasureTimeRequest),
         ),
       ],
     ),
@@ -351,9 +367,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
         child: view == 'grid'
             ? widget.grid
             : view == 'score'
-            ? SingleChildScrollView(
-                child: _scorePanel(),
-              )
+            ? SingleChildScrollView(child: _scorePanel())
             : LayoutBuilder(
                 builder: (context, constraints) {
                   return SingleChildScrollView(
