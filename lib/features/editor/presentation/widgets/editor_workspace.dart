@@ -48,6 +48,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   late int _measureCount;
   bool _canScrollMeasures = false;
   double _gridZoom = 1;
+  double _rowHeightScale = 1;
   _ZoomAnchor? _pendingZoomAnchor;
 
   void _handleDomWheel(web.Event event) {
@@ -61,7 +62,13 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
     );
     if (!(Offset.zero & viewportObject.size).contains(local)) return;
-    if (!wheel.altKey && !(wheel.ctrlKey && _canScrollMeasures)) return;
+    final bool resizeRows = wheel.altKey && wheel.shiftKey && !wheel.ctrlKey;
+    final bool zoomGrid = wheel.altKey && !wheel.shiftKey && !wheel.ctrlKey;
+    final bool panGrid =
+        wheel.ctrlKey && !wheel.altKey && !wheel.shiftKey && _canScrollMeasures;
+    if (!resizeRows && !zoomGrid && !panGrid) {
+      return;
+    }
 
     wheel.preventDefault();
     wheel.stopImmediatePropagation();
@@ -72,7 +79,17 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       delta *= viewportObject.size.height;
     }
 
-    if (wheel.altKey) {
+    if (resizeRows) {
+      if (delta == 0) return;
+      setState(() {
+        _rowHeightScale = (_rowHeightScale * math.exp(-delta * .0015))
+            .clamp(.55, 2.1)
+            .toDouble();
+      });
+      return;
+    }
+
+    if (zoomGrid) {
       _zoomAtPointer(local.dx, delta, viewportObject);
       return;
     }
@@ -97,6 +114,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       grid: widget.state.grid,
       zoom: widget.state.zoom * _gridZoom,
       isCompact: MediaQuery.sizeOf(context).width < AppBreakpoints.compact,
+      rowHeightScale: _rowHeightScale,
       viewportWidth: math.max(0, viewportObject.size.width - 96),
       maxAutoGrowth: .62,
     );
@@ -126,6 +144,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         grid: widget.state.grid,
         zoom: widget.state.zoom * _gridZoom,
         isCompact: MediaQuery.sizeOf(context).width < AppBreakpoints.compact,
+        rowHeightScale: _rowHeightScale,
         viewportWidth: math.max(0, viewportObject.size.width - 96),
         maxAutoGrowth: .62,
       );
@@ -256,6 +275,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           grid: widget.state.grid,
           zoom: widget.state.zoom * _gridZoom,
           isCompact: compact,
+          rowHeightScale: _rowHeightScale,
           viewportWidth: math.max(0, canvasViewport - 96),
           maxAutoGrowth: .62,
         );

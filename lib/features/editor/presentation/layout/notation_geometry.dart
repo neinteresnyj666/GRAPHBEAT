@@ -160,13 +160,16 @@ final class NotationGeometry {
     required GridSubdivision grid,
     required double zoom,
     required bool isCompact,
+    double rowHeightScale = 1,
     double viewportWidth = 0,
     double maxAutoGrowth = 0.5,
   }) {
     assert(measures.isNotEmpty);
-    final double rowHeight = isCompact
-        ? NotationMetrics.compactRowHeight
-        : NotationMetrics.rowHeight;
+    final double rowHeight =
+        (isCompact
+            ? NotationMetrics.compactRowHeight
+            : NotationMetrics.rowHeight) *
+        rowHeightScale;
     final double rowLabelWidth = isCompact
         ? NotationMetrics.compactRowLabelWidth
         : NotationMetrics.rowLabelWidth;
