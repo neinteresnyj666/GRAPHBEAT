@@ -348,6 +348,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                               widget.state.selectionOrigin,
                                           selectionRange:
                                               widget.state.selectionRange,
+                                          loopRange: widget.state.loopRange,
                                           insertionCursorTick:
                                               widget.state.insertionCursorTick,
                                           onMeasureTap: widget.onMeasureTap,

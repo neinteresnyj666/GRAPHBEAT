@@ -67,12 +67,9 @@ class PlaybackController extends Notifier<PlaybackState> {
           previous.pattern.tempo != next.pattern.tempo &&
           previous.pattern.grid == next.pattern.grid &&
           _sameMeasures(previous.pattern, next.pattern);
-      final rangeChanged = !_sameRange(
-        previous?.selectionRange,
-        next.selectionRange,
-      );
+      final loopRangeChanged = !_sameRange(previous?.loopRange, next.loopRange);
 
-      if (state.playing && state.loop && !patternChanged && rangeChanged) {
+      if (state.playing && state.loop && !patternChanged && loopRangeChanged) {
         final bounds = _loopBounds(next);
         _engine?.setLoop(
           true,
@@ -122,20 +119,23 @@ class PlaybackController extends Notifier<PlaybackState> {
     var startTick = measureStartTick;
     var loopStartTick = 0;
     var loopEndTick = pattern.totalTicks;
-    if (state.loop && editor.selectionRange != null) {
+    if (state.loop && editor.loopRange != null) {
       final bounds = _loopBounds(editor);
       loopStartTick = bounds.$1;
       loopEndTick = bounds.$2;
       startTick = loopStartTick;
-    } else if (editor.selection case final selected?) {
+    } else if (editor.selectionOrigin != SelectionOrigin.gridMarquee &&
+        editor.selectionOrigin != SelectionOrigin.scoreMarquee &&
+        editor.selection != null) {
+      final selected = editor.selection!;
       final measure = pattern.measureById(selected.measureId);
       final note = measure?.noteById(selected.noteId);
       if (measure != null && note != null) {
-        final measureIndex = pattern.indexOfMeasure(measure.id).clamp(
-          0,
-          pattern.measureCount - 1,
-        );
-        startTick = pattern.measures
+        final measureIndex = pattern
+            .indexOfMeasure(measure.id)
+            .clamp(0, pattern.measureCount - 1);
+        startTick =
+            pattern.measures
                 .take(measureIndex)
                 .fold<int>(0, (total, item) => total + item.lengthTicks) +
             note.tick;
@@ -214,11 +214,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     final enabled = !current.loop;
     final editor = ref.read(editorControllerProvider);
     final bounds = _loopBounds(editor);
-    _engine?.setLoop(
-      enabled,
-      loopStartTick: bounds.$1,
-      loopEndTick: bounds.$2,
-    );
+    _engine?.setLoop(enabled, loopStartTick: bounds.$1, loopEndTick: bounds.$2);
     state = PlaybackState(
       playing: current.playing,
       busy: current.busy,
@@ -271,7 +267,7 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   (int, int) _loopBounds(EditorState editor) {
     final totalTicks = editor.pattern.totalTicks;
-    final range = editor.selectionRange;
+    final range = editor.loopRange;
     if (range == null || totalTicks <= 0) return (0, totalTicks);
 
     final start = math.min(range.startTick, range.endTick).round();
@@ -285,10 +281,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     return (loopStart, loopEnd);
   }
 
-  bool _sameRange(
-    TimelineRangeSelection? a,
-    TimelineRangeSelection? b,
-  ) =>
+  bool _sameRange(TimelineRangeSelection? a, TimelineRangeSelection? b) =>
       identical(a, b) ||
       (a != null &&
           b != null &&

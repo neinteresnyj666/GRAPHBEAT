@@ -167,7 +167,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       selectionRange:
           state.selectionOrigin == SelectionOrigin.gridMarquee ||
               state.selectionOrigin == SelectionOrigin.scoreMarquee
-          ? null
+          ? state.loopRange
           : state.selectionRange,
       zoom: state.zoom,
       voicing: state.voicing,

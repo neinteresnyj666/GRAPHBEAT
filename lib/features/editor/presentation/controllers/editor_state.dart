@@ -51,6 +51,7 @@ final class EditorState {
     Set<NoteSelection> selectedNotes = const <NoteSelection>{},
     this.selectionOrigin,
     this.selectionRange,
+    this.loopRange,
     required this.canUndo,
     required this.canRedo,
     this.voicing = StaffVoicing.handsFeet,
@@ -73,6 +74,7 @@ final class EditorState {
       selectedNotes: const <NoteSelection>{},
       selectionOrigin: null,
       selectionRange: null,
+      loopRange: null,
       canUndo: false,
       canRedo: false,
     );
@@ -88,6 +90,7 @@ final class EditorState {
   final Set<NoteSelection> selectedNotes;
   final SelectionOrigin? selectionOrigin;
   final TimelineRangeSelection? selectionRange;
+  final TimelineRangeSelection? loopRange;
   final bool canUndo;
   final bool canRedo;
   final StaffVoicing voicing;
@@ -162,8 +165,10 @@ final class EditorState {
     Set<NoteSelection>? selectedNotes,
     SelectionOrigin? selectionOrigin,
     TimelineRangeSelection? selectionRange,
+    TimelineRangeSelection? loopRange,
     bool clearSelectionOrigin = false,
     bool clearSelection = false,
+    bool clearLoopRange = false,
     bool? canUndo,
     bool? canRedo,
     StaffVoicing? voicing,
@@ -197,6 +202,7 @@ final class EditorState {
       selectionRange:
           selectionRange ??
           (clearSelection || clearSelectionOrigin ? null : this.selectionRange),
+      loopRange: clearLoopRange ? null : loopRange ?? this.loopRange,
       canUndo: canUndo ?? this.canUndo,
       canRedo: canRedo ?? this.canRedo,
       voicing: voicing ?? this.voicing,

@@ -147,7 +147,11 @@ final class EditorController extends Notifier<EditorState> {
         state.selectionOrigin == null) {
       return;
     }
-    state = state.copyWith(selectedMeasureId: measureId, clearSelection: true);
+    state = state.copyWith(
+      selectedMeasureId: measureId,
+      clearSelection: true,
+      clearLoopRange: _isLoopSelectionOrigin(state.selectionOrigin),
+    );
   }
 
   /// Выбирает ноту только при совпадении measureId/noteId; устаревшие ID игнорируются.
@@ -204,16 +208,20 @@ final class EditorController extends Notifier<EditorState> {
         clearSelection: true,
         selectionOrigin: origin,
         selectionRange: range,
+        loopRange: _isLoopSelectionOrigin(origin) ? range : null,
       );
       return;
     }
     final NoteSelection primary = valid.first;
     state = state.copyWith(
-      selectedMeasureId: primary.measureId,
+      selectedMeasureId: _isLoopSelectionOrigin(origin)
+          ? primary.measureId
+          : state.selectedMeasureId,
       selection: primary,
       selectedNotes: valid,
       selectionOrigin: origin,
       selectionRange: range,
+      loopRange: _isLoopSelectionOrigin(origin) ? range : null,
     );
   }
 
@@ -224,7 +232,10 @@ final class EditorController extends Notifier<EditorState> {
         state.selectionOrigin == null) {
       return;
     }
-    state = state.copyWith(clearSelection: true);
+    state = state.copyWith(
+      clearSelection: true,
+      clearLoopRange: _isLoopSelectionOrigin(state.selectionOrigin),
+    );
   }
 
   /// Adds a note on the current subdivision or selects an existing one.
@@ -935,6 +946,8 @@ final class EditorController extends Notifier<EditorState> {
       selection: selection,
       selectedNotes: selectedNotes,
       clearSelection: clearSelection,
+      clearLoopRange:
+          clearSelection && _isLoopSelectionOrigin(state.selectionOrigin),
       canUndo: true,
       canRedo: false,
     );
@@ -958,6 +971,9 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 }
+
+bool _isLoopSelectionOrigin(SelectionOrigin? origin) =>
+    origin == SelectionOrigin.grid || origin == SelectionOrigin.score;
 
 final class _HistorySnapshot {
   const _HistorySnapshot({

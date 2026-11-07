@@ -29,6 +29,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
     required this.selectedNotes,
     required this.selectionOrigin,
     required this.selectionRange,
+    required this.loopRange,
     required this.insertionCursorTick,
     required this.onMeasureTap,
     required this.onCellTap,
@@ -42,6 +43,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
   final Set<NoteSelection> selectedNotes;
   final SelectionOrigin? selectionOrigin;
   final TimelineRangeSelection? selectionRange;
+  final TimelineRangeSelection? loopRange;
   final int? insertionCursorTick;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
@@ -215,11 +217,12 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
         widget.geometry.contentHeight,
       );
     }
-    if (widget.selectionOrigin == SelectionOrigin.gridMarquee ||
-        widget.selectionOrigin == SelectionOrigin.scoreMarquee) {
-      return null;
-    }
-    final TimelineRangeSelection? range = widget.selectionRange;
+    final bool noteMarquee =
+        widget.selectionOrigin == SelectionOrigin.gridMarquee ||
+        widget.selectionOrigin == SelectionOrigin.scoreMarquee;
+    final TimelineRangeSelection? range = noteMarquee
+        ? widget.loopRange
+        : widget.selectionRange;
     if (range == null) return null;
     final double firstX = widget.geometry.xForTimelineTick(range.startTick);
     final double lastX = widget.geometry.xForTimelineTick(range.endTick);
