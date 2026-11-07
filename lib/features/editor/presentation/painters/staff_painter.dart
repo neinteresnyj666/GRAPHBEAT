@@ -447,9 +447,7 @@ class StaffPainter extends CustomPainter {
                     ? articulation
                     : NoteArticulation.normal,
                 palette.textPrimary,
-                selected: selectedNotes.contains(
-                  NoteSelection(measureId: m.id, noteId: n.id),
-                ),
+                selected: _isNoteSelected(m.id, n.id),
               );
             }
             final stemX = xx + (up ? 5.4 : -5.4);
@@ -627,6 +625,11 @@ class StaffPainter extends CustomPainter {
       left += w;
     }
     canvas.restore();
+  }
+
+  bool _isNoteSelected(String measureId, String noteId) {
+    final note = NoteSelection(measureId: measureId, noteId: noteId);
+    return selection == note || selectedNotes.contains(note);
   }
 
   @override

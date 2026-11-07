@@ -127,6 +127,19 @@ class PlaybackController extends Notifier<PlaybackState> {
       loopStartTick = bounds.$1;
       loopEndTick = bounds.$2;
       startTick = loopStartTick;
+    } else if (editor.selection case final selected?) {
+      final measure = pattern.measureById(selected.measureId);
+      final note = measure?.noteById(selected.noteId);
+      if (measure != null && note != null) {
+        final measureIndex = pattern.indexOfMeasure(measure.id).clamp(
+          0,
+          pattern.measureCount - 1,
+        );
+        startTick = pattern.measures
+                .take(measureIndex)
+                .fold<int>(0, (total, item) => total + item.lengthTicks) +
+            note.tick;
+      }
     }
 
     state = PlaybackState(busy: true, click: state.click, loop: state.loop);

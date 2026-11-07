@@ -41,7 +41,9 @@ abstract final class StaffGlyphs {
     double size = 40,
     bool centered = true,
     bool glow = false,
+    double glowStrength = 1,
   }) {
+    final double glowSpread = glowStrength > 1 ? 1.25 : 1;
     final text = TextPainter(
       text: TextSpan(
         text: glyph,
@@ -52,12 +54,16 @@ abstract final class StaffGlyphs {
           shadows: glow
               ? [
                   Shadow(
-                    color: color.withValues(alpha: .28),
-                    blurRadius: size * .16,
+                    color: color.withValues(
+                      alpha: (.28 * glowStrength).clamp(0, 1).toDouble(),
+                    ),
+                    blurRadius: size * .16 * glowSpread,
                   ),
                   Shadow(
-                    color: color.withValues(alpha: .32),
-                    blurRadius: size * .07,
+                    color: color.withValues(
+                      alpha: (.32 * glowStrength).clamp(0, 1).toDouble(),
+                    ),
+                    blurRadius: size * .07 * glowSpread,
                   ),
                 ]
               : null,
@@ -107,7 +113,14 @@ abstract final class StaffGlyphs {
       NoteheadGlyph.diamond => half ? 0xE0D9 : 0xE0DB,
       NoteheadGlyph.triangle => half ? 0xE0BC : 0xE0BE,
     };
-    draw(canvas, String.fromCharCode(code), center, color);
+    draw(
+      canvas,
+      String.fromCharCode(code),
+      center,
+      color,
+      glow: selected,
+      glowStrength: selected ? 4 : 1,
+    );
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
