@@ -47,6 +47,7 @@ final class EditorState {
     required this.zoomPercent,
     required this.selectedMeasureId,
     required this.selection,
+    this.insertionCursorTick,
     Set<NoteSelection> selectedNotes = const <NoteSelection>{},
     this.selectionOrigin,
     this.selectionRange,
@@ -68,6 +69,7 @@ final class EditorState {
       zoomPercent: 100,
       selectedMeasureId: pattern.measures.first.id,
       selection: null,
+      insertionCursorTick: null,
       selectedNotes: const <NoteSelection>{},
       selectionOrigin: null,
       selectionRange: null,
@@ -82,6 +84,7 @@ final class EditorState {
   final int zoomPercent;
   final String selectedMeasureId;
   final NoteSelection? selection;
+  final int? insertionCursorTick;
   final Set<NoteSelection> selectedNotes;
   final SelectionOrigin? selectionOrigin;
   final TimelineRangeSelection? selectionRange;
@@ -154,6 +157,8 @@ final class EditorState {
     int? zoomPercent,
     String? selectedMeasureId,
     NoteSelection? selection,
+    int? insertionCursorTick,
+    bool clearInsertionCursor = false,
     Set<NoteSelection>? selectedNotes,
     SelectionOrigin? selectionOrigin,
     TimelineRangeSelection? selectionRange,
@@ -175,6 +180,9 @@ final class EditorState {
                 (selectedNotes != null && selectedNotes.isEmpty
                     ? null
                     : this.selection)),
+      insertionCursorTick: clearInsertionCursor
+          ? null
+          : insertionCursorTick ?? this.insertionCursorTick,
       selectedNotes: clearSelection
           ? const <NoteSelection>{}
           : selectedNotes ??

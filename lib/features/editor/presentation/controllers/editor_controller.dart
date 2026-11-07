@@ -160,6 +160,27 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Moves the grid insertion caret to a measure-local subdivision.
+  void setGridInsertionCursor({required String measureId, required int tick}) {
+    final int measureIndex = state.pattern.indexOfMeasure(measureId);
+    if (measureIndex < 0) return;
+    var timelineTick = 0;
+    for (var index = 0; index < measureIndex; index++) {
+      timelineTick += state.pattern.measures[index].lengthTicks;
+    }
+    final Measure measure = state.pattern.measures[measureIndex];
+    state = state.copyWith(
+      selectedMeasureId: measureId,
+      insertionCursorTick:
+          timelineTick + tick.clamp(0, measure.lengthTicks - 1),
+    );
+  }
+
+  void clearGridInsertionCursor() {
+    if (state.insertionCursorTick == null) return;
+    state = state.copyWith(clearInsertionCursor: true);
+  }
+
   /// Starts a new marquee and immediately relinquishes any previous range.
   void beginRangeSelection(SelectionOrigin origin) {
     state = state.copyWith(clearSelection: true, selectionOrigin: origin);
@@ -454,7 +475,11 @@ final class EditorController extends Notifier<EditorState> {
     if (_noteClipboard.isEmpty) return false;
     final range = state.selectionRange;
     final int destinationTick;
-    if (range != null) {
+    if (state.insertionCursorTick != null) {
+      destinationTick = state.insertionCursorTick!
+          .clamp(0, state.pattern.totalTicks - 1)
+          .toInt();
+    } else if (range != null) {
       final rangeStart =
           (range.startTick < range.endTick ? range.startTick : range.endTick)
               .round();

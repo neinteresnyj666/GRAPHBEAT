@@ -44,7 +44,7 @@ class _StudioHelpDialog extends StatelessWidget {
           ),
           _HelpBullet(
             icon: Icons.ads_click_rounded,
-            text: 'Select a hit to change its articulation below.',
+            text: 'Click the ruler to position the paste cursor. Click an empty grid cell to add a hit; click an existing hit to remove it.',
             palette: palette,
           ),
           _HelpBullet(

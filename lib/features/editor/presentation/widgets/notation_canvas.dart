@@ -29,6 +29,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
     required this.selectedNotes,
     required this.selectionOrigin,
     required this.selectionRange,
+    required this.insertionCursorTick,
     required this.onMeasureTap,
     required this.onCellTap,
     required this.onCellContext,
@@ -41,6 +42,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
   final Set<NoteSelection> selectedNotes;
   final SelectionOrigin? selectionOrigin;
   final TimelineRangeSelection? selectionRange;
+  final int? insertionCursorTick;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
@@ -52,6 +54,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
 class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   NotationCell? _hoveredCell;
   bool _hoveringHeader = false;
+  int? _hoveredRulerTick;
   bool _erasing = false;
   EditorController? _eraseController;
   String? _draggedNoteId;
@@ -63,6 +66,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   Offset? _secondaryCurrentPosition;
   bool _secondaryRangeActive = false;
   bool _suppressSecondaryTap = false;
+  NotationCell? _lastTappedCell;
+  DateTime? _lastCellTapTime;
 
   @override
   void dispose() {
@@ -391,6 +396,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       // A zoom or grid change invalidates the pixel position under the cursor.
       _hoveredCell = null;
       _hoveringHeader = false;
+      _hoveredRulerTick = null;
     }
   }
 
@@ -433,52 +439,154 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final NotationCell? cell = _cellFor(event.localPosition);
     final bool header =
         widget.geometry.measureHeaderAt(event.localPosition) != null;
-    if (cell == _hoveredCell && header == _hoveringHeader) return;
+    final int? rulerTick = _rulerTickAt(event.localPosition);
+    if (cell == _hoveredCell &&
+        header == _hoveringHeader &&
+        rulerTick == _hoveredRulerTick) {
+      return;
+    }
     setState(() {
       _hoveredCell = cell;
       _hoveringHeader = header;
+      _hoveredRulerTick = rulerTick;
     });
+  }
+
+  int? _rulerTickAt(Offset position) {
+    if (!_isRulerPosition(position)) return null;
+    final MeasureLayout? layout = widget.geometry.measureAtX(position.dx);
+    if (layout == null) return null;
+    int cellIndex = 0;
+    double nearestDistance = double.infinity;
+    for (var index = 0; index < layout.stepCount; index++) {
+      final int tick = index * widget.geometry.grid.tickStep;
+      final double distance = (position.dx - layout.centerXForTick(tick)).abs();
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        cellIndex = index;
+      }
+    }
+    final int localTick = cellIndex * widget.geometry.grid.tickStep;
+    final double markerX = layout.centerXForTick(localTick);
+    const double midpointDeadZoneHalfWidth = 2;
+    final double leftBoundary = cellIndex == 0
+        ? layout.left
+        : (layout.centerXForTick(
+                        (cellIndex - 1) * widget.geometry.grid.tickStep,
+                      ) +
+                      markerX) /
+                  2 +
+              midpointDeadZoneHalfWidth;
+    final double rightBoundary = cellIndex == layout.stepCount - 1
+        ? layout.right
+        : (markerX +
+                      layout.centerXForTick(
+                        (cellIndex + 1) * widget.geometry.grid.tickStep,
+                      )) /
+                  2 -
+              midpointDeadZoneHalfWidth;
+    if (position.dx < leftBoundary || position.dx > rightBoundary) {
+      return null;
+    }
+    final bool isBeat =
+        localTick % layout.measure.timeSignature.pulseTicks == 0;
+    final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
+    final TextPainter beatMetrics = TextPainter(
+      text: TextSpan(
+        text: '1',
+        style: StudioTypography.figure(
+          palette,
+          size: 19,
+        ).copyWith(height: 1.1, letterSpacing: 0.2),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final double labelTop =
+        widget.geometry.measureHeaderHeight +
+        (widget.geometry.beatLabelHeight - beatMetrics.height) / 2 -
+        2;
+    final double markerY = labelTop + beatMetrics.height / 2;
+    final double verticalTolerance = isBeat ? beatMetrics.height / 2 + 6 : 10;
+    if ((position.dy - markerY).abs() > verticalTolerance) {
+      return null;
+    }
+    var measureStartTick = 0;
+    for (var index = 0; index < layout.index; index++) {
+      measureStartTick += widget.geometry.measures[index].measure.lengthTicks;
+    }
+    return measureStartTick + localTick;
   }
 
   void _clearHover(PointerExitEvent event) {
-    if (_hoveredCell == null && !_hoveringHeader) return;
+    if (_hoveredCell == null && !_hoveringHeader && _hoveredRulerTick == null) {
+      return;
+    }
     setState(() {
       _hoveredCell = null;
       _hoveringHeader = false;
+      _hoveredRulerTick = null;
     });
   }
 
-  /// Selects a measure header, adds a note to an empty cell, or removes a hit.
+  /// Selects a header, positions the paste cursor on the ruler, or edits a hit.
   void _handleTapUp(TapUpDetails details) {
-    final MeasureLayout? header = widget.geometry.measureHeaderAt(
-      details.localPosition,
-    );
-    final NotationCell? cell = header == null
-        ? _cellFor(details.localPosition)
-        : null;
+    final Offset position = details.localPosition;
+    final MeasureLayout? header = widget.geometry.measureHeaderAt(position);
+    if (header != null) {
+      _lastTappedCell = null;
+      _lastCellTapTime = null;
+      ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
+      widget.onMeasureTap(header.measure.id);
+      return;
+    }
+
+    if (_isRulerPosition(position)) {
+      _lastTappedCell = null;
+      _lastCellTapTime = null;
+      final int? timelineTick = _rulerTickAt(position);
+      final MeasureLayout? layout = widget.geometry.measureAtX(position.dx);
+      if (layout == null || timelineTick == null) return;
+      var measureStartTick = 0;
+      for (var index = 0; index < layout.index; index++) {
+        measureStartTick += widget.geometry.measures[index].measure.lengthTicks;
+      }
+      final controller = ref.read(editorControllerProvider.notifier);
+      controller.setGridInsertionCursor(
+        measureId: layout.measure.id,
+        tick: timelineTick - measureStartTick,
+      );
+      return;
+    }
+
+    final NotationCell? cell = _cellFor(position);
     final DrumNote? note = cell?.measure.noteAt(cell.instrument.id, cell.tick);
     final bool preserveRangeSelection =
-        (cell != null &&
-            ((note != null &&
-                    widget.selectedNotes.contains(
-                      NoteSelection(
-                        measureId: cell.measure.id,
-                        noteId: note.id,
-                      ),
-                    )) ||
-                _isInsideRangeSelection(details.localPosition) ||
-                cell.measure.id != widget.selectedMeasureId)) ||
-        (header != null && header.measure.id != widget.selectedMeasureId);
+        cell != null &&
+        ((note != null &&
+                widget.selectedNotes.contains(
+                  NoteSelection(measureId: cell.measure.id, noteId: note.id),
+                )) ||
+            _isInsideRangeSelection(details.localPosition) ||
+            cell.measure.id != widget.selectedMeasureId);
     final bool dismissRangeSelection =
         widget.selectionOrigin != null && !preserveRangeSelection;
     if (dismissRangeSelection) {
       ref.read(editorControllerProvider.notifier).clearSelection();
     }
-    if (header != null) {
-      widget.onMeasureTap(header.measure.id);
+    if (cell == null) {
+      _lastTappedCell = null;
+      _lastCellTapTime = null;
       return;
     }
-    if (cell == null) return;
+    final DateTime now = DateTime.now();
+    final bool duplicateTap =
+        cell == _lastTappedCell &&
+        now.difference(_lastCellTapTime ?? DateTime(0)) <=
+            const Duration(milliseconds: 300);
+    _lastTappedCell = cell;
+    _lastCellTapTime = now;
+    if (duplicateTap) return;
     if (note != null) {
       ref
           .read(editorControllerProvider.notifier)
@@ -569,7 +677,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
     return Semantics(
       label: semantics,
-      hint: 'Tap an empty grid cell to write a note. Tap an existing note to remove it.',
+      hint: 'Click the ruler to position the paste cursor. Click an empty grid cell to add a hit. Click an existing hit to remove it.',
       container: true,
       child: ExcludeSemantics(
         child: MouseRegion(
@@ -671,6 +779,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                                 palette,
                                 size: 17,
                               ).copyWith(height: 1.1, letterSpacing: 0.1),
+                              insertionCursorTick: widget.insertionCursorTick,
+                              hoveredRulerTick: _hoveredRulerTick,
                             ),
                           ),
                         ),

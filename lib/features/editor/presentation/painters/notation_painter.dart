@@ -27,6 +27,8 @@ class NotationPainter extends CustomPainter {
     required this.timeSignatureStyle,
     required this.beatStyle,
     required this.subdivisionStyle,
+    this.insertionCursorTick,
+    this.hoveredRulerTick,
   });
 
   final NotationGeometry geometry;
@@ -37,6 +39,8 @@ class NotationPainter extends CustomPainter {
   final TextStyle timeSignatureStyle;
   final TextStyle beatStyle;
   final TextStyle subdivisionStyle;
+  final int? insertionCursorTick;
+  final int? hoveredRulerTick;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -45,6 +49,32 @@ class NotationPainter extends CustomPainter {
     for (final MeasureLayout layout in geometry.measures) {
       _paintMeasure(canvas, layout);
     }
+    final int? cursorTick = insertionCursorTick;
+    if (cursorTick != null) _paintInsertionCursor(canvas, cursorTick);
+  }
+
+  void _paintInsertionCursor(Canvas canvas, int tick) {
+    final double x = geometry.xForTimelineTick(tick.toDouble());
+    final double top = geometry.gridTop;
+    final Offset start = Offset(x, top);
+    final Offset end = Offset(x, geometry.contentHeight);
+    canvas.drawLine(
+      start,
+      end,
+      Paint()
+        ..color = palette.textPrimary.withValues(alpha: .32)
+        ..strokeWidth = 6
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+    canvas.drawLine(
+      start,
+      end,
+      Paint()
+        ..color = palette.textPrimary
+        ..strokeWidth = 1
+        ..strokeCap = StrokeCap.round,
+    );
   }
 
   void _paintMeasure(Canvas canvas, MeasureLayout layout) {
@@ -116,6 +146,9 @@ class NotationPainter extends CustomPainter {
   void _paintBeatLabels(Canvas canvas, MeasureLayout layout, bool selected) {
     final timeSignature = layout.measure.timeSignature;
     final int step = geometry.grid.tickStep;
+    final int measureStartTick = geometry.measures
+        .take(layout.index)
+        .fold<int>(0, (sum, item) => sum + item.measure.lengthTicks);
     final TextPainter beatMetrics = _text(
       '1',
       beatStyle.copyWith(
@@ -139,6 +172,7 @@ class NotationPainter extends CustomPainter {
       final int tick = cell * step;
       if (tick >= layout.measure.lengthTicks) continue;
       final double x = layout.centerXForTick(tick);
+      final bool hovered = hoveredRulerTick == measureStartTick + tick;
 
       if (RhythmCalculator.isPulseStart(tick, timeSignature)) {
         final int pulseNumber = tick ~/ timeSignature.pulseTicks + 1;
@@ -146,6 +180,14 @@ class NotationPainter extends CustomPainter {
           '$pulseNumber',
           beatStyle.copyWith(
             color: selected ? palette.textPrimary : palette.textSecondary,
+            shadows: hovered
+                ? <Shadow>[
+                    Shadow(
+                      color: palette.textPrimary.withValues(alpha: .52),
+                      blurRadius: 8,
+                    ),
+                  ]
+                : null,
           ),
         );
         label.paint(canvas, Offset(x - label.width / 2, beatLabelTop));
@@ -157,10 +199,28 @@ class NotationPainter extends CustomPainter {
             quarterPosition == MusicalTime.ticksPerQuarterNote ~/ 4 ||
             quarterPosition == MusicalTime.ticksPerQuarterNote * 3 ~/ 4;
         final double halfHeight = emphasizeEAndA && isEOrA ? 2.5 : 4;
+        final Offset tickStart = Offset(x, tickCenterY - halfHeight);
+        final Offset tickEnd = Offset(x, tickCenterY + halfHeight);
+        if (hovered) {
+          canvas.drawLine(
+            tickStart,
+            tickEnd,
+            Paint()
+              ..color = palette.textPrimary.withValues(alpha: .28)
+              ..strokeWidth = 6
+              ..strokeCap = StrokeCap.round
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+          );
+        }
         canvas.drawLine(
-          Offset(x, tickCenterY - halfHeight),
-          Offset(x, tickCenterY + halfHeight),
-          tickPaint,
+          tickStart,
+          tickEnd,
+          hovered
+              ? (Paint()
+                  ..color = palette.textPrimary.withValues(alpha: .9)
+                  ..strokeWidth = layout.cellWidth < 12 ? 1 : 1.5
+                  ..strokeCap = StrokeCap.round)
+              : tickPaint,
         );
       }
     }
@@ -235,7 +295,9 @@ class NotationPainter extends CustomPainter {
         oldDelegate.measureNumberStyle != measureNumberStyle ||
         oldDelegate.timeSignatureStyle != timeSignatureStyle ||
         oldDelegate.beatStyle != beatStyle ||
-        oldDelegate.subdivisionStyle != subdivisionStyle;
+        oldDelegate.subdivisionStyle != subdivisionStyle ||
+        oldDelegate.insertionCursorTick != insertionCursorTick ||
+        oldDelegate.hoveredRulerTick != hoveredRulerTick;
   }
 
   bool _sameGridGeometry(NotationGeometry a, NotationGeometry b) {

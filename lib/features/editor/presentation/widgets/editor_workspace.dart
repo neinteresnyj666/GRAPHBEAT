@@ -168,6 +168,11 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     ref.read(editorControllerProvider.notifier).deleteMeasure(id);
   }
 
+  void _handleMeasureHeaderTap(String measureId) {
+    ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
+    widget.onMeasureTap(measureId);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -343,6 +348,8 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                               widget.state.selectionOrigin,
                                           selectionRange:
                                               widget.state.selectionRange,
+                                          insertionCursorTick:
+                                              widget.state.insertionCursorTick,
                                           onMeasureTap: widget.onMeasureTap,
                                           onCellTap: widget.onCellTap,
                                           onCellContext: widget.onCellContext,
@@ -352,7 +359,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                         Positioned(
                                           left: measure.left,
                                           top: 0,
-                                          width: (measure.width - 116) / 2,
+                                          width: measure.width,
                                           height: geometry.measureHeaderHeight,
                                           child: GridDragHandle(
                                             group: 'measure',
@@ -367,40 +374,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                                 .moveMeasure,
                                             child: GestureDetector(
                                               behavior: HitTestBehavior.opaque,
-                                              onTap: () => widget.onMeasureTap(
-                                                measure.measure.id,
-                                              ),
-                                              child: const SizedBox.expand(),
-                                            ),
-                                          ),
-                                        ),
-                                      for (final measure in geometry.measures)
-                                        Positioned(
-                                          left:
-                                              measure.left +
-                                              (measure.width + 116) / 2,
-                                          top: 0,
-                                          width: math.max(
-                                            0,
-                                            (measure.width - 116) / 2 - 42,
-                                          ),
-                                          height: geometry.measureHeaderHeight,
-                                          child: GridDragHandle(
-                                            group: 'measure',
-                                            id: measure.measure.id,
-                                            label:
-                                                'Measure ${measure.index + 1}',
-                                            onMove: ref
-                                                .read(
-                                                  editorControllerProvider
-                                                      .notifier,
-                                                )
-                                                .moveMeasure,
-                                            child: GestureDetector(
-                                              behavior: HitTestBehavior.opaque,
-                                              onTap: () => widget.onMeasureTap(
-                                                measure.measure.id,
-                                              ),
+                                              onTap: () =>
+                                                  _handleMeasureHeaderTap(
+                                                    measure.measure.id,
+                                                  ),
                                               child: const SizedBox.expand(),
                                             ),
                                           ),
@@ -429,9 +406,17 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                                         .pattern
                                                         .measureCount >
                                                     1
-                                                ? () => _deleteMeasure(
-                                                    measure.measure.id,
-                                                  )
+                                                ? () {
+                                                    ref
+                                                        .read(
+                                                          editorControllerProvider
+                                                              .notifier,
+                                                        )
+                                                        .clearGridInsertionCursor();
+                                                    _deleteMeasure(
+                                                      measure.measure.id,
+                                                    );
+                                                  }
                                                 : null,
                                             icon: const Icon(
                                               Icons.close_rounded,
