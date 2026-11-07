@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../controllers/editor_controller.dart';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -27,6 +26,9 @@ class NotationCanvas extends ConsumerStatefulWidget {
     required this.pattern,
     required this.selectedMeasureId,
     required this.selection,
+    required this.selectedNotes,
+    required this.selectionOrigin,
+    required this.selectionRange,
     required this.onMeasureTap,
     required this.onCellTap,
     required this.onCellContext,
@@ -36,6 +38,9 @@ class NotationCanvas extends ConsumerStatefulWidget {
   final DrumPattern pattern;
   final String selectedMeasureId;
   final NoteSelection? selection;
+  final Set<NoteSelection> selectedNotes;
+  final SelectionOrigin? selectionOrigin;
+  final TimelineRangeSelection? selectionRange;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
@@ -51,6 +56,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   EditorController? _eraseController;
   String? _draggedNoteId;
   EditorController? _noteMoveController;
+  double? _rangeStartX;
+  double? _rangeCurrentX;
 
   @override
   void dispose() {
@@ -102,6 +109,107 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     return true;
   }
 
+  bool _isRulerPosition(Offset position) =>
+      position.dy >= widget.geometry.measureHeaderHeight &&
+      position.dy < widget.geometry.gridTop;
+
+  bool _canStartPan(Offset position) =>
+      _hasNoteAt(position) || _isRulerPosition(position);
+
+  void _beginRangeSelection(Offset position) {
+    final double x = _snapSelectionX(position.dx);
+    ref
+        .read(editorControllerProvider.notifier)
+        .beginRangeSelection(SelectionOrigin.grid);
+    setState(() {
+      _rangeStartX = x;
+      _rangeCurrentX = x;
+    });
+  }
+
+  double _snapSelectionX(double x) {
+    final double boundedX = x.clamp(0.0, widget.geometry.contentWidth);
+    double closestX = 0;
+    double closestDistance = double.infinity;
+    for (final MeasureLayout layout in widget.geometry.measures) {
+      final int cell = ((boundedX - layout.left) / layout.cellWidth)
+          .round()
+          .clamp(0, layout.stepCount - 1);
+      final double candidate = layout.centerXForTick(
+        cell * widget.geometry.grid.tickStep,
+      );
+      final double distance = (candidate - boundedX).abs();
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closestX = candidate;
+      }
+    }
+    return closestX;
+  }
+
+  Set<NoteSelection> _notesInRange(double startX, double endX) {
+    final double left = math.min(startX, endX);
+    final double right = math.max(startX, endX);
+    return <NoteSelection>{
+      for (final MeasureLayout layout in widget.geometry.measures)
+        for (final DrumNote note in layout.measure.notes)
+          if (widget.geometry.rowIndexById.containsKey(note.instrumentId) &&
+              layout.centerXForTick(note.tick) >= left &&
+              layout.centerXForTick(note.tick) <= right)
+            NoteSelection(measureId: layout.measure.id, noteId: note.id),
+    };
+  }
+
+  Rect? get _rangeSelectionRect {
+    final double? start = _rangeStartX;
+    final double? current = _rangeCurrentX;
+    if (start != null && current != null) {
+      final double left = math.min(start, current);
+      final double right = math.max(start, current);
+      return Rect.fromLTRB(
+        left,
+        widget.geometry.measureHeaderHeight,
+        math.max(right, left + 1),
+        widget.geometry.contentHeight,
+      );
+    }
+    final TimelineRangeSelection? range = widget.selectionRange;
+    if (range == null) return null;
+    final double firstX = widget.geometry.xForTimelineTick(range.startTick);
+    final double lastX = widget.geometry.xForTimelineTick(range.endTick);
+    final double left = math.min(firstX, lastX);
+    final double right = math.max(firstX, lastX);
+    return Rect.fromLTRB(
+      left,
+      widget.geometry.measureHeaderHeight,
+      math.max(right, left + 1),
+      widget.geometry.contentHeight,
+    );
+  }
+
+  bool _isInsideRangeSelection(Offset point) {
+    final Rect? range = _rangeSelectionRect;
+    if (range == null) return false;
+    final RRect shape = RRect.fromRectAndRadius(
+      Rect.fromLTRB(
+        range.left - 12,
+        range.top,
+        range.right + 12,
+        range.bottom,
+      ),
+      const Radius.circular(11),
+    );
+    return shape.contains(point);
+  }
+
+  Set<NoteSelection> get _previewSelectedNotes {
+    final double? start = _rangeStartX;
+    final double? current = _rangeCurrentX;
+    return start == null || current == null
+        ? widget.selectedNotes
+        : _notesInRange(start, current);
+  }
+
   void _moveDraggedNote(Offset position) {
     final String? noteId = _draggedNoteId;
     if (noteId == null) return;
@@ -121,6 +229,36 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     _draggedNoteId = null;
     _noteMoveController = null;
     setState(() {});
+  }
+
+  void _finishRangeSelection() {
+    final double? start = _rangeStartX;
+    final double? current = _rangeCurrentX;
+    if (start == null || current == null) return;
+    final double startTick = widget.geometry.timelineTickForX(start);
+    final double endTick = widget.geometry.timelineTickForX(current);
+    ref
+        .read(editorControllerProvider.notifier)
+        .selectNotes(
+          _notesInRange(start, current),
+          origin: SelectionOrigin.grid,
+          range: TimelineRangeSelection(
+            startTick: startTick,
+            endTick: endTick,
+          ),
+        );
+    setState(() {
+      _rangeStartX = null;
+      _rangeCurrentX = null;
+    });
+  }
+
+  void _cancelRangeSelection() {
+    if (_rangeStartX == null) return;
+    setState(() {
+      _rangeStartX = null;
+      _rangeCurrentX = null;
+    });
   }
 
   void _finishPointerGesture() {
@@ -200,11 +338,23 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final MeasureLayout? header = widget.geometry.measureHeaderAt(
       details.localPosition,
     );
+    final NotationCell? cell = header == null
+        ? _cellFor(details.localPosition)
+        : null;
+    final bool preserveRangeSelection =
+        (cell != null &&
+            (_isInsideRangeSelection(details.localPosition) ||
+                cell.measure.id != widget.selectedMeasureId)) ||
+        (header != null && header.measure.id != widget.selectedMeasureId);
+    final bool dismissRangeSelection =
+        widget.selectionOrigin != null && !preserveRangeSelection;
+    if (dismissRangeSelection) {
+      ref.read(editorControllerProvider.notifier).clearSelection();
+    }
     if (header != null) {
       widget.onMeasureTap(header.measure.id);
       return;
     }
-    final NotationCell? cell = _cellFor(details.localPosition);
     if (cell == null) return;
     final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
     if (note != null) {
@@ -218,9 +368,20 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _handleSecondaryTap(TapDownDetails details) {
     final NotationCell? cell = _cellFor(details.localPosition);
-    if (cell == null) return;
-    final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
-    if (note == null) return;
+    final DrumNote? note = cell?.measure.noteAt(
+      cell.instrument.id,
+      cell.tick,
+    );
+    final bool preserveRangeSelection =
+        note != null &&
+        (_isInsideRangeSelection(details.localPosition) ||
+            cell!.measure.id != widget.selectedMeasureId);
+    final bool dismissRangeSelection =
+        widget.selectionOrigin != null && !preserveRangeSelection;
+    if (dismissRangeSelection) {
+      ref.read(editorControllerProvider.notifier).clearSelection();
+    }
+    if (cell == null || note == null) return;
     widget.onCellContext(cell, details.globalPosition);
   }
 
@@ -242,12 +403,30 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _handlePanStart(DragStartDetails details) {
     if (_erasing) return;
-    _beginNoteDrag(details.localPosition);
+    if (_hasNoteAt(details.localPosition)) {
+      _beginNoteDrag(details.localPosition);
+    } else if (_isRulerPosition(details.localPosition)) {
+      _beginRangeSelection(details.localPosition);
+    }
   }
 
   void _handlePanUpdate(DragUpdateDetails details) {
     if (_erasing) return;
+    if (_rangeStartX != null) {
+      setState(() {
+        _rangeCurrentX = _snapSelectionX(details.localPosition.dx);
+      });
+      return;
+    }
     _moveDraggedNote(details.localPosition);
+  }
+
+  void _handlePanEnd() {
+    if (_rangeStartX != null) {
+      _finishRangeSelection();
+    } else {
+      _finishNoteDrag();
+    }
   }
 
   bool _hasNoteAt(Offset position) {
@@ -282,14 +461,14 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                   GestureRecognizerFactoryWithHandlers<
                     _NoteDragPanGestureRecognizer
                   >(
-                    () => _NoteDragPanGestureRecognizer(canStart: _hasNoteAt),
+                    () => _NoteDragPanGestureRecognizer(canStart: _canStartPan),
                     (recognizer) => recognizer
                       ..onStart = _handlePanStart
                       ..onUpdate = _handlePanUpdate
                       ..onEnd = (_) {
-                        _finishNoteDrag();
+                        _handlePanEnd();
                       }
-                      ..onCancel = _finishNoteDrag,
+                      ..onCancel = _cancelRangeSelection,
                   ),
               LongPressGestureRecognizer:
                   GestureRecognizerFactoryWithHandlers<
@@ -372,6 +551,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                             geometry: widget.geometry,
                             palette: palette,
                             selection: widget.selection,
+                            selectedNotes: _previewSelectedNotes,
                           ),
                         ),
                       ),
@@ -386,6 +566,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                             palette: palette,
                             hoveredCell: _hoveredCell,
                             selection: widget.selection,
+                            selectedNotes: _previewSelectedNotes,
+                            rangeSelectionRect: _rangeSelectionRect,
                           ),
                         ),
                       ),

@@ -206,6 +206,49 @@ final class NotationGeometry {
     return last.right;
   }
 
+  /// Converts an absolute musical tick to the center of its grid cell.
+  double xForTimelineTick(double timelineTick) {
+    var measureStartTick = 0.0;
+    for (var index = 0; index < measures.length; index++) {
+      final MeasureLayout layout = measures[index];
+      final double measureEndTick =
+          measureStartTick + layout.measure.lengthTicks;
+      if (timelineTick < measureEndTick || index == measures.length - 1) {
+        final double localTick = (timelineTick - measureStartTick).clamp(
+          0.0,
+          layout.measure.lengthTicks.toDouble(),
+        ).toDouble();
+        final int cellIndex = (localTick / grid.tickStep)
+            .round()
+            .clamp(0, layout.stepCount - 1)
+            .toInt();
+        return layout.centerXForTick(cellIndex * grid.tickStep);
+      }
+      measureStartTick = measureEndTick;
+    }
+    return contentWidth;
+  }
+
+  /// Converts a snapped grid-cell center to an absolute musical tick.
+  double timelineTickForX(double x) {
+    var measureStartTick = 0.0;
+    double nearestTick = 0;
+    double nearestDistance = double.infinity;
+    for (final MeasureLayout layout in measures) {
+      for (var cellIndex = 0; cellIndex < layout.stepCount; cellIndex++) {
+        final int localTick = cellIndex * grid.tickStep;
+        final double distance =
+            (layout.centerXForTick(localTick) - x).abs();
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearestTick = measureStartTick + localTick;
+        }
+      }
+      measureStartTick += layout.measure.lengthTicks;
+    }
+    return nearestTick;
+  }
+
   bool get needsHorizontalScroll => contentWidth > 0;
 
   MeasureLayout? measureAtX(double x) {

@@ -25,6 +25,15 @@ final class NoteSelection {
   String toString() => 'NoteSelection($measureId/$noteId)';
 }
 
+enum SelectionOrigin { grid, score }
+
+final class TimelineRangeSelection {
+  const TimelineRangeSelection({required this.startTick, required this.endTick});
+
+  final double startTick;
+  final double endTick;
+}
+
 /// Presentation-side editor state. Musical material and the project grid live
 /// in [pattern]; zoom, voicing, and selection remain view concerns.
 final class EditorState {
@@ -35,10 +44,14 @@ final class EditorState {
     required this.zoomPercent,
     required this.selectedMeasureId,
     required this.selection,
+    Set<NoteSelection> selectedNotes = const <NoteSelection>{},
+    this.selectionOrigin,
+    this.selectionRange,
     required this.canUndo,
     required this.canRedo,
     this.voicing = StaffVoicing.handsFeet,
   }) : visibleInstrumentIds = List<String>.unmodifiable(visibleInstrumentIds),
+       selectedNotes = Set<NoteSelection>.unmodifiable(selectedNotes),
        assert(
          visibleInstrumentIds.isNotEmpty,
          'At least one instrument row must be visible.',
@@ -52,6 +65,9 @@ final class EditorState {
       zoomPercent: 100,
       selectedMeasureId: pattern.measures.first.id,
       selection: null,
+      selectedNotes: const <NoteSelection>{},
+      selectionOrigin: null,
+      selectionRange: null,
       canUndo: false,
       canRedo: false,
     );
@@ -63,6 +79,9 @@ final class EditorState {
   final int zoomPercent;
   final String selectedMeasureId;
   final NoteSelection? selection;
+  final Set<NoteSelection> selectedNotes;
+  final SelectionOrigin? selectionOrigin;
+  final TimelineRangeSelection? selectionRange;
   final bool canUndo;
   final bool canRedo;
   final StaffVoicing voicing;
@@ -132,6 +151,10 @@ final class EditorState {
     int? zoomPercent,
     String? selectedMeasureId,
     NoteSelection? selection,
+    Set<NoteSelection>? selectedNotes,
+    SelectionOrigin? selectionOrigin,
+    TimelineRangeSelection? selectionRange,
+    bool clearSelectionOrigin = false,
     bool clearSelection = false,
     bool? canUndo,
     bool? canRedo,
@@ -143,7 +166,26 @@ final class EditorState {
       grid: grid ?? this.grid,
       zoomPercent: zoomPercent ?? this.zoomPercent,
       selectedMeasureId: selectedMeasureId ?? this.selectedMeasureId,
-      selection: clearSelection ? null : (selection ?? this.selection),
+      selection: clearSelection
+          ? null
+          : (selection ??
+                (selectedNotes != null && selectedNotes.isEmpty
+                    ? null
+                    : this.selection)),
+      selectedNotes: clearSelection
+          ? const <NoteSelection>{}
+          : selectedNotes ??
+                (selection != null
+                    ? <NoteSelection>{selection}
+                    : this.selectedNotes),
+      selectionOrigin:
+          selectionOrigin ??
+          (clearSelection || clearSelectionOrigin
+              ? null
+              : this.selectionOrigin),
+      selectionRange:
+          selectionRange ??
+          (clearSelection || clearSelectionOrigin ? null : this.selectionRange),
       canUndo: canUndo ?? this.canUndo,
       canRedo: canRedo ?? this.canRedo,
       voicing: voicing ?? this.voicing,

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -20,6 +21,9 @@ class StaffPainter extends CustomPainter {
     required this.palette,
     this.grid = GridSubdivision.sixteenth,
     this.selection,
+    this.selectedNotes = const <NoteSelection>{},
+    this.selectionRect,
+    this.selectionRange,
     this.zoom = 1,
     this.playTick,
     this.voicing = StaffVoicing.handsFeet,
@@ -29,6 +33,9 @@ class StaffPainter extends CustomPainter {
   final StudioPalette palette;
   final GridSubdivision grid;
   final NoteSelection? selection;
+  final Set<NoteSelection> selectedNotes;
+  final Rect? selectionRect;
+  final TimelineRangeSelection? selectionRange;
   final double zoom;
   final double? playTick;
   final StaffVoicing voicing;
@@ -87,13 +94,156 @@ class StaffPainter extends CustomPainter {
     return null;
   }
 
+  /// Returns the x coordinate of the nearest rendered notehead.
+  double snapXToNearestNote(double screenX) {
+    double? nearestX;
+    double nearestDistance = double.infinity;
+    var left = 60.0;
+    for (var i = 0; i < pattern.measureCount; i++) {
+      final m = pattern.measures[i];
+      final double width = barWidth(i);
+      for (final note in m.notes) {
+        final double x =
+            (left + 42 + note.tick / m.lengthTicks * (width - 60)) * scale;
+        final double distance = (x - screenX).abs();
+        if (distance < nearestDistance) {
+          nearestX = x;
+          nearestDistance = distance;
+        }
+      }
+      left += width;
+    }
+    return nearestX ?? screenX;
+  }
+
+  /// Maps an absolute musical tick to the corresponding score note position.
+  double xForTimelineTick(double timelineTick) {
+    var measureStartTick = 0.0;
+    var left = 60.0;
+    for (var index = 0; index < pattern.measureCount; index++) {
+      final m = pattern.measures[index];
+      final double measureEndTick = measureStartTick + m.lengthTicks;
+      final double width = barWidth(index);
+      if (timelineTick < measureEndTick ||
+          index == pattern.measureCount - 1) {
+        final double localTick = (timelineTick - measureStartTick).clamp(
+          0.0,
+          m.lengthTicks.toDouble(),
+        ).toDouble();
+        return (left + 42 + localTick / m.lengthTicks * (width - 60)) *
+            scale;
+      }
+      measureStartTick = measureEndTick;
+      left += width;
+    }
+    return width;
+  }
+
+  /// Converts a score pointer position to an absolute musical tick.
+  double timelineTickForX(double screenX) {
+    final double x = screenX / scale;
+    var measureStartTick = 0.0;
+    var left = 60.0;
+    double nearestTick = 0;
+    double nearestDistance = double.infinity;
+    for (var index = 0; index < pattern.measureCount; index++) {
+      final m = pattern.measures[index];
+      final double bar = barWidth(index);
+      final double start = left + 42;
+      final double usable = bar - 60;
+      for (final note in m.notes) {
+        final double noteX = start + note.tick / m.lengthTicks * usable;
+        final double distance = (x - noteX).abs();
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearestTick = measureStartTick + note.tick;
+        }
+      }
+      final double projectedX = x
+          .clamp(start, left + bar - 18)
+          .toDouble();
+      final double projectedDistance = (x - projectedX).abs();
+      if (projectedDistance < nearestDistance) {
+        nearestDistance = projectedDistance;
+        nearestTick =
+            measureStartTick +
+            ((projectedX - start) / usable * m.lengthTicks).clamp(
+              0.0,
+              m.lengthTicks.toDouble(),
+            ).toDouble();
+      }
+      measureStartTick += m.lengthTicks;
+      left += bar;
+    }
+    return nearestTick;
+  }
+
+  Rect? rangeSelectionRectForTimeline(TimelineRangeSelection? range) {
+    if (range == null) return null;
+    final double firstX = xForTimelineTick(range.startTick);
+    final double lastX = xForTimelineTick(range.endTick);
+    final double left = math.min(firstX, lastX);
+    final double right = math.max(firstX, lastX);
+    return Rect.fromLTRB(
+      left,
+      2,
+      right > left ? right : left + 1,
+      height - 26,
+    );
+  }
+
+  bool isInsideRangeSelection(Offset point, TimelineRangeSelection? range) {
+    final Rect? marquee = rangeSelectionRectForTimeline(range);
+    if (marquee == null) return false;
+    final RRect shape = RRect.fromRectAndRadius(
+      Rect.fromLTRB(
+        marquee.left - 14,
+        marquee.top,
+        marquee.right + 40,
+        marquee.bottom,
+      ),
+      const Radius.circular(11),
+    );
+    return shape.contains(point);
+  }
+
+  Set<NoteSelection> notesInRect(Rect screenRect) {
+    final Rect rect = Rect.fromLTRB(
+      screenRect.left / scale,
+      screenRect.top / scale,
+      screenRect.right / scale,
+      screenRect.bottom / scale,
+    );
+    final Set<NoteSelection> found = <NoteSelection>{};
+    var left = 60.0;
+    for (var i = 0; i < pattern.measureCount; i++) {
+      final m = pattern.measures[i];
+      final w = barWidth(i);
+      for (final n in m.notes) {
+        final Offset center = Offset(
+          left + 42 + n.tick / m.lengthTicks * (w - 60),
+          88 + StaffRhythm.position(n.instrumentId) * 5.0,
+        );
+        if (rect.contains(center)) {
+          found.add(NoteSelection(measureId: m.id, noteId: n.id));
+        }
+      }
+      left += w;
+    }
+    return found;
+  }
+
+  Rect? _rangeRectForTimeline() {
+    return rangeSelectionRectForTimeline(selectionRange);
+  }
+
   /// Returns the measure under a score tap, including empty rhythmic space.
   String? measureAt(Offset point) {
     final x = point.dx / scale;
     var left = 60.0;
     for (var i = 0; i < pattern.measureCount; i++) {
       final right = left + barWidth(i);
-      if (x < right) return pattern.measures[i].id;
+      if (x >= left && x < right) return pattern.measures[i].id;
       left = right;
     }
     return null;
@@ -165,6 +315,32 @@ class StaffPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(scale);
+    final Rect? marquee = selectionRect ?? _rangeRectForTimeline();
+    if (marquee != null && !marquee.isEmpty) {
+      const double leftInset = 14;
+      const double rightInset = 40;
+      final Rect scaledRect = Rect.fromLTRB(
+        marquee.left / scale - leftInset / scale,
+        marquee.top / scale,
+        marquee.right / scale + rightInset / scale,
+        marquee.bottom / scale,
+      );
+      final RRect selection = RRect.fromRectAndRadius(
+        scaledRect,
+        Radius.circular(11 / scale),
+      );
+      canvas.drawRRect(
+        selection,
+        Paint()..color = palette.textPrimary.withValues(alpha: .11),
+      );
+      canvas.drawRRect(
+        selection,
+        Paint()
+          ..color = palette.textPrimary.withValues(alpha: .15)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1 / scale,
+      );
+    }
     final ink = Paint()
       ..color = palette.textPrimary
       ..strokeWidth = 1.1;
@@ -271,7 +447,9 @@ class StaffPainter extends CustomPainter {
                     ? articulation
                     : NoteArticulation.normal,
                 palette.textPrimary,
-                selected: selection?.noteId == n.id,
+                selected: selectedNotes.contains(
+                  NoteSelection(measureId: m.id, noteId: n.id),
+                ),
               );
             }
             final stemX = xx + (up ? 5.4 : -5.4);
@@ -378,7 +556,7 @@ class StaffPainter extends CustomPainter {
             // state and bracket padding.
             final double middle =
                 (x(groupStart) + x(groupStart + unit * 2)) / 2;
-            final y = up ? 12.0 : 192.0;
+            final y = up ? 22.0 : 182.0;
             final bracket = Paint()
               ..color = palette.textPrimary
               ..strokeWidth = 1.25;
@@ -397,7 +575,7 @@ class StaffPainter extends CustomPainter {
             StaffGlyphs.drawCentered(
               canvas,
               String.fromCharCode(0xE883),
-              Offset(middle, y + 4),
+              Offset(middle, y + (up ? 4 : 12)),
               palette.textPrimary,
               size: 40,
             );
@@ -458,6 +636,9 @@ class StaffPainter extends CustomPainter {
       grid != old.grid ||
       pattern != old.pattern ||
       selection != old.selection ||
+      !setEquals(selectedNotes, old.selectedNotes) ||
+      selectionRect != old.selectionRect ||
+      selectionRange != old.selectionRange ||
       zoom != old.zoom ||
       palette != old.palette ||
       playTick != old.playTick;

@@ -132,9 +132,20 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   /// Выбирает существующий такт и снимает выделение ноты. Музыку и историю не меняет.
-  void selectMeasure(String measureId) {
+  void selectMeasure(
+    String measureId, {
+    bool preserveRangeSelection = false,
+  }) {
     if (state.pattern.measureById(measureId) == null) return;
-    if (state.selectedMeasureId == measureId && state.selection == null) return;
+    if (preserveRangeSelection) {
+      state = state.copyWith(selectedMeasureId: measureId);
+      return;
+    }
+    if (state.selectedMeasureId == measureId &&
+        state.selectedNotes.isEmpty &&
+        state.selectionOrigin == null) {
+      return;
+    }
     state = state.copyWith(selectedMeasureId: measureId, clearSelection: true);
   }
 
@@ -148,9 +159,49 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Starts a new marquee and immediately relinquishes any previous range.
+  void beginRangeSelection(SelectionOrigin origin) {
+    state = state.copyWith(clearSelection: true, selectionOrigin: origin);
+  }
+
+  /// Selects all still-existing notes in a marquee range. The first note stays
+  /// the primary selection for the existing articulation and note tools.
+  void selectNotes(
+    Iterable<NoteSelection> notes, {
+    required SelectionOrigin origin,
+    required TimelineRangeSelection range,
+  }) {
+    final Set<NoteSelection> valid = <NoteSelection>{
+      for (final NoteSelection note in notes)
+        if (state.pattern.measureById(note.measureId)?.noteById(note.noteId) !=
+            null)
+          note,
+    };
+    if (valid.isEmpty) {
+      state = state.copyWith(
+        clearSelection: true,
+        selectionOrigin: origin,
+        selectionRange: range,
+      );
+      return;
+    }
+    final NoteSelection primary = valid.first;
+    state = state.copyWith(
+      selectedMeasureId: primary.measureId,
+      selection: primary,
+      selectedNotes: valid,
+      selectionOrigin: origin,
+      selectionRange: range,
+    );
+  }
+
   /// Снимает выделение, не меняя выбранный такт и историю.
   void clearSelection() {
-    if (state.selection == null) return;
+    if (state.selection == null &&
+        state.selectedNotes.isEmpty &&
+        state.selectionOrigin == null) {
+      return;
+    }
     state = state.copyWith(clearSelection: true);
   }
 
@@ -211,13 +262,27 @@ final class EditorController extends Notifier<EditorState> {
       noteId: noteId,
       now: _now,
     );
+    final Set<NoteSelection> remainingSelections = <NoteSelection>{
+      for (final NoteSelection selected in state.selectedNotes)
+        if (selected.measureId != measureId || selected.noteId != noteId)
+          selected,
+    };
     final bool removedSelection =
+        remainingSelections.length != state.selectedNotes.length;
+    final NoteSelection? nextSelection =
         state.selection?.measureId == measureId &&
-        state.selection?.noteId == noteId;
+            state.selection?.noteId == noteId
+        ? (remainingSelections.isEmpty ? null : remainingSelections.first)
+        : state.selection;
     _commit(
       next,
       selectedMeasureId: state.selectedMeasureId,
-      clearSelection: removedSelection,
+      selection: removedSelection ? nextSelection : state.selection,
+      selectedNotes: removedSelection ? remainingSelections : null,
+      clearSelection:
+          removedSelection &&
+          remainingSelections.isEmpty &&
+          state.selectionRange == null,
     );
   }
 
@@ -402,7 +467,7 @@ final class EditorController extends Notifier<EditorState> {
       measure: measure,
       now: _now,
     );
-    _commit(next, selectedMeasureId: id, clearSelection: true);
+    _commit(next, selectedMeasureId: id);
   }
 
   /// Заменяет сессию, очищает Undo/Redo и показывает инструменты загруженной партии.
@@ -646,6 +711,7 @@ final class EditorController extends Notifier<EditorState> {
     DrumPattern next, {
     required String selectedMeasureId,
     NoteSelection? selection,
+    Set<NoteSelection>? selectedNotes,
     bool clearSelection = false,
     List<String>? visibleInstrumentIds,
   }) {
@@ -667,6 +733,7 @@ final class EditorController extends Notifier<EditorState> {
       visibleInstrumentIds: visibleInstrumentIds,
       selectedMeasureId: selectedMeasureId,
       selection: selection,
+      selectedNotes: selectedNotes,
       clearSelection: clearSelection,
       canUndo: true,
       canRedo: false,

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -270,11 +271,13 @@ class NotationNotesPainter extends CustomPainter {
     required this.geometry,
     required this.palette,
     required this.selection,
+    this.selectedNotes = const <NoteSelection>{},
   });
 
   final NotationGeometry geometry;
   final StudioPalette palette;
   final NoteSelection? selection;
+  final Set<NoteSelection> selectedNotes;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -294,9 +297,9 @@ class NotationNotesPainter extends CustomPainter {
           instrument: DrumKit.requireById(note.instrumentId),
           articulation: note.articulation,
           palette: palette,
-          selected:
-              selection?.measureId == layout.measure.id &&
-              selection?.noteId == note.id,
+          selected: selectedNotes.contains(
+            NoteSelection(measureId: layout.measure.id, noteId: note.id),
+          ),
         );
       }
     }
@@ -305,6 +308,7 @@ class NotationNotesPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant NotationNotesPainter oldDelegate) =>
       oldDelegate.selection != selection ||
+      !setEquals(oldDelegate.selectedNotes, selectedNotes) ||
       !_sameNoteGeometry(oldDelegate.geometry, geometry) ||
       oldDelegate.palette != palette;
 
@@ -337,23 +341,51 @@ class NotationInteractionPainter extends CustomPainter {
     required this.palette,
     required this.hoveredCell,
     required this.selection,
+    this.selectedNotes = const <NoteSelection>{},
+    this.rangeSelectionRect,
   });
 
   final NotationGeometry geometry;
   final StudioPalette palette;
   final NotationCell? hoveredCell;
   final NoteSelection? selection;
+  final Set<NoteSelection> selectedNotes;
+  final Rect? rangeSelectionRect;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final Rect? rangeRect = rangeSelectionRect;
+    if (rangeRect != null && !rangeRect.isEmpty) {
+      final RRect selection = RRect.fromRectAndRadius(
+        Rect.fromLTRB(
+          rangeRect.left - 12,
+          rangeRect.top,
+          rangeRect.right + 12,
+          rangeRect.bottom,
+        ),
+        const Radius.circular(11),
+      );
+      canvas.drawRRect(
+        selection,
+        Paint()..color = palette.textPrimary.withValues(alpha: .11),
+      );
+      canvas.drawRRect(
+        selection,
+        Paint()
+          ..color = palette.textPrimary.withValues(alpha: .15)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
     final hover = hoveredCell;
     if (hover == null) return;
 
     final note = hover.measure.noteAt(hover.instrument.id, hover.tick);
     final bool isSelected =
         note != null &&
-        selection?.measureId == hover.measure.id &&
-        selection?.noteId == note.id;
+        selectedNotes.contains(
+          NoteSelection(measureId: hover.measure.id, noteId: note.id),
+        );
     if (!isSelected) {
       final side = math.max(
         0.0,
@@ -383,5 +415,7 @@ class NotationInteractionPainter extends CustomPainter {
       oldDelegate.geometry != geometry ||
       oldDelegate.palette != palette ||
       oldDelegate.selection != selection ||
+      !setEquals(oldDelegate.selectedNotes, selectedNotes) ||
+      oldDelegate.rangeSelectionRect != rangeSelectionRect ||
       oldDelegate.hoveredCell != hoveredCell;
 }

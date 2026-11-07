@@ -316,6 +316,18 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                   height: rowHeight,
                                   child: Stack(
                                     children: [
+                                      Positioned.fill(
+                                        child: GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: ref
+                                              .read(
+                                                editorControllerProvider
+                                                    .notifier,
+                                              )
+                                              .clearSelection,
+                                          child: const SizedBox.expand(),
+                                        ),
+                                      ),
                                       Positioned(
                                         left: 0,
                                         top: 0,
@@ -325,6 +337,12 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                           selectedMeasureId:
                                               widget.state.selectedMeasureId,
                                           selection: widget.state.selection,
+                                          selectedNotes:
+                                              widget.state.selectedNotes,
+                                          selectionOrigin:
+                                              widget.state.selectionOrigin,
+                                          selectionRange:
+                                              widget.state.selectionRange,
                                           onMeasureTap: widget.onMeasureTap,
                                           onCellTap: widget.onCellTap,
                                           onCellContext: widget.onCellContext,

@@ -60,7 +60,11 @@ class EditorScreen extends ConsumerWidget {
       String measureId,
       TimeSignature signature,
     ) async {
-      controller.selectMeasure(measureId);
+      controller.selectMeasure(
+        measureId,
+        preserveRangeSelection:
+            ref.read(editorControllerProvider).selectedMeasureId != measureId,
+      );
       final current = ref.read(editorControllerProvider);
       if (signature == current.selectedTimeSignature) return;
       final int affected = controller.notesOutsideSelectedMeasure(signature);
@@ -110,7 +114,11 @@ class EditorScreen extends ConsumerWidget {
     }
 
     void openMeasureMenu(String measureId, Offset globalPosition) {
-      controller.selectMeasure(measureId);
+      controller.selectMeasure(
+        measureId,
+        preserveRangeSelection:
+            ref.read(editorControllerProvider).selectedMeasureId != measureId,
+      );
       final measure = ref
           .read(editorControllerProvider)
           .pattern
@@ -193,9 +201,17 @@ class EditorScreen extends ConsumerWidget {
                   ),
                   Expanded(
                     child: _ScoreAndGrid(
+                      onClearSelection: controller.clearSelection,
                       grid: EditorWorkspace(
                         state: state,
-                        onMeasureTap: controller.selectMeasure,
+                        onMeasureTap: (measureId) => controller.selectMeasure(
+                          measureId,
+                          preserveRangeSelection:
+                              ref
+                                  .read(editorControllerProvider)
+                                  .selectedMeasureId !=
+                              measureId,
+                        ),
                         onCellTap: (NotationCell cell) {
                           controller.addNote(
                             measureId: cell.measure.id,
@@ -224,8 +240,13 @@ class EditorScreen extends ConsumerWidget {
 }
 
 class _ScoreAndGrid extends StatefulWidget {
-  const _ScoreAndGrid({required this.grid, required this.onMeasureTimeRequest});
+  const _ScoreAndGrid({
+    required this.grid,
+    required this.onMeasureTimeRequest,
+    required this.onClearSelection,
+  });
   final Widget grid;
+  final VoidCallback onClearSelection;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
   @override
@@ -234,6 +255,28 @@ class _ScoreAndGrid extends StatefulWidget {
 
 class _ScoreAndGridState extends State<_ScoreAndGrid> {
   String view = 'both';
+
+  Widget _scorePanel() => SizedBox(
+    width: double.infinity,
+    height: StaffPainter.height,
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onClearSelection,
+            child: const SizedBox.expand(),
+          ),
+        ),
+        Positioned.fill(
+          child: ScoreView(
+            onMeasureTimeRequest: widget.onMeasureTimeRequest,
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Column(
     children: [
@@ -309,18 +352,14 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
             ? widget.grid
             : view == 'score'
             ? SingleChildScrollView(
-                child: ScoreView(
-                  onMeasureTimeRequest: widget.onMeasureTimeRequest,
-                ),
+                child: _scorePanel(),
               )
             : LayoutBuilder(
                 builder: (context, constraints) {
                   return SingleChildScrollView(
                     child: Column(
                       children: [
-                        ScoreView(
-                          onMeasureTimeRequest: widget.onMeasureTimeRequest,
-                        ),
+                        _scorePanel(),
                         SizedBox(
                           height: (constraints.maxHeight - StaffPainter.height)
                               .clamp(280, 1200)
