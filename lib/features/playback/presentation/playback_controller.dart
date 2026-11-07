@@ -119,12 +119,21 @@ class PlaybackController extends Notifier<PlaybackState> {
     var startTick = measureStartTick;
     var loopStartTick = 0;
     var loopEndTick = pattern.totalTicks;
-    if (state.loop && editor.loopRange != null) {
+    final activeLoopRange = state.loop ? editor.loopRange : null;
+    if (activeLoopRange != null) {
       final bounds = _loopBounds(editor);
       loopStartTick = bounds.$1;
       loopEndTick = bounds.$2;
       startTick = loopStartTick;
-    } else if (editor.selectionOrigin != SelectionOrigin.gridMarquee &&
+    }
+    if (editor.insertionCursorTick != null) {
+      // The ruler insertion caret is the explicit transport start position,
+      // even when a loop range is active. The loop bounds still govern repeats.
+      startTick = editor.insertionCursorTick!
+          .clamp(0, math.max(0, pattern.totalTicks - 1))
+          .toInt();
+    } else if (activeLoopRange == null &&
+        editor.selectionOrigin != SelectionOrigin.gridMarquee &&
         editor.selectionOrigin != SelectionOrigin.scoreMarquee &&
         editor.selection != null) {
       final selected = editor.selection!;
