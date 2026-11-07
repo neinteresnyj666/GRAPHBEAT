@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
+import '../../editor/presentation/controllers/editor_state.dart';
 import '../data/drum_sample_bank.dart';
 import '../data/web_audio_engine.dart';
 
@@ -65,6 +67,19 @@ class PlaybackController extends Notifier<PlaybackState> {
           previous.pattern.tempo != next.pattern.tempo &&
           previous.pattern.grid == next.pattern.grid &&
           _sameMeasures(previous.pattern, next.pattern);
+      final rangeChanged = !_sameRange(
+        previous?.selectionRange,
+        next.selectionRange,
+      );
+
+      if (state.playing && state.loop && !patternChanged && rangeChanged) {
+        final bounds = _loopBounds(next);
+        _engine?.setLoop(
+          true,
+          loopStartTick: bounds.$1,
+          loopEndTick: bounds.$2,
+        );
+      }
 
       if (patternChanged && tempoOnlyChange && state.playing) {
         _engine?.setTempo(next.pattern.tempo);
@@ -101,9 +116,18 @@ class PlaybackController extends Notifier<PlaybackState> {
     final startIndex = pattern
         .indexOfMeasure(startMeasureId)
         .clamp(0, pattern.measureCount - 1);
-    final startTick = pattern.measures
+    final measureStartTick = pattern.measures
         .take(startIndex)
         .fold<int>(0, (total, measure) => total + measure.lengthTicks);
+    var startTick = measureStartTick;
+    var loopStartTick = 0;
+    var loopEndTick = pattern.totalTicks;
+    if (state.loop && editor.selectionRange != null) {
+      final bounds = _loopBounds(editor);
+      loopStartTick = bounds.$1;
+      loopEndTick = bounds.$2;
+      startTick = loopStartTick;
+    }
 
     state = PlaybackState(busy: true, click: state.click, loop: state.loop);
     try {
@@ -122,6 +146,8 @@ class PlaybackController extends Notifier<PlaybackState> {
       await _engine!.play(
         startTick: startTick,
         endTick: pattern.totalTicks,
+        loopStartTick: loopStartTick,
+        loopEndTick: loopEndTick,
         tempo: pattern.tempo,
         loop: state.loop,
         metronome: state.click,
@@ -173,7 +199,13 @@ class PlaybackController extends Notifier<PlaybackState> {
   Future<void> toggleLoop() async {
     final current = state;
     final enabled = !current.loop;
-    _engine?.setLoop(enabled);
+    final editor = ref.read(editorControllerProvider);
+    final bounds = _loopBounds(editor);
+    _engine?.setLoop(
+      enabled,
+      loopStartTick: bounds.$1,
+      loopEndTick: bounds.$2,
+    );
     state = PlaybackState(
       playing: current.playing,
       busy: current.busy,
@@ -223,4 +255,30 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
     return true;
   }
+
+  (int, int) _loopBounds(EditorState editor) {
+    final totalTicks = editor.pattern.totalTicks;
+    final range = editor.selectionRange;
+    if (range == null || totalTicks <= 0) return (0, totalTicks);
+
+    final start = math.min(range.startTick, range.endTick).round();
+    final end = math.max(range.startTick, range.endTick).round();
+    final loopStart = start.clamp(0, totalTicks - 1).toInt();
+    // The selection endpoints snap to grid positions. Extend the upper
+    // endpoint by one cell so notes on that selected subdivision are included.
+    final loopEnd = (end + editor.grid.tickStep)
+        .clamp(loopStart + 1, totalTicks)
+        .toInt();
+    return (loopStart, loopEnd);
+  }
+
+  bool _sameRange(
+    TimelineRangeSelection? a,
+    TimelineRangeSelection? b,
+  ) =>
+      identical(a, b) ||
+      (a != null &&
+          b != null &&
+          a.startTick == b.startTick &&
+          a.endTick == b.endTick);
 }

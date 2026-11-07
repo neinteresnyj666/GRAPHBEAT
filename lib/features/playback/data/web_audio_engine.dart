@@ -37,7 +37,13 @@ final class WebAudioEngine {
   int _tempo = 120;
   int _startTick = 0;
   int _endTick = 0;
+  int _loopStartTick = 0;
+  int _loopEndTick = 0;
   int _regionTicks = 0;
+  double _loopActivationTick = 0;
+  int? _pendingLoopStartTick;
+  int? _pendingLoopEndTick;
+  double? _pendingLoopActivationTick;
   double _stopAtTransportTick = double.infinity;
   double _anchorTransportTick = 0;
   double _anchorAudioTime = 0;
@@ -129,6 +135,8 @@ final class WebAudioEngine {
   Future<void> play({
     required int startTick,
     required int endTick,
+    int loopStartTick = 0,
+    int? loopEndTick,
     required int tempo,
     required bool loop,
     required bool metronome,
@@ -138,9 +146,15 @@ final class WebAudioEngine {
     stop();
     _startTick = startTick;
     _endTick = endTick;
-    // Looping always spans the complete pattern. The selected measure only
-    // changes the first pass's start position.
-    _regionTicks = math.max(1, endTick);
+    _loopStartTick = loopStartTick.clamp(0, endTick).toInt();
+    _loopEndTick = (loopEndTick ?? endTick)
+        .clamp(_loopStartTick + 1, endTick)
+        .toInt();
+    _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
+    _loopActivationTick = _loopEndTick.toDouble();
+    _pendingLoopStartTick = null;
+    _pendingLoopEndTick = null;
+    _pendingLoopActivationTick = null;
     _tempo = tempo;
     _loop = loop;
     _stopAtTransportTick = loop ? double.infinity : endTick.toDouble();
@@ -189,20 +203,77 @@ final class WebAudioEngine {
     _pump();
   }
 
-  void setLoop(bool enabled) {
-    if (_loop == enabled) return;
-    if (!_playing || _regionTicks <= 0) {
+  void setLoop(
+    bool enabled, {
+    int? loopStartTick,
+    int? loopEndTick,
+  }) {
+    final now = _context?.currentTime ?? 0;
+    var currentTick = _playing ? _transportTickAt(now) : 0.0;
+    final nextStart = loopStartTick == null || _endTick <= 0
+        ? _loopStartTick
+        : loopStartTick.clamp(0, _endTick - 1).toInt();
+    final nextEnd = loopEndTick == null || _endTick <= 0
+        ? _loopEndTick
+        : loopEndTick.clamp(nextStart + 1, _endTick).toInt();
+    final boundsChanged =
+        nextStart != _loopStartTick || nextEnd != _loopEndTick;
+    if (_loop == enabled && !boundsChanged) return;
+
+    if (!_playing) {
+      _loopStartTick = nextStart;
+      _loopEndTick = nextEnd;
+      _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
       _loop = enabled;
       _stopAtTransportTick = enabled ? double.infinity : _endTick.toDouble();
+      _pendingLoopStartTick = null;
+      _pendingLoopEndTick = null;
+      _pendingLoopActivationTick = null;
       return;
     }
-    final now = _context?.currentTime ?? 0;
-    final currentTick = _transportTickAt(now);
-    _loop = enabled;
-    _stopAtTransportTick = enabled
-        ? double.infinity
-        : ((currentTick / _regionTicks).floor() + 1) *
-                  _regionTicks.toDouble();
+
+    if (enabled && boundsChanged) {
+      // Keep following the current pass. Activate the new range when playback
+      // reaches its end, in this pass if it is still ahead or next pass if it
+      // has already gone by.
+      var visibleTick = _loop
+          ? _visibleTickAt(currentTick)
+          : currentTick;
+      if (_loop &&
+          (_loopStartTick != 0 || _loopEndTick != _endTick)) {
+        // Replacing an already active range should not trap playback in the
+        // old range. Continue from its current visible position through the
+        // composition, then hand off to the newly selected range.
+        _anchorTransportTick = visibleTick;
+        _anchorAudioTime = now;
+        currentTick = visibleTick;
+        _startTick = visibleTick.floor();
+        _loopStartTick = 0;
+        _loopEndTick = _endTick;
+        _regionTicks = math.max(1, _endTick);
+        _loopActivationTick = _endTick.toDouble();
+        visibleTick = currentTick;
+      }
+      final untilActivation = nextEnd > visibleTick
+          ? nextEnd - visibleTick
+          : _endTick - visibleTick + nextEnd;
+      _pendingLoopStartTick = nextStart;
+      _pendingLoopEndTick = nextEnd;
+      _pendingLoopActivationTick = currentTick + untilActivation;
+      _loop = true;
+      _stopAtTransportTick = double.infinity;
+    } else {
+      _loop = enabled;
+      if (!enabled) {
+        _pendingLoopStartTick = null;
+        _pendingLoopEndTick = null;
+        _pendingLoopActivationTick = null;
+      }
+      _stopAtTransportTick = enabled
+          ? double.infinity
+          : _nextLoopBoundary(currentTick);
+    }
+
     if (_context == null) return;
     _cancelFutureSounds(now);
     _pump();
@@ -243,7 +314,17 @@ final class WebAudioEngine {
     if (!_playing || _context == null) return;
     final now = _context!.currentTime;
     final transportTick = _transportTickAt(now);
-    final visibleTick = _loop ? transportTick % _regionTicks : transportTick;
+    final pendingAt = _pendingLoopActivationTick;
+    if (pendingAt != null && transportTick >= pendingAt) {
+      _loopStartTick = _pendingLoopStartTick!;
+      _loopEndTick = _pendingLoopEndTick!;
+      _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
+      _loopActivationTick = pendingAt;
+      _pendingLoopStartTick = null;
+      _pendingLoopEndTick = null;
+      _pendingLoopActivationTick = null;
+    }
+    final visibleTick = _loop ? _visibleTickAt(transportTick) : transportTick;
     onTick(visibleTick);
 
     if (!_loop && transportTick >= _stopAtTransportTick) {
@@ -260,28 +341,109 @@ final class WebAudioEngine {
     final horizon = now + _lookAheadMilliseconds / 1000;
     for (var index = 0; index < _events.length; index++) {
       final event = _events[index];
-      if ((!_loop && event.tick < _startTick) ||
-          (event.metronome && !_metronomeEnabled)) {
+      if (event.metronome && !_metronomeEnabled) {
         continue;
       }
-      final int firstIteration = _loop && event.tick < _startTick ? 1 : 0;
-      var iteration = math.max(
-        firstIteration,
-        ((transportTick - event.tick) / _regionTicks).floor(),
-      );
-      var occurrenceTick = event.tick.toDouble();
-      occurrenceTick += iteration * _regionTicks;
-      while (_timeAtTick(occurrenceTick) < now) {
-        iteration++;
-        occurrenceTick += _regionTicks;
-      }
-      while (_timeAtTick(occurrenceTick) <= horizon &&
-          (_loop || occurrenceTick <= _stopAtTransportTick)) {
+      if (_loop) {
+        final pendingAt = _pendingLoopActivationTick;
+        _scheduleLoopRegion(
+          index,
+          event,
+          transportTick: transportTick,
+          now: now,
+          horizon: horizon,
+          startTick: _loopStartTick,
+          endTick: _loopEndTick,
+          period: _regionTicks,
+          activationTick: _loopActivationTick,
+          firstPassStartTick: _startTick,
+          cutoffTick: pendingAt,
+          pendingRegion: false,
+        );
+        if (pendingAt != null) {
+          _scheduleLoopRegion(
+            index,
+            event,
+            transportTick: transportTick,
+            now: now,
+            horizon: horizon,
+            startTick: _pendingLoopStartTick!,
+            endTick: _pendingLoopEndTick!,
+            period: _pendingLoopEndTick! - _pendingLoopStartTick!,
+            activationTick: pendingAt,
+            firstPassStartTick: _pendingLoopStartTick!,
+            pendingRegion: true,
+          );
+        }
+      } else {
+        if (event.tick < _startTick) continue;
+        final occurrenceTick = event.tick.toDouble();
+        if (_timeAtTick(occurrenceTick) < now ||
+            occurrenceTick > _stopAtTransportTick ||
+            _timeAtTick(occurrenceTick) > horizon) {
+          continue;
+        }
         _schedule(index, event, occurrenceTick, now);
-        iteration++;
-        occurrenceTick += _regionTicks;
       }
     }
+  }
+
+  void _scheduleLoopRegion(
+    int index,
+    _PlaybackEvent event, {
+    required double transportTick,
+    required double now,
+    required double horizon,
+    required int startTick,
+    required int endTick,
+    required int period,
+    required double activationTick,
+    required int firstPassStartTick,
+    double? cutoffTick,
+    bool pendingRegion = false,
+  }) {
+    if (event.tick < startTick || event.tick >= endTick || period <= 0) return;
+
+    if (!pendingRegion && event.tick >= firstPassStartTick) {
+      final initialTick = event.tick.toDouble();
+      if ((cutoffTick == null || initialTick < cutoffTick) &&
+          _timeAtTick(initialTick) >= now &&
+          _timeAtTick(initialTick) <= horizon) {
+        _schedule(index, event, initialTick, now);
+      }
+    }
+
+    final firstLoopTick =
+        activationTick + (event.tick - startTick).toDouble();
+    var iteration = math.max(
+      0,
+      ((transportTick - firstLoopTick) / period).floor(),
+    );
+    var occurrenceTick = firstLoopTick + iteration * period;
+    while (_timeAtTick(occurrenceTick) < now) {
+      iteration++;
+      occurrenceTick += period;
+    }
+    while (_timeAtTick(occurrenceTick) <= horizon &&
+        (cutoffTick == null || occurrenceTick < cutoffTick)) {
+      _schedule(index, event, occurrenceTick, now);
+      iteration++;
+      occurrenceTick += period;
+    }
+  }
+
+  double _visibleTickAt(double transportTick) {
+    final activation = _loopActivationTick;
+    if (transportTick < activation) return transportTick;
+    return _loopStartTick + (transportTick - activation) % _regionTicks;
+  }
+
+  double _nextLoopBoundary(double currentTick) {
+    if (currentTick < _loopActivationTick) return _loopActivationTick;
+    final elapsed = currentTick - _loopActivationTick;
+    return _loopActivationTick + (elapsed / _regionTicks).floor() *
+        _regionTicks +
+        _regionTicks;
   }
 
   void _schedule(
