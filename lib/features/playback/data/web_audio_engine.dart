@@ -138,7 +138,9 @@ final class WebAudioEngine {
     stop();
     _startTick = startTick;
     _endTick = endTick;
-    _regionTicks = math.max(1, endTick - startTick);
+    // Looping always spans the complete pattern. The selected measure only
+    // changes the first pass's start position.
+    _regionTicks = math.max(1, endTick);
     _tempo = tempo;
     _loop = loop;
     _stopAtTransportTick = loop ? double.infinity : endTick.toDouble();
@@ -199,8 +201,7 @@ final class WebAudioEngine {
     _loop = enabled;
     _stopAtTransportTick = enabled
         ? double.infinity
-        : _startTick +
-              (((currentTick - _startTick) / _regionTicks).floor() + 1) *
+        : ((currentTick / _regionTicks).floor() + 1) *
                   _regionTicks.toDouble();
     if (_context == null) return;
     _cancelFutureSounds(now);
@@ -242,8 +243,7 @@ final class WebAudioEngine {
     if (!_playing || _context == null) return;
     final now = _context!.currentTime;
     final transportTick = _transportTickAt(now);
-    final visibleTick =
-        _startTick + ((transportTick - _startTick) % _regionTicks);
+    final visibleTick = _loop ? transportTick % _regionTicks : transportTick;
     onTick(visibleTick);
 
     if (!_loop && transportTick >= _stopAtTransportTick) {
@@ -260,14 +260,16 @@ final class WebAudioEngine {
     final horizon = now + _lookAheadMilliseconds / 1000;
     for (var index = 0; index < _events.length; index++) {
       final event = _events[index];
-      if (event.tick < _startTick || (event.metronome && !_metronomeEnabled)) {
+      if ((!_loop && event.tick < _startTick) ||
+          (event.metronome && !_metronomeEnabled)) {
         continue;
       }
-      var occurrenceTick = event.tick.toDouble();
+      final int firstIteration = _loop && event.tick < _startTick ? 1 : 0;
       var iteration = math.max(
-        0,
+        firstIteration,
         ((transportTick - event.tick) / _regionTicks).floor(),
       );
+      var occurrenceTick = event.tick.toDouble();
       occurrenceTick += iteration * _regionTicks;
       while (_timeAtTick(occurrenceTick) < now) {
         iteration++;
