@@ -11,6 +11,9 @@ abstract final class NotationMetrics {
   static const double beatLabelHeight = 30;
   static const double measureGap = 10;
   static const double quarterWidthAtFullZoom = 104;
+
+  /// Marker diameter matching the current visual size at a 1/16 grid.
+  static const double gridMarkerDiameter = 20.8;
   static const double minZoom = 0.65;
   static const double maxZoom = 1.6;
   static const double rowHeight = 58;

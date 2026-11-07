@@ -290,17 +290,7 @@ class NotationNotesPainter extends CustomPainter {
         GridHitPainter.paint(
           canvas: canvas,
           center: Offset(x, y),
-          diameter: math.min(
-            geometry.rowHeight * .72,
-            geometry
-                    .cellRectFor(
-                      measureIndex: layout.index,
-                      rowIndex: row,
-                      tick: note.tick,
-                    )
-                    .width *
-                .8,
-          ),
+          diameter: NotationMetrics.gridMarkerDiameter,
           instrument: DrumKit.requireById(note.instrumentId),
           articulation: note.articulation,
           palette: palette,

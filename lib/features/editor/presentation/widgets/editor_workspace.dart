@@ -1,10 +1,10 @@
 import 'dart:math' as math;
+import 'dart:js_interop';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/services.dart';
+import 'package:web/web.dart' as web;
 
 import '../../../../core/widgets/app_dialog.dart';
 import '../controllers/editor_controller.dart';
@@ -43,34 +43,104 @@ class EditorWorkspace extends ConsumerStatefulWidget {
 class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   final ScrollController _horizontal = ScrollController();
   final ScrollController _vertical = ScrollController();
+  final GlobalKey _canvasViewportKey = GlobalKey();
+  JSFunction? _wheelListener;
   late int _measureCount;
   bool _canScrollMeasures = false;
+  double _gridZoom = 1;
+  _ZoomAnchor? _pendingZoomAnchor;
 
-  void _handleHorizontalScrollSignal(PointerSignalEvent event) {
-    if (!kIsWeb ||
-        event is! PointerScrollEvent ||
-        !HardwareKeyboard.instance.isAltPressed ||
-        !_canScrollMeasures ||
-        !_horizontal.hasClients) {
+  void _handleDomWheel(web.Event event) {
+    if (!event.isA<web.WheelEvent>() || !_horizontal.hasClients) return;
+    final web.WheelEvent wheel = event as web.WheelEvent;
+    final RenderObject? viewportObject = _canvasViewportKey.currentContext
+        ?.findRenderObject();
+    if (viewportObject is! RenderBox) return;
+
+    final Offset local = viewportObject.globalToLocal(
+      Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
+    );
+    if (!(Offset.zero & viewportObject.size).contains(local)) return;
+    if (!wheel.altKey && !(wheel.ctrlKey && _canScrollMeasures)) return;
+
+    wheel.preventDefault();
+    wheel.stopImmediatePropagation();
+    double delta = wheel.deltaY != 0 ? wheel.deltaY : wheel.deltaX;
+    if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_LINE) {
+      delta *= 16;
+    } else if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_PAGE) {
+      delta *= viewportObject.size.height;
+    }
+
+    if (wheel.altKey) {
+      _zoomAtPointer(local.dx, delta, viewportObject);
       return;
     }
 
-    GestureBinding.instance.pointerSignalResolver.register(event, (
-      PointerSignalEvent resolvedEvent,
-    ) {
-      if (resolvedEvent is! PointerScrollEvent || !_horizontal.hasClients) {
-        return;
-      }
+    final ScrollPosition position = _horizontal.position;
+    _horizontal.jumpTo(
+      (_horizontal.offset + delta)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble(),
+    );
+  }
+
+  void _zoomAtPointer(
+    double viewportX,
+    double delta,
+    RenderBox viewportObject,
+  ) {
+    final double contentX = viewportX + _horizontal.offset;
+    final NotationGeometry geometry = NotationGeometry(
+      measures: widget.state.pattern.measures,
+      instruments: widget.state.visibleInstruments,
+      grid: widget.state.grid,
+      zoom: widget.state.zoom * _gridZoom,
+      isCompact: MediaQuery.sizeOf(context).width < AppBreakpoints.compact,
+      viewportWidth: math.max(0, viewportObject.size.width - 96),
+      maxAutoGrowth: .62,
+    );
+    final MeasureLayout? anchorMeasure = geometry.measureAtX(contentX);
+    if (anchorMeasure == null) return;
+
+    if (delta == 0) return;
+    final double nextZoom = (_gridZoom * math.exp(-delta * .0018))
+        .clamp(.5, 4.0)
+        .toDouble();
+    if ((nextZoom - _gridZoom).abs() < .0001) return;
+
+    _pendingZoomAnchor = _ZoomAnchor(
+      measureId: anchorMeasure.measure.id,
+      measureFraction: ((contentX - anchorMeasure.left) / anchorMeasure.width)
+          .clamp(0.0, 1.0)
+          .toDouble(),
+      viewportX: viewportX,
+    );
+    setState(() => _gridZoom = nextZoom);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final _ZoomAnchor? anchor = _pendingZoomAnchor;
+      if (!mounted || anchor == null || !_horizontal.hasClients) return;
+      final NotationGeometry updatedGeometry = NotationGeometry(
+        measures: widget.state.pattern.measures,
+        instruments: widget.state.visibleInstruments,
+        grid: widget.state.grid,
+        zoom: widget.state.zoom * _gridZoom,
+        isCompact: MediaQuery.sizeOf(context).width < AppBreakpoints.compact,
+        viewportWidth: math.max(0, viewportObject.size.width - 96),
+        maxAutoGrowth: .62,
+      );
+      final int index = widget.state.pattern.indexOfMeasure(anchor.measureId);
+      if (index < 0 || index >= updatedGeometry.measures.length) return;
+      final MeasureLayout measure = updatedGeometry.measures[index];
+      final double anchoredContentX =
+          measure.left + measure.width * anchor.measureFraction;
       final ScrollPosition position = _horizontal.position;
-      final double delta = resolvedEvent.scrollDelta.dy != 0
-          ? resolvedEvent.scrollDelta.dy
-          : resolvedEvent.scrollDelta.dx;
       _horizontal.jumpTo(
-        (_horizontal.offset + delta)
+        (anchoredContentX - anchor.viewportX)
             .clamp(position.minScrollExtent, position.maxScrollExtent)
             .toDouble(),
       );
-      resolvedEvent.respond(allowPlatformDefault: false);
+      _pendingZoomAnchor = null;
     });
   }
 
@@ -102,6 +172,16 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   void initState() {
     super.initState();
     _measureCount = widget.state.pattern.measureCount;
+    if (kIsWeb) {
+      _wheelListener = ((web.Event event) => _handleDomWheel(event)).toJS;
+      // Capture at window level before Flutter's nested horizontal ScrollView
+      // can translate a modified wheel gesture into its own pan.
+      web.window.addEventListener(
+        'wheel',
+        _wheelListener,
+        web.AddEventListenerOptions(capture: true, passive: false),
+      );
+    }
   }
 
   @override
@@ -129,6 +209,14 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   void dispose() {
     _horizontal.dispose();
     _vertical.dispose();
+    final JSFunction? wheelListener = _wheelListener;
+    if (wheelListener != null) {
+      web.window.removeEventListener(
+        'wheel',
+        wheelListener,
+        web.EventListenerOptions(capture: true),
+      );
+    }
     super.dispose();
   }
 
@@ -161,7 +249,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           measures: widget.state.pattern.measures,
           instruments: widget.state.visibleInstruments,
           grid: widget.state.grid,
-          zoom: widget.state.zoom,
+          zoom: widget.state.zoom * _gridZoom,
           isCompact: compact,
           viewportWidth: math.max(0, canvasViewport - 96),
           maxAutoGrowth: .62,
@@ -211,6 +299,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                         ),
                         Expanded(
                           child: ClipRRect(
+                            key: _canvasViewportKey,
                             borderRadius: BorderRadius.circular(8),
                             child: Scrollbar(
                               controller: _horizontal,
@@ -222,166 +311,152 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                 physics: _canScrollMeasures
                                     ? const ClampingScrollPhysics()
                                     : const NeverScrollableScrollPhysics(),
-                                child: Listener(
-                                  onPointerSignal:
-                                      _handleHorizontalScrollSignal,
-                                  child: SizedBox(
-                                    width: canvasWidth,
-                                    height: rowHeight,
-                                    child: Stack(
-                                      children: [
+                                child: SizedBox(
+                                  width: canvasWidth,
+                                  height: rowHeight,
+                                  child: Stack(
+                                    children: [
+                                      Positioned(
+                                        left: 0,
+                                        top: 0,
+                                        child: NotationCanvas(
+                                          geometry: geometry,
+                                          pattern: widget.state.pattern,
+                                          selectedMeasureId:
+                                              widget.state.selectedMeasureId,
+                                          selection: widget.state.selection,
+                                          onMeasureTap: widget.onMeasureTap,
+                                          onCellTap: widget.onCellTap,
+                                          onCellContext: widget.onCellContext,
+                                        ),
+                                      ),
+                                      for (final measure in geometry.measures)
                                         Positioned(
-                                          left: 0,
+                                          left: measure.left,
                                           top: 0,
-                                          child: NotationCanvas(
-                                            geometry: geometry,
-                                            pattern: widget.state.pattern,
-                                            selectedMeasureId:
-                                                widget.state.selectedMeasureId,
-                                            selection: widget.state.selection,
-                                            onMeasureTap: widget.onMeasureTap,
-                                            onCellTap: widget.onCellTap,
-                                            onCellContext: widget.onCellContext,
+                                          width: (measure.width - 116) / 2,
+                                          height: geometry.measureHeaderHeight,
+                                          child: GridDragHandle(
+                                            group: 'measure',
+                                            id: measure.measure.id,
+                                            label:
+                                                'Measure ${measure.index + 1}',
+                                            onMove: ref
+                                                .read(
+                                                  editorControllerProvider
+                                                      .notifier,
+                                                )
+                                                .moveMeasure,
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () => widget.onMeasureTap(
+                                                measure.measure.id,
+                                              ),
+                                              child: const SizedBox.expand(),
+                                            ),
                                           ),
                                         ),
-                                        for (final measure in geometry.measures)
-                                          Positioned(
-                                            left: measure.left,
-                                            top: 0,
-                                            width: (measure.width - 116) / 2,
-                                            height:
-                                                geometry.measureHeaderHeight,
-                                            child: GridDragHandle(
-                                              group: 'measure',
-                                              id: measure.measure.id,
-                                              label:
-                                                  'Measure ${measure.index + 1}',
-                                              onMove: ref
-                                                  .read(
-                                                    editorControllerProvider
-                                                        .notifier,
-                                                  )
-                                                  .moveMeasure,
-                                              child: GestureDetector(
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTap: () =>
-                                                    widget.onMeasureTap(
-                                                      measure.measure.id,
-                                                    ),
-                                                child: const SizedBox.expand(),
+                                      for (final measure in geometry.measures)
+                                        Positioned(
+                                          left:
+                                              measure.left +
+                                              (measure.width + 116) / 2,
+                                          top: 0,
+                                          width: math.max(
+                                            0,
+                                            (measure.width - 116) / 2 - 42,
+                                          ),
+                                          height: geometry.measureHeaderHeight,
+                                          child: GridDragHandle(
+                                            group: 'measure',
+                                            id: measure.measure.id,
+                                            label:
+                                                'Measure ${measure.index + 1}',
+                                            onMove: ref
+                                                .read(
+                                                  editorControllerProvider
+                                                      .notifier,
+                                                )
+                                                .moveMeasure,
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () => widget.onMeasureTap(
+                                                measure.measure.id,
                                               ),
+                                              child: const SizedBox.expand(),
                                             ),
                                           ),
-                                        for (final measure in geometry.measures)
-                                          Positioned(
-                                            left:
-                                                measure.left +
-                                                (measure.width + 116) / 2,
-                                            top: 0,
-                                            width: math.max(
-                                              0,
-                                              (measure.width - 116) / 2 - 42,
+                                        ),
+                                      for (final measure in geometry.measures)
+                                        Positioned(
+                                          left: measure.right - 40,
+                                          top: 0,
+                                          width: 40,
+                                          height: geometry.measureHeaderHeight,
+                                          child: IconButton(
+                                            key: ValueKey(
+                                              'delete-measure-${measure.measure.id}',
                                             ),
-                                            height:
-                                                geometry.measureHeaderHeight,
-                                            child: GridDragHandle(
-                                              group: 'measure',
-                                              id: measure.measure.id,
-                                              label:
-                                                  'Measure ${measure.index + 1}',
-                                              onMove: ref
-                                                  .read(
-                                                    editorControllerProvider
-                                                        .notifier,
+                                            tooltip:
+                                                widget
+                                                        .state
+                                                        .pattern
+                                                        .measureCount >
+                                                    1
+                                                ? 'Delete measure ${measure.index + 1}'
+                                                : 'Keep at least one measure',
+                                            onPressed:
+                                                widget
+                                                        .state
+                                                        .pattern
+                                                        .measureCount >
+                                                    1
+                                                ? () => _deleteMeasure(
+                                                    measure.measure.id,
                                                   )
-                                                  .moveMeasure,
-                                              child: GestureDetector(
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTap: () =>
-                                                    widget.onMeasureTap(
-                                                      measure.measure.id,
-                                                    ),
-                                                child: const SizedBox.expand(),
-                                              ),
+                                                : null,
+                                            icon: const Icon(
+                                              Icons.close_rounded,
+                                              size: 19,
                                             ),
                                           ),
-                                        for (final measure in geometry.measures)
-                                          Positioned(
-                                            left: measure.right - 40,
-                                            top: 0,
-                                            width: 40,
-                                            height:
-                                                geometry.measureHeaderHeight,
+                                        ),
+                                      AnimatedBuilder(
+                                        animation: _vertical,
+                                        builder: (context, _) => Positioned(
+                                          left: math.min(
+                                            geometry.contentWidth + 12,
+                                            math.max(0, canvasWidth - 72),
+                                          ),
+                                          top:
+                                              (_vertical.hasClients
+                                                  ? _vertical.offset
+                                                  : 0) +
+                                              (viewportHeight - 72) / 2,
+                                          width: 72,
+                                          height: 72,
+                                          child: Center(
                                             child: IconButton(
-                                              key: ValueKey(
-                                                'delete-measure-${measure.measure.id}',
+                                              key: const Key('add-measure'),
+                                              tooltip: 'Add measure',
+                                              onPressed: ref
+                                                  .read(
+                                                    editorControllerProvider
+                                                        .notifier,
+                                                  )
+                                                  .addMeasure,
+                                              style: IconButton.styleFrom(
+                                                minimumSize: const Size(64, 64),
                                               ),
-                                              tooltip:
-                                                  widget
-                                                          .state
-                                                          .pattern
-                                                          .measureCount >
-                                                      1
-                                                  ? 'Delete measure ${measure.index + 1}'
-                                                  : 'Keep at least one measure',
-                                              onPressed:
-                                                  widget
-                                                          .state
-                                                          .pattern
-                                                          .measureCount >
-                                                      1
-                                                  ? () => _deleteMeasure(
-                                                      measure.measure.id,
-                                                    )
-                                                  : null,
                                               icon: const Icon(
-                                                Icons.close_rounded,
-                                                size: 19,
-                                              ),
-                                            ),
-                                          ),
-                                        AnimatedBuilder(
-                                          animation: _vertical,
-                                          builder: (context, _) => Positioned(
-                                            left: math.min(
-                                              geometry.contentWidth + 12,
-                                              math.max(0, canvasWidth - 72),
-                                            ),
-                                            top:
-                                                (_vertical.hasClients
-                                                    ? _vertical.offset
-                                                    : 0) +
-                                                (viewportHeight - 72) / 2,
-                                            width: 72,
-                                            height: 72,
-                                            child: Center(
-                                              child: IconButton(
-                                                key: const Key('add-measure'),
-                                                tooltip: 'Add measure',
-                                                onPressed: ref
-                                                    .read(
-                                                      editorControllerProvider
-                                                          .notifier,
-                                                    )
-                                                    .addMeasure,
-                                                style: IconButton.styleFrom(
-                                                  minimumSize: const Size(
-                                                    64,
-                                                    64,
-                                                  ),
-                                                ),
-                                                icon: const Icon(
-                                                  Icons.add_rounded,
-                                                  size: 48,
-                                                ),
+                                                Icons.add_rounded,
+                                                size: 48,
                                               ),
                                             ),
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -399,4 +474,16 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       },
     );
   }
+}
+
+class _ZoomAnchor {
+  const _ZoomAnchor({
+    required this.measureId,
+    required this.measureFraction,
+    required this.viewportX,
+  });
+
+  final String measureId;
+  final double measureFraction;
+  final double viewportX;
 }
