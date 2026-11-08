@@ -154,6 +154,10 @@ class EditorScreen extends ConsumerWidget {
             controller.moveSelectedNote(-1),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
             controller.moveSelectedNote(1),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+            controller.moveSelectedNoteRow(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+            controller.moveSelectedNoteRow(1),
         const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
             controller.undo,
         const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):

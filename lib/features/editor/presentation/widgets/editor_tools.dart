@@ -29,36 +29,15 @@ class EditorTools extends ConsumerWidget {
                   onPressed: () => c.moveSelectedNote(1),
                   icon: const Icon(Icons.chevron_right, size: 20),
                 ),
-                PopupMenuButton<int>(
-                  tooltip: 'Note duration',
-                  onSelected: c.setDuration,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(
-                      'Duration: ${state.selectedNote!.durationTicks} ticks',
-                    ),
-                  ),
-                  itemBuilder: (_) => [
-                    for (final v in [
-                      (1920, 'Half'),
-                      (1440, 'Dotted quarter'),
-                      (960, 'Quarter'),
-                      (720, 'Dotted eighth'),
-                      (480, 'Eighth'),
-                      (320, 'Eighth triplet'),
-                      (240, 'Sixteenth'),
-                      (160, 'Sixteenth triplet'),
-                      (120, '32nd'),
-                      (80, '32nd triplet'),
-                    ])
-                      PopupMenuItem(
-                        value: v.$1,
-                        enabled:
-                            state.selectedNote!.tick + v.$1 <=
-                            state.selectionMeasure!.lengthTicks,
-                        child: Text(v.$2),
-                      ),
-                  ],
+                IconButton(
+                  tooltip: 'Move note up to previous instrument',
+                  onPressed: () => c.moveSelectedNoteRow(-1),
+                  icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+                ),
+                IconButton(
+                  tooltip: 'Move note down to next instrument',
+                  onPressed: () => c.moveSelectedNoteRow(1),
+                  icon: const Icon(Icons.keyboard_arrow_down, size: 20),
                 ),
               ],
             ],

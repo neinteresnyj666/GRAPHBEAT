@@ -85,18 +85,27 @@ class StaffPainter extends CustomPainter {
     return active.isEmpty ? [0] : (active.toList()..sort());
   }
 
-  /// Выбирает ширину по музыкальной длине/zoom с минимальным расстоянием для плотных tuplets.
+  /// Keeps measures readable according to actual attack spacing. Engraved
+  /// rests and the final note's duration must not stretch the whole measure.
   double barWidth(int i) {
     final bar = pattern.measures[i];
-    final tokens = [
-      for (final voice in voices)
-        ...StaffRhythm.engraved(bar, voicing, voice, grid),
-    ];
-    final shortest = tokens.map((t) => t.duration).reduce(math.min);
-    // Dense tuplets need a minimum readable gap even when zoomed out.
+    final onsetTicks = bar.notes.map((note) => note.tick).toSet().toList()
+      ..sort();
+    var minimumOnsetGap = bar.lengthTicks;
+    for (var index = 1; index < onsetTicks.length; index++) {
+      minimumOnsetGap = math.min(
+        minimumOnsetGap,
+        onsetTicks[index] - onsetTicks[index - 1],
+      );
+    }
+    // Only nearby attacks need extra spacing. A tiny rest or a short note at
+    // the end of the bar is not evidence that every beat needs more room.
+    final double denseSpacingWidth = onsetTicks.length < 2
+        ? 0
+        : bar.lengthTicks / minimumOnsetGap * 18 + 60;
     return math.max(
       math.max(240, bar.lengthTicks / 960 * 152) * zoom,
-      bar.lengthTicks / shortest * 18 + 60,
+      denseSpacingWidth,
     );
   }
 

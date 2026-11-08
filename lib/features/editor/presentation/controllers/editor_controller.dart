@@ -906,12 +906,12 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Сдвигает onset на steps шагов сетки. Не переносит через тактовую черту или на занятый onset.
+  /// Сдвигает onset на выбранную длительность, не пересекая тактовую черту.
   void moveSelectedNote(int steps) {
     final n = state.selectedNote;
     if (n == null) return;
     final m = state.selectionMeasure!;
-    final tick = n.tick + steps * state.grid.tickStep;
+    final tick = n.tick + steps * state.placementDurationTicks;
     if (tick < 0 ||
         tick + n.durationTicks > m.lengthTicks ||
         m.noteAt(n.instrumentId, tick) != null) {
@@ -929,22 +929,42 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Меняет нотную длительность внутри такта; следующий удар того же инструмента ограничивает её.
-  void setDuration(int ticks) {
-    final n = state.selectedNote;
-    if (n == null ||
-        ticks <= 0 ||
-        n.tick + ticks > state.selectionMeasure!.lengthTicks) {
+  /// Moves the selected note to the adjacent visible instrument lane.
+  void moveSelectedNoteRow(int rows) {
+    final DrumNote? note = state.selectedNote;
+    final Measure? measure = state.selectionMeasure;
+    final int? rowIndex = state.selectedNoteRowIndex;
+    if (note == null || measure == null || rowIndex == null || rows == 0) {
       return;
     }
+    final int destinationIndex = rowIndex + (rows < 0 ? -1 : 1);
+    if (destinationIndex < 0 ||
+        destinationIndex >= state.visibleInstrumentIds.length) {
+      return;
+    }
+    final String instrumentId = state.visibleInstrumentIds[destinationIndex];
+    if (measure.noteAt(instrumentId, note.tick) != null) return;
+    final DrumInstrument instrument = DrumKit.requireById(instrumentId);
+    final bool keepsArticulation = instrument.supportsArticulation(
+      note.articulation,
+    );
+    final DrumNote moved = note.copyWith(
+      instrumentId: instrumentId,
+      articulation: keepsArticulation
+          ? note.articulation
+          : NoteArticulation.normal,
+      velocity: keepsArticulation
+          ? note.velocity
+          : NoteArticulation.normal.defaultVelocity,
+    );
     _commit(
       PatternEditing.replaceNote(
         pattern: state.pattern,
-        measureId: state.selectionMeasure!.id,
-        note: n.copyWith(durationTicks: ticks),
+        measureId: measure.id,
+        note: moved,
         now: _now,
       ),
-      selectedMeasureId: state.selectedMeasureId,
+      selectedMeasureId: measure.id,
       selection: state.selection,
     );
   }
