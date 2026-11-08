@@ -62,7 +62,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
     );
     if (!(Offset.zero & viewportObject.size).contains(local)) return;
-    final bool resizeRows = wheel.altKey && wheel.shiftKey && !wheel.ctrlKey;
+    final bool resizeRows = wheel.ctrlKey && wheel.shiftKey && !wheel.altKey;
     final bool zoomGrid = wheel.altKey && !wheel.shiftKey && !wheel.ctrlKey;
     final bool panGrid =
         wheel.ctrlKey && !wheel.altKey && !wheel.shiftKey && _canScrollMeasures;
