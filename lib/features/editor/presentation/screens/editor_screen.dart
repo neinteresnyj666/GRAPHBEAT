@@ -3,7 +3,6 @@ import 'dart:async';
 import '../../../../app/widgets/studio_backdrop.dart';
 import '../widgets/score_view.dart';
 import '../painters/staff_painter.dart';
-import '../widgets/editor_tools.dart';
 import '../../../playback/presentation/playback_controller.dart';
 import '../../../projects/presentation/project_actions.dart';
 
@@ -360,18 +359,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               compact ? 12 : 28,
               0,
             ),
-            child: compact
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [modes, const EditorTools()],
-                  )
-                : Row(
-                    children: [
-                      modes,
-                      const SizedBox(width: 32),
-                      const Expanded(child: EditorTools()),
-                    ],
-                  ),
+            child: modes,
           );
         },
       ),

@@ -149,4 +149,30 @@ void main() {
     expect(state().pattern.totalNotes, initialNotes);
     expect(state().selectedNote?.instrumentId, 'snare');
   });
+
+  test('arrow row movement can target an instrument not yet in the kit', () {
+    final DrumNote hiHat = state().pattern
+        .measureById('measure-1')!
+        .noteAt('hi-hat', 0)!;
+    controller.selectNote(measureId: 'measure-1', noteId: hiHat.id);
+
+    controller.moveSelectedNoteRow(1);
+    expect(state().selectedNote?.instrumentId, 'closed-hi-hat');
+    final int kitSizeAfterFirstMove = state().visibleInstrumentIds.length;
+
+    controller.moveSelectedNoteRow(1);
+    expect(state().selectedNote?.instrumentId, 'open-hi-hat');
+    expect(state().visibleInstrumentIds, isNot(contains('closed-hi-hat')));
+    expect(state().visibleInstrumentIds.length, kitSizeAfterFirstMove);
+
+    controller.moveSelectedNoteRow(1);
+    expect(state().selectedNote?.instrumentId, 'cowbell');
+    expect(state().visibleInstrumentIds, isNot(contains('open-hi-hat')));
+    expect(state().visibleInstrumentIds.length, kitSizeAfterFirstMove);
+
+    controller.undo();
+    expect(state().selectedNote?.instrumentId, 'open-hi-hat');
+    expect(state().visibleInstrumentIds, contains('open-hi-hat'));
+    expect(state().visibleInstrumentIds, isNot(contains('cowbell')));
+  });
 }

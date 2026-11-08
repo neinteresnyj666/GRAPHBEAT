@@ -11,6 +11,7 @@ import '../../domain/entities/time_signature.dart';
 import '../../domain/entities/staff_voicing.dart';
 import '../../domain/services/pattern_editing.dart';
 import '../../domain/services/rhythm_calculator.dart';
+import '../../domain/services/staff_rhythm.dart';
 import 'editor_state.dart';
 
 final NotifierProvider<EditorController, EditorState> editorControllerProvider =
@@ -33,6 +34,8 @@ final class EditorController extends Notifier<EditorState> {
   DateTime get _now => DateTime.now();
   bool _groupedEditGesture = false;
   bool _groupedEditRecorded = false;
+  String? _keyboardMoveGeneratedInstrumentId;
+  String? _keyboardMoveGeneratedNoteId;
 
   void beginEraseGesture() {
     _beginGroupedEditGesture();
@@ -929,22 +932,75 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Moves the selected note to the adjacent visible instrument lane.
+  /// Moves the selected note to the adjacent instrument position on the staff.
   void moveSelectedNoteRow(int rows) {
     final DrumNote? note = state.selectedNote;
     final Measure? measure = state.selectionMeasure;
-    final int? rowIndex = state.selectedNoteRowIndex;
-    if (note == null || measure == null || rowIndex == null || rows == 0) {
+    if (note == null || measure == null || rows == 0) {
       return;
     }
-    final int destinationIndex = rowIndex + (rows < 0 ? -1 : 1);
-    if (destinationIndex < 0 ||
-        destinationIndex >= state.visibleInstrumentIds.length) {
+
+    final List<DrumInstrument> staffOrder = [...DrumKit.all]
+      ..sort((a, b) {
+        final int positionOrder = StaffRhythm.position(a.id)
+            .compareTo(StaffRhythm.position(b.id));
+        if (positionOrder != 0) return positionOrder;
+        return DrumKit.all.indexOf(a).compareTo(DrumKit.all.indexOf(b));
+      });
+    final int currentIndex = staffOrder.indexWhere(
+      (instrument) => instrument.id == note.instrumentId,
+    );
+    final int destinationIndex = currentIndex + (rows < 0 ? -1 : 1);
+    if (currentIndex < 0 ||
+        destinationIndex < 0 ||
+        destinationIndex >= staffOrder.length) {
       return;
     }
-    final String instrumentId = state.visibleInstrumentIds[destinationIndex];
+    final String instrumentId = staffOrder[destinationIndex].id;
     if (measure.noteAt(instrumentId, note.tick) != null) return;
     final DrumInstrument instrument = DrumKit.requireById(instrumentId);
+    final bool sourceIsGeneratedForThisNote =
+        _keyboardMoveGeneratedNoteId == note.id &&
+        _keyboardMoveGeneratedInstrumentId == note.instrumentId &&
+        state.visibleInstrumentIds.contains(note.instrumentId);
+    final bool destinationWasVisible = state.visibleInstrumentIds.contains(
+      instrumentId,
+    );
+    final bool sourceHasOtherNotes =
+        sourceIsGeneratedForThisNote &&
+        state.pattern.measures.any(
+          (bar) => bar.notes.any(
+            (candidate) =>
+                candidate.instrumentId == note.instrumentId &&
+                candidate.id != note.id,
+          ),
+        );
+    final List<String> visibleInstrumentIds = <String>[
+      ...state.visibleInstrumentIds,
+    ];
+    final int generatedSourceIndex =
+        sourceIsGeneratedForThisNote && !sourceHasOtherNotes
+        ? visibleInstrumentIds.indexOf(note.instrumentId)
+        : -1;
+    if (generatedSourceIndex >= 0) {
+      visibleInstrumentIds.removeAt(generatedSourceIndex);
+    }
+    if (!destinationWasVisible) {
+      if (generatedSourceIndex >= 0) {
+        // Reuse the automatically-created row as the note moves through the kit.
+        visibleInstrumentIds.insert(generatedSourceIndex, instrumentId);
+      } else {
+        visibleInstrumentIds.add(instrumentId);
+      }
+      _keyboardMoveGeneratedInstrumentId = instrumentId;
+      _keyboardMoveGeneratedNoteId = note.id;
+    } else if (sourceIsGeneratedForThisNote && !sourceHasOtherNotes) {
+      _keyboardMoveGeneratedInstrumentId = null;
+      _keyboardMoveGeneratedNoteId = null;
+    } else if (_keyboardMoveGeneratedNoteId != note.id) {
+      _keyboardMoveGeneratedInstrumentId = null;
+      _keyboardMoveGeneratedNoteId = null;
+    }
     final bool keepsArticulation = instrument.supportsArticulation(
       note.articulation,
     );
@@ -966,6 +1022,7 @@ final class EditorController extends Notifier<EditorState> {
       ),
       selectedMeasureId: measure.id,
       selection: state.selection,
+      visibleInstrumentIds: visibleInstrumentIds,
     );
   }
 
