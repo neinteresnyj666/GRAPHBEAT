@@ -128,6 +128,14 @@ final class EditorController extends Notifier<EditorState> {
     state = state.copyWith(voicing: voicing);
   }
 
+  void setPlacementDuration(int ticks) {
+    if (![960, 480, 240, 120].contains(ticks)) return;
+    state = state.copyWith(
+      placementDurationTicks: ticks,
+      placementDurationRevision: state.placementDurationRevision + 1,
+    );
+  }
+
   @override
   EditorState build() {
     _undo.clear();
@@ -282,6 +290,60 @@ final class EditorController extends Notifier<EditorState> {
       next,
       selectedMeasureId: measureId,
       selection: NoteSelection(measureId: measureId, noteId: note.id),
+    );
+  }
+
+  /// Adds a note from the score surface, snapping its onset and duration to
+  /// the currently chosen note value.
+  void addScoreNote({
+    required String measureId,
+    required DrumInstrument instrument,
+    required int tick,
+    required int durationTicks,
+  }) {
+    final Measure? measure = state.pattern.measureById(measureId);
+    if (measure == null || ![960, 480, 240, 120].contains(durationTicks)) {
+      return;
+    }
+    final int snapped =
+        ((tick + durationTicks ~/ 2) ~/ durationTicks) * durationTicks;
+    final int safeTick = snapped.clamp(0, measure.lengthTicks - 1);
+    final DrumNote? existing = measure.noteAt(instrument.id, safeTick);
+    final List<String> visibleInstrumentIds = <String>[
+      ...state.visibleInstrumentIds,
+      if (!state.visibleInstrumentIds.contains(instrument.id)) instrument.id,
+    ];
+    if (existing != null) {
+      if (!state.visibleInstrumentIds.contains(instrument.id)) {
+        _commit(
+          state.pattern,
+          selectedMeasureId: measureId,
+          selection: NoteSelection(measureId: measureId, noteId: existing.id),
+          visibleInstrumentIds: visibleInstrumentIds,
+        );
+        return;
+      }
+      selectNote(measureId: measureId, noteId: existing.id);
+      return;
+    }
+    final DrumNote note = DrumNote(
+      id: IdFactory.next('note'),
+      instrumentId: instrument.id,
+      tick: safeTick,
+      durationTicks: durationTicks.clamp(1, measure.lengthTicks - safeTick),
+      velocity: NoteArticulation.normal.defaultVelocity,
+    );
+    final DrumPattern next = PatternEditing.addNote(
+      pattern: state.pattern,
+      measureId: measureId,
+      note: note,
+      now: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: measureId,
+      selection: NoteSelection(measureId: measureId, noteId: note.id),
+      visibleInstrumentIds: visibleInstrumentIds,
     );
   }
 

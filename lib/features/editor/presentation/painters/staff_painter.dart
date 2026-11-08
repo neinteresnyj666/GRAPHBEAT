@@ -7,6 +7,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/instrument.dart';
+import '../../domain/entities/measure.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/time_signature.dart';
@@ -14,6 +15,34 @@ import '../../domain/services/staff_rhythm.dart';
 import '../controllers/editor_state.dart';
 import 'staff_glyphs.dart';
 import '../../domain/entities/staff_voicing.dart';
+
+final class StaffNotePreview {
+  const StaffNotePreview({
+    required this.measureId,
+    required this.instrument,
+    required this.tick,
+    required this.center,
+    this.existingNoteId,
+  });
+
+  final String measureId;
+  final DrumInstrument instrument;
+  final int tick;
+  final Offset center;
+  final String? existingNoteId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StaffNotePreview &&
+      other.measureId == measureId &&
+      other.instrument.id == instrument.id &&
+      other.tick == tick &&
+      other.existingNoteId == existingNoteId;
+
+  @override
+  int get hashCode =>
+      Object.hash(measureId, instrument.id, tick, existingNoteId);
+}
 
 class StaffPainter extends CustomPainter {
   StaffPainter({
@@ -28,6 +57,8 @@ class StaffPainter extends CustomPainter {
     this.playTick,
     this.voicing = StaffVoicing.handsFeet,
     this.hoveredTimeSignatureMeasureId,
+    this.notePreview,
+    this.previewDurationTicks = 240,
   });
   final DrumPattern pattern;
   final StudioPalette palette;
@@ -40,6 +71,8 @@ class StaffPainter extends CustomPainter {
   final double? playTick;
   final StaffVoicing voicing;
   final String? hoveredTimeSignatureMeasureId;
+  final StaffNotePreview? notePreview;
+  final int previewDurationTicks;
   static const scale = 1.2;
   static const height = 272.0;
 
@@ -92,6 +125,103 @@ class StaffPainter extends CustomPainter {
       left += w;
     }
     return null;
+  }
+
+  /// Maps a score hover to the nearest drum pitch and selected note value.
+  /// The preview is limited to the currently selected measure.
+  StaffNotePreview? previewAt(
+    Offset screenPoint, {
+    required String selectedMeasureId,
+    required List<DrumInstrument> visibleInstruments,
+    required int durationTicks,
+  }) {
+    if (![960, 480, 240, 120].contains(durationTicks)) return null;
+    final int measureIndex = pattern.indexOfMeasure(selectedMeasureId);
+    if (measureIndex < 0 || visibleInstruments.isEmpty) return null;
+    final Measure measure = pattern.measures[measureIndex];
+    final Offset point = screenPoint / scale;
+    double left = 60;
+    for (var index = 0; index < measureIndex; index++) {
+      left += barWidth(index);
+    }
+    final double width = barWidth(measureIndex);
+    final double start = left + 42;
+    final double usable = width - 60;
+    if (point.dx < start - 2 || point.dx > start + usable + 2) return null;
+
+    DrumNote? closestNote;
+    DrumInstrument? closestNoteInstrument;
+    var closestDistance = 12.0;
+    for (final DrumNote note in measure.notes) {
+      final DrumInstrument? instrument = DrumKit.byId(note.instrumentId);
+      if (instrument == null ||
+          !visibleInstruments.any((item) => item.id == instrument.id)) {
+        continue;
+      }
+      final Offset center = Offset(
+        start + note.tick / measure.lengthTicks * usable,
+        88 + StaffRhythm.position(instrument.id) * 5.0,
+      );
+      final double distance = (center - point).distance;
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closestNote = note;
+        closestNoteInstrument = instrument;
+      }
+    }
+    final DrumNote? hoveredNote = closestNote;
+    final DrumInstrument? hoveredInstrument = closestNoteInstrument;
+    if (hoveredNote != null && hoveredInstrument != null) {
+      return StaffNotePreview(
+        measureId: measure.id,
+        instrument: hoveredInstrument,
+        tick: hoveredNote.tick,
+        center: Offset(
+          start + hoveredNote.tick / measure.lengthTicks * usable,
+          88 + StaffRhythm.position(hoveredInstrument.id) * 5.0,
+        ),
+        existingNoteId: hoveredNote.id,
+      );
+    }
+
+    DrumInstrument? instrument;
+    var pitchDistance = double.infinity;
+    for (final DrumInstrument candidate in visibleInstruments) {
+      final double y = 88 + StaffRhythm.position(candidate.id) * 5.0;
+      final double distance = (point.dy - y).abs();
+      if (distance < pitchDistance) {
+        pitchDistance = distance;
+        instrument = candidate;
+      }
+    }
+    if (instrument == null || pitchDistance > 2.6) return null;
+    DrumInstrument selectedInstrument = instrument;
+
+    final double rawTick = ((point.dx - start) / usable) * measure.lengthTicks;
+    final int maxOnset =
+        ((measure.lengthTicks - 1) ~/ durationTicks) * durationTicks;
+    final int tick = (((rawTick / durationTicks).round()) * durationTicks)
+        .clamp(0, maxOnset);
+    final int staffPosition = StaffRhythm.position(instrument.id);
+    DrumNote? existingAtPosition;
+    for (final DrumNote note in measure.notes) {
+      if (note.tick == tick &&
+          StaffRhythm.position(note.instrumentId) == staffPosition) {
+        existingAtPosition = note;
+        selectedInstrument = DrumKit.requireById(note.instrumentId);
+        break;
+      }
+    }
+    return StaffNotePreview(
+      measureId: measure.id,
+      instrument: selectedInstrument,
+      tick: tick,
+      center: Offset(
+        start + tick / measure.lengthTicks * usable,
+        88 + staffPosition * 5.0,
+      ),
+      existingNoteId: existingAtPosition?.id,
+    );
   }
 
   /// Returns the x coordinate of the nearest rendered notehead.
@@ -465,7 +595,9 @@ class StaffPainter extends CustomPainter {
                     ? articulation
                     : NoteArticulation.normal,
                 palette.textPrimary,
-                selected: _isNoteSelected(m.id, n.id),
+                selected:
+                    _isNoteSelected(m.id, n.id) ||
+                    notePreview?.existingNoteId == n.id,
               );
             }
             final stemX = xx + (up ? 5.4 : -5.4);
@@ -642,6 +774,17 @@ class StaffPainter extends CustomPainter {
       absolute += m.lengthTicks;
       left += w;
     }
+    final StaffNotePreview? preview = notePreview;
+    if (preview != null && preview.existingNoteId == null) {
+      StaffGlyphs.head(
+        canvas,
+        preview.center,
+        preview.instrument,
+        previewDurationTicks,
+        NoteArticulation.normal,
+        palette.textPrimary.withValues(alpha: .24),
+      );
+    }
     canvas.restore();
   }
 
@@ -654,6 +797,8 @@ class StaffPainter extends CustomPainter {
   bool shouldRepaint(StaffPainter old) =>
       voicing != old.voicing ||
       hoveredTimeSignatureMeasureId != old.hoveredTimeSignatureMeasureId ||
+      notePreview != old.notePreview ||
+      previewDurationTicks != old.previewDurationTicks ||
       grid != old.grid ||
       pattern != old.pattern ||
       selection != old.selection ||

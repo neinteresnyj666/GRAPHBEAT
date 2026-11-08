@@ -55,6 +55,8 @@ final class EditorState {
     required this.canUndo,
     required this.canRedo,
     this.voicing = StaffVoicing.handsFeet,
+    this.placementDurationTicks = 240,
+    this.placementDurationRevision = 0,
   }) : visibleInstrumentIds = List<String>.unmodifiable(visibleInstrumentIds),
        selectedNotes = Set<NoteSelection>.unmodifiable(selectedNotes),
        assert(
@@ -94,6 +96,8 @@ final class EditorState {
   final bool canUndo;
   final bool canRedo;
   final StaffVoicing voicing;
+  final int placementDurationTicks;
+  final int placementDurationRevision;
 
   /// The score and its export follow Kit visibility without deleting music.
   /// Cache per immutable state so playback repaints reuse rhythmic layouts.
@@ -172,6 +176,8 @@ final class EditorState {
     bool? canUndo,
     bool? canRedo,
     StaffVoicing? voicing,
+    int? placementDurationTicks,
+    int? placementDurationRevision,
   }) {
     return EditorState(
       pattern: pattern ?? this.pattern,
@@ -206,6 +212,10 @@ final class EditorState {
       canUndo: canUndo ?? this.canUndo,
       canRedo: canRedo ?? this.canRedo,
       voicing: voicing ?? this.voicing,
+      placementDurationTicks:
+          placementDurationTicks ?? this.placementDurationTicks,
+      placementDurationRevision:
+          placementDurationRevision ?? this.placementDurationRevision,
     );
   }
 

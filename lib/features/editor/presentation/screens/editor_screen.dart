@@ -142,6 +142,14 @@ class EditorScreen extends ConsumerWidget {
         const SingleActivator(LogicalKeyboardKey.space): () {
           ref.read(playbackProvider.notifier).toggle();
         },
+        const SingleActivator(LogicalKeyboardKey.digit1): () =>
+            controller.setPlacementDuration(960),
+        const SingleActivator(LogicalKeyboardKey.digit2): () =>
+            controller.setPlacementDuration(480),
+        const SingleActivator(LogicalKeyboardKey.digit3): () =>
+            controller.setPlacementDuration(240),
+        const SingleActivator(LogicalKeyboardKey.digit4): () =>
+            controller.setPlacementDuration(120),
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
             controller.moveSelectedNote(-1),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () =>

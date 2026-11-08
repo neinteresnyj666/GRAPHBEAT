@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -5,10 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../app/theme/app_colors.dart';
 import '../../../playback/presentation/playback_controller.dart';
+import '../../domain/entities/instrument.dart';
+import '../../domain/entities/note.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
 import '../painters/staff_painter.dart';
+import '../painters/staff_glyphs.dart';
 
 /// Нотное представление всей партии; выбор головки передаётся общему controller.
 class ScoreView extends ConsumerStatefulWidget {
@@ -22,6 +27,10 @@ class ScoreView extends ConsumerStatefulWidget {
 
 class _ScoreViewState extends ConsumerState<ScoreView> {
   String? _hoveredTimeSignatureMeasureId;
+  StaffNotePreview? _notePreview;
+  Offset? _lastHoverPosition;
+  int? _announcedDurationTicks;
+  Timer? _durationNoticeTimer;
   Offset? _selectionStart;
   Offset? _selectionCurrent;
   int? _secondaryPointer;
@@ -29,6 +38,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   Offset? _secondaryCurrentPosition;
   bool _secondaryRangeActive = false;
   bool _suppressSecondaryTap = false;
+
+  @override
+  void dispose() {
+    _durationNoticeTimer?.cancel();
+    super.dispose();
+  }
 
   void _handlePointerDown(PointerDownEvent event) {
     if (event.kind != PointerDeviceKind.mouse ||
@@ -157,6 +172,36 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   Widget build(BuildContext context) {
     final state = ref.watch(editorControllerProvider);
     final playback = ref.watch(playbackProvider);
+    ref.listen<int>(
+      editorControllerProvider.select(
+        (editor) => editor.placementDurationRevision,
+      ),
+      (previous, next) {
+        final int duration = ref
+            .read(editorControllerProvider)
+            .placementDurationTicks;
+        _durationNoticeTimer?.cancel();
+        setState(() => _announcedDurationTicks = duration);
+        _durationNoticeTimer = Timer(const Duration(milliseconds: 1450), () {
+          if (mounted) setState(() => _announcedDurationTicks = null);
+        });
+      },
+    );
+    final previewMapper = StaffPainter(
+      pattern: state.scorePattern,
+      palette: context.studio,
+      grid: state.grid,
+      zoom: state.zoom,
+      voicing: state.voicing,
+    );
+    final StaffNotePreview? activePreview = _lastHoverPosition == null
+        ? null
+        : previewMapper.previewAt(
+            _lastHoverPosition!,
+            selectedMeasureId: state.selectedMeasureId,
+            visibleInstruments: DrumKit.all,
+            durationTicks: state.placementDurationTicks,
+          );
     final painter = StaffPainter(
       pattern: state.scorePattern,
       palette: context.studio,
@@ -172,203 +217,393 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       zoom: state.zoom,
       voicing: state.voicing,
       hoveredTimeSignatureMeasureId: _hoveredTimeSignatureMeasureId,
+      notePreview: activePreview,
+      previewDurationTicks: state.placementDurationTicks,
       playTick: playback.playing ? playback.tick : null,
     );
     return Semantics(
       label:
           'Drum score. ${state.voicing.description}. Instruments selected in Kit are included.',
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: context.isCompact ? 0 : 120,
-          right: context.isCompact ? 0 : 24,
-        ),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: MouseRegion(
-            onHover: (event) {
-              final measureId = painter.timeSignatureMeasureAt(
-                event.localPosition,
-              );
-              if (measureId != _hoveredTimeSignatureMeasureId) {
-                setState(() => _hoveredTimeSignatureMeasureId = measureId);
-              }
-            },
-            onExit: (_) {
-              if (_hoveredTimeSignatureMeasureId != null) {
-                setState(() => _hoveredTimeSignatureMeasureId = null);
-              }
-            },
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _handlePointerDown,
-              onPointerMove: (event) => _handlePointerMove(event, painter),
-              onPointerUp: (event) => _handlePointerUp(event, painter),
-              onPointerCancel: _handlePointerCancel,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (details) {
-                  ref
-                      .read(editorControllerProvider.notifier)
-                      .beginRangeSelection(SelectionOrigin.score);
-                  final double snappedX = painter.snapXToNearestNote(
-                    details.localPosition.dx,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(
+              left: context.isCompact ? 0 : 120,
+              right: context.isCompact ? 0 : 24,
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: MouseRegion(
+                onHover: (event) {
+                  _lastHoverPosition = event.localPosition;
+                  final measureId = painter.timeSignatureMeasureAt(
+                    event.localPosition,
                   );
-                  setState(() {
-                    _selectionStart = Offset(
-                      snappedX,
-                      details.localPosition.dy,
-                    );
-                    _selectionCurrent = _selectionStart;
-                  });
-                },
-                onPanUpdate: (details) {
-                  setState(
-                    () => _selectionCurrent = Offset(
-                      painter.snapXToNearestNote(details.localPosition.dx),
-                      details.localPosition.dy,
-                    ),
+                  final preview = painter.previewAt(
+                    event.localPosition,
+                    selectedMeasureId: state.selectedMeasureId,
+                    visibleInstruments: DrumKit.all,
+                    durationTicks: state.placementDurationTicks,
                   );
-                },
-                onPanEnd: (_) {
-                  final Offset? start = _selectionStart;
-                  final Offset? current = _selectionCurrent;
-                  if (start != null && current != null) {
-                    final double rangeLeft = math.min(start.dx, current.dx);
-                    final double rangeRight = math.max(start.dx, current.dx);
-                    ref
-                        .read(editorControllerProvider.notifier)
-                        .selectNotes(
-                          painter.notesInRect(
-                            Rect.fromLTRB(
-                              rangeLeft,
-                              0,
-                              rangeRight > rangeLeft
-                                  ? rangeRight
-                                  : rangeLeft + 1,
-                              StaffPainter.height,
-                            ),
-                          ),
-                          origin: SelectionOrigin.score,
-                          range: TimelineRangeSelection(
-                            startTick: painter.timelineTickForX(start.dx),
-                            endTick: painter.timelineTickForX(current.dx),
-                          ),
-                        );
-                  }
-                  setState(() {
-                    _selectionStart = null;
-                    _selectionCurrent = null;
-                  });
-                },
-                onPanCancel: () {
-                  setState(() {
-                    _selectionStart = null;
-                    _selectionCurrent = null;
-                  });
-                },
-                onSecondaryTapUp: (details) {
-                  if (_suppressSecondaryTap) {
-                    _suppressSecondaryTap = false;
-                    return;
-                  }
-                  final bool insideSelection = painter.isInsideRangeSelection(
-                    details.localPosition,
-                    state.selectionRange,
-                  );
-                  final NoteSelection? note = painter.noteAt(
-                    details.localPosition,
-                  );
-                  final String? measureId = painter.measureAt(
-                    details.localPosition,
-                  );
-                  final bool preserveRangeSelection = note != null
-                      ? state.selectedNotes.contains(note) ||
-                            insideSelection ||
-                            note.measureId != state.selectedMeasureId
-                      : measureId != null &&
-                            measureId != state.selectedMeasureId;
-                  final bool dismissRangeSelection =
-                      state.selectionOrigin != null && !preserveRangeSelection;
-                  if (dismissRangeSelection) {
-                    ref
-                        .read(editorControllerProvider.notifier)
-                        .clearSelection();
+                  if (measureId != _hoveredTimeSignatureMeasureId ||
+                      preview != _notePreview) {
+                    setState(() {
+                      _hoveredTimeSignatureMeasureId = measureId;
+                      _notePreview = preview;
+                    });
                   }
                 },
-                onDoubleTapDown: (details) {
-                  final measureId = painter.measureAt(details.localPosition);
-                  if (measureId != null) {
-                    widget.onMeasureTimeRequest(
-                      measureId,
-                      details.globalPosition,
-                    );
+                onExit: (_) {
+                  _lastHoverPosition = null;
+                  if (_hoveredTimeSignatureMeasureId != null ||
+                      _notePreview != null) {
+                    setState(() {
+                      _hoveredTimeSignatureMeasureId = null;
+                      _notePreview = null;
+                    });
                   }
                 },
-                onTapUp: (details) {
-                  final bool insideSelection = painter.isInsideRangeSelection(
-                    details.localPosition,
-                    state.selectionRange,
-                  );
-                  final String? timeSignatureMeasureId = painter
-                      .timeSignatureMeasureAt(details.localPosition);
-                  final NoteSelection? note = painter.noteAt(
-                    details.localPosition,
-                  );
-                  final String? measureId = painter.measureAt(
-                    details.localPosition,
-                  );
-                  final bool preserveRangeSelection = note != null
-                      ? state.selectedNotes.contains(note) ||
-                            insideSelection ||
-                            note.measureId != state.selectedMeasureId
-                      : (timeSignatureMeasureId != null &&
-                                timeSignatureMeasureId !=
-                                    state.selectedMeasureId) ||
-                            (measureId != null &&
-                                measureId != state.selectedMeasureId);
-                  final bool dismissRangeSelection =
-                      state.selectionOrigin != null && !preserveRangeSelection;
-                  if (dismissRangeSelection) {
-                    ref
-                        .read(editorControllerProvider.notifier)
-                        .clearSelection();
-                  }
-                  if (timeSignatureMeasureId != null) {
-                    widget.onMeasureTimeRequest(
-                      timeSignatureMeasureId,
-                      details.globalPosition,
-                    );
-                    return;
-                  }
-                  if (note != null) {
-                    ref
-                        .read(editorControllerProvider.notifier)
-                        .selectNote(
-                          measureId: note.measureId,
-                          noteId: note.noteId,
-                        );
-                  } else {
-                    if (measureId != null) {
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: _handlePointerDown,
+                  onPointerMove: (event) => _handlePointerMove(event, painter),
+                  onPointerUp: (event) => _handlePointerUp(event, painter),
+                  onPointerCancel: _handlePointerCancel,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onPanStart: (details) {
                       ref
                           .read(editorControllerProvider.notifier)
-                          .selectMeasure(
-                            measureId,
-                            preserveRangeSelection:
-                                measureId != state.selectedMeasureId,
+                          .beginRangeSelection(SelectionOrigin.score);
+                      final double snappedX = painter.snapXToNearestNote(
+                        details.localPosition.dx,
+                      );
+                      setState(() {
+                        _selectionStart = Offset(
+                          snappedX,
+                          details.localPosition.dy,
+                        );
+                        _selectionCurrent = _selectionStart;
+                      });
+                    },
+                    onPanUpdate: (details) {
+                      setState(
+                        () => _selectionCurrent = Offset(
+                          painter.snapXToNearestNote(details.localPosition.dx),
+                          details.localPosition.dy,
+                        ),
+                      );
+                    },
+                    onPanEnd: (_) {
+                      final Offset? start = _selectionStart;
+                      final Offset? current = _selectionCurrent;
+                      if (start != null && current != null) {
+                        final double rangeLeft = math.min(start.dx, current.dx);
+                        final double rangeRight = math.max(
+                          start.dx,
+                          current.dx,
+                        );
+                        ref
+                            .read(editorControllerProvider.notifier)
+                            .selectNotes(
+                              painter.notesInRect(
+                                Rect.fromLTRB(
+                                  rangeLeft,
+                                  0,
+                                  rangeRight > rangeLeft
+                                      ? rangeRight
+                                      : rangeLeft + 1,
+                                  StaffPainter.height,
+                                ),
+                              ),
+                              origin: SelectionOrigin.score,
+                              range: TimelineRangeSelection(
+                                startTick: painter.timelineTickForX(start.dx),
+                                endTick: painter.timelineTickForX(current.dx),
+                              ),
+                            );
+                      }
+                      setState(() {
+                        _selectionStart = null;
+                        _selectionCurrent = null;
+                      });
+                    },
+                    onPanCancel: () {
+                      setState(() {
+                        _selectionStart = null;
+                        _selectionCurrent = null;
+                      });
+                    },
+                    onSecondaryTapUp: (details) {
+                      if (_suppressSecondaryTap) {
+                        _suppressSecondaryTap = false;
+                        return;
+                      }
+                      final bool insideSelection = painter
+                          .isInsideRangeSelection(
+                            details.localPosition,
+                            state.selectionRange,
                           );
-                    }
-                  }
-                },
-                child: CustomPaint(
-                  key: const Key('staff-score'),
-                  painter: painter,
-                  size: Size(painter.width, StaffPainter.height),
+                      final NoteSelection? note = painter.noteAt(
+                        details.localPosition,
+                      );
+                      final String? measureId = painter.measureAt(
+                        details.localPosition,
+                      );
+                      final bool preserveRangeSelection = note != null
+                          ? state.selectedNotes.contains(note) ||
+                                insideSelection ||
+                                note.measureId != state.selectedMeasureId
+                          : measureId != null &&
+                                measureId != state.selectedMeasureId;
+                      final bool dismissRangeSelection =
+                          state.selectionOrigin != null &&
+                          !preserveRangeSelection;
+                      if (dismissRangeSelection) {
+                        ref
+                            .read(editorControllerProvider.notifier)
+                            .clearSelection();
+                      }
+                    },
+                    onDoubleTapDown: (details) {
+                      final measureId = painter.measureAt(
+                        details.localPosition,
+                      );
+                      if (measureId != null) {
+                        widget.onMeasureTimeRequest(
+                          measureId,
+                          details.globalPosition,
+                        );
+                      }
+                    },
+                    onTapUp: (details) {
+                      final bool insideSelection = painter
+                          .isInsideRangeSelection(
+                            details.localPosition,
+                            state.selectionRange,
+                          );
+                      final String? timeSignatureMeasureId = painter
+                          .timeSignatureMeasureAt(details.localPosition);
+                      final NoteSelection? note = painter.noteAt(
+                        details.localPosition,
+                      );
+                      final String? measureId = painter.measureAt(
+                        details.localPosition,
+                      );
+                      final bool preserveRangeSelection = note != null
+                          ? state.selectedNotes.contains(note) ||
+                                insideSelection ||
+                                note.measureId != state.selectedMeasureId
+                          : (timeSignatureMeasureId != null &&
+                                    timeSignatureMeasureId !=
+                                        state.selectedMeasureId) ||
+                                (measureId != null &&
+                                    measureId != state.selectedMeasureId);
+                      final bool dismissRangeSelection =
+                          state.selectionOrigin != null &&
+                          !preserveRangeSelection;
+                      if (dismissRangeSelection) {
+                        ref
+                            .read(editorControllerProvider.notifier)
+                            .clearSelection();
+                      }
+                      if (timeSignatureMeasureId != null) {
+                        widget.onMeasureTimeRequest(
+                          timeSignatureMeasureId,
+                          details.globalPosition,
+                        );
+                        return;
+                      }
+                      if (note != null) {
+                        ref
+                            .read(editorControllerProvider.notifier)
+                            .selectNote(
+                              measureId: note.measureId,
+                              noteId: note.noteId,
+                            );
+                      } else {
+                        final preview = measureId == state.selectedMeasureId
+                            ? painter.previewAt(
+                                details.localPosition,
+                                selectedMeasureId: state.selectedMeasureId,
+                                visibleInstruments: DrumKit.all,
+                                durationTicks: state.placementDurationTicks,
+                              )
+                            : null;
+                        if (preview?.existingNoteId case final noteId?) {
+                          ref
+                              .read(editorControllerProvider.notifier)
+                              .selectNote(
+                                measureId: preview!.measureId,
+                                noteId: noteId,
+                              );
+                        } else if (preview != null) {
+                          ref
+                              .read(editorControllerProvider.notifier)
+                              .addScoreNote(
+                                measureId: preview.measureId,
+                                instrument: preview.instrument,
+                                tick: preview.tick,
+                                durationTicks: state.placementDurationTicks,
+                              );
+                        } else if (measureId != null) {
+                          ref
+                              .read(editorControllerProvider.notifier)
+                              .selectMeasure(
+                                measureId,
+                                preserveRangeSelection:
+                                    measureId != state.selectedMeasureId,
+                              );
+                        }
+                      }
+                    },
+                    child: CustomPaint(
+                      key: const Key('staff-score'),
+                      painter: painter,
+                      size: Size(painter.width, StaffPainter.height),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
+          Positioned(
+            left: 8,
+            top: 8,
+            child: IgnorePointer(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(-.16, 0),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: _announcedDurationTicks == null
+                    ? const SizedBox.shrink(key: ValueKey('hidden-duration'))
+                    : _DurationAnnouncement(
+                        key: ValueKey(_announcedDurationTicks),
+                        durationTicks: _announcedDurationTicks!,
+                        palette: context.studio,
+                      ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DurationAnnouncement extends StatelessWidget {
+  const _DurationAnnouncement({
+    super.key,
+    required this.durationTicks,
+    required this.palette,
+  });
+
+  final int durationTicks;
+  final StudioPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final String label = switch (durationTicks) {
+      960 => 'Quarter note',
+      480 => 'Eighth note',
+      240 => 'Sixteenth note',
+      120 => 'Thirty-second note',
+      _ => 'Note',
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.surfaceElevated.withValues(alpha: .96),
+        border: Border.all(color: palette.borderStrong),
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: .24),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 32,
+              height: 34,
+              child: CustomPaint(
+                painter: _DurationNotePainter(
+                  durationTicks: durationTicks,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+class _DurationNotePainter extends CustomPainter {
+  const _DurationNotePainter({
+    required this.durationTicks,
+    required this.color,
+  });
+
+  final int durationTicks;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset head = Offset(9, size.height - 7);
+    StaffGlyphs.head(
+      canvas,
+      head,
+      DrumKit.snare,
+      durationTicks,
+      NoteArticulation.normal,
+      color,
+    );
+    const Offset stemTip = Offset(15, 3);
+    canvas.drawLine(
+      Offset(head.dx + 5, head.dy - 1),
+      stemTip,
+      Paint()
+        ..color = color
+        ..strokeWidth = 1.5,
+    );
+    final int beams = switch (durationTicks) {
+      960 => 0,
+      480 => 1,
+      240 => 2,
+      120 => 3,
+      _ => 0,
+    };
+    if (beams > 0) StaffGlyphs.flag(canvas, stemTip, beams, true, color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DurationNotePainter oldDelegate) =>
+      durationTicks != oldDelegate.durationTicks || color != oldDelegate.color;
 }
