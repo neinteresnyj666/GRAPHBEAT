@@ -27,6 +27,31 @@ class EditorSelectionBar extends ConsumerWidget {
     final String measure =
         '${(state.selectedMeasureIndex + 1).toString().padLeft(2, '0')} / '
         '${state.pattern.measureCount.toString().padLeft(2, '0')}';
+    const List<GridSubdivision> subdivisions = <GridSubdivision>[
+      GridSubdivision.quarter,
+      GridSubdivision.eighth,
+      GridSubdivision.sixteenth,
+      GridSubdivision.thirtySecond,
+    ];
+
+    void scrollSubdivision(int direction) {
+      final int currentIndex = subdivisions.indexOf(
+        state.grid.straightEquivalent,
+      );
+      final int nextIndex = (currentIndex + direction).clamp(
+        0,
+        subdivisions.length - 1,
+      );
+      final GridSubdivision subdivision = subdivisions[nextIndex];
+      onGridChanged(
+        state.grid.isTriplet ? subdivision.tripletEquivalent : subdivision,
+      );
+    }
+
+    void scrollMode(int direction) {
+      onGridModeChanged(direction > 0 ? GridMode.triplet : GridMode.straight);
+    }
+
     return Container(
       width: double.infinity,
       height: 42,
@@ -80,6 +105,7 @@ class EditorSelectionBar extends ConsumerWidget {
             minWidth: 140,
             triggerHeight: 34,
             autoCloseOnExit: true,
+            onScroll: scrollSubdivision,
           ),
           const SizedBox(width: 8),
           AppDropdown<GridMode>(
@@ -91,6 +117,7 @@ class EditorSelectionBar extends ConsumerWidget {
             minWidth: 140,
             triggerHeight: 34,
             autoCloseOnExit: true,
+            onScroll: scrollMode,
           ),
         ],
       ),

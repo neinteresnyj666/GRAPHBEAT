@@ -15,6 +15,7 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_toolbar.dart';
 import '../../domain/entities/instrument.dart';
+import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/time_signature.dart';
 import '../controllers/editor_controller.dart';
@@ -53,6 +54,20 @@ class EditorScreen extends ConsumerWidget {
               .showSnackBar(SnackBar(content: Text('Could not save: $error')));
         }
       }
+    }
+
+    void setPlacementDurationAndGrid(int ticks) {
+      const Map<int, GridSubdivision> subdivisions = <int, GridSubdivision>{
+        960: GridSubdivision.quarter,
+        480: GridSubdivision.eighth,
+        240: GridSubdivision.sixteenth,
+        120: GridSubdivision.thirtySecond,
+      };
+      final GridSubdivision? subdivision = subdivisions[ticks];
+      if (subdivision == null) return;
+      final bool triplet = ref.read(editorControllerProvider).grid.isTriplet;
+      controller.setPlacementDuration(ticks);
+      controller.setGrid(triplet ? subdivision.tripletEquivalent : subdivision);
     }
 
     Future<void> requestTimeSignature(
@@ -142,13 +157,13 @@ class EditorScreen extends ConsumerWidget {
           ref.read(playbackProvider.notifier).toggle();
         },
         const SingleActivator(LogicalKeyboardKey.digit1): () =>
-            controller.setPlacementDuration(960),
+            setPlacementDurationAndGrid(960),
         const SingleActivator(LogicalKeyboardKey.digit2): () =>
-            controller.setPlacementDuration(480),
+            setPlacementDurationAndGrid(480),
         const SingleActivator(LogicalKeyboardKey.digit3): () =>
-            controller.setPlacementDuration(240),
+            setPlacementDurationAndGrid(240),
         const SingleActivator(LogicalKeyboardKey.digit4): () =>
-            controller.setPlacementDuration(120),
+            setPlacementDurationAndGrid(120),
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
             controller.moveSelectedNote(-1),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () =>

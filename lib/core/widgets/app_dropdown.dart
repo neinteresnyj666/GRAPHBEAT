@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
-
 import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/app_spacing.dart';
@@ -33,6 +34,7 @@ class AppDropdown<T> extends StatelessWidget {
     this.minWidth = 168,
     this.triggerHeight = 38,
     this.autoCloseOnExit = false,
+    this.onScroll,
   });
 
   final T value;
@@ -44,6 +46,9 @@ class AppDropdown<T> extends StatelessWidget {
   final double minWidth;
   final double triggerHeight;
   final bool autoCloseOnExit;
+
+  /// Receives -1 for wheel-up and 1 for wheel-down over the trigger.
+  final ValueChanged<int>? onScroll;
 
   @override
   Widget build(BuildContext context) {
@@ -194,29 +199,36 @@ class _HoverCloseDropdownState<T> extends State<_HoverCloseDropdown<T>> {
       builder:
           (BuildContext context, MenuController controller, Widget? child) {
             final AppDropdownItem<T>? current = dropdown._findCurrent();
-            return MouseRegion(
-              onEnter: (_) => _onHover(true),
-              onExit: (_) => _onHover(false),
-              child: Tooltip(
-                message: dropdown.tooltip,
-                child: Semantics(
-                  button: true,
-                  expanded: controller.isOpen,
-                  child: InkWell(
-                    onTap: () {
-                      _closeTimer?.cancel();
-                      if (controller.isOpen) {
-                        controller.close();
-                      } else {
-                        controller.open();
-                      }
-                    },
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                    child: _DropdownTrigger(
-                      eyebrow: dropdown.eyebrow,
-                      label: current?.label ?? dropdown.value.toString(),
-                      icon: dropdown.icon,
-                      height: dropdown.triggerHeight,
+            return Listener(
+              onPointerSignal: (event) {
+                if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+                  dropdown.onScroll?.call(event.scrollDelta.dy.sign.toInt());
+                }
+              },
+              child: MouseRegion(
+                onEnter: (_) => _onHover(true),
+                onExit: (_) => _onHover(false),
+                child: Tooltip(
+                  message: dropdown.tooltip,
+                  child: Semantics(
+                    button: true,
+                    expanded: controller.isOpen,
+                    child: InkWell(
+                      onTap: () {
+                        _closeTimer?.cancel();
+                        if (controller.isOpen) {
+                          controller.close();
+                        } else {
+                          controller.open();
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(AppRadii.sm),
+                      child: _DropdownTrigger(
+                        eyebrow: dropdown.eyebrow,
+                        label: current?.label ?? dropdown.value.toString(),
+                        icon: dropdown.icon,
+                        height: dropdown.triggerHeight,
+                      ),
                     ),
                   ),
                 ),
