@@ -1,0 +1,526 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+import '../../../app/theme/app_colors.dart';
+import '../../editor/domain/entities/grid_subdivision.dart';
+import '../../editor/domain/entities/instrument.dart';
+import '../../editor/domain/entities/measure.dart';
+import '../../editor/domain/entities/note.dart';
+import '../../editor/domain/entities/pattern.dart';
+import '../../editor/domain/entities/staff_voicing.dart';
+import '../../editor/domain/services/staff_rhythm.dart';
+import '../../editor/presentation/painters/staff_painter.dart';
+
+/// Exports the same engraved notation used by the editor as scalable PDF paths.
+/// The glyph outlines are the bundled Bravura/Inter fonts, converted to paths
+/// so the document remains vector based and does not depend on installed fonts.
+Future<Uint8List> buildScorePdf({
+  required DrumPattern pattern,
+  required GridSubdivision grid,
+  required StaffVoicing voicing,
+}) async {
+  final layout = StaffPainter(
+    pattern: pattern,
+    palette: StudioPalette.dark,
+    grid: grid,
+    voicing: voicing,
+  );
+  final glyphs = jsonDecode(
+    await rootBundle.loadString('assets/fonts/score_glyph_paths.json'),
+  ) as Map<String, dynamic>;
+  final svg = _ScoreSvgPainter(
+    pattern: pattern,
+    grid: grid,
+    voicing: voicing,
+    barWidth: layout.barWidth,
+    width: layout.width,
+    glyphs: glyphs,
+  ).render();
+  final double width = layout.width;
+  final double height = StaffPainter.height * StaffPainter.scale;
+  final document = pw.Document();
+  document.addPage(
+    pw.Page(
+      pageFormat: PdfPageFormat(width + 32, height + 32, marginAll: 16),
+      build: (_) => pw.SvgImage(svg: svg, width: width, height: height),
+    ),
+  );
+  return Uint8List.fromList(await document.save());
+}
+
+class _ScoreSvgPainter {
+  _ScoreSvgPainter({
+    required this.pattern,
+    required this.grid,
+    required this.voicing,
+    required this.barWidth,
+    required this.width,
+    required this.glyphs,
+  });
+
+  final DrumPattern pattern;
+  final GridSubdivision grid;
+  final StaffVoicing voicing;
+  final double Function(int index) barWidth;
+  final double width;
+  final Map<String, dynamic> glyphs;
+  final StringBuffer _body = StringBuffer();
+
+  static const double _scale = StaffPainter.scale;
+  static const double _top = StaffPainter.staffLinesTop;
+  static const String _ink = '#111111';
+  static const String _staffInk = '#444444';
+
+  double _x(double value) => value * _scale;
+  double _y(double value) => value * _scale;
+  String _n(double value) => value.toStringAsFixed(2);
+
+  void _line(double x1, double y1, double x2, double y2, [double width = 1]) {
+    _body.write(
+      '<path d="M${_n(_x(x1))} ${_n(_y(y1))}L${_n(_x(x2))} ${_n(_y(y2))}" fill="none" stroke="$_ink" stroke-width="${_n(_x(width))}" stroke-linecap="butt"/>',
+    );
+  }
+
+  void _rect(double x, double y, double width, double height) {
+    _body.write(
+      '<rect x="${_n(_x(x))}" y="${_n(_y(y))}" width="${_n(_x(width))}" height="${_n(_y(height))}" fill="$_ink"/>',
+    );
+  }
+
+  void _circle(
+    double x,
+    double y,
+    double radius, {
+    bool filled = true,
+    double width = 1,
+  }) {
+    _body.write(
+      '<circle cx="${_n(_x(x))}" cy="${_n(_y(y))}" r="${_n(_x(radius))}" fill="${filled ? _ink : 'none'}" stroke="$_ink" stroke-width="${_n(_x(width))}"/>',
+    );
+  }
+
+  void _poly(List<Offset> points, {bool close = false, double width = 1.2}) {
+    final path = StringBuffer(
+      'M${_n(_x(points.first.dx))} ${_n(_y(points.first.dy))}',
+    );
+    for (final point in points.skip(1)) {
+      path.write('L${_n(_x(point.dx))} ${_n(_y(point.dy))}');
+    }
+    if (close) path.write('Z');
+    _body.write(
+      '<path d="$path" fill="${close ? _ink : 'none'}" stroke="$_ink" stroke-width="${_n(_x(width))}" stroke-linecap="round" stroke-linejoin="round"/>',
+    );
+  }
+
+  Map<String, dynamic> _font(String family) =>
+      glyphs[family]! as Map<String, dynamic>;
+
+  List<int> get _voices {
+    final voices = <int>{
+      for (final measure in pattern.measures)
+        for (final note in measure.notes)
+          voicing.voiceOf(DrumKit.requireById(note.instrumentId)),
+    };
+    return voices.isEmpty ? <int>[0] : (voices.toList()..sort());
+  }
+
+  Map<String, dynamic>? _glyph(String family, int code) =>
+      (_font(family)['glyphs'] as Map<String, dynamic>)[code.toRadixString(16)]
+          as Map<String, dynamic>?;
+
+  void _drawGlyph(
+    String family,
+    int code,
+    double x,
+    double baselineY,
+    double size, {
+    bool centered = true,
+    bool centerVertically = false,
+  }) {
+    final glyph = _glyph(family, code);
+    if (glyph == null || (glyph['path'] as String).isEmpty) return;
+    final double em = (_font(family)['unitsPerEm'] as num).toDouble();
+    final double advance = (glyph['advance'] as num).toDouble();
+    final double left = centered ? x - advance * size / em / 2 : x;
+    var baseline = baselineY;
+    if (centerVertically) {
+      final bounds = (glyph['bbox'] as List<dynamic>)
+          .map((value) => (value as num).toDouble())
+          .toList();
+      baseline -= (bounds[1] + bounds[3]) * size / em / 2;
+    }
+    _body.write(
+      '<path d="${glyph['path']}" transform="translate(${_n(_x(left))} ${_n(_y(baseline))}) scale(${_n(_x(size / em))})" fill="$_ink"/>',
+    );
+  }
+
+  void _drawInterText(
+    String text,
+    double centerX,
+    double centerY,
+    double size,
+  ) {
+    final font = _font('inter');
+    final data = font['glyphs'] as Map<String, dynamic>;
+    final double em = (font['unitsPerEm'] as num).toDouble();
+    final chars = text.codeUnits;
+    final glyphList = chars
+        .map((code) => data[code.toRadixString(16)] as Map<String, dynamic>)
+        .toList();
+    final double total =
+        glyphList.fold<double>(
+          0,
+          (sum, glyph) => sum + (glyph['advance'] as num).toDouble(),
+        ) *
+        size /
+        em;
+    final double asc = (font['ascender'] as num).toDouble();
+    final double desc = (font['descender'] as num).toDouble();
+    var x = centerX - total / 2;
+    final baseline = centerY + (asc + desc) * size / em / 2;
+    for (final glyph in glyphList) {
+      final String path = glyph['path'] as String;
+      if (path.isNotEmpty) {
+        _body.write(
+          '<path d="$path" transform="translate(${_n(_x(x))} ${_n(_y(baseline))}) scale(${_n(_x(size / em))})" fill="$_ink"/>',
+        );
+      }
+      x += (glyph['advance'] as num).toDouble() * size / em;
+    }
+  }
+
+  void _drawMeter(String value, double centerX, double baselineY) {
+    final font = _font('bravura');
+    final data = font['glyphs'] as Map<String, dynamic>;
+    final double em = (font['unitsPerEm'] as num).toDouble();
+    final glyphList = value.codeUnits
+        .map(
+          (digit) =>
+              data[(0xE080 + digit - 48).toRadixString(16)]
+                  as Map<String, dynamic>,
+        )
+        .toList();
+    final double total =
+        glyphList.fold<double>(
+          0,
+          (sum, glyph) => sum + (glyph['advance'] as num).toDouble(),
+        ) *
+        40 /
+        em;
+    var x = centerX - total / 2;
+    for (final glyph in glyphList) {
+      final String path = glyph['path'] as String;
+      if (path.isNotEmpty) {
+        _body.write(
+          '<path d="$path" transform="translate(${_n(_x(x))} ${_n(_y(baselineY))}) scale(${_n(_x(40 / em))})" fill="$_ink"/>',
+        );
+      }
+      x += (glyph['advance'] as num).toDouble() * 40 / em;
+    }
+  }
+
+  Map<String, double> _headOffsets(
+    List<DrumNote> notes, {
+    required bool stemsUp,
+  }) {
+    final ordered = [...notes]
+      ..sort((a, b) {
+        final int positionOrder = StaffRhythm.position(a.instrumentId)
+            .compareTo(StaffRhythm.position(b.instrumentId));
+        if (positionOrder != 0) return positionOrder;
+        return DrumKit.all
+            .indexWhere((instrument) => instrument.id == a.instrumentId)
+            .compareTo(
+              DrumKit.all.indexWhere(
+                (instrument) => instrument.id == b.instrumentId,
+              ),
+            );
+      });
+    final offsets = <String, double>{};
+    var clusterStart = 0;
+    for (var index = 1; index <= ordered.length; index++) {
+      final bool clusterEnded =
+          index == ordered.length ||
+          StaffRhythm.position(ordered[index].instrumentId) -
+                  StaffRhythm.position(ordered[index - 1].instrumentId) >
+              1;
+      if (!clusterEnded) continue;
+      final cluster = ordered.sublist(clusterStart, index);
+      final crossHeads = cluster
+          .where(
+            (note) =>
+                DrumKit.requireById(note.instrumentId).glyph ==
+                NoteheadGlyph.cross,
+          )
+          .toList();
+      final adjacentHeads = crossHeads.length == 1
+          ? cluster
+                .where(
+                  (note) =>
+                      note.id != crossHeads.single.id &&
+                      (StaffRhythm.position(note.instrumentId) -
+                                  StaffRhythm.position(
+                                    crossHeads.single.instrumentId,
+                                  ))
+                              .abs() ==
+                          1,
+                )
+                .toList()
+          : <DrumNote>[];
+      final DrumNote? offsetHead = adjacentHeads.isEmpty
+          ? null
+          : adjacentHeads.first;
+      final int clusterLength = index - clusterStart;
+      for (var offsetIndex = 0; offsetIndex < clusterLength; offsetIndex++) {
+        final int alternatingIndex = stemsUp
+            ? offsetIndex
+            : clusterLength - offsetIndex - 1;
+        final DrumNote note = ordered[clusterStart + offsetIndex];
+        offsets[note.id] = offsetHead != null
+            ? (note.id == offsetHead.id ? 12 : 0)
+            : (alternatingIndex.isEven ? 0 : -9);
+      }
+      clusterStart = index;
+    }
+    return offsets;
+  }
+
+  int _headCode(DrumInstrument instrument, int duration) {
+    final whole = duration >= 3840;
+    final half = duration >= 1920;
+    return switch (instrument.glyph) {
+      NoteheadGlyph.solid =>
+        whole
+            ? 0xE0A2
+            : half
+            ? 0xE0A3
+            : 0xE0A4,
+      NoteheadGlyph.cross =>
+        whole
+            ? 0xE0A7
+            : half
+            ? 0xE0A8
+            : 0xE0A9,
+      NoteheadGlyph.circleCross => 0xE0B3,
+      NoteheadGlyph.diamond => half ? 0xE0D9 : 0xE0DB,
+      NoteheadGlyph.triangle => half ? 0xE0BC : 0xE0BE,
+    };
+  }
+
+  void _rest(double x, double y, int duration) {
+    final code = switch (duration) {
+      >= 3840 => 0xE4E3,
+      >= 1920 => 0xE4E4,
+      >= 960 => 0xE4E5,
+      >= 480 => 0xE4E6,
+      >= 240 => 0xE4E7,
+      >= 120 => 0xE4E8,
+      _ => 0xE4E9,
+    };
+    // TextPainter centers a Bravura rest in its line box; these glyph bounds
+    // are nearly symmetric around their font baseline.
+    _drawGlyph('bravura', code, x, y, 31);
+  }
+
+  void _drawNotehead(DrumInstrument instrument, Offset center, int duration) =>
+      _drawGlyph(
+        'bravura',
+        _headCode(instrument, duration),
+        center.dx,
+        center.dy,
+        40,
+      );
+
+  void _drawVoice(Measure measure, int voice, double Function(int tick) x) {
+    final bool up = voice == 0;
+    final double stemEnd = up ? 47 : 169;
+    final tokens = StaffRhythm.engraved(measure, voicing, voice, grid);
+    final Map<int, double> xByTick = <int, double>{
+      for (final token in tokens) token.tick: x(token.tick),
+    };
+    for (var index = 0; index < tokens.length; index++) {
+      final token = tokens[index];
+      if (!token.isRest &&
+          token.notes.every((note) => note.tick < token.tick)) {
+        continue;
+      }
+      final double xx = x(token.tick);
+      if (token.isRest) {
+        _rest(xx, up ? 77 : 143, token.baseDuration);
+      } else {
+        final headOffsets = _headOffsets(token.notes, stemsUp: up);
+        final ys = <double>[];
+        for (final note in token.notes) {
+          final instrument = DrumKit.requireById(note.instrumentId);
+          final int position = StaffRhythm.position(note.instrumentId);
+          final double yy = _top + position * 5;
+          final double headX = xx + (headOffsets[note.id] ?? 0);
+          ys.add(yy);
+          if (yy <= _top - 10 || yy >= _top + 50) {
+            for (
+              var ledger = yy < _top ? _top - 10 : _top + 50;
+              yy < _top ? ledger >= yy : ledger <= yy;
+              ledger += yy < _top ? -10 : 10
+            ) {
+              _line(headX - 8, ledger, headX + 8, ledger, .7);
+            }
+          }
+          _drawNotehead(
+            instrument,
+            Offset(headX, yy),
+            math.min(token.baseDuration, 960),
+          );
+          final bool articulationAtAttack = note.tick == token.tick;
+          final articulation =
+              instrument.supportsArticulation(note.articulation)
+              ? note.articulation
+              : NoteArticulation.normal;
+          if (articulationAtAttack && articulation == NoteArticulation.open) {
+            _circle(headX, yy - 14, 2.6, filled: false, width: 1);
+          }
+          if (articulationAtAttack && articulation == NoteArticulation.ghost) {
+            // Same paired parentheses used by StaffGlyphs.head in the editor.
+            _drawInterText('(   )', headX, yy, 14);
+          }
+        }
+        final double stemX = xx + (up ? 5.4 : -5.4);
+        _line(
+          stemX,
+          up ? ys.reduce(math.max) : ys.reduce(math.min),
+          stemX,
+          stemEnd,
+          1.1,
+        );
+        final next = index + 1 < tokens.length ? tokens[index + 1] : null;
+        final previous = index > 0 ? tokens[index - 1] : null;
+        bool connects(StaffToken? other) =>
+            other != null &&
+            !other.isRest &&
+            other.beams > 0 &&
+            token.beams > 0 &&
+            (token.triplet
+                ? other.triplet &&
+                      other.tick ~/ (grid.tripletEquivalent.tickStep * 3) ==
+                          token.tick ~/ (grid.tripletEquivalent.tickStep * 3)
+                : measure.timeSignature.beamGroupIndexAt(other.tick) ==
+                      measure.timeSignature.beamGroupIndexAt(token.tick)) &&
+            other.triplet == token.triplet;
+        final bool forward = connects(next);
+        final bool backward = connects(previous);
+        for (var beam = 0; beam < token.beams; beam++) {
+          final double yy = stemEnd + (up ? 1 : -1) * beam * 5;
+          if (forward && beam < next!.beams) {
+            _line(stemX, yy, xByTick[next.tick]! + (up ? 5.4 : -5.4), yy, 3);
+          } else if (!backward || beam >= previous!.beams) {
+            if (forward || backward) {
+              _line(stemX, yy, stemX + (forward ? 9 : -9), yy, 3);
+            } else if (beam == 0) {
+              final int code = 0xE240 + (token.beams - 1) * 2 + (up ? 0 : 1);
+              _drawGlyph('bravura', code, stemX, stemEnd, 40, centered: false);
+            }
+          }
+        }
+      }
+      if (token.dotted && (token.isRest || token.baseDuration <= 960)) {
+        if (token.isRest) {
+          _circle(xx + 11, up ? 76 : 142, 1.6);
+        } else {
+          final headOffsets = _headOffsets(token.notes, stemsUp: up);
+          for (final note in token.notes) {
+            final int position = StaffRhythm.position(note.instrumentId);
+            final double y = _top + position * 5 - (position.isEven ? 5 : 0);
+            _circle(xx + (headOffsets[note.id] ?? 0) + 11, y, 1.6);
+          }
+        }
+      }
+    }
+    _drawTuplets(measure, voice, x);
+  }
+
+  void _drawTuplets(Measure measure, int voice, double Function(int tick) x) {
+    final int unit = grid.tripletEquivalent.tickStep;
+    final int span = unit * 3;
+    final int binaryStep = span ~/ 2;
+    for (var start = 0; start + span <= measure.lengthTicks; start += span) {
+      final notes = measure.notes.where(
+        (note) =>
+            voicing.voiceOf(DrumKit.requireById(note.instrumentId)) == voice &&
+            note.tick >= start &&
+            note.tick < start + span,
+      );
+      if (!notes.any((note) => note.tick % binaryStep != 0)) continue;
+      const double inset = 7;
+      final double left = x(start) - inset;
+      final double right = x(start + unit * 2) + inset;
+      final double middle = (x(start) + x(start + unit * 2)) / 2;
+      final double y = voice == 0 ? 22 : 182;
+      final double hook = voice == 0 ? 4 : -4;
+      _line(left, y + hook, left, y, 1.25);
+      _line(left, y, middle - 10, y, 1.25);
+      _line(middle + 10, y, right, y, 1.25);
+      _line(right, y, right, y + hook, 1.25);
+      _drawGlyph(
+        'bravura',
+        0xE883,
+        middle,
+        y + (voice == 0 ? 4 : 12),
+        40,
+        centerVertically: true,
+      );
+    }
+  }
+
+  String render() {
+    final double height = StaffPainter.height * _scale;
+    // The canvas painter's staff has the same five lines and percussion clef.
+    for (var line = 0; line < 5; line++) {
+      _body.write(
+        '<path d="M${_n(_x(16))} ${_n(_y(_top + line * 10))}H${_n(width - _x(8))}" fill="none" stroke="$_staffInk" stroke-width="${_n(_x(.7))}"/>',
+      );
+    }
+    _rect(26, 98, 4, 20);
+    _rect(35, 98, 4, 20);
+    var left = 60.0;
+    for (var index = 0; index < pattern.measureCount; index++) {
+      final measure = pattern.measures[index];
+      final double width = barWidth(index);
+      final double start = left + 42;
+      final double usable = width - 60;
+      double x(int tick) => start + tick / measure.lengthTicks * usable;
+      _drawInterText('${index + 1}', left + 12, 24, 12);
+      final bool showMeter =
+          index == 0 ||
+          measure.timeSignature != pattern.measures[index - 1].timeSignature;
+      if (showMeter) {
+        final meterTop = measure.timeSignature.numerator.toString();
+        final meterBottom = measure.timeSignature.denominator.toString();
+        _drawMeter(meterTop, left + 13, 98);
+        _drawMeter(meterBottom, left + 13, 118);
+      }
+      for (final voice in _voices) {
+        _drawVoice(measure, voice, x);
+      }
+      final accents = <int>{
+        for (final note in measure.notes)
+          if (note.articulation == NoteArticulation.accent &&
+              DrumKit.requireById(note.instrumentId).supportsAccent)
+            note.tick,
+      };
+      for (final tick in accents) {
+        final double ax = x(tick);
+        _poly(<Offset>[
+          Offset(ax - 5, _top - 56),
+          Offset(ax + 5, _top - 53),
+          Offset(ax - 5, _top - 50),
+        ], width: 1.3);
+      }
+      _line(left + width - 8, _top, left + width - 8, _top + 40, 1.1);
+      left += width;
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="${_n(width)}" height="${_n(height)}" viewBox="0 0 ${_n(width)} ${_n(height)}"><rect width="100%" height="100%" fill="#ffffff"/>$_body</svg>';
+  }
+}

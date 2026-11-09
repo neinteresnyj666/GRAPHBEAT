@@ -79,13 +79,13 @@ class _StudioHelpDialog extends StatelessWidget {
           ),
           _HelpBullet(
             icon: Icons.remove_rounded,
-            text: 'Space plays/stops. Save stores the project locally. Use Projects for the library, JSON import/export, WAV and score PNG export.',
+            text: 'Space plays/stops. Save stores the project locally. Use Projects for the library, JSON import/export, WAV, score PNG and vector PDF export.',
             palette: palette,
             color: palette.textDisabled,
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Save before closing. Audio edits stop playback; press Play to hear the updated pattern. Loop boundaries may have a small device-dependent gap. File export is available on desktop/web. MIDI and PDF are not included.',
+            'Save before closing. Audio edits stop playback; press Play to hear the updated pattern. Loop boundaries may have a small device-dependent gap. File export is available on desktop/web. MIDI export is not included.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: palette.textDisabled,
               fontSize: 10.5,

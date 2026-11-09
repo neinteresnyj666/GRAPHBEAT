@@ -16,6 +16,7 @@ dependencies:
   drift_flutter: ^0.3.1
   web: ^1.1.1
   file_selector: ^1.1.0
+  pdf: 3.13.1
 
 dev_dependencies:
   flutter_test:
@@ -30,6 +31,7 @@ flutter:
     - assets/branding/logo.jpg
     - assets/audio/drums/
     - assets/audio/metronome/
+    - assets/fonts/score_glyph_paths.json
   fonts:
     - family: Inter
       fonts:

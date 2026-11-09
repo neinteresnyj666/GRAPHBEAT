@@ -16,6 +16,7 @@ import '../../playback/domain/pattern_audio.dart';
 import '../../playback/data/drum_sample_bank.dart';
 import '../data/project_database.dart';
 import '../data/pattern_codec.dart';
+import 'score_pdf_export.dart';
 
 final projectDatabaseProvider = Provider<ProjectDatabase>((ref) {
   final db = ProjectDatabase();
@@ -248,6 +249,17 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         picture.dispose();
         if (bytes == null) throw StateError('Could not render score image.');
         await export(bytes.buffer.asUint8List(), 'png', 'image/png');
+      case 'pdf':
+        final state = ref.read(editorControllerProvider);
+        await export(
+          await buildScorePdf(
+            pattern: state.scorePattern,
+            grid: state.grid,
+            voicing: state.voicing,
+          ),
+          'pdf',
+          'application/pdf',
+        );
       case 'import':
         if (!await allowSwitch()) return;
         final file = await openFile(
@@ -311,10 +323,13 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
               ('json', 'Export JSON'),
               ('wav', 'Export WAV'),
               ('png', 'Export score PNG'),
+              ('pdf', 'Export score PDF'),
             ])
               PopupMenuItem(
                 value: item.$1,
-                enabled: canExport || !['json', 'wav', 'png'].contains(item.$1),
+                enabled:
+                    canExport ||
+                    !['json', 'wav', 'png', 'pdf'].contains(item.$1),
                 child: Text(item.$2),
               ),
           ],
