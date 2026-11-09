@@ -76,6 +76,77 @@ class StaffPainter extends CustomPainter {
   static const scale = 1.2;
   static const height = 272.0;
 
+  Map<String, double> _headOffsets(
+    List<DrumNote> notes, {
+    required bool stemsUp,
+  }) {
+    final ordered = [...notes]
+      ..sort((a, b) {
+        final int positionOrder = StaffRhythm.position(a.instrumentId)
+            .compareTo(StaffRhythm.position(b.instrumentId));
+        if (positionOrder != 0) return positionOrder;
+        return DrumKit.all
+            .indexWhere((instrument) => instrument.id == a.instrumentId)
+            .compareTo(
+              DrumKit.all.indexWhere(
+                (instrument) => instrument.id == b.instrumentId,
+              ),
+            );
+      });
+    final offsets = <String, double>{};
+    var clusterStart = 0;
+    for (var index = 1; index <= ordered.length; index++) {
+      final bool clusterEnded =
+          index == ordered.length ||
+          StaffRhythm.position(ordered[index].instrumentId) -
+                  StaffRhythm.position(ordered[index - 1].instrumentId) >
+              1;
+      if (!clusterEnded) continue;
+
+      final int clusterLength = index - clusterStart;
+      final List<DrumNote> cluster = ordered.sublist(clusterStart, index);
+      final List<DrumNote> crossHeads = cluster
+          .where(
+            (note) =>
+                DrumKit.requireById(note.instrumentId).glyph ==
+                NoteheadGlyph.cross,
+          )
+          .toList();
+      final List<DrumNote> adjacentHeads = crossHeads.length == 1
+          ? cluster
+                .where(
+                  (note) =>
+                      note.id != crossHeads.single.id &&
+                      (StaffRhythm.position(note.instrumentId) -
+                                  StaffRhythm.position(
+                                    crossHeads.single.instrumentId,
+                                  ))
+                              .abs() ==
+                          1,
+                )
+                .toList()
+          : <DrumNote>[];
+      final DrumNote? offsetHead = adjacentHeads.isEmpty
+          ? null
+          : adjacentHeads.first;
+      for (var offsetIndex = 0; offsetIndex < clusterLength; offsetIndex++) {
+        final int alternatingIndex = stemsUp
+            ? offsetIndex
+            : clusterLength - offsetIndex - 1;
+        final DrumNote note = ordered[clusterStart + offsetIndex];
+        if (offsetHead != null) {
+          // Keep the cross and the stem at the onset; move only the adjacent
+          // standard head far enough right for its edge to meet the stem.
+          offsets[note.id] = note.id == offsetHead.id ? 12 : 0;
+        } else {
+          offsets[note.id] = alternatingIndex.isEven ? 0 : -9;
+        }
+      }
+      clusterStart = index;
+    }
+    return offsets;
+  }
+
   List<int> get voices {
     final active = <int>{
       for (final bar in pattern.measures)
@@ -119,21 +190,38 @@ class StaffPainter extends CustomPainter {
   NoteSelection? noteAt(Offset point) {
     point = point / scale;
     var left = 60.0;
+    NoteSelection? nearest;
+    var nearestDistance = 12.0;
     for (var i = 0; i < pattern.measureCount; i++) {
       final m = pattern.measures[i];
       final w = barWidth(i);
       for (final n in m.notes) {
+        final int voice = voicing.voiceOf(DrumKit.requireById(n.instrumentId));
+        final List<DrumNote> chord = m.notes
+            .where(
+              (candidate) =>
+                  candidate.tick == n.tick &&
+                  voicing.voiceOf(
+                        DrumKit.requireById(candidate.instrumentId),
+                      ) ==
+                      voice,
+            )
+            .toList();
+        final double headXOffset =
+            _headOffsets(chord, stemsUp: voice == 0)[n.id] ?? 0;
         final center = Offset(
-          left + 42 + n.tick / m.lengthTicks * (w - 60),
+          left + 42 + n.tick / m.lengthTicks * (w - 60) + headXOffset,
           88 + StaffRhythm.position(n.instrumentId) * 5.0,
         );
-        if ((point - center).distance < 12) {
-          return NoteSelection(measureId: m.id, noteId: n.id);
+        final distance = (point - center).distance;
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearest = NoteSelection(measureId: m.id, noteId: n.id);
         }
       }
       left += w;
     }
-    return null;
+    return nearest;
   }
 
   /// Maps a score hover to the nearest drum pitch and selected note value.
@@ -573,6 +661,7 @@ class StaffPainter extends CustomPainter {
               color: palette.textPrimary,
             );
           } else {
+            final headOffsets = _headOffsets(t.notes, stemsUp: up);
             final ys = <double>[];
             for (final n in t.notes) {
               final instrument = DrumKit.requireById(n.instrumentId);
@@ -581,6 +670,7 @@ class StaffPainter extends CustomPainter {
                   ? n.articulation
                   : NoteArticulation.normal;
               final yy = top + StaffRhythm.position(n.instrumentId) * 5;
+              final headX = xx + (headOffsets[n.id] ?? 0);
               ys.add(yy);
               if (yy <= top - 10 || yy >= top + 50) {
                 for (
@@ -589,15 +679,15 @@ class StaffPainter extends CustomPainter {
                   ledger += yy < top ? -10 : 10
                 ) {
                   canvas.drawLine(
-                    Offset(xx - 8, ledger),
-                    Offset(xx + 8, ledger),
+                    Offset(headX - 8, ledger),
+                    Offset(headX + 8, ledger),
                     line,
                   );
                 }
               }
               StaffGlyphs.head(
                 canvas,
-                Offset(xx, yy),
+                Offset(headX, yy),
                 instrument,
                 math.min(t.baseDuration, 960),
                 n.tick == t.tick && articulation != NoteArticulation.accent
@@ -669,18 +759,19 @@ class StaffPainter extends CustomPainter {
             }
           }
           if (t.dotted && (t.isRest || t.baseDuration <= 960)) {
-            final dotRows = t.isRest
-                ? <double>{up ? 76 : 142}
-                : <double>{
-                    for (final note in t.notes)
-                      top +
-                          StaffRhythm.position(note.instrumentId) * 5 -
-                          (StaffRhythm.position(note.instrumentId).isEven
-                              ? 5
-                              : 0),
-                  };
-            for (final y in dotRows) {
-              canvas.drawCircle(Offset(xx + 11, y), 1.6, ink);
+            if (t.isRest) {
+              canvas.drawCircle(Offset(xx + 11, up ? 76 : 142), 1.6, ink);
+            } else {
+              final headOffsets = _headOffsets(t.notes, stemsUp: up);
+              for (final note in t.notes) {
+                final int position = StaffRhythm.position(note.instrumentId);
+                final double y = top + position * 5 - (position.isEven ? 5 : 0);
+                canvas.drawCircle(
+                  Offset(xx + (headOffsets[note.id] ?? 0) + 11, y),
+                  1.6,
+                  ink,
+                );
+              }
             }
           }
         }
