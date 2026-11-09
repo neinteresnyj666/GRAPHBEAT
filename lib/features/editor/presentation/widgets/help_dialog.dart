@@ -49,7 +49,7 @@ class _StudioHelpDialog extends StatelessWidget {
           ),
           _HelpBullet(
             icon: Icons.mouse_outlined,
-            text: 'Right-click and drag to select notes. Double-click a measure to change its time signature.',
+            text: 'Right-click a measure to change its time signature. Right-click and drag to select notes.',
             palette: palette,
           ),
           const SizedBox(height: AppSpacing.lg),

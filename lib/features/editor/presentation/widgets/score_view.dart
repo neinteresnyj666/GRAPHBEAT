@@ -365,11 +365,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             .read(editorControllerProvider.notifier)
                             .clearSelection();
                       }
-                    },
-                    onDoubleTapDown: (details) {
-                      final measureId = painter.measureAt(
-                        details.localPosition,
-                      );
                       if (measureId != null) {
                         widget.onMeasureTimeRequest(
                           measureId,
