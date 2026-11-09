@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../app/theme/app_spacing.dart';
+import '../../domain/entities/instrument.dart';
+import '../../domain/entities/note.dart';
+import '../painters/staff_glyphs.dart';
 
 import '../../domain/entities/pattern.dart';
 import '../controllers/editor_state.dart';
@@ -124,22 +130,7 @@ class _PlaybackControls extends ConsumerWidget {
           downbeat: beat.$2 == 0,
         ),
         const SizedBox(width: 8),
-        IconButton(
-          style: IconButton.styleFrom(
-            minimumSize: const Size(40, 38),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-            side: BorderSide(color: palette.borderStrong),
-          ),
-          tooltip: playback.click ? 'Turn metronome off' : 'Turn metronome on',
-          onPressed: controller.toggleClick,
-          icon: Icon(
-            Icons.timer_outlined,
-            size: 19,
-            color: playback.click ? palette.textPrimary : null,
-          ),
-        ),
+        _MetronomeSettingsButton(palette: palette),
         IconButton(
           tooltip: 'Loop playback',
           onPressed: controller.toggleLoop,
@@ -164,6 +155,314 @@ class _PlaybackControls extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _MetronomeSettingsButton extends ConsumerStatefulWidget {
+  const _MetronomeSettingsButton({required this.palette});
+
+  final StudioPalette palette;
+
+  @override
+  ConsumerState<_MetronomeSettingsButton> createState() =>
+      _MetronomeSettingsButtonState();
+}
+
+class _MetronomeSettingsButtonState
+    extends ConsumerState<_MetronomeSettingsButton> {
+  static const Duration _closeDelay = Duration(milliseconds: 250);
+
+  final MenuController _menuController = MenuController();
+  Timer? _closeTimer;
+
+  void _onHover(bool hovering) {
+    _closeTimer?.cancel();
+    if (!hovering && _menuController.isOpen) {
+      _closeTimer = Timer(_closeDelay, () {
+        if (mounted && !_isHoveringTrigger && !_isHoveringMenu) {
+          _menuController.close();
+        }
+      });
+    }
+  }
+
+  bool _isHoveringTrigger = false;
+  bool _isHoveringMenu = false;
+
+  void _onTriggerHover(bool hovering) {
+    _isHoveringTrigger = hovering;
+    _onHover(hovering || _isHoveringMenu);
+  }
+
+  void _onMenuHover(bool hovering) {
+    _isHoveringMenu = hovering;
+    _onHover(hovering || _isHoveringTrigger);
+  }
+
+  @override
+  void dispose() {
+    _closeTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final playback = ref.watch(playbackProvider);
+    final controller = ref.read(playbackProvider.notifier);
+    final ThemeData theme = Theme.of(context);
+    final StudioPalette palette = widget.palette;
+    final menuItemStyle = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(228, 38)),
+      fixedSize: const WidgetStatePropertyAll(Size(228, 38)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 10),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      alignment: Alignment.centerLeft,
+      foregroundColor: WidgetStatePropertyAll(palette.textPrimary),
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return palette.hoverOverlay;
+        }
+        return Colors.transparent;
+      }),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      shape: WidgetStateProperty.resolveWith<OutlinedBorder>((states) {
+        final bool hovered =
+            states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused);
+        return RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          side: BorderSide(
+            color: hovered ? palette.borderStrong : Colors.transparent,
+          ),
+        );
+      }),
+    );
+
+    return MenuAnchor(
+      controller: _menuController,
+      animated: true,
+      alignmentOffset: const Offset(-106, 8),
+      onClose: () {
+        _closeTimer?.cancel();
+        _isHoveringMenu = false;
+      },
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(
+          theme.colorScheme.surfaceContainerHighest,
+        ),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        elevation: const WidgetStatePropertyAll(0),
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+        minimumSize: const WidgetStatePropertyAll(Size(252, 0)),
+        maximumSize: const WidgetStatePropertyAll(Size(252, double.infinity)),
+        alignment: AlignmentDirectional.topStart,
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            side: BorderSide(color: palette.borderStrong),
+          ),
+        ),
+      ),
+      menuChildren: <Widget>[
+        MouseRegion(
+          onEnter: (_) => _onMenuHover(true),
+          onExit: (_) => _onMenuHover(false),
+          child: SizedBox(
+            width: 252,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+                    child: Text(
+                      'METRONOME',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: palette.textSecondary,
+                        letterSpacing: .9,
+                        fontSize: 9,
+                      ),
+                    ),
+                  ),
+                  MenuItemButton(
+                    style: menuItemStyle,
+                    onPressed: () =>
+                        controller.setClickOnly(!playback.clickOnly),
+                    leadingIcon: Icon(
+                      Icons.volume_off_outlined,
+                      size: 16,
+                      color: palette.textSecondary,
+                    ),
+                    trailingIcon: playback.clickOnly
+                        ? Icon(
+                            Icons.check_rounded,
+                            size: 15,
+                            color: palette.textPrimary,
+                          )
+                        : const SizedBox(width: 16),
+                    child: const Text('Click only'),
+                  ),
+                  const Divider(height: 12, indent: 8, endIndent: 8),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                    child: Text(
+                      'CLICK RATE',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: palette.textSecondary,
+                        letterSpacing: .9,
+                        fontSize: 9,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (final rate in MetronomeRate.values) ...[
+                          if (rate != MetronomeRate.quarter)
+                            const SizedBox(width: 8),
+                          _MetronomeRateButton(
+                            rate: rate,
+                            selected: playback.metronomeRate == rate,
+                            palette: palette,
+                            onPressed: () => controller.setMetronomeRate(rate),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+      builder: (context, menuController, child) => MouseRegion(
+        onEnter: (_) => _onTriggerHover(true),
+        onExit: (_) => _onTriggerHover(false),
+        child: GestureDetector(
+          onSecondaryTapDown: (_) {
+            if (menuController.isOpen) {
+              menuController.close();
+            } else {
+              menuController.open();
+            }
+          },
+          child: IconButton(
+            style: IconButton.styleFrom(
+              minimumSize: const Size(40, 38),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              side: BorderSide(color: palette.borderStrong),
+            ),
+            tooltip: playback.click
+                ? 'Turn metronome off · right-click for settings'
+                : 'Turn metronome on · right-click for settings',
+            onPressed: controller.toggleClick,
+            icon: Icon(
+              Icons.timer_outlined,
+              size: 19,
+              color: playback.click ? palette.textPrimary : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MetronomeRateButton extends StatelessWidget {
+  const _MetronomeRateButton({
+    required this.rate,
+    required this.selected,
+    required this.palette,
+    required this.onPressed,
+  });
+
+  final MetronomeRate rate;
+  final bool selected;
+  final StudioPalette palette;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: rate.label,
+    onPressed: onPressed,
+    style: ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(38, 38)),
+      fixedSize: const WidgetStatePropertyAll(Size(38, 38)),
+      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (selected) return palette.surfaceInteractive;
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return palette.hoverOverlay;
+        }
+        return Colors.transparent;
+      }),
+      side: WidgetStateProperty.resolveWith((states) {
+        final bool highlighted =
+            selected ||
+            states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused);
+        return BorderSide(
+          color: highlighted ? palette.borderStrong : palette.border,
+        );
+      }),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+    ),
+    icon: CustomPaint(
+      size: const Size(26, 30),
+      painter: _MetronomeRatePainter(rate: rate, color: palette.textPrimary),
+    ),
+  );
+}
+
+class _MetronomeRatePainter extends CustomPainter {
+  const _MetronomeRatePainter({required this.rate, required this.color});
+
+  final MetronomeRate rate;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset head = Offset(size.width * .3, size.height - 5);
+    StaffGlyphs.head(
+      canvas,
+      head,
+      DrumKit.snare,
+      rate.tickStep,
+      NoteArticulation.normal,
+      color,
+    );
+    final Offset stemTip = Offset(size.width * .68, 3);
+    canvas.drawLine(
+      Offset(head.dx + 5, head.dy - 1),
+      stemTip,
+      Paint()
+        ..color = color
+        ..strokeWidth = 1.4,
+    );
+    final int beams = switch (rate) {
+      MetronomeRate.quarter => 0,
+      MetronomeRate.eighth => 1,
+      MetronomeRate.sixteenth => 2,
+    };
+    if (beams > 0) StaffGlyphs.flag(canvas, stemTip, beams, true, color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MetronomeRatePainter oldDelegate) =>
+      rate != oldDelegate.rate || color != oldDelegate.color;
 }
 
 /// A soft white shadow gives the tempo display a short pulse on each metronome

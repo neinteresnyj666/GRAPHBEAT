@@ -24,7 +24,7 @@ final class WebAudioEngine {
   static const int _ticksPerQuarter = 960;
 
   web.AudioContext? _context;
-  web.GainNode? _masterGain;
+  web.GainNode? _drumGain;
   web.GainNode? _metronomeGain;
   final Map<String, web.AudioBuffer> _buffers = <String, web.AudioBuffer>{};
   final List<_ScheduledSound> _scheduled = <_ScheduledSound>[];
@@ -34,6 +34,9 @@ final class WebAudioEngine {
   bool _playing = false;
   bool _loop = true;
   bool _metronomeEnabled = false;
+  bool _clickOnly = false;
+  int _metronomeTickStep = _ticksPerQuarter;
+  DrumPattern? _pattern;
   int _tempo = 120;
   int _startTick = 0;
   int _endTick = 0;
@@ -53,6 +56,7 @@ final class WebAudioEngine {
     Map<String, Float32List> samples,
   ) async {
     _ensureAudioGraph();
+    _pattern = pattern;
     for (final entry in samples.entries) {
       if (_buffers.containsKey(entry.key)) continue;
       final pcm = entry.value;
@@ -110,24 +114,9 @@ final class WebAudioEngine {
           }
         }
       }
-      var pulse = 0;
-      for (
-        var tick = 0;
-        tick < measure.lengthTicks;
-        tick += measure.timeSignature.pulseTicks
-      ) {
-        events.add(
-          _PlaybackEvent(
-            tick: offset + tick,
-            sampleKey: pulse == 0 ? 'metronome-up' : 'metronome',
-            gain: 1,
-            metronome: true,
-          ),
-        );
-        pulse++;
-      }
       offset += measure.lengthTicks;
     }
+    _appendMetronomeEvents(events, pattern);
     events.sort((a, b) => a.tick.compareTo(b.tick));
     _events = events;
   }
@@ -140,6 +129,7 @@ final class WebAudioEngine {
     required int tempo,
     required bool loop,
     required bool metronome,
+    required bool clickOnly,
   }) async {
     _ensureAudioGraph();
     await _context!.resume().toDart;
@@ -157,11 +147,13 @@ final class WebAudioEngine {
     _pendingLoopActivationTick = null;
     _tempo = tempo;
     _loop = loop;
+    _clickOnly = clickOnly;
     _stopAtTransportTick = loop ? double.infinity : endTick.toDouble();
     _metronomeEnabled = metronome;
     final now = _context!.currentTime;
     _anchorTransportTick = startTick.toDouble();
     _anchorAudioTime = now + .04;
+    _setDrumGain(clickOnly ? 0 : 1, now);
     _setMetronomeGain(metronome ? .5 : 0, now);
     _playing = true;
     _scheduler = Timer.periodic(
@@ -203,11 +195,7 @@ final class WebAudioEngine {
     _pump();
   }
 
-  void setLoop(
-    bool enabled, {
-    int? loopStartTick,
-    int? loopEndTick,
-  }) {
+  void setLoop(bool enabled, {int? loopStartTick, int? loopEndTick}) {
     final now = _context?.currentTime ?? 0;
     var currentTick = _playing ? _transportTickAt(now) : 0.0;
     final nextStart = loopStartTick == null || _endTick <= 0
@@ -236,11 +224,8 @@ final class WebAudioEngine {
       // Keep following the current pass. Activate the new range when playback
       // reaches its end, in this pass if it is still ahead or next pass if it
       // has already gone by.
-      var visibleTick = _loop
-          ? _visibleTickAt(currentTick)
-          : currentTick;
-      if (_loop &&
-          (_loopStartTick != 0 || _loopEndTick != _endTick)) {
+      var visibleTick = _loop ? _visibleTickAt(currentTick) : currentTick;
+      if (_loop && (_loopStartTick != 0 || _loopEndTick != _endTick)) {
         // Replacing an already active range should not trap playback in the
         // old range. Continue from its current visible position through the
         // composition, then hand off to the newly selected range.
@@ -290,18 +275,71 @@ final class WebAudioEngine {
     }
   }
 
+  void setClickOnly(bool enabled) {
+    _clickOnly = enabled;
+    _setDrumGain(enabled ? 0 : 1, _context?.currentTime ?? 0);
+  }
+
+  void setMetronomeRate(int tickStep) {
+    if (_metronomeTickStep == tickStep) return;
+    _metronomeTickStep = tickStep;
+    final pattern = _pattern;
+    if (pattern == null) return;
+    _events.removeWhere((event) => event.metronome);
+    _appendMetronomeEvents(_events, pattern);
+    _events.sort((a, b) => a.tick.compareTo(b.tick));
+    if (_playing && _context != null) {
+      final now = _context!.currentTime;
+      _cancelFutureSounds(now);
+      _pump();
+    }
+  }
+
+  void _appendMetronomeEvents(
+    List<_PlaybackEvent> events,
+    DrumPattern pattern,
+  ) {
+    var offset = 0;
+    for (final measure in pattern.measures) {
+      for (
+        var tick = 0;
+        tick < measure.lengthTicks;
+        tick += _metronomeTickStep
+      ) {
+        events.add(
+          _PlaybackEvent(
+            tick: offset + tick,
+            sampleKey: tick == 0 ? 'metronome-up' : 'metronome',
+            gain: 1,
+            metronome: true,
+          ),
+        );
+      }
+      offset += measure.lengthTicks;
+    }
+  }
+
   void _ensureAudioGraph() {
     if (_context != null) return;
     final context = web.AudioContext();
     final master = context.createGain();
+    final drums = context.createGain();
     final metronome = context.createGain();
     master.gain.value = 1;
+    drums.gain.value = _clickOnly ? 0 : 1;
+    drums.connect(master);
     metronome.gain.value = 0;
     metronome.connect(master);
     master.connect(context.destination);
     _context = context;
-    _masterGain = master;
+    _drumGain = drums;
     _metronomeGain = metronome;
+  }
+
+  void _setDrumGain(double value, double when) {
+    final gain = _drumGain?.gain;
+    if (gain == null) return;
+    gain.setValueAtTime(value, when);
   }
 
   void _setMetronomeGain(double value, double when) {
@@ -413,8 +451,7 @@ final class WebAudioEngine {
       }
     }
 
-    final firstLoopTick =
-        activationTick + (event.tick - startTick).toDouble();
+    final firstLoopTick = activationTick + (event.tick - startTick).toDouble();
     var iteration = math.max(
       0,
       ((transportTick - firstLoopTick) / period).floor(),
@@ -441,8 +478,8 @@ final class WebAudioEngine {
   double _nextLoopBoundary(double currentTick) {
     if (currentTick < _loopActivationTick) return _loopActivationTick;
     final elapsed = currentTick - _loopActivationTick;
-    return _loopActivationTick + (elapsed / _regionTicks).floor() *
-        _regionTicks +
+    return _loopActivationTick +
+        (elapsed / _regionTicks).floor() * _regionTicks +
         _regionTicks;
   }
 
@@ -455,7 +492,7 @@ final class WebAudioEngine {
     final key = '$index:${occurrenceTick.round()}';
     if (!_scheduledKeys.add(key)) return;
     final buffer = _buffers[event.sampleKey];
-    final master = event.metronome ? _metronomeGain : _masterGain;
+    final master = event.metronome ? _metronomeGain : _drumGain;
     if (buffer == null || master == null) {
       _scheduledKeys.remove(key);
       return;

@@ -13,6 +13,17 @@ final playbackProvider = NotifierProvider<PlaybackController, PlaybackState>(
   PlaybackController.new,
 );
 
+enum MetronomeRate {
+  quarter(tickStep: 960, label: 'Quarter notes (1/4)'),
+  eighth(tickStep: 480, label: 'Eighth notes (1/8)'),
+  sixteenth(tickStep: 240, label: 'Sixteenth notes (1/16)');
+
+  const MetronomeRate({required this.tickStep, required this.label});
+
+  final int tickStep;
+  final String label;
+}
+
 /// Transport state and playhead shared with the browser audio engine.
 class PlaybackState {
   const PlaybackState({
@@ -20,11 +31,14 @@ class PlaybackState {
     this.busy = false,
     this.click = false,
     this.loop = true,
+    this.clickOnly = false,
+    this.metronomeRate = MetronomeRate.quarter,
     this.tick = 0,
     this.error,
   });
 
-  final bool playing, busy, click, loop;
+  final bool playing, busy, click, loop, clickOnly;
+  final MetronomeRate metronomeRate;
   final double tick;
   final String? error;
 }
@@ -47,13 +61,20 @@ class PlaybackController extends Notifier<PlaybackState> {
           playing: true,
           click: state.click,
           loop: state.loop,
+          clickOnly: state.clickOnly,
+          metronomeRate: state.metronomeRate,
           tick: tick,
           error: state.error,
         );
       },
       onComplete: () {
         if (!ref.mounted) return;
-        state = PlaybackState(click: state.click, loop: state.loop);
+        state = PlaybackState(
+          click: state.click,
+          loop: state.loop,
+          clickOnly: state.clickOnly,
+          metronomeRate: state.metronomeRate,
+        );
       },
     );
 
@@ -151,7 +172,13 @@ class PlaybackController extends Notifier<PlaybackState> {
       }
     }
 
-    state = PlaybackState(busy: true, click: state.click, loop: state.loop);
+    state = PlaybackState(
+      busy: true,
+      click: state.click,
+      loop: state.loop,
+      clickOnly: state.clickOnly,
+      metronomeRate: state.metronomeRate,
+    );
     try {
       if (!identical(_preparedPattern, pattern) ||
           _preparedStartMeasureId != startMeasureId) {
@@ -173,6 +200,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         tempo: pattern.tempo,
         loop: state.loop,
         metronome: state.click,
+        clickOnly: state.clickOnly,
       );
       if (!ref.mounted || token != _generation) {
         _engine?.stop();
@@ -182,6 +210,8 @@ class PlaybackController extends Notifier<PlaybackState> {
         playing: true,
         click: state.click,
         loop: state.loop,
+        clickOnly: state.clickOnly,
+        metronomeRate: state.metronomeRate,
         tick: startTick.toDouble(),
       );
     } catch (error) {
@@ -189,6 +219,8 @@ class PlaybackController extends Notifier<PlaybackState> {
         state = PlaybackState(
           click: state.click,
           loop: state.loop,
+          clickOnly: state.clickOnly,
+          metronomeRate: state.metronomeRate,
           error: 'Audio could not start: $error',
         );
       }
@@ -200,7 +232,14 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (!state.playing && !state.busy) return;
     final click = state.click;
     final loop = state.loop;
-    state = PlaybackState(click: click, loop: loop);
+    final clickOnly = state.clickOnly;
+    final metronomeRate = state.metronomeRate;
+    state = PlaybackState(
+      click: click,
+      loop: loop,
+      clickOnly: clickOnly,
+      metronomeRate: metronomeRate,
+    );
     _engine?.stop();
   }
 
@@ -213,8 +252,42 @@ class PlaybackController extends Notifier<PlaybackState> {
       busy: current.busy,
       click: enabled,
       loop: current.loop,
+      clickOnly: current.clickOnly,
+      metronomeRate: current.metronomeRate,
       tick: current.tick,
       error: current.error,
+    );
+  }
+
+  void setClickOnly(bool enabled) {
+    final current = state;
+    final bool clickEnabled = enabled || current.click;
+    _engine?.setClickOnly(enabled);
+    if (clickEnabled != current.click) _engine?.setMetronome(clickEnabled);
+    state = PlaybackState(
+      playing: current.playing,
+      busy: current.busy,
+      click: clickEnabled,
+      loop: current.loop,
+      clickOnly: enabled,
+      metronomeRate: current.metronomeRate,
+      tick: current.tick,
+      error: current.error,
+    );
+  }
+
+  void setMetronomeRate(MetronomeRate rate) {
+    if (rate == state.metronomeRate) return;
+    _engine?.setMetronomeRate(rate.tickStep);
+    state = PlaybackState(
+      playing: state.playing,
+      busy: state.busy,
+      click: state.click,
+      loop: state.loop,
+      clickOnly: state.clickOnly,
+      metronomeRate: rate,
+      tick: state.tick,
+      error: state.error,
     );
   }
 
@@ -229,6 +302,8 @@ class PlaybackController extends Notifier<PlaybackState> {
       busy: current.busy,
       click: current.click,
       loop: enabled,
+      clickOnly: current.clickOnly,
+      metronomeRate: current.metronomeRate,
       tick: current.tick,
       error: current.error,
     );
@@ -260,6 +335,8 @@ class PlaybackController extends Notifier<PlaybackState> {
         state = PlaybackState(
           click: state.click,
           loop: state.loop,
+          clickOnly: state.clickOnly,
+          metronomeRate: state.metronomeRate,
           error: 'Audio could not be prepared: $error',
         );
       }
