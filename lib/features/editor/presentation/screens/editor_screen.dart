@@ -283,9 +283,10 @@ class _ScoreAndGrid extends StatefulWidget {
 }
 
 class _ScoreAndGridState extends State<_ScoreAndGrid> {
-  String view = 'both';
+  bool _gridCollapsed = false;
+  bool _collapseHandleHovered = false;
 
-  Widget _scorePanel() => SizedBox(
+  Widget _scorePanel({required double staffVerticalOffset}) => SizedBox(
     width: double.infinity,
     height: StaffPainter.height,
     child: Stack(
@@ -298,94 +299,135 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
           ),
         ),
         Positioned.fill(
-          child: ScoreView(onMeasureTimeRequest: widget.onMeasureTimeRequest),
+          child: ClipRect(
+            child: Transform.translate(
+              offset: Offset(0, staffVerticalOffset),
+              child: ScoreView(
+                onMeasureTimeRequest: widget.onMeasureTimeRequest,
+              ),
+            ),
+          ),
         ),
       ],
     ),
   );
 
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      // На desktop действия и режимы стоят на одной линии, как в референсе.
-      // На телефоне команды получают отдельную прокручиваемую строку.
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 780;
-          final modes = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final item in [
-                ('both', 'Score + grid'),
-                ('score', 'Score'),
-                ('grid', 'Grid'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: TextButton(
-                    onPressed: () => setState(() => view = item.$1),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(72, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      backgroundColor: view == item.$1
-                          ? context.studio.textPrimary
-                          : Colors.transparent,
-                      foregroundColor: view == item.$1
-                          ? context.studio.background
-                          : context.studio.textPrimary,
-                      side: BorderSide(
-                        color: view == item.$1
-                            ? context.studio.textPrimary
-                            : context.studio.borderStrong,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      textStyle: const TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    child: Text(item.$2),
-                  ),
-                ),
-            ],
-          );
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              compact ? 12 : 28,
-              6,
-              compact ? 12 : 28,
-              0,
+  Widget _bothPanels(double availableHeight) {
+    const Duration duration = Duration(milliseconds: 320);
+    const Curve curve = Curves.easeInOutCubic;
+    final double gridHeight = (availableHeight - StaffPainter.height)
+        .clamp(280, 1200)
+        .toDouble();
+    final double contentHeight = availableHeight < StaffPainter.height + 280
+        ? StaffPainter.height + 280
+        : availableHeight;
+    final double centeredScoreTop =
+        ((availableHeight - StaffPainter.height) / 2)
+            .clamp(0, double.infinity)
+            .toDouble();
+    final double scoreTop = _gridCollapsed ? centeredScoreTop : 0;
+    final bool compact =
+        MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
+    final double gridTopInset = compact ? AppSpacing.sm : AppSpacing.md;
+    final double staffTargetCenterY = _gridCollapsed
+        ? StaffPainter.height / 2
+        : (StaffPainter.height + gridTopInset) / 2 + 9;
+    final double staffVerticalOffset =
+        staffTargetCenterY - StaffPainter.staffCenterY;
+    final double gridRightInset = compact ? AppSpacing.md + 2 : 30;
+    final double handleRightInset = _gridCollapsed
+        ? compact
+              ? AppSpacing.sm + 2
+              : 22
+        : gridRightInset;
+    final double handleTop = _gridCollapsed
+        ? availableHeight - 36
+        : StaffPainter.height + gridTopInset + 8;
+
+    return SingleChildScrollView(
+      child: SizedBox(
+        height: contentHeight,
+        child: Stack(
+          clipBehavior: Clip.hardEdge,
+          children: [
+            AnimatedPositioned(
+              duration: duration,
+              curve: curve,
+              top: scoreTop,
+              left: 0,
+              right: 0,
+              height: StaffPainter.height,
+              child: _scorePanel(staffVerticalOffset: staffVerticalOffset),
             ),
-            child: modes,
-          );
-        },
+            AnimatedPositioned(
+              duration: duration,
+              curve: curve,
+              top: _gridCollapsed ? contentHeight : StaffPainter.height,
+              left: 0,
+              right: 0,
+              height: _gridCollapsed ? 0 : gridHeight,
+              child: ClipRect(child: widget.grid),
+            ),
+            AnimatedPositioned(
+              duration: duration,
+              curve: curve,
+              top: handleTop,
+              right: handleRightInset,
+              width: 54,
+              height: 28,
+              child: _collapseHandle(),
+            ),
+          ],
+        ),
       ),
-      Expanded(
-        child: view == 'grid'
-            ? widget.grid
-            : view == 'score'
-            ? SingleChildScrollView(child: _scorePanel())
-            : LayoutBuilder(
-                builder: (context, constraints) {
-                  return SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        _scorePanel(),
-                        SizedBox(
-                          height: (constraints.maxHeight - StaffPainter.height)
-                              .clamp(280, 1200)
-                              .toDouble(),
-                          child: widget.grid,
-                        ),
-                      ],
-                    ),
-                  );
-                },
+    );
+  }
+
+  Widget _collapseHandle() {
+    final StudioPalette palette = context.studio;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _collapseHandleHovered = true),
+      onExit: (_) => setState(() => _collapseHandleHovered = false),
+      child: Semantics(
+        button: true,
+        label: _gridCollapsed
+            ? 'Expand step sequencer'
+            : 'Collapse step sequencer',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _gridCollapsed = !_gridCollapsed),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            width: 54,
+            height: 28,
+            decoration: BoxDecoration(
+              color: _collapseHandleHovered
+                  ? palette.surfaceInteractive
+                  : palette.surface.withValues(alpha: .66),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: palette.borderStrong.withValues(
+                  alpha: _collapseHandleHovered ? .58 : .32,
+                ),
               ),
+            ),
+            child: Icon(
+              _gridCollapsed
+                  ? Icons.expand_less_rounded
+                  : Icons.expand_more_rounded,
+              size: 27,
+              color: _collapseHandleHovered
+                  ? palette.textPrimary
+                  : palette.textSecondary,
+            ),
+          ),
+        ),
       ),
-    ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _bothPanels(constraints.maxHeight),
   );
 }

@@ -75,6 +75,8 @@ class StaffPainter extends CustomPainter {
   final int previewDurationTicks;
   static const scale = 1.2;
   static const height = 272.0;
+  static const staffLinesTop = 88.0;
+  static const staffCenterY = (staffLinesTop + 20) * scale;
 
   Map<String, double> _headOffsets(
     List<DrumNote> notes, {
@@ -592,7 +594,7 @@ class StaffPainter extends CustomPainter {
     final line = Paint()
       ..color = palette.gridPrimary
       ..strokeWidth = .7;
-    const top = 88.0;
+    const top = staffLinesTop;
     for (var i = 0; i < 5; i++) {
       canvas.drawLine(
         Offset(16, top + i * 10),
