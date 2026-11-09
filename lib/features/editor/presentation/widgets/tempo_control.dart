@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -72,43 +73,59 @@ class TempoControl extends StatelessWidget {
             palette: palette,
           ),
           Container(width: 1, height: 16, color: palette.gridSecondary),
-          Tooltip(
-            message: 'Set tempo',
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () async {
-                  final int? next = await showTempoDialog(
-                    context,
-                    initialTempo: tempo,
-                  );
-                  if (next != null) onChanged(next);
-                },
-                borderRadius: BorderRadius.circular(AppRadii.xs),
-                hoverColor: palette.hoverOverlay,
-                child: SizedBox(
-                  width: context.isCompact ? 58 : 72,
-                  height: 36,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      Text(
-                        'TEMPO',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 7.5,
-                          letterSpacing: 0.9,
-                          height: 1.1,
-                          color: palette.textSecondary,
+          Listener(
+            onPointerSignal: (PointerSignalEvent event) {
+              if (event is! PointerScrollEvent) return;
+              GestureBinding.instance.pointerSignalResolver.register(event, (
+                PointerSignalEvent resolvedEvent,
+              ) {
+                if (resolvedEvent is! PointerScrollEvent) return;
+                final int direction = resolvedEvent.scrollDelta.dy < 0 ? 1 : -1;
+                onChanged(
+                  (tempo + direction)
+                      .clamp(MusicalTime.minTempo, MusicalTime.maxTempo)
+                      .toInt(),
+                );
+              });
+            },
+            child: Tooltip(
+              message: 'Scroll to adjust · click to set tempo',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () async {
+                    final int? next = await showTempoDialog(
+                      context,
+                      initialTempo: tempo,
+                    );
+                    if (next != null) onChanged(next);
+                  },
+                  borderRadius: BorderRadius.circular(AppRadii.xs),
+                  hoverColor: palette.hoverOverlay,
+                  child: SizedBox(
+                    width: context.isCompact ? 58 : 72,
+                    height: 36,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        Text(
+                          'TEMPO',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 7.5,
+                            letterSpacing: 0.9,
+                            height: 1.1,
+                            color: palette.textSecondary,
+                          ),
                         ),
-                      ),
-                      Text(
-                        '$tempo',
-                        style: StudioTypography.figure(
-                          palette,
-                          size: 13,
-                        ).copyWith(height: 1.15),
-                      ),
-                    ],
+                        Text(
+                          '$tempo',
+                          style: StudioTypography.figure(
+                            palette,
+                            size: 13,
+                          ).copyWith(height: 1.15),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
