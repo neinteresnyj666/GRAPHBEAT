@@ -18,7 +18,7 @@
 | GridSubdivision.stepCount(signature) | Округление числа ячеек вверх, включая неполную последнюю |
 | DrumNote.endTick | tick + durationTicks, относительно начала такта |
 | DrumNote.copyWith | Новый объект с прежним ID; не выполняет snapping |
-| DrumInstrument.isCymbal / isHiHat | Семейство, а не конкретная артикуляция |
+| DrumInstrument.isCymbal / isHiHat | Семейство, а не конкретная артикуляция; `stack` — cymbal instrument |
 | supportedArticulations | normal/accent, ghost при supportsGhost, open для hiHat |
 | DrumKit.byId(id) | Инструмент или null |
 | DrumKit.requireById(id) | Инструмент либо ArgumentError при неизвестном ID |
@@ -76,23 +76,25 @@ assert достаточной проверкой внешнего ввода в 
 
 ## EditorController — presentation/controllers/editor_controller.dart
 
-Указанные ниже музыкальные изменения вызывают _commit и останавливают playback
-через подписку на pattern. Методы выделения/вида этого не делают.
+Музыкальные правки вызывают `_commit`. При воспроизведении они останавливают
+устаревший аудиоснимок; изменение только tempo применяется в текущем engine.
+Playback-настройки click/loop меняются без остановки. Методы вида/выделения не
+создают новую музыкальную версию.
 
 | Метод | Поведение / пустой случай |
 | --- | --- |
 | build | Начальное состояние с примером; очищает стеки |
-| selectMeasure | Выбор существующего такта, clearSelection; неизвестный ID игнорируется |
+| selectMeasure | Выбор существующего такта; по умолчанию очищает выбранные объекты, range можно сохранить явно |
 | selectNote | Проверяет measureId/noteId, выбирает оба |
-| clearSelection | Снимает только выбранную ноту |
+| clearSelection | Очищает выбранные ноты/рамку и связанный с выделением loop |
 | addNote | Сначала точный existing lookup, затем snapping; создаёт уникальный ID и ограничивает duration |
 | removeNote | Проверяет существование, удаляет и при необходимости снимает selection |
-| removeSelectedNote | bool: была ли нота для удаления |
+| removeSelectedNote | Удаляет текущую ноту или множество выбранных объектов |
 | setArticulation | Проверяет поддержку инструментом, меняет articulation и defaultVelocity |
 | setTempo / incrementTempo | Абсолютный/относительный BPM с clamp; совпадение не создаёт history |
 | notesOutsideSelectedMeasure | Предварительная оценка для диалога смены размера |
 | setSelectedTimeSignature | Применяет размер; подтверждение уже должно быть получено UI |
-| setGrid | Только view state; не изменяет существующие notes |
+| setGrid / setGridMode | Сохраняемая subdivision и режим Straight/Triplet; текущие ноты не квантуются заново |
 | setZoomPercent / zoomIn / zoomOut | 65–160%, шаг кнопок 10 |
 | addMeasure | Пустой такт в конце с размером выбранного; новый такт выбран |
 | openPattern | Заменяет проект, очищает историю, включает используемые инструменты |
@@ -103,6 +105,11 @@ assert достаточной проверкой внешнего ввода в 
 | reorderMeasure(delta) | Сдвиг позиции в пределах списка, сохранение выбранного ID |
 | toggleInstrument | Видимость строк, минимум одна; не mute |
 | moveSelectedNote(steps) | Сдвиг на steps × grid.tickStep; запрет конца такта/занятого onset |
+| moveSelectedNoteRow(delta) | Перемещает выбранную ноту по видимым строкам инструментов |
+| fillInstrumentPattern / clearInstrumentNotes | Заполнение периодом шага или очистка инструмента в такте либо во всех тактах |
+| replaceInstrument / canReplaceInstrument | Заменяет видимую строку и ID её нот на свободный целевой инструмент |
+| addScoreNote | Добавляет ноту из score preview с заданными инструментом, tick и длительностью |
+| selectNotes / toggleNoteSelection / copySelectedNotes / cutSelectedNotes / pasteNotes | Выбор отдельных объектов и операции clipboard |
 | setDuration(ticks) | Положительная длительность внутри такта; следующие атаки могут обрезать её |
 | undo / redo | Перенос снимков между стеками и _restore; пустой стек — no-op |
 | _commit | 100 снимков, clear redo, обновление selection/canUndo/canRedo |
@@ -147,15 +154,16 @@ clearSelection отдельно, поскольку null сам по себе о
 | NotationPainter.paint | Сетка: каждый такт, заголовок, доли, сетка, выделение, hover, ноты |
 | _paintMeasureHeader / _paintBeatLabels / _paintGrid | Немузыкальные ориентиры сетки по shared geometry |
 | _paintSelectionHighlight / _paintHoverHighlight | Независимые визуальные состояния указателя/выбора |
-| _paintNotes | Реальные события и preview в пустой hover-ячейке |
-| NoteMarkerPainter.paint | Наклонные головки и крестики в партитуре, accent/open/ghost, selection ring |
-| GridHitPainter.paint | Ромб ввода для любого инструмента; accent, ghost, open внутри; размер зависит от ширины ячейки, preview полупрозрачный |
+| _paintNotes | Реальные события и preview в hover/edit-позиции, включая занятую ноту |
+| NoteMarkerPainter.paint | Наклонные головки и крестики в партитуре, accent/open/ghost, preview и playhead |
+| GridHitPainter.paint | Стабильный ромб ввода для инструмента; допустимые articulation glyphs и полупрозрачный hover preview |
 | _paintSolidHead / Cross / CircleCross / Diamond / Triangle | Головки инструментов |
 | _paintAccent / Open / GhostParentheses | Артикуляционные знаки |
 | NotationCanvas._cellFor | Приоритет actual note hit над текущей сеткой |
 | _handleHover / _clearHover | Локальное transient-состояние pointer |
-| _handleTapUp | Заголовок выбирает такт; ячейка передаётся controller |
-| _handleSecondaryTap / _handleLongPress | Контекстное меню только существующей ноты |
+| _handleTapUp | Шапка выбирает такт; пустая ячейка добавляет, ромб удаляет; Ctrl-click переключает object selection |
+| _handleSecondaryTap | Контекстное меню артикуляций существующей ноты; browser context menu подавлено |
+| _handleDragStart / _handleDragUpdate / _handleDragEnd | Перемещение ноты и свободная рамка выбора объектов |
 | _semanticsLabel | Сводка тактов, голосов и ударов для accessibility |
 | didUpdateWidget | Сброс hover при изменении geometry |
 
@@ -176,20 +184,21 @@ clearSelection отдельно, поскольку null сам по себе о
 | allowSwitch | Проверка dirty и подтверждение отказа от несохранённого |
 | nameDialog | Имя ≤120 символов, trim, отмена → null |
 | export | Имя файла очищается, getSaveLocation, XFile.saveTo; отмена — no-op |
-| action | save/new/rename/open/json/wav/png/import; routing побочных эффектов |
+| action | save/new/rename/open/json/wav/png/pdf/import; routing побочных эффектов |
 
 ## Аудио
 
 | API | Контракт |
 | --- | --- |
-| PatternAudio.sampleForTick | round(tick × 60 × 22050 / (tempo × 960)) |
+| PatternAudio.sampleForTick | round(tick × 60 × 48000 / (tempo × 960)) |
 | PatternAudio.render | Детерминированный PCM16 mono WAV; ≤10 минут, optional click |
 | renderAudio | Top-level callback для Flutter compute |
-| PlaybackState | playing, busy, click, loop, tick, error; UI без аудиоресурсов |
+| PlaybackState | playing, busy, click, loop, clickOnly, metronomeRate, tick, error; UI без прямого владения аудиоресурсами |
 | PlaybackController.build | Подписка на смену pattern, начальное состояние, регистрация cleanup |
 | toggle | Stop при playing/busy, иначе render/prepare/play с generation guards |
 | stop | Инвалидирует pending render, очищает позицию, останавливает player |
-| toggleClick / toggleLoop | Stop, затем смена настройки для следующего запуска |
+| toggleClick / toggleLoop | Меняет настройку без остановки уже работающего транспорта |
+| setClickOnly / setClickRate / setTempo | Обновляет click-only, четвертую/восьмую/16-ю частоту метронома или BPM в текущем engine |
 | onPositionChanged | Перевод фактической позиции плеера в ticks modulo длины |
 | onPlayerComplete | Сброс playing для неповторяющегося режима |
 | ref.onDispose | Отмена подписок, освобождение player, инвалидация generation |
@@ -203,16 +212,14 @@ clearSelection отдельно, поскольку null сам по себе о
 | EditorScreen | Комбинация панелей, shortcuts, подтверждение смены размера, context-menu routing |
 | _ScoreAndGrid | Выбор режима отображения и вертикальная адаптация |
 | EditorMasthead / _metaLine | Brand, имя/метаданные, save/project/history/help |
-| EditorTransportBar | Play, TempoControl, размер и статистика |
-| EditorScoreHeader / EditorChoices | Выбор сетки, zoom, Add measure, пресеты |
-| EditorTools | Measure/Kit/click/loop, контекстные move/duration, audio errors |
+| EditorTransportBar | Play, TempoControl, metronome, loop |
+| EditorScoreHeader / EditorChoices | Выбор Grid/Mode, zoom, Add measure, metronome popup |
 | EditorWorkspace | Общая geometry rail/canvas, scroll controllers, прокрутка после добавления |
 | ScoreView | Подключение StaffPainter к editor/playback, выбор ноты тапом |
 | InstrumentRail | Подписи и glyph видимых инструментов |
-| EditorSelectionBar | Выбранный инструмент/позиция, ArticulationMenu, Delete |
+| EditorSelectionBar | Measure/Grid/Mode controls в нижней панели |
 | EditorStatusBar | Консервативный dirty/saved indicator |
-| TempoControl / showTempoDialog | Шаговые кнопки, точный ввод, slider, validation |
-| _setFromSlider / _onTextChanged / _apply | Согласование BPM ввода, ошибки, возврат корректного результата |
+| TempoControl wheel / showTempoDialog | BPM по колёсику, точный ввод, Tap Tempo; slider удалён |
 | ZoomControl | +/- и reset с отключением на границах |
 | ArticulationMenu / ArticulationGlyph | Доступные варианты и соответствующий символ |
 | showNoteContextMenu | Типизированный NoteMenuAction либо null при отмене |
@@ -236,3 +243,24 @@ clearSelection отдельно, поскольку null сам по себе о
 Любой новый бизнес-метод должен документировать единицы измерения, условия
 no-op/ошибки, историю изменений и побочные эффекты. Для UI build важен контракт
 компонента, а не комментарий к каждому Text/Row.
+
+## Текущие клавиатурные контракты — 10.11.2026
+
+| Ввод | Контракт |
+| --- | --- |
+| Цифры 1/2/3/4 | Выбирают 960/480/240/120 ticks и прямую сетку 1/4/1/8/1/16/1/32; текущий Triplet/Straight mode сохраняется |
+| ← / → в score edit | Перемещает preview на `placementDurationTicks`, ограничивая его текущим тактом |
+| ↑ / ↓ в score edit | Переключает категории kick → snare → hi-hat → cymbals → toms → perc |
+| Удерживать E + ↑ / ↓ | Циклически меняет вариант инструмента в текущей подгруппе |
+| W / Q в score edit | Добавить / удалить ноту под preview |
+| Ctrl/Cmd+C/X/V | Копировать, вырезать и вставить выбранные объекты; paste учитывает insertion cursor |
+| Ctrl/Cmd+S/Z, Redo, Delete/Backspace, Escape, Space | Save, undo/redo, delete, clear selection, playback; см. USER_GUIDE |
+| колесо над Grid/Mode | Переключает соответствующее значение |
+| Alt+wheel / Shift+wheel над сеткой | Zoom к указателю / горизонтальная прокрутка |
+| Ctrl+wheel / Ctrl+Shift+wheel / Alt+Shift+wheel над сеткой | Высота строк / subdivision / Straight-Triplet mode |
+
+InstrumentRail primary click открывает меню add/replace/delete; secondary click
+открывает fill-pattern menu. Score edit state и E-held modifier локальны
+для ScoreView, общие действия/clipboard подключены в EditorScreen. DOM wheel
+обработчик в EditorWorkspace подавляет browser default только для описанных
+модификаторных сочетаний.

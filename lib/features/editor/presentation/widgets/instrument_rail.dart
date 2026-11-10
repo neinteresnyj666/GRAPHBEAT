@@ -647,22 +647,18 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
       if (_hovered == hovered) return;
       setState(() => _hovered = hovered);
     },
-    borderRadius: BorderRadius.circular(AppRadii.sm),
     splashFactory: NoSplash.splashFactory,
     child: AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOut,
-      margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: _hovered ? widget.palette.hoverOverlay : Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        border: Border.all(
-          color: _hovered
-              ? widget.palette.textPrimary.withValues(alpha: .78)
-              : Colors.transparent,
-          width: 1,
-        ),
+        color: _hovered
+            ? Color.alphaBlend(
+                Colors.white.withValues(alpha: .07),
+                widget.palette.canvas,
+              )
+            : Colors.transparent,
       ),
       child: Row(
         children: [

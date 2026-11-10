@@ -11,8 +11,10 @@ Startup открывает локальную библиотеку до отоб
 `UI gesture → geometry → EditorController → PatternEditing → immutable pattern`
 
 Riverpod уведомляет сетку, стан и транспорт. Музыкальное изменение создаёт новый
-pattern и останавливает проигрывание. Изменение только выделения/zoom/grid
-не запускает сохранение и не останавливает аудио.
+pattern; presentation playback синхронизирует актуальное состояние. Темп,
+метроном, click-only, частота метронома и loop обновляются в работающем Web Audio
+engine без остановки воспроизведения. Выделение, zoom, Grid/Mode и высота строк
+не меняют музыкальные данные.
 
 `Play → immutable snapshot → PatternAudio.render → PCM WAV → AudioPlayer`
 
@@ -23,7 +25,7 @@ pattern и останавливает проигрывание. Изменени
 - Domain editor: музыкальные сущности и чистые преобразования, без Flutter.
 - Presentation editor: Riverpod state, callbacks, координаты, Canvas и диалоги.
 - Data projects: нормализованный Drift и проверяемый переносимый JSON.
-- Presentation projects: выбор файла, команды библиотеки, ошибки, экспорт изображения.
+- Presentation projects: выбор файла, команды библиотеки, ошибки, экспорт PNG/PDF.
 - Domain playback: детерминированный синтез и WAV-кодирование.
 - Presentation playback: асинхронный запуск/остановка и позиция плеера.
 - App/core: маршрутизация, дизайн-токены, шрифты и общие компоненты.
@@ -35,7 +37,7 @@ pattern и останавливает проигрывание. Изменени
 
 ## EditorState и история
 
-`pattern` содержит музыку. `grid`, `zoomPercent`, `visibleInstrumentIds`,
+`pattern` содержит музыку и сохраняемую Grid subdivision. `grid`, `zoomPercent`, `visibleInstrumentIds`,
 `selectedMeasureId`, `selection`, `canUndo`, `canRedo` описывают редактор.
 Коллекции музыкальных сущностей копируются в unmodifiable списки.
 
@@ -67,10 +69,9 @@ Dirty определяется идентичностью текущего patte
 миграции существующего файла. Нельзя решать обновление удалением пользовательской
 базы. `project_database.g.dart` генерируется `dart run build_runner build`.
 
-Native: drift_flutter выбирает application documents и ostinato.sqlite.
-Web: SQLite WASM и worker, backend выбирается доступными возможностями браузера.
-Если выбран inMemory, приложение выдаёт ошибку вместо ложного сохранения.
-Файлы worker/WASM включены локально, относятся к Drift 2.35.3.
+В этой рабочей папке поддерживаемая цель — web: SQLite WASM и worker выбираются
+браузерным backend. Если постоянное хранилище недоступно и выбран inMemory,
+приложение выдаёт ошибку вместо ложного сохранения. Worker/WASM включены локально.
 
 ## Асинхронность и аудио
 
@@ -79,14 +80,20 @@ Web: SQLite WASM и worker, backend выбирается доступными в
 одинаковая музыка даёт одинаковый WAV. PCM ограничивается диапазоном [-1,1]
 перед переводом в signed 16-bit little-endian. Максимум — 10 минут.
 
-`compute(renderAudio, (pattern, click))` отделяет CPU-работу на native. На web
-compute не гарантирует отдельный isolate; длинная партия может задержать UI.
+`compute(renderAudio, (pattern, click))` — общий Flutter entry point; на web
+он не гарантирует отдельный isolate, поэтому длинная партия может задержать UI.
 Допустимый предел защищает память, но это не гарантия низкой задержки.
 
 PlaybackController использует generation counter. Stop, изменение pattern и
 освобождение provider инвалидируют pending start. Каждый запуск владеет своим
 AudioPlayer: старый async-result не должен останавливать новый плеер.
 Подписки и предыдущий player освобождаются перед следующим запуском.
+
+На web WebAudioEngine поддерживает transport tick и time anchor, чтобы применить
+смену BPM, click/loop и click rate к текущему проигрыванию без перезапуска.
+LoopRange отделён от `SelectionOrigin.objects`: выбор объектов не переносит
+transport. Временные выделения сетки и стана используют абсолютные ticks;
+новая граница loop может примениться в очереди, без скачка playhead назад.
 
 Позиция приходит от AudioPlayer, переводится в ticks и берётся modulo totalTicks.
 Это приблизительный визуальный курсор, не источник музыкального расписания.
@@ -95,10 +102,11 @@ Loop делает аудиобэкенд, и на его границе возм
 
 ## Экспорт и ограничения ресурсов
 
-JSON описан в FILE_FORMAT.md. WAV рендерится без click. PNG вызывает тот же
-StaffPainter с белой палитрой; Picture и Image освобождаются после получения bytes.
-Ширина PNG ограничена 16000 px. File selector cancellation возвращает управление
-без изменения состояния. На нативных мобильных платформах export отключён.
+JSON описан в FILE_FORMAT.md. WAV рендерится без click. PNG вызывает StaffPainter
+с белой палитрой. PDF (`score_pdf_export.dart`) строит SVG-пути партитуры и glyph
+Bravura/Inter, затем вставляет векторное содержимое в размерную страницу PDF;
+снимок экрана и растровые ноты не используются. Отмена выбора файла не меняет
+состояние. Эта рабочая папка предназначена только для браузерной версии.
 
 ## Как расширять
 
@@ -109,7 +117,8 @@ StaffPainter с белой палитрой; Picture и Image освобожда
 3. Новая длительность: проверить целочисленный PPQ, snapping, StaffToken, renderer,
    импортный квант и аудио. Добавление только пункта меню недостаточно.
 4. Новый экспорт: отделить codec от UI и явно обработать отмену, ограничения
-   платформы и ошибку записи. PDF должен иметь отдельную страницу/верстку.
+   размера и ошибку скачивания. PDF export уже реализован в
+   `lib/features/projects/presentation/score_pdf_export.dart`.
 5. Облачная синхронизация: выделить repository, определить конфликты и версии
    записей. Не передавать весь EditorState в облако.
 6. Сэмплы: заменить голосовой синтез, сохранив sample-index scheduling. Проверить
