@@ -237,8 +237,7 @@ final class ProjectTabsBar extends ConsumerWidget {
     final activeState = ref.watch(editorControllerProvider);
     final DrumPattern? activeSavedPattern = ref.watch(savedPatternProvider);
     return Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      height: 36,
       decoration: BoxDecoration(
         color: palette.background.withValues(alpha: .72),
         border: Border(
@@ -252,21 +251,31 @@ final class ProjectTabsBar extends ConsumerWidget {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: <Widget>[
-                  for (final ProjectTabSession tab in tabs)
+                  for (var index = 0; index < tabs.length; index++) ...<Widget>[
+                    if (index > 0)
+                      ExcludeSemantics(
+                        child: Container(
+                          width: 1,
+                          height: 18,
+                          margin: const EdgeInsets.symmetric(horizontal: 7),
+                          color: palette.borderStrong.withValues(alpha: .72),
+                        ),
+                      ),
                     _ProjectTabButton(
-                      tab: tab,
-                      active: tab.id == activeTabId,
-                      currentPattern: tab.id == activeTabId
+                      tab: tabs[index],
+                      active: tabs[index].id == activeTabId,
+                      currentPattern: tabs[index].id == activeTabId
                           ? activeState.pattern
-                          : tab.container
+                          : tabs[index].container
                                 .read(editorControllerProvider)
                                 .pattern,
-                      currentSaved: tab.id == activeTabId
+                      currentSaved: tabs[index].id == activeTabId
                           ? activeSavedPattern
-                          : tab.container.read(savedPatternProvider),
-                      onSelect: () => onSelect(tab.id),
-                      onClose: () => onClose(tab),
+                          : tabs[index].container.read(savedPatternProvider),
+                      onSelect: () => onSelect(tabs[index].id),
+                      onClose: () => onClose(tabs[index]),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -313,21 +322,24 @@ final class _ProjectTabButtonState extends State<_ProjectTabButton> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
           width: 190,
-          height: 32,
-          margin: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
+          height: 36,
           padding: const EdgeInsets.only(left: 11, right: 5),
           decoration: BoxDecoration(
             color: widget.active
-                ? palette.surface.withValues(alpha: .92)
+                ? palette.surfaceInteractive.withValues(alpha: .72)
                 : _hovered
-                ? palette.surfaceInteractive.withValues(alpha: .6)
+                ? palette.surfaceInteractive.withValues(alpha: .30)
                 : Colors.transparent,
-            border: Border.all(
-              color: widget.active
-                  ? palette.borderStrong.withValues(alpha: .72)
-                  : Colors.transparent,
-            ),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.zero,
+            boxShadow: widget.active
+                ? <BoxShadow>[
+                    BoxShadow(
+                      color: palette.textPrimary.withValues(alpha: .045),
+                      blurRadius: 10,
+                      spreadRadius: -3,
+                    ),
+                  ]
+                : const <BoxShadow>[],
           ),
           child: Row(
             children: <Widget>[
