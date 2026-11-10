@@ -168,16 +168,18 @@ class PlaybackController extends Notifier<PlaybackState> {
       loopStartTick = bounds.$1;
       loopEndTick = bounds.$2;
     }
-    if (state.loop) {
-      // Starting from an active loop always takes precedence over editor
-      // cursors and note selection. With no explicit range, the loop begins
-      // at the start of the full pattern.
+    if (state.loop && activeLoopRange != null) {
+      // A loop range explicitly selected while paused always starts at its
+      // beginning, even when an insertion cursor is elsewhere.
       startTick = loopStartTick;
     } else if (editor.insertionCursorTick != null) {
-      // Without looping, the ruler caret is the explicit transport start.
+      // An explicit ruler or score caret starts playback at its chosen tick.
       startTick = editor.insertionCursorTick!
           .clamp(0, math.max(0, pattern.totalTicks - 1))
           .toInt();
+    } else if (state.loop) {
+      // With no explicit range or caret, loop the whole pattern from its start.
+      startTick = loopStartTick;
     } else if (editor.selectionOrigin != SelectionOrigin.objects &&
         editor.selection != null) {
       final selected = editor.selection!;
