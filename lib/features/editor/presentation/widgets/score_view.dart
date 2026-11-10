@@ -29,14 +29,47 @@ class ScoreView extends ConsumerStatefulWidget {
 }
 
 class _ScoreViewState extends ConsumerState<ScoreView> {
+  static const Map<String, List<String>> _instrumentSubgroups =
+      <String, List<String>>{
+        'kick': <String>['kick'],
+        'snare': <String>['snare'],
+        'hi-hat': <String>[
+          'hi-hat',
+          'closed-hi-hat',
+          'open-hi-hat',
+          'pedal-hi-hat',
+        ],
+        'toms': <String>['high-tom', 'mid-tom', 'low-tom'],
+        'cymbals': <String>[
+          'crash',
+          'ride',
+          'ride-bell',
+          'china',
+          'splash',
+          'stack',
+        ],
+        'perc': <String>['cowbell'],
+      };
+  static const List<String> _verticalCategoryOrder = <String>[
+    'kick',
+    'snare',
+    'hi-hat',
+    'cymbals',
+    'toms',
+    'perc',
+  ];
+
   String? _hoveredTimeSignatureMeasureId;
   StaffNotePreview? _editPreview;
   int? _announcedDurationTicks;
+  String? _announcedInstrumentId;
   Timer? _durationNoticeTimer;
+  Timer? _categoryNoticeTimer;
   Offset? _selectionStart;
   Offset? _selectionCurrent;
   Offset? _doubleTapPosition;
   String? _editingMeasureId;
+  bool _instrumentCycleModifierHeld = false;
   final GlobalKey _scoreCanvasKey = GlobalKey();
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'score-staff');
   StaffPainter? _currentPainter;
@@ -55,6 +88,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       _handleGlobalPointerDown,
     );
     _durationNoticeTimer?.cancel();
+    _categoryNoticeTimer?.cancel();
     _keyboardFocusNode.dispose();
     super.dispose();
   }
@@ -89,6 +123,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   }
 
   KeyEventResult _handleScoreKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent && event.logicalKey == LogicalKeyboardKey.keyE) {
+      _instrumentCycleModifierHeld = false;
+      return KeyEventResult.handled;
+    }
     final String? measureId = _editingMeasureId;
     final StaffNotePreview? preview = _editPreview;
     if (event is! KeyDownEvent || measureId == null || preview == null) {
@@ -101,6 +139,54 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     final measure = state.pattern.measures[measureIndex];
     var tick = preview.tick;
     var instrumentId = preview.instrument.id;
+
+    if (event.logicalKey == LogicalKeyboardKey.keyE &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed) {
+      _instrumentCycleModifierHeld = true;
+      return KeyEventResult.handled;
+    }
+
+    if (!HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed &&
+        (event.logicalKey == LogicalKeyboardKey.keyW ||
+            event.logicalKey == LogicalKeyboardKey.keyQ)) {
+      final StaffPainter? painter = _currentPainter;
+      if (painter == null) return KeyEventResult.handled;
+      final editor = ref.read(editorControllerProvider.notifier);
+      if (event.logicalKey == LogicalKeyboardKey.keyW) {
+        editor.addScoreNote(
+          measureId: measureId,
+          instrument: preview.instrument,
+          tick: tick,
+          durationTicks: state.placementDurationTicks,
+        );
+      } else {
+        final int duration = state.placementDurationTicks;
+        final int snappedTick = ((tick + duration ~/ 2) ~/ duration) * duration;
+        final DrumNote? targetNote = measure.noteAt(
+          preview.instrument.id,
+          snappedTick,
+        );
+        final String? noteId = preview.existingNoteId ?? targetNote?.id;
+        if (noteId != null) {
+          editor.removeNote(measureId: measureId, noteId: noteId);
+        }
+      }
+      setState(() {
+        _editPreview = _previewForPosition(
+          painter,
+          ref.read(editorControllerProvider),
+          measureId,
+          preview.instrument.id,
+          tick,
+        );
+      });
+      return KeyEventResult.handled;
+    }
+
     switch (event.logicalKey) {
       case LogicalKeyboardKey.arrowLeft:
         tick -= state.placementDurationTicks;
@@ -110,27 +196,44 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         break;
       case LogicalKeyboardKey.arrowUp:
       case LogicalKeyboardKey.arrowDown:
-        final instruments = [...DrumKit.all]
-          ..sort((a, b) {
-            final positionOrder = StaffRhythm.position(a.id)
-                .compareTo(StaffRhythm.position(b.id));
-            if (positionOrder != 0) return positionOrder;
-            return DrumKit.all.indexOf(a).compareTo(DrumKit.all.indexOf(b));
-          });
-        final currentIndex = instruments.indexWhere(
-          (instrument) => instrument.id == instrumentId,
-        );
         final direction = event.logicalKey == LogicalKeyboardKey.arrowUp
-            ? -1
-            : 1;
-        final nextIndex = currentIndex + direction;
-        if (currentIndex < 0 ||
-            nextIndex < 0 ||
-            nextIndex >= instruments.length) {
-          return KeyEventResult.handled;
+            ? 1
+            : -1;
+        if (_instrumentCycleModifierHeld) {
+          final List<String>? subgroup = _instrumentSubgroupFor(instrumentId);
+          if (subgroup == null || subgroup.length < 2) {
+            return KeyEventResult.handled;
+          }
+          final int currentIndex = subgroup.indexOf(instrumentId);
+          final int nextIndex =
+              (currentIndex + direction + subgroup.length) % subgroup.length;
+          instrumentId = subgroup[nextIndex];
+        } else {
+          final String? category = _categoryForInstrument(instrumentId);
+          if (category == null) return KeyEventResult.handled;
+          final int currentIndex = _verticalCategoryOrder.indexOf(category);
+          final int nextIndex = currentIndex + direction;
+          if (currentIndex < 0 ||
+              nextIndex < 0 ||
+              nextIndex >= _verticalCategoryOrder.length) {
+            return KeyEventResult.handled;
+          }
+          final String nextCategory = _verticalCategoryOrder[nextIndex];
+          instrumentId = _instrumentSubgroups[nextCategory]!.first;
         }
-        instrumentId = instruments[nextIndex].id;
-        break;
+        final StaffPainter? painter = _currentPainter;
+        if (painter == null) return KeyEventResult.ignored;
+        setState(() {
+          _editPreview = _previewForPosition(
+            painter,
+            state,
+            measureId,
+            instrumentId,
+            tick,
+          );
+        });
+        _announceInstrument(instrumentId);
+        return KeyEventResult.handled;
       default:
         return KeyEventResult.ignored;
     }
@@ -151,6 +254,29 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       );
     });
     return KeyEventResult.handled;
+  }
+
+  List<String>? _instrumentSubgroupFor(String instrumentId) {
+    for (final List<String> subgroup in _instrumentSubgroups.values) {
+      if (subgroup.contains(instrumentId)) return subgroup;
+    }
+    return null;
+  }
+
+  String? _categoryForInstrument(String instrumentId) {
+    for (final MapEntry<String, List<String>> entry
+        in _instrumentSubgroups.entries) {
+      if (entry.value.contains(instrumentId)) return entry.key;
+    }
+    return null;
+  }
+
+  void _announceInstrument(String instrumentId) {
+    _categoryNoticeTimer?.cancel();
+    setState(() => _announcedInstrumentId = instrumentId);
+    _categoryNoticeTimer = Timer(const Duration(milliseconds: 1450), () {
+      if (mounted) setState(() => _announcedInstrumentId = null);
+    });
   }
 
   StaffNotePreview? _previewForPosition(
@@ -506,6 +632,11 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     return Focus(
       focusNode: _keyboardFocusNode,
       onKeyEvent: _handleScoreKeyEvent,
+      onFocusChange: (hasFocus) {
+        if (!hasFocus) {
+          _instrumentCycleModifierHeld = false;
+        }
+      },
       child: Listener(
         onPointerDown: (_) => _keyboardFocusNode.requestFocus(),
         child: Semantics(
@@ -838,7 +969,17 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                         child: child,
                       ),
                     ),
-                    child: _announcedDurationTicks == null
+                    child: _announcedInstrumentId != null
+                        ? _CategoryAnnouncement(
+                            key: ValueKey('instrument-$_announcedInstrumentId'),
+                            label: DrumKit.requireById(_announcedInstrumentId!)
+                                .name,
+                            instrument: DrumKit.requireById(
+                              _announcedInstrumentId!,
+                            ),
+                            palette: context.studio,
+                          )
+                        : _announcedDurationTicks == null
                         ? const SizedBox.shrink(
                             key: ValueKey('hidden-duration'),
                           )
@@ -919,6 +1060,85 @@ class _DurationAnnouncement extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CategoryAnnouncement extends StatelessWidget {
+  const _CategoryAnnouncement({
+    super.key,
+    required this.label,
+    required this.instrument,
+    required this.palette,
+  });
+
+  final String label;
+  final DrumInstrument instrument;
+  final StudioPalette palette;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: palette.surfaceElevated.withValues(alpha: .96),
+      border: Border.all(color: palette.borderStrong),
+      borderRadius: BorderRadius.circular(10),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: .24),
+          blurRadius: 16,
+          offset: const Offset(0, 5),
+        ),
+      ],
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 32,
+            height: 34,
+            child: CustomPaint(
+              painter: _CategoryGlyphPainter(
+                instrument: instrument,
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _CategoryGlyphPainter extends CustomPainter {
+  const _CategoryGlyphPainter({required this.instrument, required this.color});
+
+  final DrumInstrument instrument;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    StaffGlyphs.head(
+      canvas,
+      Offset(size.width / 2, size.height / 2),
+      instrument,
+      240,
+      NoteArticulation.normal,
+      color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CategoryGlyphPainter oldDelegate) =>
+      instrument.id != oldDelegate.instrument.id || color != oldDelegate.color;
 }
 
 class _DurationNotePainter extends CustomPainter {
