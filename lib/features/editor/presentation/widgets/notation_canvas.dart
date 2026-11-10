@@ -6,6 +6,7 @@ import '../controllers/editor_controller.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -480,6 +481,16 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
     final NotationCell? cell = _cellFor(position);
     final DrumNote? note = cell?.measure.noteAt(cell.instrument.id, cell.tick);
+    if (cell != null &&
+        note != null &&
+        HardwareKeyboard.instance.isControlPressed) {
+      _lastTappedCell = null;
+      _lastCellTapTime = null;
+      ref
+          .read(editorControllerProvider.notifier)
+          .toggleNoteSelection(measureId: cell.measure.id, noteId: note.id);
+      return;
+    }
     final bool preserveRangeSelection =
         cell != null &&
         ((note != null &&

@@ -175,6 +175,45 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Ctrl-click toggles one hit in the current object selection without
+  /// changing the pattern. Object selections never create a playback loop.
+  void toggleNoteSelection({
+    required String measureId,
+    required String noteId,
+  }) {
+    final Measure? measure = state.pattern.measureById(measureId);
+    if (measure == null || measure.noteById(noteId) == null) return;
+
+    final NoteSelection target = NoteSelection(
+      measureId: measureId,
+      noteId: noteId,
+    );
+    final Set<NoteSelection> selected = _selectedNoteRefs();
+    if (!selected.add(target)) {
+      selected.remove(target);
+    }
+
+    if (selected.isEmpty) {
+      state = state.copyWith(
+        clearSelection: true,
+        clearLoopRange: true,
+        selectedMeasureId: measureId,
+      );
+      return;
+    }
+
+    final NoteSelection primary = selected.contains(target)
+        ? target
+        : selected.first;
+    state = state.copyWith(
+      selectedMeasureId: primary.measureId,
+      selection: primary,
+      selectedNotes: selected,
+      clearSelectionOrigin: true,
+      clearLoopRange: true,
+    );
+  }
+
   /// Moves the grid insertion caret to a measure-local subdivision.
   void setGridInsertionCursor({required String measureId, required int tick}) {
     final int measureIndex = state.pattern.indexOfMeasure(measureId);
@@ -650,30 +689,61 @@ final class EditorController extends Notifier<EditorState> {
     return localTick;
   }
 
-  /// Проверяет допустимость артикуляции для инструмента и обновляет её default velocity.
+  /// Applies an articulation to every selected hit that supports it.
   void setArticulation(NoteArticulation articulation) {
-    final NoteSelection? selection = state.selection;
-    if (selection == null) return;
-    final Measure? measure = state.pattern.measureById(selection.measureId);
-    final DrumNote? note = measure?.noteById(selection.noteId);
-    final DrumInstrument? instrument = note == null
-        ? null
-        : DrumKit.byId(note.instrumentId);
-    if (note == null || measure == null || instrument == null) return;
-    if (!instrument.supportedArticulations.contains(articulation)) return;
-    if (note.articulation == articulation) return;
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
 
-    final DrumNote updated = note.copyWith(
-      articulation: articulation,
-      velocity: articulation.defaultVelocity,
+    final Map<String, Set<String>> selectedIdsByMeasure =
+        <String, Set<String>>{};
+    for (final NoteSelection selected in selections) {
+      selectedIdsByMeasure
+          .putIfAbsent(selected.measureId, () => <String>{})
+          .add(selected.noteId);
+    }
+
+    final bool changed = selections.any((NoteSelection selected) {
+      final DrumNote? note = state.pattern
+          .measureById(selected.measureId)
+          ?.noteById(selected.noteId);
+      return note != null &&
+          note.articulation != articulation &&
+          DrumKit.byId(note.instrumentId)?.supportsArticulation(articulation) ==
+              true;
+    });
+    if (!changed) return;
+
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!selectedIdsByMeasure.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!selectedIdsByMeasure[measure.id]!.contains(note.id) ||
+                      DrumKit.byId(note.instrumentId)
+                              ?.supportsArticulation(articulation) !=
+                          true ||
+                      note.articulation == articulation)
+                    note
+                  else
+                    note.copyWith(
+                      articulation: articulation,
+                      velocity: articulation.defaultVelocity,
+                    ),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
     );
-    final DrumPattern next = PatternEditing.replaceNote(
-      pattern: state.pattern,
-      measureId: selection.measureId,
-      note: updated,
-      now: _now,
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
     );
-    _commit(next, selectedMeasureId: selection.measureId, selection: selection);
   }
 
   /// Ограничивает BPM диапазоном 30–300. Реальное изменение входит в Undo.

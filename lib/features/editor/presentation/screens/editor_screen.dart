@@ -105,7 +105,17 @@ class EditorScreen extends ConsumerWidget {
           ? null
           : DrumKit.byId(note.instrumentId);
       if (note == null || instrument == null) return;
-      controller.selectNote(measureId: cell.measure.id, noteId: note.id);
+      final NoteSelection target = NoteSelection(
+        measureId: cell.measure.id,
+        noteId: note.id,
+      );
+      final EditorState currentState = ref.read(editorControllerProvider);
+      final bool noteIsSelected =
+          currentState.selection == target ||
+          currentState.selectedNotes.contains(target);
+      if (!noteIsSelected) {
+        controller.selectNote(measureId: cell.measure.id, noteId: note.id);
+      }
       final NoteMenuAction? action = await showNoteContextMenu(
         context: context,
         globalPosition: globalPosition,
