@@ -172,7 +172,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | API | Контракт |
 | --- | --- |
 | ProjectDatabase(executor?) | Подставляемый executor для тестов либо drift_flutter native/web |
-| schemaVersion / migration | v1, создание таблиц, включение foreign keys |
+| schemaVersion / migration | v2; миграция v1 добавляет колонку Grid, foreign keys включены |
 | listProjects | Метаданные по modified descending |
 | save(pattern) | Транзакционный upsert + полная замена дочерних строк этого проекта |
 | load(id) | Транзакционный согласованный снимок; неизвестный ID — ошибка |
@@ -181,7 +181,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | PatternCodec.decode | Проверка лимитов/значений, новые ID; FormatException при плохом файле |
 | SavedPattern.build / mark | null до сохранения, затем точный сохранённый snapshot |
 | ProjectActions.run | busy-защита и обработка ошибки в SnackBar |
-| allowSwitch | Проверка dirty и подтверждение отказа от несохранённого |
+| allowSwitch | Dirty-confirmation для команды, заменяющей данные активной сессии |
 | nameDialog | Имя ≤120 символов, trim, отмена → null |
 | export | Имя файла очищается, getSaveLocation, XFile.saveTo; отмена — no-op |
 | action | save/new/rename/open/json/wav/png/pdf/import; routing побочных эффектов |
@@ -208,10 +208,15 @@ clearSelection отдельно, поскольку null сам по себе о
 | Компонент | Ответственность |
 | --- | --- |
 | main / _Startup.restore | Widgets binding, открытие библиотеки, восстановление, Retry |
-| OstinatoApp / appRouter / AppRoutes | MaterialApp.router, единственный editor route |
+| OstinatoApp / appRouter / AppRoutes | MaterialApp.router с маршрутом ProjectTabsHost |
+| ProjectTabsHost | Хранит список вкладок, активный ID и дочерние ProviderContainer с независимыми editor/playback/saved providers |
+| ProjectTabSession | ID вкладки, её ProviderContainer и FocusNode |
+| ProjectTabsScope.openProject(pattern, markSaved) | Открывает проект новой вкладкой; использует общий родительский container и локальное состояние проекта |
+| ProjectTabsBar | Переключение/закрытие вкладок, активное имя и индикатор сохранения |
+| EditorScreen.tabsBar / focusNode | Точка встраивания полосы вкладок под мастхедом и отдельный фокус клавиатуры |
 | EditorScreen | Комбинация панелей, shortcuts, подтверждение смены размера, context-menu routing |
 | _ScoreAndGrid | Выбор режима отображения и вертикальная адаптация |
-| EditorMasthead / _metaLine | Brand, имя/метаданные, save/project/history/help |
+| EditorMasthead / _metaLine | Brand, имя/метаданные активного проекта, save/project/history/help |
 | EditorTransportBar | Play, TempoControl, metronome, loop |
 | EditorScoreHeader / EditorChoices | Выбор Grid/Mode, zoom, Add measure, metronome popup |
 | EditorWorkspace | Общая geometry rail/canvas, scroll controllers, прокрутка после добавления |

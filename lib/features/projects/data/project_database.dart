@@ -43,6 +43,8 @@ class Hits extends Table {
   IntColumn get duration => integer()();
   IntColumn get velocity => integer()();
   TextColumn get articulation => text()();
+  TextColumn get beamDirective =>
+      text().withDefault(const Constant('automatic'))();
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -71,13 +73,14 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.addColumn(projects, projects.grid);
+      if (from < 3) await m.addColumn(hits, hits.beamDirective);
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -121,6 +124,7 @@ class ProjectDatabase extends _$ProjectDatabase {
               duration: n.durationTicks,
               velocity: n.velocity,
               articulation: n.articulation.name,
+              beamDirective: Value(n.beamDirective.name),
             ),
         ]),
       );
@@ -155,6 +159,7 @@ class ProjectDatabase extends _$ProjectDatabase {
                 durationTicks: n.duration,
                 velocity: n.velocity,
                 articulation: NoteArticulation.values.byName(n.articulation),
+                beamDirective: BeamDirective.values.byName(n.beamDirective),
               ),
           ],
         ),

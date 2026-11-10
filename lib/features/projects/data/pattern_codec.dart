@@ -33,6 +33,7 @@ abstract final class PatternCodec {
                     'duration': n.durationTicks,
                     'velocity': n.velocity,
                     'articulation': n.articulation.name,
+                    'beamDirective': n.beamDirective.name,
                   },
               ],
             },
@@ -103,6 +104,9 @@ abstract final class PatternCodec {
               velocity: velocity,
               articulation: NoteArticulation.values.byName(
                 n['articulation'] as String,
+              ),
+              beamDirective: BeamDirective.values.byName(
+                n['beamDirective'] as String? ?? 'automatic',
               ),
             ),
           );

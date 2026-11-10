@@ -809,37 +809,56 @@ class StaffPainter extends CustomPainter {
             }
             final next = ti + 1 < tokens.length ? tokens[ti + 1] : null;
             final previous = ti > 0 ? tokens[ti - 1] : null;
-            bool connects(StaffToken? other) =>
-                other != null &&
-                !other.isRest &&
-                other.beams > 0 &&
-                t.beams > 0 &&
-                (t.triplet
-                    ? other.triplet &&
-                          other.tick ~/ (grid.tripletEquivalent.tickStep * 3) ==
-                              t.tick ~/ (grid.tripletEquivalent.tickStep * 3)
-                    : m.timeSignature.beamGroupIndexAt(other.tick) ==
-                          m.timeSignature.beamGroupIndexAt(t.tick)) &&
-                other.triplet == t.triplet;
-            final forward = connects(next);
-            final backward = connects(previous);
+            int connectionCount(StaffToken source, StaffToken? target) {
+              if (target == null ||
+                  source.isRest ||
+                  target.isRest ||
+                  source.beams == 0 ||
+                  target.beams == 0) {
+                return 0;
+              }
+              final directives = source.notes
+                  .map((note) => note.beamDirective)
+                  .toSet();
+              if (directives.contains(BeamDirective.breakBeam)) return 0;
+              final bool forced = directives.contains(BeamDirective.connect);
+              final bool automaticallyGrouped = source.triplet
+                  ? target.triplet &&
+                        target.tick ~/ (grid.tripletEquivalent.tickStep * 3) ==
+                            source.tick ~/ (grid.tripletEquivalent.tickStep * 3)
+                  : m.timeSignature.beamGroupIndexAt(target.tick) ==
+                        m.timeSignature.beamGroupIndexAt(source.tick);
+              if (!forced &&
+                  (!automaticallyGrouped || source.triplet != target.triplet)) {
+                return 0;
+              }
+              final int count = math.min(source.beams, target.beams);
+              return directives.contains(BeamDirective.breakSecondary)
+                  ? math.min(1, count)
+                  : count;
+            }
+
+            final int forwardBeams = connectionCount(t, next);
+            final int backwardBeams = previous == null
+                ? 0
+                : connectionCount(previous, t);
             for (var b = 0; b < t.beams; b++) {
               final yy = stemEnd + (up ? 1 : -1) * b * 5;
-              if (forward && b < next!.beams) {
+              if (b < forwardBeams) {
                 canvas.drawLine(
                   Offset(stemX, yy),
-                  Offset(x(next.tick) + (up ? 5.4 : -5.4), yy),
+                  Offset(x(next!.tick) + (up ? 5.4 : -5.4), yy),
                   Paint()
                     ..color = palette.textPrimary
                     ..strokeWidth = 3,
                 );
-              } else if (!backward || b >= previous!.beams) {
-                if (forward || backward) {
+              } else if (b >= backwardBeams) {
+                if (forwardBeams > 0 || backwardBeams > 0) {
                   // Дополнительное ребро в смешанной группе — короткий крючок,
                   // а не флажок, который пересекал бы уже существующую связку.
                   canvas.drawLine(
                     Offset(stemX, yy),
-                    Offset(stemX + (forward ? 9 : -9), yy),
+                    Offset(stemX + (forwardBeams > 0 ? 9 : -9), yy),
                     Paint()
                       ..color = palette.textPrimary
                       ..strokeWidth = 3,

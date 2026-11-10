@@ -397,27 +397,46 @@ class _ScoreSvgPainter {
         );
         final next = index + 1 < tokens.length ? tokens[index + 1] : null;
         final previous = index > 0 ? tokens[index - 1] : null;
-        bool connects(StaffToken? other) =>
-            other != null &&
-            !other.isRest &&
-            other.beams > 0 &&
-            token.beams > 0 &&
-            (token.triplet
-                ? other.triplet &&
-                      other.tick ~/ (grid.tripletEquivalent.tickStep * 3) ==
-                          token.tick ~/ (grid.tripletEquivalent.tickStep * 3)
-                : measure.timeSignature.beamGroupIndexAt(other.tick) ==
-                      measure.timeSignature.beamGroupIndexAt(token.tick)) &&
-            other.triplet == token.triplet;
-        final bool forward = connects(next);
-        final bool backward = connects(previous);
+        int connectionCount(StaffToken source, StaffToken? target) {
+          if (target == null ||
+              source.isRest ||
+              target.isRest ||
+              source.beams == 0 ||
+              target.beams == 0) {
+            return 0;
+          }
+          final directives = source.notes
+              .map((note) => note.beamDirective)
+              .toSet();
+          if (directives.contains(BeamDirective.breakBeam)) return 0;
+          final bool forced = directives.contains(BeamDirective.connect);
+          final bool automaticallyGrouped = source.triplet
+              ? target.triplet &&
+                    target.tick ~/ (grid.tripletEquivalent.tickStep * 3) ==
+                        source.tick ~/ (grid.tripletEquivalent.tickStep * 3)
+              : measure.timeSignature.beamGroupIndexAt(target.tick) ==
+                    measure.timeSignature.beamGroupIndexAt(source.tick);
+          if (!forced &&
+              (!automaticallyGrouped || source.triplet != target.triplet)) {
+            return 0;
+          }
+          final int count = math.min(source.beams, target.beams);
+          return directives.contains(BeamDirective.breakSecondary)
+              ? math.min(1, count)
+              : count;
+        }
+
+        final int forwardBeams = connectionCount(token, next);
+        final int backwardBeams = previous == null
+            ? 0
+            : connectionCount(previous, token);
         for (var beam = 0; beam < token.beams; beam++) {
           final double yy = stemEnd + (up ? 1 : -1) * beam * 5;
-          if (forward && beam < next!.beams) {
-            _line(stemX, yy, xByTick[next.tick]! + (up ? 5.4 : -5.4), yy, 3);
-          } else if (!backward || beam >= previous!.beams) {
-            if (forward || backward) {
-              _line(stemX, yy, stemX + (forward ? 9 : -9), yy, 3);
+          if (beam < forwardBeams) {
+            _line(stemX, yy, xByTick[next!.tick]! + (up ? 5.4 : -5.4), yy, 3);
+          } else if (beam >= backwardBeams) {
+            if (forwardBeams > 0 || backwardBeams > 0) {
+              _line(stemX, yy, stemX + (forwardBeams > 0 ? 9 : -9), yy, 3);
             } else if (beam == 0) {
               final int code = 0xE240 + (token.beams - 1) * 2 + (up ? 0 : 1);
               _drawGlyph('bravura', code, stemX, stemEnd, 40, centered: false);

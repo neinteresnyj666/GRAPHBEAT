@@ -20,6 +20,10 @@ enum NoteArticulation {
   final int defaultVelocity;
 }
 
+/// Manual, notation-only rule for the beam after this note. It never changes
+/// the hit's tick, duration, articulation, or playback.
+enum BeamDirective { automatic, connect, breakBeam, breakSecondary }
+
 /// A single musical event, positioned in ticks relative to the start of its
 /// measure. Pixel coordinates are deliberately absent from this model.
 final class DrumNote {
@@ -30,6 +34,7 @@ final class DrumNote {
     required this.durationTicks,
     this.articulation = NoteArticulation.normal,
     this.velocity = 96,
+    this.beamDirective = BeamDirective.automatic,
   }) : assert(tick >= 0, 'Note ticks cannot be negative.'),
        assert(durationTicks > 0, 'A note must have a positive duration.'),
        assert(
@@ -43,6 +48,7 @@ final class DrumNote {
   final int durationTicks;
   final NoteArticulation articulation;
   final int velocity;
+  final BeamDirective beamDirective;
 
   int get endTick => tick + durationTicks;
 
@@ -53,6 +59,7 @@ final class DrumNote {
     int? durationTicks,
     NoteArticulation? articulation,
     int? velocity,
+    BeamDirective? beamDirective,
   }) {
     return DrumNote(
       id: id,
@@ -61,6 +68,7 @@ final class DrumNote {
       durationTicks: durationTicks ?? this.durationTicks,
       articulation: articulation ?? this.articulation,
       velocity: velocity ?? this.velocity,
+      beamDirective: beamDirective ?? this.beamDirective,
     );
   }
 

@@ -2,11 +2,14 @@
 
 ## Поток данных
 
-`main → _Startup.restore → ProjectDatabase → ProviderContainer → OstinatoApp`
+`main → _Startup.restore → root ProviderContainer → OstinatoApp → ProjectTabsHost`
 
 Startup открывает локальную библиотеку до отображения редактора. Последний
-сохранённый проект передаётся в EditorController и отмечается как saved snapshot.
-При ошибке пользователь видит Retry. Неудачный контейнер освобождается.
+сохранённый проект восстанавливается как первая вкладка и отмечается как saved
+snapshot. `ProjectTabsHost` создаёт дочерний ProviderContainer для каждой
+вкладки; контейнеры наследуют общие сервисы/ProjectDatabase от root container,
+но отдельно переопределяют editor, playback и saved-pattern providers. При
+ошибке восстановления пользователь видит Retry. Неудачный контейнер освобождается.
 
 `UI gesture → geometry → EditorController → PatternEditing → immutable pattern`
 
@@ -19,6 +22,8 @@ engine без остановки воспроизведения. Выделен�
 `Play → immutable snapshot → PatternAudio.render → PCM WAV → AudioPlayer`
 
 `Save → ProjectDatabase.transaction → Projects + Bars + Hits → saved snapshot`
+
+`New/Open project → ProjectTabsScope → ProjectTabsHost → отдельный editor session`
 
 ## Слои и ответственность
 
@@ -52,6 +57,14 @@ Dirty определяется идентичностью текущего patte
 изменил музыку во время save, завершение старой записи не помечает новую
 версию сохранённой.
 
+Каждая открытая вкладка сохраняет собственные `EditorController` и его Undo/Redo,
+`PlaybackController`, saved snapshot и локальное состояние виджетов (вкладки
+остаются смонтированы через `IndexedStack`). Проекты пишутся в общую браузерную
+SQLite-библиотеку, но команды Save и Export читают состояние текущей вкладки.
+При переключении вкладок playback предыдущей вкладки останавливается; при
+закрытии несохранённой вкладки требуется подтверждение. Закрытие последней
+вкладки создаёт новый пустой проект.
+
 ## SQLite
 
 | Таблица | Поля | Ключ / связь |
@@ -65,9 +78,11 @@ Dirty определяется идентичностью текущего patte
 такты/ноты в одной транзакции. Другие проекты не затрагиваются. load читает
 проект и такты по position в одной транзакции; порядок нот не определяет ритм.
 
-Версия схемы 1. Для v2 нужны увеличение schemaVersion, onUpgrade и тест
-миграции существующего файла. Нельзя решать обновление удалением пользовательской
-базы. `project_database.g.dart` генерируется `dart run build_runner build`.
+Текущая версия схемы 2; миграция v1→v2 добавляет сохраняемое поле Grid.
+Будущие изменения требуют увеличить schemaVersion и добавить onUpgrade вместе
+с проверкой перехода существующей базы. Нельзя решать обновление удалением
+пользовательской базы. `project_database.g.dart` генерируется
+`dart run build_runner build`.
 
 В этой рабочей папке поддерживаемая цель — web: SQLite WASM и worker выбираются
 браузерным backend. Если постоянное хранилище недоступно и выбран inMemory,

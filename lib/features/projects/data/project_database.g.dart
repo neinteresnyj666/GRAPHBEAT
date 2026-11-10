@@ -852,6 +852,18 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _beamDirectiveMeta = const VerificationMeta(
+    'beamDirective',
+  );
+  @override
+  late final GeneratedColumn<String> beamDirective = GeneratedColumn<String>(
+    'beam_directive',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('automatic'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -861,6 +873,7 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     duration,
     velocity,
     articulation,
+    beamDirective,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -930,6 +943,15 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     } else if (isInserting) {
       context.missing(_articulationMeta);
     }
+    if (data.containsKey('beam_directive')) {
+      context.handle(
+        _beamDirectiveMeta,
+        beamDirective.isAcceptableOrUnknown(
+          data['beam_directive']!,
+          _beamDirectiveMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -967,6 +989,10 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         DriftSqlType.string,
         data['${effectivePrefix}articulation'],
       )!,
+      beamDirective: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}beam_directive'],
+      )!,
     );
   }
 
@@ -984,6 +1010,7 @@ class Hit extends DataClass implements Insertable<Hit> {
   final int duration;
   final int velocity;
   final String articulation;
+  final String beamDirective;
   const Hit({
     required this.id,
     required this.barId,
@@ -992,6 +1019,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     required this.duration,
     required this.velocity,
     required this.articulation,
+    required this.beamDirective,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1003,6 +1031,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     map['duration'] = Variable<int>(duration);
     map['velocity'] = Variable<int>(velocity);
     map['articulation'] = Variable<String>(articulation);
+    map['beam_directive'] = Variable<String>(beamDirective);
     return map;
   }
 
@@ -1015,6 +1044,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       duration: Value(duration),
       velocity: Value(velocity),
       articulation: Value(articulation),
+      beamDirective: Value(beamDirective),
     );
   }
 
@@ -1031,6 +1061,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       duration: serializer.fromJson<int>(json['duration']),
       velocity: serializer.fromJson<int>(json['velocity']),
       articulation: serializer.fromJson<String>(json['articulation']),
+      beamDirective: serializer.fromJson<String>(json['beamDirective']),
     );
   }
   @override
@@ -1044,6 +1075,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       'duration': serializer.toJson<int>(duration),
       'velocity': serializer.toJson<int>(velocity),
       'articulation': serializer.toJson<String>(articulation),
+      'beamDirective': serializer.toJson<String>(beamDirective),
     };
   }
 
@@ -1055,6 +1087,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     int? duration,
     int? velocity,
     String? articulation,
+    String? beamDirective,
   }) => Hit(
     id: id ?? this.id,
     barId: barId ?? this.barId,
@@ -1063,6 +1096,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     duration: duration ?? this.duration,
     velocity: velocity ?? this.velocity,
     articulation: articulation ?? this.articulation,
+    beamDirective: beamDirective ?? this.beamDirective,
   );
   Hit copyWithCompanion(HitsCompanion data) {
     return Hit(
@@ -1077,6 +1111,9 @@ class Hit extends DataClass implements Insertable<Hit> {
       articulation: data.articulation.present
           ? data.articulation.value
           : this.articulation,
+      beamDirective: data.beamDirective.present
+          ? data.beamDirective.value
+          : this.beamDirective,
     );
   }
 
@@ -1089,7 +1126,8 @@ class Hit extends DataClass implements Insertable<Hit> {
           ..write('tick: $tick, ')
           ..write('duration: $duration, ')
           ..write('velocity: $velocity, ')
-          ..write('articulation: $articulation')
+          ..write('articulation: $articulation, ')
+          ..write('beamDirective: $beamDirective')
           ..write(')'))
         .toString();
   }
@@ -1103,6 +1141,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     duration,
     velocity,
     articulation,
+    beamDirective,
   );
   @override
   bool operator ==(Object other) =>
@@ -1114,7 +1153,8 @@ class Hit extends DataClass implements Insertable<Hit> {
           other.tick == this.tick &&
           other.duration == this.duration &&
           other.velocity == this.velocity &&
-          other.articulation == this.articulation);
+          other.articulation == this.articulation &&
+          other.beamDirective == this.beamDirective);
 }
 
 class HitsCompanion extends UpdateCompanion<Hit> {
@@ -1125,6 +1165,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
   final Value<int> duration;
   final Value<int> velocity;
   final Value<String> articulation;
+  final Value<String> beamDirective;
   final Value<int> rowid;
   const HitsCompanion({
     this.id = const Value.absent(),
@@ -1134,6 +1175,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.duration = const Value.absent(),
     this.velocity = const Value.absent(),
     this.articulation = const Value.absent(),
+    this.beamDirective = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   HitsCompanion.insert({
@@ -1144,6 +1186,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     required int duration,
     required int velocity,
     required String articulation,
+    this.beamDirective = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        barId = Value(barId),
@@ -1160,6 +1203,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Expression<int>? duration,
     Expression<int>? velocity,
     Expression<String>? articulation,
+    Expression<String>? beamDirective,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1170,6 +1214,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       if (duration != null) 'duration': duration,
       if (velocity != null) 'velocity': velocity,
       if (articulation != null) 'articulation': articulation,
+      if (beamDirective != null) 'beam_directive': beamDirective,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1182,6 +1227,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Value<int>? duration,
     Value<int>? velocity,
     Value<String>? articulation,
+    Value<String>? beamDirective,
     Value<int>? rowid,
   }) {
     return HitsCompanion(
@@ -1192,6 +1238,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       duration: duration ?? this.duration,
       velocity: velocity ?? this.velocity,
       articulation: articulation ?? this.articulation,
+      beamDirective: beamDirective ?? this.beamDirective,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1220,6 +1267,9 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     if (articulation.present) {
       map['articulation'] = Variable<String>(articulation.value);
     }
+    if (beamDirective.present) {
+      map['beam_directive'] = Variable<String>(beamDirective.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1236,6 +1286,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
           ..write('duration: $duration, ')
           ..write('velocity: $velocity, ')
           ..write('articulation: $articulation, ')
+          ..write('beamDirective: $beamDirective, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1998,6 +2049,7 @@ typedef $$HitsTableCreateCompanionBuilder = HitsCompanion Function({
   required int duration,
   required int velocity,
   required String articulation,
+  Value<String> beamDirective,
   Value<int> rowid,
 });
 typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
@@ -2008,6 +2060,7 @@ typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
   Value<int> duration,
   Value<int> velocity,
   Value<String> articulation,
+  Value<String> beamDirective,
   Value<int> rowid,
 });
 
@@ -2069,6 +2122,11 @@ class $$HitsTableFilterComposer
 
   ColumnFilters<String> get articulation => $composableBuilder(
     column: $table.articulation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get beamDirective => $composableBuilder(
+    column: $table.beamDirective,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2135,6 +2193,11 @@ class $$HitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get beamDirective => $composableBuilder(
+    column: $table.beamDirective,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BarsTableOrderingComposer get barId {
     final $$BarsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -2187,6 +2250,11 @@ class $$HitsTableAnnotationComposer
 
   GeneratedColumn<String> get articulation => $composableBuilder(
     column: $table.articulation,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get beamDirective => $composableBuilder(
+    column: $table.beamDirective,
     builder: (column) => column,
   );
 
@@ -2249,6 +2317,7 @@ class $$HitsTableTableManager
                 Value<int> duration = const Value.absent(),
                 Value<int> velocity = const Value.absent(),
                 Value<String> articulation = const Value.absent(),
+                Value<String> beamDirective = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => HitsCompanion(
                 id: id,
@@ -2258,6 +2327,7 @@ class $$HitsTableTableManager
                 duration: duration,
                 velocity: velocity,
                 articulation: articulation,
+                beamDirective: beamDirective,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2269,6 +2339,7 @@ class $$HitsTableTableManager
                 required int duration,
                 required int velocity,
                 required String articulation,
+                Value<String> beamDirective = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => HitsCompanion.insert(
                 id: id,
@@ -2278,6 +2349,7 @@ class $$HitsTableTableManager
                 duration: duration,
                 velocity: velocity,
                 articulation: articulation,
+                beamDirective: beamDirective,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

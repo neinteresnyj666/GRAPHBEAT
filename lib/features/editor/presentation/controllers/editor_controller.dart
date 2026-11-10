@@ -604,6 +604,7 @@ final class EditorController extends Notifier<EditorState> {
             durationTicks: note.durationTicks,
             articulation: note.articulation,
             velocity: note.velocity,
+            beamDirective: note.beamDirective,
           ),
         );
       }
@@ -693,6 +694,7 @@ final class EditorController extends Notifier<EditorState> {
             .toInt(),
         articulation: item.articulation,
         velocity: item.velocity,
+        beamDirective: item.beamDirective,
       );
       next = PatternEditing.addNote(
         pattern: next,
@@ -780,6 +782,112 @@ final class EditorController extends Notifier<EditorState> {
                       articulation: articulation,
                       velocity: articulation.defaultVelocity,
                     ),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
+  /// Changes only score engraving for selected neighbouring hits. The
+  /// directive is stored on the earlier hit as a rule for its outgoing beam.
+  void setBeamDirective(BeamDirective directive) {
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+
+    final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
+    for (final NoteSelection selected in selections) {
+      selectedByMeasure
+          .putIfAbsent(selected.measureId, () => <String>{})
+          .add(selected.noteId);
+    }
+    final Map<String, Map<String, BeamDirective>> updates =
+        <String, Map<String, BeamDirective>>{};
+
+    for (final Measure measure in state.pattern.measures) {
+      final Set<String>? selectedIds = selectedByMeasure[measure.id];
+      if (selectedIds == null) continue;
+      if (directive == BeamDirective.automatic) {
+        updates[measure.id] = <String, BeamDirective>{
+          for (final DrumNote note in measure.notes)
+            if (selectedIds.contains(note.id)) note.id: BeamDirective.automatic,
+        };
+        continue;
+      }
+
+      for (var voice = 0; voice < state.voicing.voiceCount; voice++) {
+        final List<int> voiceTicks = <int>{
+          for (final DrumNote note in measure.notes)
+            if (state.voicing.voiceOf(DrumKit.requireById(note.instrumentId)) ==
+                voice)
+              note.tick,
+        }.toList()..sort();
+        final List<int> selectedTicks = <int>{
+          for (final DrumNote note in measure.notes)
+            if (selectedIds.contains(note.id) &&
+                state.voicing.voiceOf(DrumKit.requireById(note.instrumentId)) ==
+                    voice)
+              note.tick,
+        }.toList()..sort();
+        for (var index = 0; index + 1 < selectedTicks.length; index++) {
+          final int tick = selectedTicks[index];
+          final int voiceIndex = voiceTicks.indexOf(tick);
+          if (voiceIndex < 0 ||
+              voiceIndex + 1 >= voiceTicks.length ||
+              !selectedTicks.contains(voiceTicks[voiceIndex + 1])) {
+            continue;
+          }
+          final List<DrumNote> chord = measure.notes
+              .where(
+                (note) =>
+                    note.tick == tick &&
+                    selectedIds.contains(note.id) &&
+                    state.voicing.voiceOf(
+                          DrumKit.requireById(note.instrumentId),
+                        ) ==
+                        voice,
+              )
+              .toList();
+          for (final DrumNote note in chord) {
+            updates.putIfAbsent(
+              measure.id,
+              () => <String, BeamDirective>{},
+            )[note.id] = directive;
+          }
+        }
+      }
+    }
+
+    if (updates.isEmpty) return;
+    final bool changed = updates.entries.any((entry) {
+      final Measure? measure = state.pattern.measureById(entry.key);
+      return measure != null &&
+          entry.value.entries.any((change) {
+            final DrumNote? note = measure.noteById(change.key);
+            return note != null && note.beamDirective != change.value;
+          });
+    });
+    if (!changed) return;
+
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!updates.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (updates[measure.id]!.containsKey(note.id))
+                    note.copyWith(beamDirective: updates[measure.id]![note.id])
+                  else
+                    note,
               ],
             ),
       ],
@@ -910,6 +1018,7 @@ final class EditorController extends Notifier<EditorState> {
             durationTicks: n.durationTicks,
             articulation: n.articulation,
             velocity: n.velocity,
+            beamDirective: n.beamDirective,
           ),
       ],
     );
@@ -1343,6 +1452,7 @@ final class _ClipboardNote {
     required this.durationTicks,
     required this.articulation,
     required this.velocity,
+    required this.beamDirective,
   });
 
   final int relativeTick;
@@ -1350,6 +1460,7 @@ final class _ClipboardNote {
   final int durationTicks;
   final NoteArticulation articulation;
   final int velocity;
+  final BeamDirective beamDirective;
 
   _ClipboardNote copyWith({int? relativeTick}) => _ClipboardNote(
     relativeTick: relativeTick ?? this.relativeTick,
@@ -1357,5 +1468,6 @@ final class _ClipboardNote {
     durationTicks: durationTicks,
     articulation: articulation,
     velocity: velocity,
+    beamDirective: beamDirective,
   );
 }
