@@ -358,11 +358,11 @@ class PlaybackController extends Notifier<PlaybackState> {
     final start = math.min(range.startTick, range.endTick).round();
     final end = math.max(range.startTick, range.endTick).round();
     final loopStart = start.clamp(0, totalTicks - 1).toInt();
-    // Score lasso bounds are the selected note onsets themselves. Include the
-    // final onset with a one-tick exclusive boundary; ruler ranges select grid
-    // cells and therefore extend by one full cell.
+    // A staff selection's loopRange is already exclusive at the selected
+    // notes' endTick. A ruler selection instead identifies grid-cell onsets,
+    // so include the full final cell.
     final int endPadding = editor.selectionOrigin == SelectionOrigin.score
-        ? 1
+        ? 0
         : editor.grid.tickStep;
     final loopEnd = (end + endPadding).clamp(loopStart + 1, totalTicks).toInt();
     return (loopStart, loopEnd);

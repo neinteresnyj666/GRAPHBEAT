@@ -206,6 +206,36 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     return TimelineRangeSelection(startTick: firstTick, endTick: lastTick);
   }
 
+  TimelineRangeSelection? _loopRangeForNotes(
+    Set<NoteSelection> selectedNotes,
+    DrumPattern pattern,
+  ) {
+    double? firstTick;
+    double? lastEndTick;
+    var measureStartTick = 0;
+    for (final measure in pattern.measures) {
+      for (final note in measure.notes) {
+        if (!selectedNotes.contains(
+          NoteSelection(measureId: measure.id, noteId: note.id),
+        )) {
+          continue;
+        }
+        final double absoluteTick = (measureStartTick + note.tick).toDouble();
+        final double absoluteEndTick = (measureStartTick + note.endTick)
+            .toDouble();
+        firstTick = firstTick == null
+            ? absoluteTick
+            : math.min(firstTick, absoluteTick);
+        lastEndTick = lastEndTick == null
+            ? absoluteEndTick
+            : math.max(lastEndTick, absoluteEndTick);
+      }
+      measureStartTick += measure.lengthTicks;
+    }
+    if (firstTick == null || lastEndTick == null) return null;
+    return TimelineRangeSelection(startTick: firstTick, endTick: lastEndTick);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(editorControllerProvider);
@@ -363,6 +393,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                       final TimelineRangeSelection? range = createLoop
                           ? _rangeForNotes(selectedNotes, state.scorePattern)
                           : null;
+                      final TimelineRangeSelection? loopRange = createLoop
+                          ? _loopRangeForNotes(
+                              selectedNotes,
+                              state.scorePattern,
+                            )
+                          : null;
                       ref
                           .read(editorControllerProvider.notifier)
                           .selectNotes(
@@ -371,6 +407,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                                 ? SelectionOrigin.score
                                 : SelectionOrigin.objects,
                             range: range,
+                            loopRange: loopRange,
                           );
                     }
                     setState(() {

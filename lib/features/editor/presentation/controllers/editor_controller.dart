@@ -207,7 +207,10 @@ final class EditorController extends Notifier<EditorState> {
     Iterable<NoteSelection> notes, {
     required SelectionOrigin origin,
     required TimelineRangeSelection? range,
+    TimelineRangeSelection? loopRange,
   }) {
+    final TimelineRangeSelection? effectiveLoopRange =
+        _isLoopSelectionOrigin(origin) ? loopRange ?? range : null;
     final Set<NoteSelection> valid = <NoteSelection>{
       for (final NoteSelection note in notes)
         if (state.pattern.measureById(note.measureId)?.noteById(note.noteId) !=
@@ -219,9 +222,9 @@ final class EditorController extends Notifier<EditorState> {
         selectedNotes: const <NoteSelection>{},
         selectionOrigin: origin,
         selectionRange: range,
-        loopRange: _isLoopSelectionOrigin(origin) ? range : null,
+        loopRange: effectiveLoopRange,
         clearSelectionOrigin: range == null,
-        clearLoopRange: range == null || !_isLoopSelectionOrigin(origin),
+        clearLoopRange: effectiveLoopRange == null,
       );
       return;
     }
@@ -232,9 +235,9 @@ final class EditorController extends Notifier<EditorState> {
       selectedNotes: valid,
       selectionOrigin: origin,
       selectionRange: range,
-      loopRange: _isLoopSelectionOrigin(origin) ? range : null,
+      loopRange: effectiveLoopRange,
       clearSelectionOrigin: range == null,
-      clearLoopRange: range == null || !_isLoopSelectionOrigin(origin),
+      clearLoopRange: effectiveLoopRange == null,
     );
   }
 
