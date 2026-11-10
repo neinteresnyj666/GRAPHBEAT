@@ -193,6 +193,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     double bottom,
     Set<NoteSelection> selectedNotes,
     StaffPainter painter,
+    EditorState state,
   ) {
     final double firstTick = painter.continuousTimelineTickForX(
       math.min(_selectionStart!.dx, _selectionCurrent!.dx),
@@ -202,7 +203,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     );
     final double startTick = math.min(firstTick, lastTick);
     final double endTick = math.max(firstTick, lastTick);
-    final List<double> noteYs = <double>[];
     var measureStartTick = 0;
     for (final measure in painter.pattern.measures) {
       for (final note in measure.notes) {
@@ -213,18 +213,22 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
           noteId: note.id,
         );
         if (!selectedNotes.contains(selection)) return false;
-        noteYs.add(
-          (StaffPainter.staffLinesTop +
-                  StaffRhythm.position(note.instrumentId) * 5) *
-              StaffPainter.scale,
-        );
       }
       measureStartTick += measure.lengthTicks;
     }
-    if (noteYs.isEmpty || noteYs.toSet().length < 2) return false;
-    final double firstNoteY = noteYs.reduce(math.min);
-    final double lastNoteY = noteYs.reduce(math.max);
-    return top <= firstNoteY && bottom >= lastNoteY;
+    if (selectedNotes.isEmpty || state.visibleInstrumentIds.isEmpty) {
+      return false;
+    }
+    final List<double> instrumentYs = state.visibleInstrumentIds
+        .map(
+          (String id) =>
+              (StaffPainter.staffLinesTop + StaffRhythm.position(id) * 5) *
+              StaffPainter.scale,
+        )
+        .toList(growable: false);
+    final double firstInstrumentY = instrumentYs.reduce(math.min);
+    final double lastInstrumentY = instrumentYs.reduce(math.max);
+    return top <= firstInstrumentY && bottom >= lastInstrumentY;
   }
 
   double _selectionSidePadding(
@@ -294,12 +298,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
 
   TimelineRangeSelection? _loopRangeForNotes(
     Set<NoteSelection> selectedNotes,
-    DrumPattern pattern,
+    EditorState state,
   ) {
     double? firstTick;
     double? lastEndTick;
     var measureStartTick = 0;
-    for (final measure in pattern.measures) {
+    for (final measure in state.scorePattern.measures) {
       for (final note in measure.notes) {
         if (!selectedNotes.contains(
           NoteSelection(measureId: measure.id, noteId: note.id),
@@ -307,14 +311,27 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
           continue;
         }
         final double absoluteTick = (measureStartTick + note.tick).toDouble();
-        final double absoluteEndTick = (measureStartTick + note.endTick)
-            .toDouble();
         firstTick = firstTick == null
             ? absoluteTick
             : math.min(firstTick, absoluteTick);
+      }
+      final Map<String, int> engravedEnds = StaffRhythm.engravedNoteEndTicks(
+        measure,
+        state.voicing,
+        state.grid,
+      );
+      for (final note in measure.notes) {
+        if (!selectedNotes.contains(
+          NoteSelection(measureId: measure.id, noteId: note.id),
+        )) {
+          continue;
+        }
+        final int? noteEnd = engravedEnds[note.id];
+        if (noteEnd == null) continue;
+        final double engravedEndTick = (measureStartTick + noteEnd).toDouble();
         lastEndTick = lastEndTick == null
-            ? absoluteEndTick
-            : math.max(lastEndTick, absoluteEndTick);
+            ? engravedEndTick
+            : math.max(lastEndTick, engravedEndTick);
       }
       measureStartTick += measure.lengthTicks;
     }
@@ -502,15 +519,13 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                         rangeBottom,
                         selectedNotes,
                         painter,
+                        state,
                       );
                       final TimelineRangeSelection? range = createLoop
                           ? _rangeForNotes(selectedNotes, state.scorePattern)
                           : null;
                       final TimelineRangeSelection? loopRange = createLoop
-                          ? _loopRangeForNotes(
-                              selectedNotes,
-                              state.scorePattern,
-                            )
+                          ? _loopRangeForNotes(selectedNotes, state)
                           : null;
                       ref
                           .read(editorControllerProvider.notifier)

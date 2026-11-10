@@ -66,6 +66,29 @@ void main() {
     expect(StaffVoicing.drumsCymbals.voiceOf(DrumKit.kick), 1);
     expect(StaffVoicing.linear.voiceOf(DrumKit.kick), 0);
   });
+  test('engraved note ends follow the currently displayed voicing', () {
+    final bar = Measure(
+      id: 'voicing-duration',
+      timeSignature: TimeSignature.fourFour,
+      notes: [
+        hit('hand-first', 0, 'hi-hat'),
+        hit('foot-between', 240, 'pedal-hi-hat'),
+        hit('hand-next', 480, 'hi-hat'),
+      ],
+    );
+
+    final linearEnds = StaffRhythm.engravedNoteEndTicks(
+      bar,
+      StaffVoicing.linear,
+    );
+    final handsFeetEnds = StaffRhythm.engravedNoteEndTicks(
+      bar,
+      StaffVoicing.handsFeet,
+    );
+
+    expect(linearEnds['hand-first'], 240);
+    expect(handsFeetEnds['hand-first'], 480);
+  });
   test('all meters, subdivisions and voices preserve time and every onset exactly once', () {
     for (final meter in TimeSignature.presets) {
       for (final grid in GridSubdivision.values) {

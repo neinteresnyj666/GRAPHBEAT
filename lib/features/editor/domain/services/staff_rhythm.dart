@@ -118,6 +118,26 @@ abstract final class StaffRhythm {
     });
   }
 
+  /// Returns each note's exclusive end in the exact rhythmic spelling used
+  /// for the current staff voicing. A hit's notated value depends on the next
+  /// onset in its rendered voice, so model duration alone is not sufficient.
+  static Map<String, int> engravedNoteEndTicks(
+    Measure bar,
+    StaffVoicing mode, [
+    GridSubdivision grid = GridSubdivision.sixteenth,
+  ]) {
+    final Map<String, int> endTicks = <String, int>{};
+    for (var voice = 0; voice < mode.voiceCount; voice++) {
+      for (final StaffToken token in engraved(bar, mode, voice, grid)) {
+        final int endTick = token.tick + token.duration;
+        for (final DrumNote note in token.notes) {
+          endTicks[note.id] = endTick;
+        }
+      }
+    }
+    return Map<String, int>.unmodifiable(endTicks);
+  }
+
   static List<StaffToken> _rests(
     int start,
     int end,

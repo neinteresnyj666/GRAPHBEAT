@@ -42,10 +42,12 @@ final class WebAudioEngine {
   int _endTick = 0;
   int _loopStartTick = 0;
   int _loopEndTick = 0;
+  int? _loopEventCutoffTick;
   int _regionTicks = 0;
   double _loopActivationTick = 0;
   int? _pendingLoopStartTick;
   int? _pendingLoopEndTick;
+  int? _pendingLoopEventCutoffTick;
   double? _pendingLoopActivationTick;
   double _stopAtTransportTick = double.infinity;
   double _anchorTransportTick = 0;
@@ -126,6 +128,7 @@ final class WebAudioEngine {
     required int endTick,
     int loopStartTick = 0,
     int? loopEndTick,
+    int? loopEventCutoffTick,
     required int tempo,
     required bool loop,
     required bool metronome,
@@ -140,10 +143,12 @@ final class WebAudioEngine {
     _loopEndTick = (loopEndTick ?? endTick)
         .clamp(_loopStartTick + 1, endTick)
         .toInt();
+    _loopEventCutoffTick = loopEventCutoffTick;
     _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
     _loopActivationTick = _loopEndTick.toDouble();
     _pendingLoopStartTick = null;
     _pendingLoopEndTick = null;
+    _pendingLoopEventCutoffTick = null;
     _pendingLoopActivationTick = null;
     _tempo = tempo;
     _loop = loop;
@@ -195,7 +200,12 @@ final class WebAudioEngine {
     _pump();
   }
 
-  void setLoop(bool enabled, {int? loopStartTick, int? loopEndTick}) {
+  void setLoop(
+    bool enabled, {
+    int? loopStartTick,
+    int? loopEndTick,
+    int? loopEventCutoffTick,
+  }) {
     final now = _context?.currentTime ?? 0;
     var currentTick = _playing ? _transportTickAt(now) : 0.0;
     final nextStart = loopStartTick == null || _endTick <= 0
@@ -206,21 +216,24 @@ final class WebAudioEngine {
         : loopEndTick.clamp(nextStart + 1, _endTick).toInt();
     final boundsChanged =
         nextStart != _loopStartTick || nextEnd != _loopEndTick;
-    if (_loop == enabled && !boundsChanged) return;
+    final cutoffChanged = loopEventCutoffTick != _loopEventCutoffTick;
+    if (_loop == enabled && !boundsChanged && !cutoffChanged) return;
 
     if (!_playing) {
       _loopStartTick = nextStart;
       _loopEndTick = nextEnd;
+      _loopEventCutoffTick = loopEventCutoffTick;
       _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
       _loop = enabled;
       _stopAtTransportTick = enabled ? double.infinity : _endTick.toDouble();
       _pendingLoopStartTick = null;
       _pendingLoopEndTick = null;
+      _pendingLoopEventCutoffTick = null;
       _pendingLoopActivationTick = null;
       return;
     }
 
-    if (enabled && boundsChanged) {
+    if (enabled && (boundsChanged || cutoffChanged)) {
       // Keep following the current pass. Activate the new range when playback
       // reaches its end, in this pass if it is still ahead or next pass if it
       // has already gone by.
@@ -244,6 +257,7 @@ final class WebAudioEngine {
           : _endTick - visibleTick + nextEnd;
       _pendingLoopStartTick = nextStart;
       _pendingLoopEndTick = nextEnd;
+      _pendingLoopEventCutoffTick = loopEventCutoffTick;
       _pendingLoopActivationTick = currentTick + untilActivation;
       _loop = true;
       _stopAtTransportTick = double.infinity;
@@ -252,6 +266,7 @@ final class WebAudioEngine {
       if (!enabled) {
         _pendingLoopStartTick = null;
         _pendingLoopEndTick = null;
+        _pendingLoopEventCutoffTick = null;
         _pendingLoopActivationTick = null;
       }
       _stopAtTransportTick = enabled
@@ -356,10 +371,12 @@ final class WebAudioEngine {
     if (pendingAt != null && transportTick >= pendingAt) {
       _loopStartTick = _pendingLoopStartTick!;
       _loopEndTick = _pendingLoopEndTick!;
+      _loopEventCutoffTick = _pendingLoopEventCutoffTick;
       _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
       _loopActivationTick = pendingAt;
       _pendingLoopStartTick = null;
       _pendingLoopEndTick = null;
+      _pendingLoopEventCutoffTick = null;
       _pendingLoopActivationTick = null;
     }
     final visibleTick = _loop ? _visibleTickAt(transportTick) : transportTick;
@@ -396,6 +413,7 @@ final class WebAudioEngine {
           activationTick: _loopActivationTick,
           firstPassStartTick: _startTick,
           cutoffTick: pendingAt,
+          eventCutoffTick: _loopEventCutoffTick,
           pendingRegion: false,
         );
         if (pendingAt != null) {
@@ -410,6 +428,7 @@ final class WebAudioEngine {
             period: _pendingLoopEndTick! - _pendingLoopStartTick!,
             activationTick: pendingAt,
             firstPassStartTick: _pendingLoopStartTick!,
+            eventCutoffTick: _pendingLoopEventCutoffTick,
             pendingRegion: true,
           );
         }
@@ -437,10 +456,16 @@ final class WebAudioEngine {
     required int period,
     required double activationTick,
     required int firstPassStartTick,
+    int? eventCutoffTick,
     double? cutoffTick,
     bool pendingRegion = false,
   }) {
     if (event.tick < startTick || event.tick >= endTick || period <= 0) return;
+    if (!event.metronome &&
+        eventCutoffTick != null &&
+        event.tick > eventCutoffTick) {
+      return;
+    }
 
     if (!pendingRegion && event.tick >= firstPassStartTick) {
       final initialTick = event.tick.toDouble();

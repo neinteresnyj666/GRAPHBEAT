@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../editor/domain/entities/pattern.dart';
+import '../../editor/domain/services/staff_rhythm.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
 import '../../editor/presentation/controllers/editor_state.dart';
 import '../data/drum_sample_bank.dart';
@@ -89,14 +90,35 @@ class PlaybackController extends Notifier<PlaybackState> {
           previous.pattern.grid == next.pattern.grid &&
           _sameMeasures(previous.pattern, next.pattern);
       final loopRangeChanged = !_sameRange(previous?.loopRange, next.loopRange);
+      final voicingChanged = previous?.voicing != next.voicing;
 
-      if (state.playing && state.loop && !patternChanged && loopRangeChanged) {
-        final bounds = _loopBounds(next);
-        _engine?.setLoop(
-          true,
-          loopStartTick: bounds.$1,
-          loopEndTick: bounds.$2,
-        );
+      if (state.playing &&
+          !patternChanged &&
+          (loopRangeChanged || (voicingChanged && state.loop))) {
+        final bool applyLoop =
+            state.loop || (loopRangeChanged && next.loopRange != null);
+        if (applyLoop) {
+          final bounds = _loopBounds(next);
+          _engine?.setLoop(
+            true,
+            loopStartTick: bounds.$1,
+            loopEndTick: bounds.$2,
+            loopEventCutoffTick: _loopEventCutoffTick(next),
+          );
+          if (!state.loop) {
+            final current = state;
+            state = PlaybackState(
+              playing: current.playing,
+              busy: current.busy,
+              click: current.click,
+              loop: true,
+              clickOnly: current.clickOnly,
+              metronomeRate: current.metronomeRate,
+              tick: current.tick,
+              error: current.error,
+            );
+          }
+        }
       }
 
       if (patternChanged && tempoOnlyChange && state.playing) {
@@ -145,16 +167,18 @@ class PlaybackController extends Notifier<PlaybackState> {
       final bounds = _loopBounds(editor);
       loopStartTick = bounds.$1;
       loopEndTick = bounds.$2;
-      startTick = loopStartTick;
     }
-    if (editor.insertionCursorTick != null) {
-      // The ruler insertion caret is the explicit transport start position,
-      // even when a loop range is active. The loop bounds still govern repeats.
+    if (state.loop) {
+      // Starting from an active loop always takes precedence over editor
+      // cursors and note selection. With no explicit range, the loop begins
+      // at the start of the full pattern.
+      startTick = loopStartTick;
+    } else if (editor.insertionCursorTick != null) {
+      // Without looping, the ruler caret is the explicit transport start.
       startTick = editor.insertionCursorTick!
           .clamp(0, math.max(0, pattern.totalTicks - 1))
           .toInt();
-    } else if (activeLoopRange == null &&
-        editor.selectionOrigin != SelectionOrigin.objects &&
+    } else if (editor.selectionOrigin != SelectionOrigin.objects &&
         editor.selection != null) {
       final selected = editor.selection!;
       final measure = pattern.measureById(selected.measureId);
@@ -196,6 +220,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         endTick: pattern.totalTicks,
         loopStartTick: loopStartTick,
         loopEndTick: loopEndTick,
+        loopEventCutoffTick: state.loop ? _loopEventCutoffTick(editor) : null,
         tempo: pattern.tempo,
         loop: state.loop,
         metronome: state.click,
@@ -295,7 +320,12 @@ class PlaybackController extends Notifier<PlaybackState> {
     final enabled = !current.loop;
     final editor = ref.read(editorControllerProvider);
     final bounds = _loopBounds(editor);
-    _engine?.setLoop(enabled, loopStartTick: bounds.$1, loopEndTick: bounds.$2);
+    _engine?.setLoop(
+      enabled,
+      loopStartTick: bounds.$1,
+      loopEndTick: bounds.$2,
+      loopEventCutoffTick: enabled ? _loopEventCutoffTick(editor) : null,
+    );
     state = PlaybackState(
       playing: current.playing,
       busy: current.busy,
@@ -359,13 +389,82 @@ class PlaybackController extends Notifier<PlaybackState> {
     final end = math.max(range.startTick, range.endTick).round();
     final loopStart = start.clamp(0, totalTicks - 1).toInt();
     // A staff selection's loopRange is already exclusive at the selected
-    // notes' endTick. A ruler selection instead identifies grid-cell onsets,
-    // so include the full final cell.
+    // notes' engraved end. A ruler selection instead identifies grid-cell
+    // onsets, so include the full final cell. In either case, never end before
+    // a selected note's engraved duration: the ruler grid can be finer than
+    // the last note (for example, a 1/8 note on a 1/16 grid).
     final int endPadding = editor.selectionOrigin == SelectionOrigin.score
         ? 0
         : editor.grid.tickStep;
-    final loopEnd = (end + endPadding).clamp(loopStart + 1, totalTicks).toInt();
+    var lastSelectedNoteEnd = 0;
+    if (editor.selectionOrigin == SelectionOrigin.grid ||
+        editor.selectionOrigin == SelectionOrigin.score) {
+      final Set<NoteSelection> selectedNotes = <NoteSelection>{
+        ...editor.selectedNotes,
+        if (editor.selection != null) editor.selection!,
+      };
+      final DrumPattern rhythmPattern =
+          editor.selectionOrigin == SelectionOrigin.score
+          ? editor.scorePattern
+          : editor.pattern;
+      var measureStart = 0;
+      for (final measure in rhythmPattern.measures) {
+        final Map<String, int> engravedEnds = StaffRhythm.engravedNoteEndTicks(
+          measure,
+          editor.voicing,
+          editor.grid,
+        );
+        for (final note in measure.notes) {
+          if (!selectedNotes.contains(
+            NoteSelection(measureId: measure.id, noteId: note.id),
+          )) {
+            continue;
+          }
+          final int? noteEnd = engravedEnds[note.id];
+          if (noteEnd == null) continue;
+          lastSelectedNoteEnd = math.max(
+            lastSelectedNoteEnd,
+            measureStart + noteEnd,
+          );
+        }
+        measureStart += measure.lengthTicks;
+      }
+    }
+    final int exclusiveEnd =
+        editor.selectionOrigin == SelectionOrigin.score &&
+            lastSelectedNoteEnd > 0
+        ? lastSelectedNoteEnd
+        : math.max(end + endPadding, lastSelectedNoteEnd);
+    var cappedEnd = exclusiveEnd;
+    if (editor.selectionOrigin == SelectionOrigin.grid) {
+      final Set<NoteSelection> selectedNotes = <NoteSelection>{
+        ...editor.selectedNotes,
+        if (editor.selection != null) editor.selection!,
+      };
+      var measureStart = 0;
+      for (final measure in editor.pattern.measures) {
+        for (final note in measure.notes) {
+          final int noteTick = measureStart + note.tick;
+          if (noteTick <= loopStart || noteTick >= cappedEnd) continue;
+          if (!selectedNotes.contains(
+            NoteSelection(measureId: measure.id, noteId: note.id),
+          )) {
+            cappedEnd = noteTick;
+          }
+        }
+        measureStart += measure.lengthTicks;
+      }
+    }
+    final loopEnd = cappedEnd.clamp(loopStart + 1, totalTicks).toInt();
     return (loopStart, loopEnd);
+  }
+
+  int? _loopEventCutoffTick(EditorState editor) {
+    if (editor.selectionOrigin != SelectionOrigin.score ||
+        editor.loopRange == null) {
+      return null;
+    }
+    return editor.selectionRange?.endTick.round();
   }
 
   bool _sameRange(TimelineRangeSelection? a, TimelineRangeSelection? b) =>
