@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../editor/data/initial_pattern.dart';
 import '../../editor/presentation/painters/staff_painter.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
@@ -16,6 +17,7 @@ import '../../playback/domain/pattern_audio.dart';
 import '../../playback/data/drum_sample_bank.dart';
 import '../data/project_database.dart';
 import '../data/pattern_codec.dart';
+import 'project_tab_scope.dart';
 import 'score_pdf_export.dart';
 
 final projectDatabaseProvider = Provider<ProjectDatabase>((ref) {
@@ -140,14 +142,21 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         await ref.read(projectDatabaseProvider).save(pattern);
         ref.read(savedPatternProvider.notifier).mark(pattern);
       case 'new':
-        if (!await allowSwitch() || !mounted) return;
+        if (!mounted) return;
         final name = await nameDialog('New project', 'Untitled groove');
-        if (name != null && mounted) controller.newPattern(name);
+        if (name == null || !mounted) return;
+        final DrumPattern newProject = createEmptyPattern(name);
+        final ProjectTabsScope? tabs = ProjectTabsScope.maybeOf(context);
+        if (tabs != null) {
+          tabs.openProject(newProject);
+        } else {
+          controller.openPattern(newProject);
+        }
       case 'rename':
         final name = await nameDialog('Rename project', pattern.name);
         if (name != null && mounted) controller.rename(name);
       case 'open':
-        if (!await allowSwitch() || !mounted) return;
+        if (!mounted) return;
         final db = ref.read(projectDatabaseProvider);
         final items = await db.listProjects();
         if (!mounted) return;
@@ -185,8 +194,13 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         if (id == null) return;
         final loaded = await db.load(id);
         if (!mounted) return;
-        controller.openPattern(loaded);
-        ref.read(savedPatternProvider.notifier).mark(loaded);
+        final ProjectTabsScope? tabs = ProjectTabsScope.maybeOf(context);
+        if (tabs != null) {
+          tabs.openProject(loaded, markSaved: true);
+        } else {
+          controller.openPattern(loaded);
+          ref.read(savedPatternProvider.notifier).mark(loaded);
+        }
       case 'json':
         await export(
           Uint8List.fromList(utf8.encode(PatternCodec.encode(pattern))),

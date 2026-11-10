@@ -31,7 +31,10 @@ import '../widgets/note_context_menu.dart';
 import '../widgets/measure_time_menu.dart';
 
 class EditorScreen extends ConsumerWidget {
-  const EditorScreen({super.key});
+  const EditorScreen({super.key, this.tabsBar, this.focusNode});
+
+  final Widget? tabsBar;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -225,7 +228,8 @@ class EditorScreen extends ConsumerWidget {
             controller.clearSelection,
       },
       child: Focus(
-        autofocus: true,
+        focusNode: focusNode,
+        autofocus: focusNode == null,
         child: Scaffold(
           backgroundColor: palette.background,
           body: SafeArea(
@@ -238,6 +242,7 @@ class EditorScreen extends ConsumerWidget {
                     onRedo: controller.redo,
                     onShowHelp: () => showStudioHelp(context),
                   ),
+                  if (tabsBar case final Widget bar) bar,
                   AppToolbar(
                     height: 56,
                     color: Colors.transparent,

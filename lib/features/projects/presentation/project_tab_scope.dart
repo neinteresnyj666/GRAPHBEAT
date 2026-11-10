@@ -1,0 +1,22 @@
+import 'package:flutter/widgets.dart';
+
+import '../../editor/domain/entities/pattern.dart';
+
+/// Gives project actions access to the in-app tab host without coupling the
+/// editor toolbar to the host's widget state.
+final class ProjectTabsScope extends InheritedWidget {
+  const ProjectTabsScope({
+    super.key,
+    required this.openProject,
+    required super.child,
+  });
+
+  final void Function(DrumPattern pattern, {bool markSaved}) openProject;
+
+  static ProjectTabsScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ProjectTabsScope>();
+
+  @override
+  bool updateShouldNotify(ProjectTabsScope oldWidget) =>
+      openProject != oldWidget.openProject;
+}

@@ -883,21 +883,7 @@ final class EditorController extends Notifier<EditorState> {
   /// Создаёт новый проект 4/4 при 90 BPM с уникальными ID. Проверка имени выполняется диалогом.
   void newPattern(String name) {
     final now = _now;
-    openPattern(
-      DrumPattern(
-        id: IdFactory.next('project'),
-        name: name.trim(),
-        tempo: 90,
-        measures: [
-          Measure(
-            id: IdFactory.next('measure'),
-            timeSignature: TimeSignature.fourFour,
-          ),
-        ],
-        createdAt: now,
-        modifiedAt: now,
-      ),
-    );
+    openPattern(createEmptyPattern(name, now: now));
   }
 
   /// Переименовывает с trim; пустое или неизменившееся имя не создаёт шаг истории.

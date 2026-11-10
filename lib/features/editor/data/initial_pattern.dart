@@ -3,6 +3,25 @@ import '../domain/entities/measure.dart';
 import '../domain/entities/note.dart';
 import '../domain/entities/pattern.dart';
 import '../domain/entities/time_signature.dart';
+import '../../../core/utilities/id_factory.dart';
+
+/// Creates a new blank project with its own project and first-measure IDs.
+DrumPattern createEmptyPattern(String name, {DateTime? now}) {
+  final DateTime timestamp = now ?? DateTime.now();
+  return DrumPattern(
+    id: IdFactory.next('project'),
+    name: name.trim().isEmpty ? 'Untitled groove' : name.trim(),
+    tempo: 90,
+    measures: <Measure>[
+      Measure(
+        id: IdFactory.next('measure'),
+        timeSignature: TimeSignature.fourFour,
+      ),
+    ],
+    createdAt: timestamp,
+    modifiedAt: timestamp,
+  );
+}
 
 /// A written two-bar rock groove that makes the editor immediately legible on
 /// first launch. It is ordinary pattern data and can be edited or erased like

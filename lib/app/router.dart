@@ -1,6 +1,6 @@
 import 'package:go_router/go_router.dart';
 
-import '../features/editor/presentation/screens/editor_screen.dart';
+import '../features/projects/presentation/project_tabs.dart';
 
 abstract final class AppRoutes {
   static const String editor = '/';
@@ -15,7 +15,7 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: AppRoutes.editor,
       name: 'editor',
-      builder: (context, state) => const EditorScreen(),
+      builder: (context, state) => const ProjectTabsHost(),
     ),
   ],
 );
