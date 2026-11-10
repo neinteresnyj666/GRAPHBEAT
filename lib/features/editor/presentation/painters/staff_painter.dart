@@ -54,6 +54,7 @@ class StaffPainter extends CustomPainter {
     this.selectionRect,
     this.selectionRange,
     this.zoom = 1,
+    this.devicePixelRatio = 1,
     this.playTick,
     this.insertionCursorTick,
     this.voicing = StaffVoicing.handsFeet,
@@ -69,6 +70,7 @@ class StaffPainter extends CustomPainter {
   final Rect? selectionRect;
   final TimelineRangeSelection? selectionRange;
   final double zoom;
+  final double devicePixelRatio;
   final double? playTick;
   final int? insertionCursorTick;
   final StaffVoicing voicing;
@@ -715,6 +717,23 @@ class StaffPainter extends CustomPainter {
       for (final voice in voices) {
         final up = voice == 0;
         final stemEnd = up ? 47.0 : 169.0;
+        if (m.notes.isEmpty) {
+          // An empty measure is represented by one full-measure rest, centered
+          // in the measure and on the staff, rather than separate rests for
+          // each voice lane.
+          if (voice == voices.first) {
+            text(
+              canvas,
+              '\uE4E3',
+              _snapStaffCoordinate(left + w / 2),
+              _snapStaffCoordinate(top + 20),
+              size: 31,
+              music: true,
+              color: palette.textPrimary,
+            );
+          }
+          continue;
+        }
         final tokens = StaffRhythm.engraved(m, voicing, voice, grid);
         for (var ti = 0; ti < tokens.length; ti++) {
           final t = tokens[ti];
@@ -999,7 +1018,13 @@ class StaffPainter extends CustomPainter {
       selectionRect != old.selectionRect ||
       selectionRange != old.selectionRange ||
       zoom != old.zoom ||
+      devicePixelRatio != old.devicePixelRatio ||
       palette != old.palette ||
       playTick != old.playTick ||
       insertionCursorTick != old.insertionCursorTick;
+
+  double _snapStaffCoordinate(double coordinate) {
+    final double pixelsPerStaffUnit = scale * devicePixelRatio;
+    return (coordinate * pixelsPerStaffUnit).round() / pixelsPerStaffUnit;
+  }
 }

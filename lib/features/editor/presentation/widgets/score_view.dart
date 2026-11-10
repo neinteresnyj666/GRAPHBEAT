@@ -590,6 +590,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       palette: context.studio,
       grid: state.grid,
       zoom: state.zoom,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: state.voicing,
     );
     final StaffNotePreview? storedEditPreview = _editPreview;
@@ -619,6 +620,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       selectionRect: selectionRect,
       selectionRange: state.selectionRange,
       zoom: state.zoom,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: state.voicing,
       hoveredTimeSignatureMeasureId: _hoveredTimeSignatureMeasureId,
       notePreview: activePreview,
