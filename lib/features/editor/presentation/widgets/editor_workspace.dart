@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import '../../../../core/widgets/app_dialog.dart';
+import '../../domain/entities/grid_subdivision.dart';
 import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -62,11 +63,13 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
     );
     if (!(Offset.zero & viewportObject.size).contains(local)) return;
-    final bool resizeRows = wheel.ctrlKey && wheel.shiftKey && !wheel.altKey;
+    final bool resizeRows = wheel.ctrlKey && !wheel.shiftKey && !wheel.altKey;
+    final bool adjustGrid = wheel.ctrlKey && wheel.shiftKey && !wheel.altKey;
+    final bool adjustMode = wheel.altKey && wheel.shiftKey && !wheel.ctrlKey;
     final bool zoomGrid = wheel.altKey && !wheel.shiftKey && !wheel.ctrlKey;
     final bool panGrid =
-        wheel.ctrlKey && !wheel.altKey && !wheel.shiftKey && _canScrollMeasures;
-    if (!resizeRows && !zoomGrid && !panGrid) {
+        wheel.shiftKey && !wheel.ctrlKey && !wheel.altKey && _canScrollMeasures;
+    if (!resizeRows && !adjustGrid && !adjustMode && !zoomGrid && !panGrid) {
       return;
     }
 
@@ -86,6 +89,40 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
             .clamp(.55, 2.1)
             .toDouble();
       });
+      return;
+    }
+
+    if (adjustGrid) {
+      if (delta == 0) return;
+      const List<GridSubdivision> subdivisions = <GridSubdivision>[
+        GridSubdivision.quarter,
+        GridSubdivision.eighth,
+        GridSubdivision.sixteenth,
+        GridSubdivision.thirtySecond,
+      ];
+      final int currentIndex = subdivisions.indexOf(
+        widget.state.grid.straightEquivalent,
+      );
+      final int nextIndex = (currentIndex + delta.sign.toInt()).clamp(
+        0,
+        subdivisions.length - 1,
+      );
+      final GridSubdivision subdivision = subdivisions[nextIndex];
+      ref
+          .read(editorControllerProvider.notifier)
+          .setGrid(
+            widget.state.grid.isTriplet
+                ? subdivision.tripletEquivalent
+                : subdivision,
+          );
+      return;
+    }
+
+    if (adjustMode) {
+      if (delta == 0) return;
+      ref
+          .read(editorControllerProvider.notifier)
+          .setGridMode(delta > 0 ? GridMode.triplet : GridMode.straight);
       return;
     }
 
