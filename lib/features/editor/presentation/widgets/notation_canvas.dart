@@ -709,8 +709,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                               palette,
                               size: 17,
                             ).copyWith(height: 1.1, letterSpacing: 0.1),
-                            insertionCursorTick: widget.insertionCursorTick,
-                            playTick: playback.playing ? playback.tick : null,
+                            insertionCursorTick: playback.playing
+                                ? null
+                                : widget.insertionCursorTick,
                             hoveredRulerTick: _hoveredRulerTick,
                           ),
                         ),
