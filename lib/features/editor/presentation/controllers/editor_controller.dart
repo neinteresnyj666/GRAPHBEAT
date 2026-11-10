@@ -206,7 +206,7 @@ final class EditorController extends Notifier<EditorState> {
   void selectNotes(
     Iterable<NoteSelection> notes, {
     required SelectionOrigin origin,
-    required TimelineRangeSelection range,
+    required TimelineRangeSelection? range,
   }) {
     final Set<NoteSelection> valid = <NoteSelection>{
       for (final NoteSelection note in notes)
@@ -216,23 +216,25 @@ final class EditorController extends Notifier<EditorState> {
     };
     if (valid.isEmpty) {
       state = state.copyWith(
-        clearSelection: true,
+        selectedNotes: const <NoteSelection>{},
         selectionOrigin: origin,
         selectionRange: range,
         loopRange: _isLoopSelectionOrigin(origin) ? range : null,
+        clearSelectionOrigin: range == null,
+        clearLoopRange: range == null || !_isLoopSelectionOrigin(origin),
       );
       return;
     }
     final NoteSelection primary = valid.first;
     state = state.copyWith(
-      selectedMeasureId: _isLoopSelectionOrigin(origin)
-          ? primary.measureId
-          : state.selectedMeasureId,
+      selectedMeasureId: primary.measureId,
       selection: primary,
       selectedNotes: valid,
       selectionOrigin: origin,
       selectionRange: range,
       loopRange: _isLoopSelectionOrigin(origin) ? range : null,
+      clearSelectionOrigin: range == null,
+      clearLoopRange: range == null || !_isLoopSelectionOrigin(origin),
     );
   }
 

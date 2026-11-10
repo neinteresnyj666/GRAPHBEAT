@@ -467,8 +467,21 @@ class StaffPainter extends CustomPainter {
       final m = pattern.measures[i];
       final w = barWidth(i);
       for (final n in m.notes) {
+        final int voice = voicing.voiceOf(DrumKit.requireById(n.instrumentId));
+        final List<DrumNote> chord = m.notes
+            .where(
+              (candidate) =>
+                  candidate.tick == n.tick &&
+                  voicing.voiceOf(
+                        DrumKit.requireById(candidate.instrumentId),
+                      ) ==
+                      voice,
+            )
+            .toList();
+        final double headOffset =
+            _headOffsets(chord, stemsUp: voice == 0)[n.id] ?? 0;
         final Offset center = Offset(
-          left + 42 + n.tick / m.lengthTicks * (w - 60),
+          left + 42 + n.tick / m.lengthTicks * (w - 60) + headOffset,
           88 + StaffRhythm.position(n.instrumentId) * 5.0,
         );
         if (rect.contains(center)) {
@@ -564,8 +577,8 @@ class StaffPainter extends CustomPainter {
     canvas.scale(scale);
     final Rect? marquee = selectionRect ?? _rangeRectForTimeline();
     if (marquee != null && !marquee.isEmpty) {
-      const double leftInset = 14;
-      const double rightInset = 40;
+      final double leftInset = selectionRect == null ? 14 : 0;
+      final double rightInset = selectionRect == null ? 40 : 0;
       final Rect scaledRect = Rect.fromLTRB(
         marquee.left / scale - leftInset / scale,
         marquee.top / scale,

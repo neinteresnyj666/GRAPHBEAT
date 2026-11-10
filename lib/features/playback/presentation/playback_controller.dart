@@ -154,8 +154,7 @@ class PlaybackController extends Notifier<PlaybackState> {
           .clamp(0, math.max(0, pattern.totalTicks - 1))
           .toInt();
     } else if (activeLoopRange == null &&
-        editor.selectionOrigin != SelectionOrigin.gridMarquee &&
-        editor.selectionOrigin != SelectionOrigin.scoreMarquee &&
+        editor.selectionOrigin != SelectionOrigin.objects &&
         editor.selection != null) {
       final selected = editor.selection!;
       final measure = pattern.measureById(selected.measureId);
@@ -359,11 +358,13 @@ class PlaybackController extends Notifier<PlaybackState> {
     final start = math.min(range.startTick, range.endTick).round();
     final end = math.max(range.startTick, range.endTick).round();
     final loopStart = start.clamp(0, totalTicks - 1).toInt();
-    // The selection endpoints snap to grid positions. Extend the upper
-    // endpoint by one cell so notes on that selected subdivision are included.
-    final loopEnd = (end + editor.grid.tickStep)
-        .clamp(loopStart + 1, totalTicks)
-        .toInt();
+    // Score lasso bounds are the selected note onsets themselves. Include the
+    // final onset with a one-tick exclusive boundary; ruler ranges select grid
+    // cells and therefore extend by one full cell.
+    final int endPadding = editor.selectionOrigin == SelectionOrigin.score
+        ? 1
+        : editor.grid.tickStep;
+    final loopEnd = (end + endPadding).clamp(loopStart + 1, totalTicks).toInt();
     return (loopStart, loopEnd);
   }
 
