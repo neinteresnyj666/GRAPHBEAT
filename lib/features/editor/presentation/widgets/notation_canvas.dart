@@ -56,6 +56,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
 }
 
 class _NotationCanvasState extends ConsumerState<NotationCanvas> {
+  final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'step-sequencer');
   NotationCell? _hoveredCell;
   bool _hoveringHeader = false;
   int? _hoveredRulerTick;
@@ -73,6 +74,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   void dispose() {
     _eraseController?.endEraseGesture();
     _noteMoveController?.endNoteMoveGesture();
+    _keyboardFocusNode.dispose();
     super.dispose();
   }
 
@@ -548,6 +550,16 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     widget.onCellContext(cell, details.globalPosition);
   }
 
+  void _handleMiddleTap(TapUpDetails details) {
+    final NotationCell? cell = _cellFor(details.localPosition);
+    if (cell == null) return;
+    final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
+    if (note == null) return;
+    ref
+        .read(editorControllerProvider.notifier)
+        .selectNote(measureId: cell.measure.id, noteId: note.id);
+  }
+
   void _handleLongPress(LongPressStartDetails details) {
     final NotationCell? cell = _cellFor(details.localPosition);
     if (cell == null) return;
@@ -611,142 +623,160 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final playback = ref.watch(playbackProvider);
     final String semantics = _semanticsLabel();
 
-    return Semantics(
-      label: semantics,
-      hint: 'Click the ruler to position the paste cursor. Click an empty grid cell to add a hit. Click an existing hit to remove it.',
-      container: true,
-      child: ExcludeSemantics(
-        child: MouseRegion(
-          cursor: _erasing
-              ? SystemMouseCursors.precise
-              : _draggedNoteId != null
-              ? SystemMouseCursors.grabbing
-              : (_hoveredCell != null || _hoveringHeader)
-              ? SystemMouseCursors.click
-              : SystemMouseCursors.basic,
-          onHover: _handleHover,
-          onExit: _clearHover,
-          child: RawGestureDetector(
-            gestures: {
-              _NoteDragPanGestureRecognizer:
-                  GestureRecognizerFactoryWithHandlers<
-                    _NoteDragPanGestureRecognizer
-                  >(
-                    () => _NoteDragPanGestureRecognizer(canStart: _canStartPan),
-                    (recognizer) => recognizer
-                      ..onStart = _handlePanStart
-                      ..onUpdate = _handlePanUpdate
-                      ..onEnd = (_) {
-                        _handlePanEnd();
-                      }
-                      ..onCancel = _cancelRangeSelection,
-                  ),
-              LongPressGestureRecognizer:
-                  GestureRecognizerFactoryWithHandlers<
-                    LongPressGestureRecognizer
-                  >(
-                    () => LongPressGestureRecognizer(
-                      duration: const Duration(milliseconds: 300),
-                    ),
-                    (recognizer) => recognizer
-                      ..onLongPressStart = _handleLongPress
-                      ..onLongPressMoveUpdate = ((details) {
-                        if (_erasing) {
-                          _eraseAt(details.localPosition);
-                        } else {
-                          _moveDraggedNote(details.localPosition);
-                        }
-                      })
-                      ..onLongPressEnd = ((_) => _finishPointerGesture())
-                      ..onLongPressCancel = _finishPointerGesture,
-                  ),
-            },
-            child: GestureDetector(
-              key: const Key('notation-canvas'),
-              behavior: HitTestBehavior.opaque,
-              onTapUp: _handleTapUp,
-              onSecondaryTapUp: _handleSecondaryTap,
-              child: RepaintBoundary(
-                child: SizedBox(
-                  width: widget.geometry.contentWidth,
-                  height: widget.geometry.contentHeight,
-                  child: Stack(
-                    children: [
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          size: Size(
-                            widget.geometry.contentWidth,
-                            widget.geometry.contentHeight,
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () => ref
+            .read(editorControllerProvider.notifier)
+            .moveSelectedNoteGridRow(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () => ref
+            .read(editorControllerProvider.notifier)
+            .moveSelectedNoteGridRow(1),
+      },
+      child: Focus(
+        focusNode: _keyboardFocusNode,
+        child: Listener(
+          onPointerDown: (_) => _keyboardFocusNode.requestFocus(),
+          child: Semantics(
+            label: semantics,
+            hint: 'Click the ruler to position the paste cursor. Click an empty grid cell to add a hit. Click an existing hit to remove it.',
+            container: true,
+            child: ExcludeSemantics(
+              child: MouseRegion(
+                cursor: _erasing
+                    ? SystemMouseCursors.precise
+                    : _draggedNoteId != null
+                    ? SystemMouseCursors.grabbing
+                    : (_hoveredCell != null || _hoveringHeader)
+                    ? SystemMouseCursors.click
+                    : SystemMouseCursors.basic,
+                onHover: _handleHover,
+                onExit: _clearHover,
+                child: RawGestureDetector(
+                  gestures: {
+                    _NoteDragPanGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          _NoteDragPanGestureRecognizer
+                        >(
+                          () => _NoteDragPanGestureRecognizer(
+                            canStart: _canStartPan,
                           ),
-                          painter: NotationPainter(
-                            geometry: widget.geometry,
-                            palette: palette,
-                            devicePixelRatio: MediaQuery.devicePixelRatioOf(
-                              context,
+                          (recognizer) => recognizer
+                            ..onStart = _handlePanStart
+                            ..onUpdate = _handlePanUpdate
+                            ..onEnd = (_) {
+                              _handlePanEnd();
+                            }
+                            ..onCancel = _cancelRangeSelection,
+                        ),
+                    LongPressGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          LongPressGestureRecognizer
+                        >(
+                          () => LongPressGestureRecognizer(
+                            duration: const Duration(milliseconds: 300),
+                          ),
+                          (recognizer) => recognizer
+                            ..onLongPressStart = _handleLongPress
+                            ..onLongPressMoveUpdate = ((details) {
+                              if (_erasing) {
+                                _eraseAt(details.localPosition);
+                              } else {
+                                _moveDraggedNote(details.localPosition);
+                              }
+                            })
+                            ..onLongPressEnd = ((_) => _finishPointerGesture())
+                            ..onLongPressCancel = _finishPointerGesture,
+                        ),
+                  },
+                  child: GestureDetector(
+                    key: const Key('notation-canvas'),
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: _handleTapUp,
+                    onSecondaryTapUp: _handleSecondaryTap,
+                    onTertiaryTapUp: _handleMiddleTap,
+                    child: RepaintBoundary(
+                      child: SizedBox(
+                        width: widget.geometry.contentWidth,
+                        height: widget.geometry.contentHeight,
+                        child: Stack(
+                          children: [
+                            RepaintBoundary(
+                              child: CustomPaint(
+                                size: Size(
+                                  widget.geometry.contentWidth,
+                                  widget.geometry.contentHeight,
+                                ),
+                                painter: NotationPainter(
+                                  geometry: widget.geometry,
+                                  palette: palette,
+                                  devicePixelRatio:
+                                      MediaQuery.devicePixelRatioOf(context),
+                                  selectedMeasureId: widget.selectedMeasureId,
+                                  measureNumberStyle:
+                                      StudioTypography.figure(
+                                        palette,
+                                        size: 14,
+                                      ).copyWith(
+                                        letterSpacing: 0.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                  timeSignatureStyle:
+                                      StudioTypography.figure(
+                                        palette,
+                                        size: 12,
+                                      ).copyWith(
+                                        height: 0.95,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                  beatStyle: StudioTypography.figure(
+                                    palette,
+                                    size: 19,
+                                  ).copyWith(height: 1.1, letterSpacing: 0.2),
+                                  subdivisionStyle: StudioTypography.figure(
+                                    palette,
+                                    size: 17,
+                                  ).copyWith(height: 1.1, letterSpacing: 0.1),
+                                  insertionCursorTick: playback.playing
+                                      ? null
+                                      : widget.insertionCursorTick,
+                                  hoveredRulerTick: _hoveredRulerTick,
+                                ),
+                              ),
                             ),
-                            selectedMeasureId: widget.selectedMeasureId,
-                            measureNumberStyle:
-                                StudioTypography.figure(
-                                  palette,
-                                  size: 14,
-                                ).copyWith(
-                                  letterSpacing: 0.5,
-                                  fontWeight: FontWeight.w600,
+                            RepaintBoundary(
+                              child: CustomPaint(
+                                size: Size(
+                                  widget.geometry.contentWidth,
+                                  widget.geometry.contentHeight,
                                 ),
-                            timeSignatureStyle:
-                                StudioTypography.figure(
-                                  palette,
-                                  size: 12,
-                                ).copyWith(
-                                  height: 0.95,
-                                  fontWeight: FontWeight.w600,
+                                painter: NotationNotesPainter(
+                                  geometry: widget.geometry,
+                                  palette: palette,
+                                  selection: widget.selection,
+                                  selectedNotes: _previewSelectedNotes,
                                 ),
-                            beatStyle: StudioTypography.figure(
-                              palette,
-                              size: 19,
-                            ).copyWith(height: 1.1, letterSpacing: 0.2),
-                            subdivisionStyle: StudioTypography.figure(
-                              palette,
-                              size: 17,
-                            ).copyWith(height: 1.1, letterSpacing: 0.1),
-                            insertionCursorTick: playback.playing
-                                ? null
-                                : widget.insertionCursorTick,
-                            hoveredRulerTick: _hoveredRulerTick,
-                          ),
+                              ),
+                            ),
+                            RepaintBoundary(
+                              child: CustomPaint(
+                                size: Size(
+                                  widget.geometry.contentWidth,
+                                  widget.geometry.contentHeight,
+                                ),
+                                painter: NotationInteractionPainter(
+                                  geometry: widget.geometry,
+                                  palette: palette,
+                                  hoveredCell: _hoveredCell,
+                                  selection: widget.selection,
+                                  selectedNotes: _previewSelectedNotes,
+                                  rangeSelectionRect: _rangeSelectionRect,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          size: Size(
-                            widget.geometry.contentWidth,
-                            widget.geometry.contentHeight,
-                          ),
-                          painter: NotationNotesPainter(
-                            geometry: widget.geometry,
-                            palette: palette,
-                            selection: widget.selection,
-                            selectedNotes: _previewSelectedNotes,
-                          ),
-                        ),
-                      ),
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          size: Size(
-                            widget.geometry.contentWidth,
-                            widget.geometry.contentHeight,
-                          ),
-                          painter: NotationInteractionPainter(
-                            geometry: widget.geometry,
-                            palette: palette,
-                            hoveredCell: _hoveredCell,
-                            selection: widget.selection,
-                            selectedNotes: _previewSelectedNotes,
-                            rangeSelectionRect: _rangeSelectionRect,
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),

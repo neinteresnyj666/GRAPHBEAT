@@ -150,6 +150,18 @@ void main() {
     expect(state().selectedNote?.instrumentId, 'snare');
   });
 
+  test('left and right arrow movement follows the selected grid step', () {
+    final DrumNote kick = state().pattern
+        .measureById('measure-1')!
+        .noteAt('kick', 0)!;
+    controller.selectNote(measureId: 'measure-1', noteId: kick.id);
+    controller.setGrid(GridSubdivision.eighth);
+
+    controller.moveSelectedNote(1);
+
+    expect(state().selectedNote?.tick, 480);
+  });
+
   test('arrow row movement can target an instrument not yet in the kit', () {
     final DrumNote hiHat = state().pattern
         .measureById('measure-1')!
@@ -175,4 +187,25 @@ void main() {
     expect(state().visibleInstrumentIds, contains('open-hi-hat'));
     expect(state().visibleInstrumentIds, isNot(contains('cowbell')));
   });
+
+  test(
+    'step-sequencer row movement only moves to the adjacent visible row',
+    () {
+      final DrumNote hiHat = state().pattern
+          .measureById('measure-1')!
+          .noteAt('hi-hat', 480)!;
+      final List<String> rowsBefore = state().visibleInstrumentIds;
+      controller.selectNote(measureId: 'measure-1', noteId: hiHat.id);
+
+      controller.moveSelectedNoteGridRow(1);
+      expect(state().selectedNote?.instrumentId, 'snare');
+      expect(state().selectedNote?.tick, 480);
+      expect(state().visibleInstrumentIds, rowsBefore);
+
+      controller.moveSelectedNoteGridRow(1);
+      expect(state().selectedNote?.instrumentId, 'kick');
+      expect(state().selectedNote?.tick, 480);
+      expect(state().visibleInstrumentIds, rowsBefore);
+    },
+  );
 }

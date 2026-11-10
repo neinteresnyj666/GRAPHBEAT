@@ -984,12 +984,12 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Сдвигает onset на выбранную длительность, не пересекая тактовую черту.
+  /// Сдвигает onset на один шаг текущей сетки, не пересекая тактовую черту.
   void moveSelectedNote(int steps) {
     final n = state.selectedNote;
     if (n == null) return;
     final m = state.selectionMeasure!;
-    final tick = n.tick + steps * state.placementDurationTicks;
+    final tick = n.tick + steps * state.grid.tickStep;
     if (tick < 0 ||
         tick + n.durationTicks > m.lengthTicks ||
         m.noteAt(n.instrumentId, tick) != null) {
@@ -1088,6 +1088,73 @@ final class EditorController extends Notifier<EditorState> {
           ? note.velocity
           : NoteArticulation.normal.defaultVelocity,
     );
+    _commit(
+      PatternEditing.replaceNote(
+        pattern: state.pattern,
+        measureId: measure.id,
+        note: moved,
+        now: _now,
+      ),
+      selectedMeasureId: measure.id,
+      selection: state.selection,
+      visibleInstrumentIds: visibleInstrumentIds,
+    );
+  }
+
+  /// Moves the selected hit one row in the step sequencer without changing
+  /// the kit layout or jumping to instruments that are not currently shown.
+  void moveSelectedNoteGridRow(int rows) {
+    final DrumNote? note = state.selectedNote;
+    final Measure? measure = state.selectionMeasure;
+    if (note == null || measure == null || rows == 0) return;
+
+    final int currentIndex = state.visibleInstrumentIds.indexOf(
+      note.instrumentId,
+    );
+    final int destinationIndex = currentIndex + (rows < 0 ? -1 : 1);
+    if (currentIndex < 0 ||
+        destinationIndex < 0 ||
+        destinationIndex >= state.visibleInstrumentIds.length) {
+      return;
+    }
+    final String instrumentId = state.visibleInstrumentIds[destinationIndex];
+    if (measure.noteAt(instrumentId, note.tick) != null) return;
+    final DrumInstrument? instrument = DrumKit.byId(instrumentId);
+    if (instrument == null) return;
+
+    final bool keepsArticulation = instrument.supportsArticulation(
+      note.articulation,
+    );
+    final DrumNote moved = note.copyWith(
+      instrumentId: instrumentId,
+      articulation: keepsArticulation
+          ? note.articulation
+          : NoteArticulation.normal,
+      velocity: keepsArticulation
+          ? note.velocity
+          : NoteArticulation.normal.defaultVelocity,
+    );
+    final bool sourceIsGeneratedForThisNote =
+        _keyboardMoveGeneratedNoteId == note.id &&
+        _keyboardMoveGeneratedInstrumentId == note.instrumentId;
+    final bool sourceHasOtherNotes =
+        sourceIsGeneratedForThisNote &&
+        state.pattern.measures.any(
+          (bar) => bar.notes.any(
+            (candidate) =>
+                candidate.instrumentId == note.instrumentId &&
+                candidate.id != note.id,
+          ),
+        );
+    final List<String> visibleInstrumentIds = <String>[
+      ...state.visibleInstrumentIds,
+    ];
+    if (sourceIsGeneratedForThisNote && !sourceHasOtherNotes) {
+      visibleInstrumentIds.remove(note.instrumentId);
+    }
+    _keyboardMoveGeneratedInstrumentId = null;
+    _keyboardMoveGeneratedNoteId = null;
+
     _commit(
       PatternEditing.replaceNote(
         pattern: state.pattern,
