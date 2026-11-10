@@ -28,6 +28,7 @@ class NotationPainter extends CustomPainter {
     required this.beatStyle,
     required this.subdivisionStyle,
     this.insertionCursorTick,
+    this.playTick,
     this.hoveredRulerTick,
   });
 
@@ -40,6 +41,7 @@ class NotationPainter extends CustomPainter {
   final TextStyle beatStyle;
   final TextStyle subdivisionStyle;
   final int? insertionCursorTick;
+  final double? playTick;
   final int? hoveredRulerTick;
 
   @override
@@ -49,12 +51,12 @@ class NotationPainter extends CustomPainter {
     for (final MeasureLayout layout in geometry.measures) {
       _paintMeasure(canvas, layout);
     }
-    final int? cursorTick = insertionCursorTick;
+    final double? cursorTick = playTick ?? insertionCursorTick?.toDouble();
     if (cursorTick != null) _paintInsertionCursor(canvas, cursorTick);
   }
 
-  void _paintInsertionCursor(Canvas canvas, int tick) {
-    final double x = geometry.xForTimelineTick(tick.toDouble());
+  void _paintInsertionCursor(Canvas canvas, double tick) {
+    final double x = geometry.xForTimelineTick(tick);
     final double top = geometry.gridTop;
     final Offset start = Offset(x, top);
     final Offset end = Offset(x, geometry.contentHeight);
@@ -297,6 +299,7 @@ class NotationPainter extends CustomPainter {
         oldDelegate.beatStyle != beatStyle ||
         oldDelegate.subdivisionStyle != subdivisionStyle ||
         oldDelegate.insertionCursorTick != insertionCursorTick ||
+        oldDelegate.playTick != playTick ||
         oldDelegate.hoveredRulerTick != hoveredRulerTick;
   }
 

@@ -15,6 +15,7 @@ import '../../domain/entities/pattern.dart';
 import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
 import '../painters/notation_painter.dart';
+import '../../../playback/presentation/playback_controller.dart';
 
 /// Interactive canvas for the notation surface.
 ///
@@ -607,6 +608,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final StudioPalette palette = theme.extension<StudioPalette>()!;
+    final playback = ref.watch(playbackProvider);
     final String semantics = _semanticsLabel();
 
     return Semantics(
@@ -708,6 +710,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                               size: 17,
                             ).copyWith(height: 1.1, letterSpacing: 0.1),
                             insertionCursorTick: widget.insertionCursorTick,
+                            playTick: playback.playing ? playback.tick : null,
                             hoveredRulerTick: _hoveredRulerTick,
                           ),
                         ),

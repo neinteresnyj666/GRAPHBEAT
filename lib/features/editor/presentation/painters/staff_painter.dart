@@ -665,7 +665,7 @@ class StaffPainter extends CustomPainter {
       final w = barWidth(index);
       final start = left + 42;
       final usable = w - 60;
-      double x(int tick) => start + tick / m.lengthTicks * usable;
+      double x(num tick) => start + tick / m.lengthTicks * usable;
       text(canvas, '${index + 1}', left + 12, 24, color: palette.textSecondary);
       final bool showTimeSignature =
           index == 0 ||
@@ -686,7 +686,8 @@ class StaffPainter extends CustomPainter {
           glow: hoveredTimeSignatureMeasureId == m.id,
         );
       }
-      if (insertionCursorTick != null &&
+      if (playTick == null &&
+          insertionCursorTick != null &&
           insertionCursorTick! >= absolute &&
           insertionCursorTick! < absolute + m.lengthTicks) {
         final int localTick = insertionCursorTick! - absolute;
@@ -942,13 +943,25 @@ class StaffPainter extends CustomPainter {
       if (playTick != null &&
           playTick! >= absolute &&
           playTick! < absolute + m.lengthTicks) {
-        final xx = x((playTick! - absolute).round());
+        final double xx = x(playTick! - absolute);
+        final Offset start = Offset(xx, 38);
+        final Offset end = Offset(xx, 185);
         canvas.drawLine(
-          Offset(xx, 38),
-          Offset(xx, 185),
+          start,
+          end,
           Paint()
-            ..color = palette.success
-            ..strokeWidth = 2,
+            ..color = palette.textPrimary.withValues(alpha: .32)
+            ..strokeWidth = 6
+            ..strokeCap = StrokeCap.round
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+        );
+        canvas.drawLine(
+          start,
+          end,
+          Paint()
+            ..color = palette.textPrimary
+            ..strokeWidth = 1
+            ..strokeCap = StrokeCap.round,
         );
       }
       absolute += m.lengthTicks;
