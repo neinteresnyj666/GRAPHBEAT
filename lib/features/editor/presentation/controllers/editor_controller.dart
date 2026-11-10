@@ -127,6 +127,53 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Fills every [gridSteps]th grid position for one instrument. When
+  /// [measureId] is omitted, the fill is applied to every measure.
+  /// Existing hits stay intact, and the whole fill is one undo step.
+  void fillInstrumentPattern(
+    String instrumentId, {
+    required int gridSteps,
+    String? measureId,
+  }) {
+    if (gridSteps < 1 || !state.visibleInstrumentIds.contains(instrumentId)) {
+      return;
+    }
+    final int interval = state.grid.tickStep * gridSteps;
+    var changed = false;
+    final List<Measure> measures = <Measure>[];
+    for (final Measure measure in state.pattern.measures) {
+      if (measureId != null && measure.id != measureId) {
+        measures.add(measure);
+        continue;
+      }
+      final List<DrumNote> notes = <DrumNote>[...measure.notes];
+      var measureChanged = false;
+      for (var tick = 0; tick < measure.lengthTicks; tick += interval) {
+        if (measure.noteAt(instrumentId, tick) != null) continue;
+        notes.add(
+          DrumNote(
+            id: IdFactory.next('note'),
+            instrumentId: instrumentId,
+            tick: tick,
+            durationTicks: state.grid.tickStep.clamp(
+              1,
+              measure.lengthTicks - tick,
+            ),
+            velocity: NoteArticulation.normal.defaultVelocity,
+          ),
+        );
+        changed = true;
+        measureChanged = true;
+      }
+      measures.add(measureChanged ? measure.copyWith(notes: notes) : measure);
+    }
+    if (!changed) return;
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
   void setVoicing(StaffVoicing voicing) {
     state = state.copyWith(voicing: voicing);
   }
@@ -958,29 +1005,62 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Clears an instrument's hits from every measure as one undoable edit.
-  void clearInstrumentNotes(String id) {
+  /// Clears an instrument's hits from one measure, or every measure when
+  /// [measureId] is omitted, as one undoable edit.
+  void clearInstrumentNotes(String id, {String? measureId}) {
     if (!state.visibleInstrumentIds.contains(id) ||
-        !state.pattern.measures.any(
-          (measure) => measure.notes.any((note) => note.instrumentId == id),
-        )) {
+        (measureId != null && state.pattern.measureById(measureId) == null)) {
       return;
     }
-    final measures = [
-      for (final measure in state.pattern.measures)
-        measure.notes.every((note) => note.instrumentId != id)
-            ? measure
-            : measure.copyWith(
-                notes: [
-                  for (final note in measure.notes)
-                    if (note.instrumentId != id) note,
-                ],
-              ),
-    ];
+    var changed = false;
+    final measures = <Measure>[];
+    for (final measure in state.pattern.measures) {
+      if (measureId != null && measure.id != measureId) {
+        measures.add(measure);
+        continue;
+      }
+      final notes = measure.notes
+          .where((note) => note.instrumentId != id)
+          .toList(growable: false);
+      if (notes.length != measure.notes.length) {
+        changed = true;
+        measures.add(measure.copyWith(notes: notes));
+      } else {
+        measures.add(measure);
+      }
+    }
+    if (!changed) return;
+
+    final selected = <NoteSelection>{
+      ...state.selectedNotes,
+      if (state.selection case final NoteSelection selection) selection,
+    };
+    final remainingSelection = <NoteSelection>{
+      for (final selection in selected)
+        if (!(measureId == null || selection.measureId == measureId) ||
+            state.pattern
+                    .measureById(selection.measureId)
+                    ?.noteById(selection.noteId)
+                    ?.instrumentId !=
+                id)
+          selection,
+    };
+    final selectionChanged = remainingSelection.length != selected.length;
+    final clearSelection = selectionChanged && remainingSelection.isEmpty;
+    final NoteSelection? primarySelection =
+        selectionChanged && remainingSelection.isNotEmpty
+        ? (remainingSelection.contains(state.selection)
+              ? state.selection
+              : remainingSelection.first)
+        : null;
     _commit(
       state.pattern.copyWith(measures: measures, modifiedAt: _now),
       selectedMeasureId: state.selectedMeasureId,
-      clearSelection: state.selectedNote?.instrumentId == id,
+      selection: primarySelection,
+      selectedNotes: selectionChanged && remainingSelection.isNotEmpty
+          ? remainingSelection
+          : null,
+      clearSelection: clearSelection,
     );
   }
 
