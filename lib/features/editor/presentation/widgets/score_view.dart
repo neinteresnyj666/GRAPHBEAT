@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,11 +35,96 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   Timer? _durationNoticeTimer;
   Offset? _selectionStart;
   Offset? _selectionCurrent;
+  Offset? _doubleTapPosition;
+  String? _editingMeasureId;
+  final GlobalKey _scoreCanvasKey = GlobalKey();
+  StaffPainter? _currentPainter;
+
+  @override
+  void initState() {
+    super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(
+      _handleGlobalPointerDown,
+    );
+  }
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(
+      _handleGlobalPointerDown,
+    );
     _durationNoticeTimer?.cancel();
     super.dispose();
+  }
+
+  void _handleGlobalPointerDown(PointerEvent event) {
+    final String? editingMeasureId = _editingMeasureId;
+    final StaffPainter? painter = _currentPainter;
+    if (event is! PointerDownEvent ||
+        editingMeasureId == null ||
+        painter == null) {
+      return;
+    }
+    final RenderObject? renderObject = _scoreCanvasKey.currentContext
+        ?.findRenderObject();
+    if (renderObject is! RenderBox) return;
+    final Offset localPosition = renderObject.globalToLocal(event.position);
+    // Use the actual render box bounds. The painter's logical dimensions can
+    // differ from the laid out box after scaling, which made clicks on the
+    // step-sequencer header look like clicks inside the score.
+    final bool insideScore = (Offset.zero & renderObject.size).contains(
+      localPosition,
+    );
+    final String? measureId = insideScore
+        ? painter.measureAt(localPosition)
+        : null;
+    if (measureId == editingMeasureId) return;
+    ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
+    setState(() => _editingMeasureId = null);
+  }
+
+  int _gridTickAtX(
+    double screenX,
+    String measureId,
+    StaffPainter painter,
+    EditorState state,
+  ) {
+    final int measureIndex = state.pattern.indexOfMeasure(measureId);
+    if (measureIndex < 0) return 0;
+    final measure = state.pattern.measures[measureIndex];
+    double left = 60;
+    for (var index = 0; index < measureIndex; index++) {
+      left += painter.barWidth(index);
+    }
+    final double usableWidth = painter.barWidth(measureIndex) - 60;
+    final double rawTick =
+        ((screenX / StaffPainter.scale - (left + 42)) / usableWidth) *
+        measure.lengthTicks;
+    final int step = state.grid.tickStep;
+    final int maxOnset = ((measure.lengthTicks - 1) ~/ step) * step;
+    return ((rawTick / step).round() * step).clamp(0, maxOnset).toInt();
+  }
+
+  void _placeScoreCursor(
+    Offset position,
+    String measureId,
+    NoteSelection? note,
+    StaffPainter painter,
+    EditorState state,
+  ) {
+    final int tick = note == null
+        ? _gridTickAtX(position.dx, measureId, painter, state)
+        : state.pattern
+                  .measureById(note.measureId)
+                  ?.noteById(note.noteId)
+                  ?.tick ??
+              _gridTickAtX(position.dx, measureId, painter, state);
+    final controller = ref.read(editorControllerProvider.notifier);
+    controller.selectMeasure(measureId);
+    controller.setGridInsertionCursor(measureId: measureId, tick: tick);
+    if (note != null) {
+      controller.selectNote(measureId: note.measureId, noteId: note.noteId);
+    }
   }
 
   Rect? _activeSelectionRect(StaffPainter painter, EditorState state) {
@@ -262,7 +348,9 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       zoom: state.zoom,
       voicing: state.voicing,
     );
-    final StaffNotePreview? activePreview = _lastHoverPosition == null
+    final StaffNotePreview? activePreview =
+        _lastHoverPosition == null ||
+            _editingMeasureId != state.selectedMeasureId
         ? null
         : previewMapper.previewAt(
             _lastHoverPosition!,
@@ -289,8 +377,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       hoveredTimeSignatureMeasureId: _hoveredTimeSignatureMeasureId,
       notePreview: activePreview,
       previewDurationTicks: state.placementDurationTicks,
+      insertionCursorTick: state.loopRange == null && _editingMeasureId == null
+          ? state.insertionCursorTick
+          : null,
       playTick: playback.playing ? playback.tick : null,
     );
+    _currentPainter = painter;
     return Semantics(
       label:
           'Drum score. ${state.voicing.description}. Instruments selected in Kit are included.',
@@ -310,12 +402,14 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                   final measureId = painter.timeSignatureMeasureAt(
                     event.localPosition,
                   );
-                  final preview = painter.previewAt(
-                    event.localPosition,
-                    selectedMeasureId: state.selectedMeasureId,
-                    visibleInstruments: DrumKit.all,
-                    durationTicks: state.placementDurationTicks,
-                  );
+                  final preview = _editingMeasureId == state.selectedMeasureId
+                      ? painter.previewAt(
+                          event.localPosition,
+                          selectedMeasureId: state.selectedMeasureId,
+                          visibleInstruments: DrumKit.all,
+                          durationTicks: state.placementDurationTicks,
+                        )
+                      : null;
                   if (measureId != _hoveredTimeSignatureMeasureId ||
                       preview != _notePreview) {
                     setState(() {
@@ -335,6 +429,25 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                   }
                 },
                 child: GestureDetector(
+                  onDoubleTapDown: (details) {
+                    _doubleTapPosition = details.localPosition;
+                  },
+                  onDoubleTap: () {
+                    final Offset? position = _doubleTapPosition;
+                    if (position == null ||
+                        painter.timeSignatureMeasureAt(position) != null) {
+                      return;
+                    }
+                    final String? measureId = painter.measureAt(position);
+                    if (measureId == null) return;
+                    ref
+                        .read(editorControllerProvider.notifier)
+                        .selectMeasure(measureId);
+                    ref
+                        .read(editorControllerProvider.notifier)
+                        .clearGridInsertionCursor();
+                    setState(() => _editingMeasureId = measureId);
+                  },
                   behavior: HitTestBehavior.opaque,
                   onPanStart: (details) {
                     ref
@@ -495,51 +608,62 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                       );
                       return;
                     }
-                    if (note != null) {
-                      ref
-                          .read(editorControllerProvider.notifier)
-                          .selectNote(
-                            measureId: note.measureId,
-                            noteId: note.noteId,
-                          );
-                    } else {
-                      final preview = measureId == state.selectedMeasureId
-                          ? painter.previewAt(
-                              details.localPosition,
-                              selectedMeasureId: state.selectedMeasureId,
-                              visibleInstruments: DrumKit.all,
-                              durationTicks: state.placementDurationTicks,
-                            )
-                          : null;
-                      if (preview?.existingNoteId case final noteId?) {
+
+                    if (_editingMeasureId != null &&
+                        measureId == _editingMeasureId) {
+                      if (note != null) {
                         ref
                             .read(editorControllerProvider.notifier)
-                            .selectNote(
-                              measureId: preview!.measureId,
-                              noteId: noteId,
+                            .removeNote(
+                              measureId: note.measureId,
+                              noteId: note.noteId,
                             );
-                      } else if (preview != null) {
+                        return;
+                      }
+                      final StaffNotePreview? editPreview = painter.previewAt(
+                        details.localPosition,
+                        selectedMeasureId: _editingMeasureId!,
+                        visibleInstruments: DrumKit.all,
+                        durationTicks: state.placementDurationTicks,
+                      );
+                      if (editPreview == null) return;
+                      final String? existingNoteId = editPreview.existingNoteId;
+                      if (existingNoteId != null) {
+                        ref
+                            .read(editorControllerProvider.notifier)
+                            .removeNote(
+                              measureId: editPreview.measureId,
+                              noteId: existingNoteId,
+                            );
+                      } else {
                         ref
                             .read(editorControllerProvider.notifier)
                             .addScoreNote(
-                              measureId: preview.measureId,
-                              instrument: preview.instrument,
-                              tick: preview.tick,
+                              measureId: editPreview.measureId,
+                              instrument: editPreview.instrument,
+                              tick: editPreview.tick,
                               durationTicks: state.placementDurationTicks,
                             );
-                      } else if (measureId != null) {
-                        ref
-                            .read(editorControllerProvider.notifier)
-                            .selectMeasure(
-                              measureId,
-                              preserveRangeSelection:
-                                  measureId != state.selectedMeasureId,
-                            );
                       }
+                      return;
                     }
+
+                    if (measureId != null) {
+                      _placeScoreCursor(
+                        details.localPosition,
+                        measureId,
+                        note,
+                        painter,
+                        state,
+                      );
+                      return;
+                    }
+                    ref
+                        .read(editorControllerProvider.notifier)
+                        .clearGridInsertionCursor();
                   },
                   child: CustomPaint(
-                    key: const Key('staff-score'),
+                    key: _scoreCanvasKey,
                     painter: painter,
                     size: Size(painter.width, StaffPainter.height),
                   ),

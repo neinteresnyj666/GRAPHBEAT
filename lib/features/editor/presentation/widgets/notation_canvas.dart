@@ -462,7 +462,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       }
       final int? timelineTick = _rulerTickAt(position);
       final MeasureLayout? layout = widget.geometry.measureAtX(position.dx);
-      if (layout == null || timelineTick == null) return;
+      if (layout == null || timelineTick == null) {
+        ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
+        return;
+      }
       var measureStartTick = 0;
       for (var index = 0; index < layout.index; index++) {
         measureStartTick += widget.geometry.measures[index].measure.lengthTicks;
@@ -493,6 +496,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (cell == null) {
       _lastTappedCell = null;
       _lastCellTapTime = null;
+      ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
       return;
     }
     final DateTime now = DateTime.now();

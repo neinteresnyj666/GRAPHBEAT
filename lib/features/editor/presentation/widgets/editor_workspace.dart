@@ -381,12 +381,14 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                       Positioned.fill(
                                         child: GestureDetector(
                                           behavior: HitTestBehavior.opaque,
-                                          onTap: ref
-                                              .read(
-                                                editorControllerProvider
-                                                    .notifier,
-                                              )
-                                              .clearSelection,
+                                          onTap: () {
+                                            final controller = ref.read(
+                                              editorControllerProvider.notifier,
+                                            );
+                                            controller.clearSelection();
+                                            controller
+                                                .clearGridInsertionCursor();
+                                          },
                                           child: const SizedBox.expand(),
                                         ),
                                       ),
@@ -407,7 +409,9 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                               widget.state.selectionRange,
                                           loopRange: widget.state.loopRange,
                                           insertionCursorTick:
-                                              widget.state.insertionCursorTick,
+                                              widget.state.loopRange == null
+                                              ? widget.state.insertionCursorTick
+                                              : null,
                                           onMeasureTap: widget.onMeasureTap,
                                           onCellTap: widget.onCellTap,
                                           onCellContext: widget.onCellContext,

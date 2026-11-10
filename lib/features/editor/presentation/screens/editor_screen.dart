@@ -245,7 +245,10 @@ class EditorScreen extends ConsumerWidget {
                   ),
                   Expanded(
                     child: _ScoreAndGrid(
-                      onClearSelection: controller.clearSelection,
+                      onClearSelection: () {
+                        controller.clearSelection();
+                        controller.clearGridInsertionCursor();
+                      },
                       grid: EditorWorkspace(
                         state: state,
                         onMeasureTap: (measureId) => controller.selectMeasure(

@@ -55,6 +55,7 @@ class StaffPainter extends CustomPainter {
     this.selectionRange,
     this.zoom = 1,
     this.playTick,
+    this.insertionCursorTick,
     this.voicing = StaffVoicing.handsFeet,
     this.hoveredTimeSignatureMeasureId,
     this.notePreview,
@@ -69,6 +70,7 @@ class StaffPainter extends CustomPainter {
   final TimelineRangeSelection? selectionRange;
   final double zoom;
   final double? playTick;
+  final int? insertionCursorTick;
   final StaffVoicing voicing;
   final String? hoveredTimeSignatureMeasureId;
   final StaffNotePreview? notePreview;
@@ -365,6 +367,44 @@ class StaffPainter extends CustomPainter {
     return width;
   }
 
+  double _cursorXBeforeNote(int measureIndex, int localTick, double onsetX) {
+    final Measure measure = pattern.measures[measureIndex];
+    final List<DrumNote> notesAtTick = measure.notes
+        .where((note) => note.tick == localTick)
+        .toList();
+    if (notesAtTick.isEmpty) return onsetX;
+
+    double leftmostHeadEdge = double.infinity;
+    for (final int voice in voices) {
+      final List<DrumNote> voiceNotes = notesAtTick
+          .where(
+            (note) =>
+                voicing.voiceOf(DrumKit.requireById(note.instrumentId)) ==
+                voice,
+          )
+          .toList();
+      if (voiceNotes.isEmpty) continue;
+      final Map<String, double> offsets = _headOffsets(
+        voiceNotes,
+        stemsUp: voice == 0,
+      );
+      for (final DrumNote note in voiceNotes) {
+        final DrumInstrument instrument = DrumKit.requireById(
+          note.instrumentId,
+        );
+        final double halfWidth = instrument.glyph == NoteheadGlyph.cross
+            ? 8.5
+            : 7.5;
+        leftmostHeadEdge = math.min(
+          leftmostHeadEdge,
+          onsetX + (offsets[note.id] ?? 0) - halfWidth,
+        );
+      }
+    }
+    // Leave the cursor just to the left of the visible notehead edge.
+    return leftmostHeadEdge.isFinite ? leftmostHeadEdge - 2 : onsetX;
+  }
+
   /// Converts a score pointer position to an absolute musical tick.
   double timelineTickForX(double screenX) {
     final double x = screenX / scale;
@@ -646,6 +686,31 @@ class StaffPainter extends CustomPainter {
           glow: hoveredTimeSignatureMeasureId == m.id,
         );
       }
+      if (insertionCursorTick != null &&
+          insertionCursorTick! >= absolute &&
+          insertionCursorTick! < absolute + m.lengthTicks) {
+        final int localTick = insertionCursorTick! - absolute;
+        final double xx = _cursorXBeforeNote(index, localTick, x(localTick));
+        final Offset start = Offset(xx, 38);
+        final Offset end = Offset(xx, 185);
+        canvas.drawLine(
+          start,
+          end,
+          Paint()
+            ..color = palette.textPrimary.withValues(alpha: .32)
+            ..strokeWidth = 6
+            ..strokeCap = StrokeCap.round
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+        );
+        canvas.drawLine(
+          start,
+          end,
+          Paint()
+            ..color = palette.textPrimary
+            ..strokeWidth = 1
+            ..strokeCap = StrokeCap.round,
+        );
+      }
       for (final voice in voices) {
         final up = voice == 0;
         final stemEnd = up ? 47.0 : 169.0;
@@ -922,5 +987,6 @@ class StaffPainter extends CustomPainter {
       selectionRange != old.selectionRange ||
       zoom != old.zoom ||
       palette != old.palette ||
-      playTick != old.playTick;
+      playTick != old.playTick ||
+      insertionCursorTick != old.insertionCursorTick;
 }
