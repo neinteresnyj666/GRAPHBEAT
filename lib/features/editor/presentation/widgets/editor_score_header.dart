@@ -7,6 +7,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/entities/staff_voicing.dart';
 import '../painters/staff_glyphs.dart';
 
 import '../../domain/entities/pattern.dart';
@@ -22,6 +23,7 @@ class EditorScoreHeader extends ConsumerWidget {
     super.key,
     required this.state,
     required this.onTempoChanged,
+    required this.onVoicingChanged,
 
     required this.onZoomIn,
     required this.onZoomOut,
@@ -34,6 +36,7 @@ class EditorScoreHeader extends ConsumerWidget {
 
   final EditorState state;
   final ValueChanged<int> onTempoChanged;
+  final ValueChanged<StaffVoicing> onVoicingChanged;
 
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
@@ -88,6 +91,12 @@ class EditorScoreHeader extends ConsumerWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
+                    _VoicingSelector(
+                      voicing: state.voicing,
+                      palette: palette,
+                      onChanged: onVoicingChanged,
+                    ),
+                    const SizedBox(width: 8),
                     settings,
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 180),
@@ -132,6 +141,70 @@ class EditorScoreHeader extends ConsumerWidget {
       },
     );
   }
+}
+
+class _VoicingSelector extends StatelessWidget {
+  const _VoicingSelector({
+    required this.voicing,
+    required this.palette,
+    required this.onChanged,
+  });
+
+  final StaffVoicing voicing;
+  final StudioPalette palette;
+  final ValueChanged<StaffVoicing> onChanged;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<StaffVoicing>(
+    tooltip: 'Score voicing',
+    onSelected: onChanged,
+    itemBuilder: (_) => [
+      for (final StaffVoicing mode in StaffVoicing.values)
+        CheckedPopupMenuItem<StaffVoicing>(
+          value: mode,
+          checked: voicing == mode,
+          child: Text(mode.label),
+        ),
+    ],
+    child: Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      decoration: BoxDecoration(
+        color: palette.surface.withValues(alpha: .42),
+        border: Border.all(color: palette.borderStrong.withValues(alpha: .72)),
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'VOICING',
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w600,
+              letterSpacing: .7,
+              color: palette.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            voicing.label,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: palette.textPrimary,
+            ),
+          ),
+          const SizedBox(width: 2),
+          Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 14,
+            color: palette.textSecondary,
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _PlaybackControls extends ConsumerWidget {

@@ -7,13 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/widgets/app_dialog.dart';
 import '../../domain/entities/instrument.dart';
-import '../../domain/entities/staff_voicing.dart';
 import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../layout/notation_geometry.dart';
 import 'grid_drag_handle.dart';
+import 'studio_menu.dart';
 
 class _InstrumentGroup {
   const _InstrumentGroup(this.name, this.instrumentIds, {this.direct = false});
@@ -44,11 +44,11 @@ const _instrumentGroups = <_InstrumentGroup>[
   _InstrumentGroup('Perc', ['cowbell']),
 ];
 
-const double _instrumentMenuItemHeight = 38;
+const double _instrumentMenuItemHeight = studioMenuItemHeight;
 const double _instrumentMenuVerticalPadding = 12;
 const double _instrumentMainMenuHeight =
     6 * _instrumentMenuItemHeight + _instrumentMenuVerticalPadding;
-const Color _addInstrumentAccent = Color(0xFF65D6C5);
+const Color _addInstrumentAccent = studioMenuAccent;
 
 double _instrumentSubmenuHeight(_InstrumentGroup group) =>
     group.instrumentIds.length * _instrumentMenuItemHeight +
@@ -382,54 +382,14 @@ MenuStyle _instrumentMenuStyle(
   StudioPalette palette, {
   AlignmentGeometry alignment = AlignmentDirectional.topEnd,
   double? maximumHeight,
-}) => MenuStyle(
-  backgroundColor: WidgetStatePropertyAll(palette.surfaceElevated),
-  surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-  elevation: const WidgetStatePropertyAll(0),
-  padding: const WidgetStatePropertyAll(
-    EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-  ),
-  minimumSize: const WidgetStatePropertyAll(Size(140, 0)),
-  maximumSize: maximumHeight == null
-      ? null
-      : WidgetStatePropertyAll(Size(double.infinity, maximumHeight)),
+}) => studioMenuStyle(
+  palette,
   alignment: alignment,
-  shape: WidgetStatePropertyAll(
-    RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadii.md),
-      side: BorderSide(color: palette.borderStrong),
-    ),
-  ),
+  maximumHeight: maximumHeight,
 );
 
-ButtonStyle _instrumentMenuButtonStyle(StudioPalette palette) => ButtonStyle(
-  minimumSize: const WidgetStatePropertyAll(
-    Size(128, _instrumentMenuItemHeight),
-  ),
-  fixedSize: const WidgetStatePropertyAll(
-    Size.fromHeight(_instrumentMenuItemHeight),
-  ),
-  padding: const WidgetStatePropertyAll(
-    EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-  ),
-  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  alignment: Alignment.centerLeft,
-  foregroundColor: WidgetStateProperty.resolveWith((states) {
-    if (states.contains(WidgetState.disabled)) return palette.textDisabled;
-    return palette.textPrimary;
-  }),
-  backgroundColor: WidgetStateProperty.resolveWith((states) {
-    if (states.contains(WidgetState.hovered) ||
-        states.contains(WidgetState.focused)) {
-      return palette.hoverOverlay;
-    }
-    return Colors.transparent;
-  }),
-  overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-  shape: WidgetStatePropertyAll(
-    RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.sm)),
-  ),
-);
+ButtonStyle _instrumentMenuButtonStyle(StudioPalette palette) =>
+    studioMenuButtonStyle(palette);
 
 class _InstrumentMenuAnchor extends StatefulWidget {
   const _InstrumentMenuAnchor({
@@ -660,41 +620,49 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
   bool _hovered = false;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: widget.onPressed,
-    onSecondaryTap: widget.onSecondaryTap,
-    onHover: (hovered) {
-      if (_hovered == hovered) return;
-      setState(() => _hovered = hovered);
-    },
-    splashFactory: NoSplash.splashFactory,
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
-      curve: Curves.easeOut,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: _hovered
-            ? Color.alphaBlend(
-                Colors.white.withValues(alpha: .07),
-                widget.palette.canvas,
-              )
-            : Colors.transparent,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              widget.instrument.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: widget.compact ? 11 : 13,
-                fontWeight: _hovered ? FontWeight.w600 : FontWeight.w500,
-                color: widget.palette.textPrimary,
-              ),
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.symmetric(
+      horizontal: 5,
+      vertical: widget.compact ? 8 : 9,
+    ),
+    child: InkWell(
+      onTap: widget.onPressed,
+      onSecondaryTap: widget.onSecondaryTap,
+      onHover: (hovered) {
+        if (_hovered == hovered) return;
+        setState(() => _hovered = hovered);
+      },
+      splashFactory: NoSplash.splashFactory,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: _hovered ? widget.palette.hoverOverlay : Colors.transparent,
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(
+            color: widget.palette.borderStrong.withValues(
+              alpha: _hovered ? .85 : .58,
             ),
           ),
-        ],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                widget.instrument.name,
+                textAlign: TextAlign.left,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: widget.compact ? 10 : 11,
+                  fontWeight: _hovered ? FontWeight.w600 : FontWeight.w500,
+                  color: widget.palette.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -756,164 +724,100 @@ class InstrumentRail extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            height: geometry.gridTop,
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: palette.gridSecondary.withValues(alpha: .72),
-                ),
-              ),
-            ),
-            child: Center(
-              child: PopupMenuButton<StaffVoicing>(
-                tooltip: 'Score voicing',
-                onSelected: controller.setVoicing,
-                itemBuilder: (_) => [
-                  for (final mode in StaffVoicing.values)
-                    CheckedPopupMenuItem(
-                      value: mode,
-                      checked: state.voicing == mode,
-                      child: Text(mode.label),
-                    ),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'VOICE',
-                        style: TextStyle(
-                          fontSize: 10,
-                          letterSpacing: .9,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            state.voicing.label,
-                            style: const TextStyle(fontSize: 10),
-                          ),
-                          const Icon(Icons.keyboard_arrow_down, size: 13),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+          SizedBox(height: geometry.gridTop, child: const SizedBox.expand()),
           for (final instrument in geometry.instruments)
             SizedBox(
               height: geometry.rowHeight,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: palette.gridSecondary.withValues(alpha: .46),
-                    ),
-                  ),
-                ),
-                child: GridDragHandle(
-                  group: 'instrument',
-                  id: instrument.id,
-                  label: instrument.name,
-                  onMove: controller.moveInstrument,
-                  child: _InstrumentMenuAnchor(
-                    buttonVerticalInset: 7,
-                    preferBelow: true,
-                    deleteMenuChildrenBuilder:
-                        (onHover, onGroupHover, openAboveGroup, groupKey) => [
-                          _addInstrumentMenuItem(
+              child: GridDragHandle(
+                group: 'instrument',
+                id: instrument.id,
+                label: instrument.name,
+                onMove: controller.moveInstrument,
+                child: _InstrumentMenuAnchor(
+                  buttonVerticalInset: 7,
+                  preferBelow: true,
+                  deleteMenuChildrenBuilder:
+                      (onHover, onGroupHover, openAboveGroup, groupKey) => [
+                        _addInstrumentMenuItem(
+                          palette: palette,
+                          isEnabled: (candidate) => !state.visibleInstrumentIds
+                              .contains(candidate.id),
+                          onSelected: (candidate) =>
+                              controller.toggleInstrument(candidate.id),
+                          onHover: onHover,
+                          onGroupHover: onGroupHover,
+                          openAboveGroup: openAboveGroup,
+                          groupKey: groupKey,
+                        ),
+                        SubmenuButton(
+                          onHover: onHover,
+                          style: _instrumentMenuButtonStyle(palette),
+                          menuStyle: _instrumentMenuStyle(palette),
+                          alignmentOffset: const Offset(12, 0),
+                          leadingIcon: const Icon(
+                            Icons.swap_horiz_rounded,
+                            size: 16,
+                          ),
+                          animated: true,
+                          menuChildren: _instrumentReplacementMenuChildren(
                             palette: palette,
-                            isEnabled: (candidate) => !state
-                                .visibleInstrumentIds
-                                .contains(candidate.id),
-                            onSelected: (candidate) =>
-                                controller.toggleInstrument(candidate.id),
+                            sourceInstrumentId: instrument.id,
+                            canReplace: controller.canReplaceInstrument,
+                            onSelected: (targetId) => controller
+                                .replaceInstrument(instrument.id, targetId),
                             onHover: onHover,
                             onGroupHover: onGroupHover,
                             openAboveGroup: openAboveGroup,
                             groupKey: groupKey,
                           ),
-                          SubmenuButton(
-                            onHover: onHover,
-                            style: _instrumentMenuButtonStyle(palette),
-                            menuStyle: _instrumentMenuStyle(palette),
-                            alignmentOffset: const Offset(12, 0),
-                            leadingIcon: const Icon(
-                              Icons.swap_horiz_rounded,
-                              size: 16,
-                            ),
-                            animated: true,
-                            menuChildren: _instrumentReplacementMenuChildren(
-                              palette: palette,
-                              sourceInstrumentId: instrument.id,
-                              canReplace: controller.canReplaceInstrument,
-                              onSelected: (targetId) => controller
-                                  .replaceInstrument(instrument.id, targetId),
-                              onHover: onHover,
-                              onGroupHover: onGroupHover,
-                              openAboveGroup: openAboveGroup,
-                              groupKey: groupKey,
-                            ),
-                            child: const Text('Replace instrument'),
-                          ),
-                          MenuItemButton(
-                            onPressed: state.visibleInstrumentIds.length > 1
-                                ? () =>
-                                      unawaited(deleteInstrument(instrument.id))
-                                : null,
-                            onHover: onHover,
-                            style: _instrumentMenuButtonStyle(palette).copyWith(
-                              foregroundColor: WidgetStatePropertyAll(
-                                palette.error,
-                              ),
-                            ),
-                            leadingIcon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 16,
-                            ),
-                            child: const Text('Delete instrument'),
-                          ),
-                        ],
-                    menuChildrenBuilder: (onHover, _, __, ___, closeMenu) =>
-                        _instrumentFillMenuChildren(
-                          palette: palette,
-                          onFill: (steps, allMeasures) =>
-                              controller.fillInstrumentPattern(
-                                instrument.id,
-                                gridSteps: steps,
-                                measureId: allMeasures
-                                    ? null
-                                    : state.selectedMeasureId,
-                              ),
-                          onClear: (allMeasures) =>
-                              controller.clearInstrumentNotes(
-                                instrument.id,
-                                measureId: allMeasures
-                                    ? null
-                                    : state.selectedMeasureId,
-                              ),
+                          child: const Text('Replace instrument'),
+                        ),
+                        MenuItemButton(
+                          onPressed: state.visibleInstrumentIds.length > 1
+                              ? () => unawaited(deleteInstrument(instrument.id))
+                              : null,
                           onHover: onHover,
-                          onClose: closeMenu,
+                          style: _instrumentMenuButtonStyle(palette).copyWith(
+                            foregroundColor: WidgetStatePropertyAll(
+                              palette.error,
+                            ),
+                          ),
+                          leadingIcon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 16,
+                          ),
+                          child: const Text('Delete instrument'),
                         ),
-                    buttonBuilder: (onPressed, onSecondaryTap) =>
-                        _InstrumentRailButton(
-                          instrument: instrument,
-                          palette: palette,
-                          compact: geometry.isCompact,
-                          onPressed: onSecondaryTap,
-                          onSecondaryTap: onPressed,
-                        ),
-                  ),
+                      ],
+                  menuChildrenBuilder: (onHover, _, __, ___, closeMenu) =>
+                      _instrumentFillMenuChildren(
+                        palette: palette,
+                        onFill: (steps, allMeasures) =>
+                            controller.fillInstrumentPattern(
+                              instrument.id,
+                              gridSteps: steps,
+                              measureId: allMeasures
+                                  ? null
+                                  : state.selectedMeasureId,
+                            ),
+                        onClear: (allMeasures) =>
+                            controller.clearInstrumentNotes(
+                              instrument.id,
+                              measureId: allMeasures
+                                  ? null
+                                  : state.selectedMeasureId,
+                            ),
+                        onHover: onHover,
+                        onClose: closeMenu,
+                      ),
+                  buttonBuilder: (onPressed, onSecondaryTap) =>
+                      _InstrumentRailButton(
+                        instrument: instrument,
+                        palette: palette,
+                        compact: geometry.isCompact,
+                        onPressed: onSecondaryTap,
+                        onSecondaryTap: onPressed,
+                      ),
                 ),
               ),
             ),

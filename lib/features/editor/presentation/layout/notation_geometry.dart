@@ -8,9 +8,9 @@ import '../../domain/entities/musical_time.dart';
 
 /// Fixed visual constants for the notation surface.
 abstract final class NotationMetrics {
-  static const double measureHeaderHeight = 42;
+  static const double measureHeaderHeight = 0;
   static const double beatLabelHeight = 30;
-  static const double measureGap = 10;
+  static const double measureGap = 0;
   static const double quarterWidthAtFullZoom = 104;
 
   /// Marker diameter matching the current visual size at a 1/16 grid.

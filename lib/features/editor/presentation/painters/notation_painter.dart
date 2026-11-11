@@ -23,8 +23,6 @@ class NotationPainter extends CustomPainter {
     required this.palette,
     required this.devicePixelRatio,
     required this.selectedMeasureId,
-    required this.measureNumberStyle,
-    required this.timeSignatureStyle,
     required this.beatStyle,
     required this.subdivisionStyle,
     this.insertionCursorTick,
@@ -35,8 +33,6 @@ class NotationPainter extends CustomPainter {
   final StudioPalette palette;
   final double devicePixelRatio;
   final String selectedMeasureId;
-  final TextStyle measureNumberStyle;
-  final TextStyle timeSignatureStyle;
   final TextStyle beatStyle;
   final TextStyle subdivisionStyle;
   final int? insertionCursorTick;
@@ -79,12 +75,6 @@ class NotationPainter extends CustomPainter {
 
   void _paintMeasure(Canvas canvas, MeasureLayout layout) {
     final bool selected = layout.measure.id == selectedMeasureId;
-    final Rect headerRect = Rect.fromLTWH(
-      layout.left,
-      0,
-      layout.width,
-      geometry.measureHeaderHeight,
-    );
     final Rect bodyRect = Rect.fromLTWH(
       layout.left,
       geometry.measureHeaderHeight,
@@ -97,50 +87,8 @@ class NotationPainter extends CustomPainter {
       Paint()
         ..color = layout.index.isEven ? palette.canvasRaised : palette.canvas,
     );
-    final tab = RRect.fromRectAndRadius(
-      headerRect.deflate(.5),
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(
-      tab,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            selected ? palette.surfaceElevated : palette.surface,
-            palette.canvas,
-          ],
-        ).createShader(headerRect),
-    );
-    canvas.drawRRect(
-      tab,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..color = palette.borderStrong
-        ..strokeWidth = .8,
-    );
-
-    _paintMeasureHeader(canvas, layout, selected);
     _paintBeatLabels(canvas, layout, selected);
     _paintGrid(canvas, layout, selected);
-  }
-
-  void _paintMeasureHeader(Canvas canvas, MeasureLayout layout, bool selected) {
-    final Color primary = selected
-        ? palette.textPrimary
-        : palette.textSecondary;
-    final TextPainter number = _text(
-      (layout.index + 1).toString().padLeft(2, '0'),
-      measureNumberStyle.copyWith(color: primary),
-    );
-    number.paint(
-      canvas,
-      Offset(
-        layout.left + AppSpacing.md,
-        (geometry.measureHeaderHeight - number.height) / 2,
-      ),
-    );
   }
 
   void _paintBeatLabels(Canvas canvas, MeasureLayout layout, bool selected) {
@@ -292,8 +240,6 @@ class NotationPainter extends CustomPainter {
     return !_sameGridGeometry(oldDelegate.geometry, geometry) ||
         oldDelegate.selectedMeasureId != selectedMeasureId ||
         oldDelegate.palette != palette ||
-        oldDelegate.measureNumberStyle != measureNumberStyle ||
-        oldDelegate.timeSignatureStyle != timeSignatureStyle ||
         oldDelegate.beatStyle != beatStyle ||
         oldDelegate.subdivisionStyle != subdivisionStyle ||
         oldDelegate.insertionCursorTick != insertionCursorTick ||

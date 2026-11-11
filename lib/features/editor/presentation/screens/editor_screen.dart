@@ -263,6 +263,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     child: EditorScoreHeader(
                       state: state,
                       onTempoChanged: controller.setTempo,
+                      onVoicingChanged: controller.setVoicing,
                       staffEditing: _staffEditMode,
                       groupingPaletteKey: _groupingPaletteKey,
                       selectedCount: <NoteSelection>{
@@ -396,15 +397,10 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
         : (StaffPainter.height + gridTopInset) / 2 + 9;
     final double staffVerticalOffset =
         staffTargetCenterY - StaffPainter.staffCenterY;
-    final double gridRightInset = compact ? AppSpacing.md + 2 : 30;
-    final double handleRightInset = _gridCollapsed
-        ? compact
-              ? AppSpacing.sm + 2
-              : 22
-        : gridRightInset;
+    final double handleLeftInset = compact ? AppSpacing.sm + 8 : 30;
     final double handleTop = _gridCollapsed
         ? availableHeight - 36
-        : StaffPainter.height + gridTopInset + 8;
+        : StaffPainter.height + gridTopInset + 1;
 
     return SingleChildScrollView(
       child: SizedBox(
@@ -434,8 +430,8 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               duration: duration,
               curve: curve,
               top: handleTop,
-              right: handleRightInset,
-              width: 54,
+              left: handleLeftInset,
+              width: 38,
               height: 28,
               child: _collapseHandle(),
             ),
@@ -460,18 +456,13 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
           onTap: () => setState(() => _gridCollapsed = !_gridCollapsed),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            width: 54,
+            width: 38,
             height: 28,
             decoration: BoxDecoration(
               color: _collapseHandleHovered
-                  ? palette.surfaceInteractive
-                  : palette.surface.withValues(alpha: .66),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: palette.borderStrong.withValues(
-                  alpha: _collapseHandleHovered ? .58 : .32,
-                ),
-              ),
+                  ? palette.hoverOverlay
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(4),
             ),
             child: Icon(
               _gridCollapsed

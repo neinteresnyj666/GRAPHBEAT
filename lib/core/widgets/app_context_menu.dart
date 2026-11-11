@@ -13,6 +13,7 @@ class AppMenuItem<T> {
     this.enabled = true,
     this.destructive = false,
     this.checked = false,
+    this.accent,
     this.shortcut,
     this.key,
   });
@@ -23,8 +24,25 @@ class AppMenuItem<T> {
   final bool enabled;
   final bool destructive;
   final bool checked;
+
+  /// Highlight color for a positive, forwarding action (add/insert). Uses the
+  /// same tone as the "Add instrument" entry of the rail menu.
+  final Color? accent;
   final String? shortcut;
   final Key? key;
+}
+
+/// Visual overrides for a context menu. Menus that should match another
+/// surface of the studio (for example the instrument rail) pass its tokens
+/// here instead of restyling every item.
+class AppContextMenuSkin {
+  const AppContextMenuSkin({this.menu, this.item});
+
+  /// Surface of the floating menu itself. When null the hit-menu default is used.
+  final MenuStyle? menu;
+
+  /// Row style. Hover, disabled and destructive colors are still applied on top.
+  final ButtonStyle? item;
 }
 
 /// Opens a context menu in its own overlay so the pointer can move smoothly
@@ -33,6 +51,7 @@ Future<T?> showAppContextMenu<T>({
   required BuildContext context,
   required Offset globalPosition,
   required List<AppMenuItem<T>> items,
+  AppContextMenuSkin? skin,
   ValueChanged<bool>? onHoverChanged,
 }) {
   final Completer<T?> result = Completer<T?>();
@@ -41,6 +60,7 @@ Future<T?> showAppContextMenu<T>({
     builder: (_) => _AppContextMenuLayer<T>(
       globalPosition: globalPosition,
       items: items,
+      skin: skin,
       onHoverChanged: onHoverChanged,
       onDismiss: (value) {
         entry.remove();
@@ -53,16 +73,27 @@ Future<T?> showAppContextMenu<T>({
   return result.future;
 }
 
+/// Disabled wins over accent and destructive so a row never looks actionable
+/// while it cannot run.
+Color _itemForeground(StudioPalette palette, AppMenuItem<Object?> item) {
+  if (!item.enabled) return palette.textDisabled;
+  if (item.accent != null) return item.accent!;
+  if (item.destructive) return palette.error;
+  return palette.textPrimary;
+}
+
 class _AppContextMenuLayer<T> extends StatefulWidget {
   const _AppContextMenuLayer({
     required this.globalPosition,
     required this.items,
     required this.onDismiss,
+    this.skin,
     this.onHoverChanged,
   });
 
   final Offset globalPosition;
   final List<AppMenuItem<T>> items;
+  final AppContextMenuSkin? skin;
   final ValueChanged<bool>? onHoverChanged;
   final ValueChanged<T?> onDismiss;
 
@@ -121,59 +152,63 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final StudioPalette palette = theme.extension<StudioPalette>()!;
-    final MenuStyle menuStyle = MenuStyle(
-      backgroundColor: WidgetStatePropertyAll(
-        theme.colorScheme.surfaceContainerHighest,
-      ),
-      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-      elevation: const WidgetStatePropertyAll(0),
-      padding: const WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      ),
-      minimumSize: const WidgetStatePropertyAll(Size(208, 0)),
-      alignment: AlignmentDirectional.topStart,
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.md),
-          side: BorderSide(color: theme.colorScheme.outline),
-        ),
-      ),
-    );
-    final ButtonStyle itemStyle = ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size(208, 38)),
-      fixedSize: const WidgetStatePropertyAll(Size.fromHeight(38)),
-      padding: const WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-      ),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      alignment: Alignment.centerLeft,
-      foregroundColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.disabled)) {
-          return palette.textDisabled;
-        }
-        return palette.textPrimary;
-      }),
-      backgroundColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.hovered) ||
-            states.contains(WidgetState.focused)) {
-          return palette.hoverOverlay;
-        }
-        return Colors.transparent;
-      }),
-      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-      shape: WidgetStateProperty.resolveWith<OutlinedBorder>((states) {
-        final bool highlighted =
-            states.contains(WidgetState.hovered) ||
-            states.contains(WidgetState.focused);
-        return RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.sm),
-          side: BorderSide(
-            color: highlighted ? palette.borderStrong : Colors.transparent,
-            width: 1,
+    final MenuStyle menuStyle =
+        widget.skin?.menu ??
+        MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(
+            theme.colorScheme.surfaceContainerHighest,
+          ),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(0),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          ),
+          minimumSize: const WidgetStatePropertyAll(Size(208, 0)),
+          alignment: AlignmentDirectional.topStart,
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              side: BorderSide(color: theme.colorScheme.outline),
+            ),
           ),
         );
-      }),
-    );
+    final ButtonStyle itemStyle =
+        widget.skin?.item ??
+        ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(208, 38)),
+          fixedSize: const WidgetStatePropertyAll(Size.fromHeight(38)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+          ),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          alignment: Alignment.centerLeft,
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return palette.textDisabled;
+            }
+            return palette.textPrimary;
+          }),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused)) {
+              return palette.hoverOverlay;
+            }
+            return Colors.transparent;
+          }),
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          shape: WidgetStateProperty.resolveWith<OutlinedBorder>((states) {
+            final bool highlighted =
+                states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused);
+            return RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              side: BorderSide(
+                color: highlighted ? palette.borderStrong : Colors.transparent,
+                width: 1,
+              ),
+            );
+          }),
+        );
 
     return Positioned.fill(
       child: Stack(
@@ -204,16 +239,25 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
                       onHover: _onHover,
                       style: itemStyle.copyWith(
                         foregroundColor: WidgetStatePropertyAll(
-                          !item.enabled
-                              ? palette.textDisabled
-                              : item.destructive
-                              ? palette.error
-                              : palette.textPrimary,
+                          _itemForeground(palette, item),
                         ),
+                        backgroundColor: item.accent == null
+                            ? null
+                            : WidgetStateProperty.resolveWith<Color?>((states) {
+                                if (states.contains(WidgetState.hovered) ||
+                                    states.contains(WidgetState.focused)) {
+                                  return item.accent!.withValues(alpha: .12);
+                                }
+                                return Colors.transparent;
+                              }),
                       ),
                       leadingIcon: item.icon == null
                           ? const SizedBox(width: 16)
-                          : Icon(item.icon, size: 16),
+                          : Icon(
+                              item.icon,
+                              size: 16,
+                              color: item.enabled ? item.accent : null,
+                            ),
                       trailingIcon: item.checked
                           ? const Icon(Icons.check_rounded, size: 15)
                           : item.shortcut == null

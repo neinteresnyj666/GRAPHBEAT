@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,8 @@ import 'package:ostinato/features/editor/presentation/controllers/editor_control
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
 import 'package:ostinato/features/editor/domain/entities/staff_voicing.dart';
 import 'package:ostinato/features/editor/presentation/painters/staff_painter.dart';
+import 'package:ostinato/features/editor/presentation/widgets/notation_canvas.dart';
+import 'package:ostinato/features/editor/presentation/widgets/studio_menu.dart';
 
 Future<void> pumpApp(WidgetTester tester, ProviderContainer container) async {
   await tester.pumpWidget(
@@ -49,7 +52,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-    'inline measure controls confirm the exact bar, cancel, undo and guard the last bar',
+    'measure context menu adds a bar, confirms deletion, undoes and guards the last bar',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -58,27 +61,46 @@ void main() {
       await pumpApp(tester, container);
       final original = container.read(editorControllerProvider).pattern;
       final secondId = original.measures[1].id;
-      final remove = find.byKey(ValueKey('delete-measure-$secondId'));
-      await tester.ensureVisible(remove);
-      await tester.tap(remove);
-      await tester.pumpAndSettle();
-      expect(find.text('Delete measure 2?'), findsOneWidget);
-      expect(container.read(editorControllerProvider).pattern, same(original));
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(container.read(editorControllerProvider).pattern, same(original));
-      await tester.tap(remove);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete measure'));
-      await tester.pumpAndSettle();
+
+      // Пустое место такта: полоса над сеткой, где нет ни одной клетки.
+      Offset emptyPoint(int measureIndex) {
+        final geometry = tester
+            .widget<NotationCanvas>(find.byType(NotationCanvas))
+            .geometry;
+        final measure = geometry.measures[measureIndex];
+        return tester.getTopLeft(find.byKey(const Key('notation-canvas'))) +
+            Offset(measure.left + measure.width / 2, geometry.gridTop / 2);
+      }
+
+      Future<void> openMenu(int measureIndex) async {
+        await tester.tapAt(
+          emptyPoint(measureIndex),
+          buttons: kSecondaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await openMenu(0);
+      expect(find.text('Add measure'), findsOneWidget);
+      expect(find.text('Delete measure'), findsOneWidget);
+      final addItem = tester.widget<MenuItemButton>(
+        find.widgetWithText(MenuItemButton, 'Add measure'),
+      );
       expect(
-        container.read(editorControllerProvider).pattern.measures.single.id,
-        original.measures.first.id,
+        addItem.style?.foregroundColor?.resolve(<WidgetState>{}),
+        studioMenuAccent,
       );
-      final lastButton = tester.widget<IconButton>(
-        find.byKey(ValueKey('delete-measure-${original.measures.first.id}')),
+      await tester.tap(find.text('Add measure'));
+      await tester.pumpAndSettle();
+      final afterAdd = container.read(editorControllerProvider).pattern;
+      expect(afterAdd.measureCount, 3);
+      expect(afterAdd.measures[1].id, isNot(secondId));
+      expect(afterAdd.measures[2].id, secondId);
+      expect(
+        container.read(editorControllerProvider).selectedMeasureId,
+        afterAdd.measures[1].id,
       );
-      expect(lastButton.onPressed, isNull);
       container.read(editorControllerProvider.notifier).undo();
       await tester.pumpAndSettle();
       expect(
@@ -89,13 +111,44 @@ void main() {
             .map((m) => m.id),
         original.measures.map((m) => m.id),
       );
-      final add = find.byKey(const Key('add-measure'));
-      await tester.ensureVisible(add);
-      await tester.tap(add);
+
+      await openMenu(1);
+      await tester.tap(find.text('Delete measure'));
       await tester.pumpAndSettle();
-      expect(container.read(editorControllerProvider).pattern.measureCount, 3);
-      expect(find.byTooltip('Measure actions'), findsNothing);
-      expect(find.text('Add measure'), findsNothing);
+      expect(find.text('Delete measure 2?'), findsOneWidget);
+      expect(container.read(editorControllerProvider).pattern, same(original));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(container.read(editorControllerProvider).pattern, same(original));
+
+      await openMenu(1);
+      await tester.tap(find.text('Delete measure'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete measure'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(editorControllerProvider).pattern.measures.single.id,
+        original.measures.first.id,
+      );
+
+      await openMenu(0);
+      final lastDelete = tester.widget<MenuItemButton>(
+        find.widgetWithText(MenuItemButton, 'Delete measure'),
+      );
+      expect(lastDelete.onPressed, isNull);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+
+      container.read(editorControllerProvider.notifier).undo();
+      await tester.pumpAndSettle();
+      expect(
+        container
+            .read(editorControllerProvider)
+            .pattern
+            .measures
+            .map((m) => m.id),
+        original.measures.map((m) => m.id),
+      );
       expect(tester.takeException(), isNull);
     },
   );

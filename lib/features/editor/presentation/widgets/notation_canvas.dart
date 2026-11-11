@@ -36,6 +36,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
     required this.onMeasureTap,
     required this.onCellTap,
     required this.onCellContext,
+    required this.onMeasureContext,
   });
 
   final NotationGeometry geometry;
@@ -50,6 +51,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
+  final void Function(String measureId, Offset globalPosition) onMeasureContext;
 
   @override
   ConsumerState<NotationCanvas> createState() => _NotationCanvasState();
@@ -58,10 +60,9 @@ class NotationCanvas extends ConsumerStatefulWidget {
 class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'step-sequencer');
   NotationCell? _hoveredCell;
-  bool _hoveringHeader = false;
   int? _hoveredRulerTick;
-  bool _erasing = false;
-  EditorController? _eraseController;
+  String? _draggedMeasureId;
+  String? _measureDropTargetId;
   String? _draggedNoteId;
   EditorController? _noteMoveController;
   Offset? _selectionStart;
@@ -72,37 +73,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   @override
   void dispose() {
-    _eraseController?.endEraseGesture();
     _noteMoveController?.endNoteMoveGesture();
     _keyboardFocusNode.dispose();
     super.dispose();
-  }
-
-  Offset? _lastErase;
-
-  void _eraseAt(Offset point) {
-    final from = _lastErase ?? point;
-    final steps = math.max(1, ((point - from).distance / 4).ceil());
-    for (var step = 0; step <= steps; step++) {
-      final cell = _cellFor(Offset.lerp(from, point, step / steps)!);
-      if (cell == null) continue;
-      final note = cell.measure.noteAt(cell.instrument.id, cell.tick);
-      if (note != null) {
-        ref
-            .read(editorControllerProvider.notifier)
-            .removeNote(measureId: cell.measure.id, noteId: note.id);
-      }
-    }
-    _lastErase = point;
-  }
-
-  void _finishErase() {
-    if (!_erasing) return;
-    ref.read(editorControllerProvider.notifier).endEraseGesture();
-    setState(() {
-      _erasing = false;
-      _lastErase = null;
-    });
   }
 
   bool _beginNoteDrag(Offset position) {
@@ -306,11 +279,35 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _finishPointerGesture() {
-    if (_erasing) {
-      _finishErase();
-    } else {
-      _finishNoteDrag();
+    _finishMeasureDrag();
+    _finishNoteDrag();
+  }
+
+  void _updateMeasureDrag(Offset position) {
+    if (_draggedMeasureId == null) return;
+    final MeasureLayout? target = widget.geometry.measureAtX(position.dx);
+    if (target == null || target.measure.id == _measureDropTargetId) return;
+    setState(() => _measureDropTargetId = target.measure.id);
+  }
+
+  void _finishMeasureDrag() {
+    final String? source = _draggedMeasureId;
+    final String? target = _measureDropTargetId;
+    if (source == null) return;
+    if (target != null && target != source) {
+      ref.read(editorControllerProvider.notifier).moveMeasure(source, target);
     }
+    setState(() {
+      _draggedMeasureId = null;
+      _measureDropTargetId = null;
+    });
+  }
+
+  void _startMeasureDrag(String measureId) {
+    setState(() {
+      _draggedMeasureId = measureId;
+      _measureDropTargetId = measureId;
+    });
   }
 
   @override
@@ -319,7 +316,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (oldWidget.geometry != widget.geometry) {
       // A zoom or grid change invalidates the pixel position under the cursor.
       _hoveredCell = null;
-      _hoveringHeader = false;
       _hoveredRulerTick = null;
     }
   }
@@ -361,17 +357,12 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _handleHover(PointerHoverEvent event) {
     final NotationCell? cell = _cellFor(event.localPosition);
-    final bool header =
-        widget.geometry.measureHeaderAt(event.localPosition) != null;
     final int? rulerTick = _rulerTickAt(event.localPosition);
-    if (cell == _hoveredCell &&
-        header == _hoveringHeader &&
-        rulerTick == _hoveredRulerTick) {
+    if (cell == _hoveredCell && rulerTick == _hoveredRulerTick) {
       return;
     }
     setState(() {
       _hoveredCell = cell;
-      _hoveringHeader = header;
       _hoveredRulerTick = rulerTick;
     });
   }
@@ -443,28 +434,18 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _clearHover(PointerExitEvent event) {
-    if (_hoveredCell == null && !_hoveringHeader && _hoveredRulerTick == null) {
+    if (_hoveredCell == null && _hoveredRulerTick == null) {
       return;
     }
     setState(() {
       _hoveredCell = null;
-      _hoveringHeader = false;
       _hoveredRulerTick = null;
     });
   }
 
-  /// Selects a header, positions the paste cursor on the ruler, or edits a hit.
+  /// Positions the paste cursor on the ruler or edits a hit.
   void _handleTapUp(TapUpDetails details) {
     final Offset position = details.localPosition;
-    final MeasureLayout? header = widget.geometry.measureHeaderAt(position);
-    if (header != null) {
-      _lastTappedCell = null;
-      _lastCellTapTime = null;
-      ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
-      widget.onMeasureTap(header.measure.id);
-      return;
-    }
-
     if (_isRulerPosition(position)) {
       _lastTappedCell = null;
       _lastCellTapTime = null;
@@ -477,6 +458,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       if (layout == null || timelineTick == null) {
         ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
         return;
+      }
+      if (layout.measure.id != widget.selectedMeasureId) {
+        widget.onMeasureTap(layout.measure.id);
       }
       var measureStartTick = 0;
       for (var index = 0; index < layout.index; index++) {
@@ -491,6 +475,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     }
 
     final NotationCell? cell = _cellFor(position);
+    if (cell != null && cell.measure.id != widget.selectedMeasureId) {
+      widget.onMeasureTap(cell.measure.id);
+    }
     final DrumNote? note = cell?.measure.noteAt(cell.instrument.id, cell.tick);
     if (cell != null &&
         note != null &&
@@ -554,8 +541,16 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (dismissRangeSelection) {
       ref.read(editorControllerProvider.notifier).clearSelection();
     }
-    if (cell == null || note == null) return;
-    widget.onCellContext(cell, details.globalPosition);
+    if (cell != null && note != null) {
+      widget.onCellContext(cell, details.globalPosition);
+      return;
+    }
+    final MeasureLayout? measure = cell == null
+        ? widget.geometry.measureAtX(details.localPosition.dx)
+        : widget.geometry.measures[cell.measureIndex];
+    if (measure != null) {
+      widget.onMeasureContext(measure.measure.id, details.globalPosition);
+    }
   }
 
   void _handleMiddleTap(TapUpDetails details) {
@@ -570,22 +565,26 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _handleLongPress(LongPressStartDetails details) {
     final NotationCell? cell = _cellFor(details.localPosition);
-    if (cell == null) return;
+    if (cell == null) {
+      final MeasureLayout? measure = widget.geometry.measureAtX(
+        details.localPosition.dx,
+      );
+      if (measure != null &&
+          details.localPosition.dy >= 0 &&
+          details.localPosition.dy < widget.geometry.contentHeight) {
+        _startMeasureDrag(measure.measure.id);
+      }
+      return;
+    }
     final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
     if (note != null) {
       _beginNoteDrag(details.localPosition);
       return;
     }
-    _eraseController = ref.read(editorControllerProvider.notifier);
-    _eraseController!.beginEraseGesture();
-    setState(() {
-      _erasing = true;
-      _lastErase = details.localPosition;
-    });
+    _startMeasureDrag(cell.measure.id);
   }
 
   void _handlePanStart(DragStartDetails details) {
-    if (_erasing) return;
     if (_hasNoteAt(details.localPosition)) {
       _beginNoteDrag(details.localPosition);
     } else {
@@ -594,7 +593,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handlePanUpdate(DragUpdateDetails details) {
-    if (_erasing) return;
     if (_selectionStart != null) {
       setState(() {
         _selectionCurrent = Offset(
@@ -650,11 +648,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
             container: true,
             child: ExcludeSemantics(
               child: MouseRegion(
-                cursor: _erasing
-                    ? SystemMouseCursors.precise
-                    : _draggedNoteId != null
+                cursor: _draggedMeasureId != null || _draggedNoteId != null
                     ? SystemMouseCursors.grabbing
-                    : (_hoveredCell != null || _hoveringHeader)
+                    : _hoveredCell != null
                     ? SystemMouseCursors.click
                     : SystemMouseCursors.basic,
                 onHover: _handleHover,
@@ -686,8 +682,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                           (recognizer) => recognizer
                             ..onLongPressStart = _handleLongPress
                             ..onLongPressMoveUpdate = ((details) {
-                              if (_erasing) {
-                                _eraseAt(details.localPosition);
+                              if (_draggedMeasureId != null) {
+                                _updateMeasureDrag(details.localPosition);
                               } else {
                                 _moveDraggedNote(details.localPosition);
                               }
@@ -720,22 +716,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                                   devicePixelRatio:
                                       MediaQuery.devicePixelRatioOf(context),
                                   selectedMeasureId: widget.selectedMeasureId,
-                                  measureNumberStyle:
-                                      StudioTypography.figure(
-                                        palette,
-                                        size: 14,
-                                      ).copyWith(
-                                        letterSpacing: 0.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                  timeSignatureStyle:
-                                      StudioTypography.figure(
-                                        palette,
-                                        size: 12,
-                                      ).copyWith(
-                                        height: 0.95,
-                                        fontWeight: FontWeight.w600,
-                                      ),
                                   beatStyle: StudioTypography.figure(
                                     palette,
                                     size: 19,
@@ -781,6 +761,34 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                                 ),
                               ),
                             ),
+                            for (final MeasureLayout target
+                                in widget.geometry.measures)
+                              if (_draggedMeasureId != null &&
+                                  target.measure.id == _measureDropTargetId)
+                                Positioned(
+                                  left: target.left + 3,
+                                  top: widget.geometry.gridTop + 3,
+                                  width: math.max(0, target.width - 6),
+                                  height:
+                                      widget.geometry.contentHeight -
+                                      widget.geometry.gridTop -
+                                      6,
+                                  child: IgnorePointer(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: palette.textPrimary.withValues(
+                                          alpha: .045,
+                                        ),
+                                        border: Border.all(
+                                          color: palette.textPrimary.withValues(
+                                            alpha: .38,
+                                          ),
+                                        ),
+                                        borderRadius: BorderRadius.circular(7),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                           ],
                         ),
                       ),

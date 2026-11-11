@@ -179,6 +179,37 @@ void main() {
     expect(state().selectedMeasureIndex, 0);
   });
 
+  test(
+    'Add measure after inserts next to the target bar and keeps its meter',
+    () {
+      final first = state().pattern.measures.first;
+      final second = state().pattern.measures[1];
+
+      controller.addMeasureAfter(first.id);
+
+      final measures = state().pattern.measures;
+      expect(measures.length, 3);
+      expect(measures[0].id, first.id);
+      expect(measures[2].id, second.id);
+      expect(measures[1].notes, isEmpty);
+      expect(measures[1].timeSignature, first.timeSignature);
+      expect(state().selectedMeasureId, measures[1].id);
+
+      controller.undo();
+      expect(state().pattern.measures.map((m) => m.id), <String>[
+        first.id,
+        second.id,
+      ]);
+    },
+  );
+
+  test('Add measure after unknown bar is ignored', () {
+    final before = state().pattern;
+    controller.addMeasureAfter('missing-measure');
+    expect(state().pattern, same(before));
+    expect(state().canUndo, isFalse);
+  });
+
   test('grid and zoom are view state and clamp at their limits', () {
     controller.setGrid(GridSubdivision.eighthTriplet);
     expect(state().grid, GridSubdivision.eighthTriplet);

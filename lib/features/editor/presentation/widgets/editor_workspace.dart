@@ -15,8 +15,8 @@ import '../../../../app/theme/app_spacing.dart';
 import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
 import 'instrument_rail.dart';
+import 'measure_context_menu.dart';
 import 'notation_canvas.dart';
-import 'grid_drag_handle.dart';
 
 /// The scrollable score surface.
 ///
@@ -139,6 +139,46 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     );
   }
 
+  Future<void> _openMeasureContext(String id, Offset globalPosition) async {
+    final MeasureMenuAction? action = await showMeasureContextMenu(
+      context: context,
+      globalPosition: globalPosition,
+      canDelete: ref.read(editorControllerProvider).pattern.measureCount > 1,
+    );
+    if (!mounted || action == null) return;
+    final controller = ref.read(editorControllerProvider.notifier);
+    controller.clearGridInsertionCursor();
+    switch (action) {
+      case MeasureMenuAction.add:
+        controller.addMeasureAfter(id);
+      case MeasureMenuAction.delete:
+        await _deleteMeasure(id);
+    }
+  }
+
+  Future<void> _deleteMeasure(String id) async {
+    final pattern = ref.read(editorControllerProvider).pattern;
+    final int index = pattern.indexOfMeasure(id);
+    if (index < 0 || pattern.measureCount <= 1) return;
+    final bool hasVisibleNotes = pattern.measures[index].notes.any(
+      (note) => widget.state.visibleInstrumentIds.contains(note.instrumentId),
+    );
+    if (!hasVisibleNotes) {
+      ref.read(editorControllerProvider.notifier).deleteMeasure(id);
+      return;
+    }
+    final bool confirmed = await showAppConfirmation(
+      context: context,
+      title: 'Delete measure ${index + 1}?',
+      description:
+          'Delete this measure and all its notes? You can undo this action.',
+      confirmLabel: 'Delete measure',
+      destructive: true,
+    );
+    if (!mounted || !confirmed) return;
+    ref.read(editorControllerProvider.notifier).deleteMeasure(id);
+  }
+
   void _zoomAtPointer(
     double viewportX,
     double delta,
@@ -198,35 +238,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       );
       _pendingZoomAnchor = null;
     });
-  }
-
-  Future<void> _deleteMeasure(String id) async {
-    final pattern = ref.read(editorControllerProvider).pattern;
-    final index = pattern.indexOfMeasure(id);
-    if (index < 0 || pattern.measureCount <= 1) return;
-    final visibleInstrumentIds = widget.state.visibleInstrumentIds;
-    final hasVisibleNotes = pattern.measures[index].notes.any(
-      (note) => visibleInstrumentIds.contains(note.instrumentId),
-    );
-    if (!hasVisibleNotes) {
-      ref.read(editorControllerProvider.notifier).deleteMeasure(id);
-      return;
-    }
-    final confirmed = await showAppConfirmation(
-      context: context,
-      title: 'Delete measure ${index + 1}?',
-      description:
-          'Delete this measure and all its notes? You can undo this action.',
-      confirmLabel: 'Delete measure',
-      destructive: true,
-    );
-    if (!mounted || !confirmed) return;
-    ref.read(editorControllerProvider.notifier).deleteMeasure(id);
-  }
-
-  void _handleMeasureHeaderTap(String measureId) {
-    ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
-    widget.onMeasureTap(measureId);
   }
 
   @override
@@ -415,77 +426,9 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                           onMeasureTap: widget.onMeasureTap,
                                           onCellTap: widget.onCellTap,
                                           onCellContext: widget.onCellContext,
+                                          onMeasureContext: _openMeasureContext,
                                         ),
                                       ),
-                                      for (final measure in geometry.measures)
-                                        Positioned(
-                                          left: measure.left,
-                                          top: 0,
-                                          width: measure.width,
-                                          height: geometry.measureHeaderHeight,
-                                          child: GridDragHandle(
-                                            group: 'measure',
-                                            id: measure.measure.id,
-                                            label:
-                                                'Measure ${measure.index + 1}',
-                                            onMove: ref
-                                                .read(
-                                                  editorControllerProvider
-                                                      .notifier,
-                                                )
-                                                .moveMeasure,
-                                            child: GestureDetector(
-                                              behavior: HitTestBehavior.opaque,
-                                              onTap: () =>
-                                                  _handleMeasureHeaderTap(
-                                                    measure.measure.id,
-                                                  ),
-                                              child: const SizedBox.expand(),
-                                            ),
-                                          ),
-                                        ),
-                                      for (final measure in geometry.measures)
-                                        Positioned(
-                                          left: measure.right - 40,
-                                          top: 0,
-                                          width: 40,
-                                          height: geometry.measureHeaderHeight,
-                                          child: IconButton(
-                                            key: ValueKey(
-                                              'delete-measure-${measure.measure.id}',
-                                            ),
-                                            tooltip:
-                                                widget
-                                                        .state
-                                                        .pattern
-                                                        .measureCount >
-                                                    1
-                                                ? 'Delete measure ${measure.index + 1}'
-                                                : 'Keep at least one measure',
-                                            onPressed:
-                                                widget
-                                                        .state
-                                                        .pattern
-                                                        .measureCount >
-                                                    1
-                                                ? () {
-                                                    ref
-                                                        .read(
-                                                          editorControllerProvider
-                                                              .notifier,
-                                                        )
-                                                        .clearGridInsertionCursor();
-                                                    _deleteMeasure(
-                                                      measure.measure.id,
-                                                    );
-                                                  }
-                                                : null,
-                                            icon: const Icon(
-                                              Icons.close_rounded,
-                                              size: 19,
-                                            ),
-                                          ),
-                                        ),
                                       AnimatedBuilder(
                                         animation: _vertical,
                                         builder: (context, _) => Positioned(

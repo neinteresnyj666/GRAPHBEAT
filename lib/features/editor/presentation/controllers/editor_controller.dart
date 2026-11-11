@@ -41,14 +41,6 @@ final class EditorController extends Notifier<EditorState> {
   List<_NoteMoveOrigin>? _noteMoveOrigins;
   DrumPattern? _noteMoveInitialPattern;
 
-  void beginEraseGesture() {
-    _beginGroupedEditGesture();
-  }
-
-  void endEraseGesture() {
-    _endGroupedEditGesture();
-  }
-
   void beginNoteMoveGesture() {
     _beginGroupedEditGesture();
     _noteMoveInitialPattern = state.pattern;
@@ -1222,6 +1214,24 @@ final class EditorController extends Notifier<EditorState> {
       now: _now,
     );
     _commit(next, selectedMeasureId: id);
+  }
+
+  /// Вставляет пустой такт сразу после указанного с тем же размером и выбирает
+  /// его. Используется контекстным меню пустого места сетки.
+  void addMeasureAfter(String measureId) {
+    final int index = state.pattern.indexOfMeasure(measureId);
+    if (index < 0) return;
+    final String id = IdFactory.next('measure');
+    final Measure measure = Measure(
+      id: id,
+      timeSignature: state.pattern.measures[index].timeSignature,
+    );
+    final measures = [...state.pattern.measures]..insert(index + 1, measure);
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: id,
+      clearSelection: true,
+    );
   }
 
   /// Заменяет сессию, очищает Undo/Redo и показывает инструменты загруженной партии.
