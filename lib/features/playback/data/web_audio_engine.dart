@@ -36,6 +36,14 @@ final class WebAudioEngine {
   bool _metronomeEnabled = false;
   bool _clickOnly = false;
   int _metronomeTickStep = _ticksPerQuarter;
+  int _metronomeBeatTicks = _ticksPerQuarter;
+  List<int> _metronomeAccentBeats = const <int>[0];
+  String _metronomeSampleKey = 'metronome';
+  String _metronomeAccentSampleKey = 'metronome-up';
+  double _metronomeVolume = .5;
+  double _metronomeNormalGain = 1;
+  double _metronomeAccentGain = 1;
+  bool _metronomeSoundAccent = true;
   DrumPattern? _pattern;
   int _startTick = 0;
   int _endTick = 0;
@@ -187,7 +195,7 @@ final class WebAudioEngine {
     _anchorTransportTick = startTick.toDouble();
     _anchorAudioTime = now + .04;
     _setDrumGain(clickOnly ? 0 : 1, now);
-    _setMetronomeGain(metronome ? .5 : 0, now);
+    _setMetronomeGain(metronome ? _metronomeVolume : 0, now);
     _playing = true;
     _scheduler = Timer.periodic(
       const Duration(milliseconds: _schedulerMilliseconds),
@@ -209,6 +217,21 @@ final class WebAudioEngine {
     }
     _scheduled.clear();
     _scheduledKeys.clear();
+  }
+
+  /// Moves the active transport cursor and reschedules only future sounds.
+  /// Used by the standalone metronome's previous/next beat controls.
+  void seekToTick(int tick) {
+    final web.AudioContext? context = _context;
+    if (!_playing || context == null || _endTick <= 0) return;
+    final double now = context.currentTime;
+    final int minimum = _loop ? _loopStartTick : 0;
+    final int maximum = _loop ? _loopEndTick - 1 : _endTick - 1;
+    final double target = tick.clamp(minimum, maximum).toDouble();
+    _cancelFutureSounds(now);
+    _anchorTransportTick = target;
+    _anchorAudioTime = now;
+    _pump();
   }
 
   void dispose() {
@@ -313,7 +336,7 @@ final class WebAudioEngine {
   void setMetronome(bool enabled) {
     _metronomeEnabled = enabled;
     final now = _context?.currentTime ?? 0;
-    _setMetronomeGain(enabled ? .5 : 0, now);
+    _setMetronomeGain(enabled ? _metronomeVolume : 0, now);
     if (!enabled) {
       _cancelFutureSounds(now, metronomeOnly: true);
     } else if (_playing) {
@@ -341,6 +364,81 @@ final class WebAudioEngine {
     }
   }
 
+  /// Reconfigures the metronome track without replacing the shared Web Audio
+  /// scheduler. Standalone metronome settings can change live while playback
+  /// continues; a meter-length change preserves the current position within
+  /// the bar and applies the new pattern immediately.
+  void configureMetronome({
+    required DrumPattern pattern,
+    required int tickStep,
+    required int beatTicks,
+    required List<int> accentedBeats,
+    required String sampleKey,
+    required String accentSampleKey,
+    required double volume,
+    double normalGain = 1,
+    double accentGain = 1,
+    bool soundAccent = true,
+  }) {
+    final double now = _context?.currentTime ?? 0;
+    final DrumPattern? previousPattern = _pattern;
+    final double oldTick = _playing ? _transportTickAt(now) : 0;
+    final int oldLength = previousPattern?.totalTicks ?? pattern.totalTicks;
+    final bool lengthChanged = oldLength != pattern.totalTicks;
+    final bool tempoChanged = previousPattern?.tempo != pattern.tempo;
+
+    _pattern = pattern;
+    _metronomeTickStep = math.max(1, tickStep);
+    _metronomeBeatTicks = math.max(1, beatTicks);
+    _metronomeAccentBeats = List<int>.unmodifiable(accentedBeats);
+    _metronomeSampleKey = sampleKey;
+    _metronomeAccentSampleKey = accentSampleKey;
+    _metronomeVolume = volume.clamp(0, 1).toDouble();
+    _metronomeNormalGain = normalGain.clamp(0, 1.5).toDouble();
+    _metronomeAccentGain = accentGain.clamp(0, 1.5).toDouble();
+    _metronomeSoundAccent = soundAccent;
+
+    if (lengthChanged && _playing) {
+      final double progress = oldLength <= 0
+          ? 0
+          : (_visibleTickAt(oldTick) / oldLength).clamp(0.0, 1.0);
+      final int newLength = math.max(1, pattern.totalTicks);
+      final double remappedTick = progress * newLength;
+      _startTick = 0;
+      _endTick = newLength;
+      _loopStartTick = 0;
+      _loopEndTick = newLength;
+      _regionTicks = newLength;
+      _loopActivationTick = newLength.toDouble();
+      _stopAtTransportTick = _loop ? double.infinity : newLength.toDouble();
+      _anchorTransportTick = remappedTick;
+      _anchorAudioTime = now;
+    } else if (tempoChanged && _playing) {
+      _anchorTransportTick = oldTick;
+      _anchorAudioTime = now;
+    }
+
+    _events.removeWhere((event) => event.metronome);
+    _appendMetronomeEvents(_events, pattern);
+    _events.sort((a, b) => a.tick.compareTo(b.tick));
+
+    if (_context != null) {
+      _setMetronomeGain(_metronomeEnabled ? _metronomeVolume : 0, now);
+    }
+    if (_playing && _context != null) {
+      _cancelFutureSounds(now, metronomeOnly: true);
+      _pump();
+    }
+  }
+
+  void setMetronomeVolume(double volume) {
+    _metronomeVolume = volume.clamp(0, 1).toDouble();
+    _setMetronomeGain(
+      _metronomeEnabled ? _metronomeVolume : 0,
+      _context?.currentTime ?? 0,
+    );
+  }
+
   void _appendMetronomeEvents(
     List<_PlaybackEvent> events,
     DrumPattern pattern,
@@ -352,11 +450,17 @@ final class WebAudioEngine {
         tick < measure.lengthTicks;
         tick += _metronomeTickStep
       ) {
+        final bool isBeat = tick % _metronomeBeatTicks == 0;
+        final int beatIndex = tick ~/ _metronomeBeatTicks;
+        final bool accented =
+            isBeat && _metronomeAccentBeats.contains(beatIndex);
         events.add(
           _PlaybackEvent(
             tick: offset + tick,
-            sampleKey: tick == 0 ? 'metronome-up' : 'metronome',
-            gain: 1,
+            sampleKey: accented && _metronomeSoundAccent
+                ? _metronomeAccentSampleKey
+                : _metronomeSampleKey,
+            gain: accented ? _metronomeAccentGain : _metronomeNormalGain,
             metronome: true,
           ),
         );

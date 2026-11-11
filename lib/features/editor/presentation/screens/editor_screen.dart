@@ -4,6 +4,7 @@ import '../../../../app/widgets/studio_backdrop.dart';
 import '../widgets/score_view.dart';
 import '../painters/staff_painter.dart';
 import '../../../playback/presentation/playback_controller.dart';
+import '../../../playback/presentation/standalone_metronome_screen.dart';
 import '../../../projects/presentation/project_actions.dart';
 
 import 'package:flutter/material.dart';
@@ -185,6 +186,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       }
     }
 
+    Future<void> openStandaloneMetronome() async {
+      await ref.read(playbackProvider.notifier).stop();
+      if (!context.mounted) return;
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              ProviderScope(child: const StandaloneMetronomeScreen()),
+        ),
+      );
+    }
+
     return CallbackShortcuts(
       bindings: _projectNameEditing
           ? const <ShortcutActivator, VoidCallback>{}
@@ -272,6 +284,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     onUndo: controller.undo,
                     onRedo: controller.redo,
                     onShowHelp: () => showStudioHelp(context),
+                    onOpenMetronome: () {
+                      unawaited(openStandaloneMetronome());
+                    },
                     onRename: (String name) {
                       unawaited(commitProjectName(name));
                     },

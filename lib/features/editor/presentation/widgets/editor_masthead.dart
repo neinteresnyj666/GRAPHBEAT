@@ -22,6 +22,7 @@ class EditorMasthead extends StatelessWidget {
     required this.onUndo,
     required this.onRedo,
     required this.onShowHelp,
+    required this.onOpenMetronome,
     required this.onRename,
     required this.onNameEditingChanged,
   });
@@ -30,6 +31,7 @@ class EditorMasthead extends StatelessWidget {
   final VoidCallback onUndo;
   final VoidCallback onRedo;
   final VoidCallback onShowHelp;
+  final VoidCallback onOpenMetronome;
 
   /// Called with the trimmed text once inline editing is committed.
   final ValueChanged<String> onRename;
@@ -106,6 +108,13 @@ class EditorMasthead extends StatelessWidget {
                 icon: Icons.redo_rounded,
                 tooltip: 'Redo (${PlatformShortcuts.redo})',
                 onPressed: state.canRedo ? onRedo : null,
+                size: compact ? 36 : 38,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              AppIconButton(
+                icon: Icons.timer_outlined,
+                tooltip: 'Open standalone metronome',
+                onPressed: onOpenMetronome,
                 size: compact ? 36 : 38,
               ),
               Padding(
