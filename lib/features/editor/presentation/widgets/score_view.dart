@@ -17,13 +17,19 @@ import '../controllers/editor_state.dart';
 import '../../domain/services/staff_rhythm.dart';
 import '../painters/staff_painter.dart';
 import '../painters/staff_glyphs.dart';
-import 'notation_grouping_palette.dart';
 
 /// Нотное представление всей партии; выбор головки передаётся общему controller.
 class ScoreView extends ConsumerStatefulWidget {
-  const ScoreView({super.key, required this.onMeasureTimeRequest});
+  const ScoreView({
+    super.key,
+    required this.onMeasureTimeRequest,
+    this.onStaffEditModeChanged,
+    this.groupingPaletteKey,
+  });
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
+  final ValueChanged<bool>? onStaffEditModeChanged;
+  final GlobalKey? groupingPaletteKey;
 
   @override
   ConsumerState<ScoreView> createState() => _ScoreViewState();
@@ -71,7 +77,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   Offset? _doubleTapPosition;
   String? _editingMeasureId;
   bool _instrumentCycleModifierHeld = false;
-  bool _groupingPaletteOpen = false;
   final GlobalKey _scoreCanvasKey = GlobalKey();
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'score-staff');
   StaffPainter? _currentPainter;
@@ -103,6 +108,14 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         painter == null) {
       return;
     }
+    final RenderObject? paletteObject = widget
+        .groupingPaletteKey
+        ?.currentContext
+        ?.findRenderObject();
+    if (paletteObject is RenderBox && paletteObject.hasSize) {
+      final Offset paletteLocal = paletteObject.globalToLocal(event.position);
+      if ((Offset.zero & paletteObject.size).contains(paletteLocal)) return;
+    }
     final RenderObject? renderObject = _scoreCanvasKey.currentContext
         ?.findRenderObject();
     if (renderObject is! RenderBox) return;
@@ -122,6 +135,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       _editingMeasureId = null;
       _editPreview = null;
     });
+    widget.onStaffEditModeChanged?.call(false);
   }
 
   KeyEventResult _handleScoreKeyEvent(FocusNode node, KeyEvent event) {
@@ -721,6 +735,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             0,
                           );
                         });
+                        widget.onStaffEditModeChanged?.call(true);
                       },
                       behavior: HitTestBehavior.opaque,
                       onPanStart: (details) {
@@ -993,23 +1008,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             palette: context.studio,
                           ),
                   ),
-                ),
-              ),
-              Positioned(
-                left: 12,
-                top: 16,
-                child: NotationGroupingPalette(
-                  open: _groupingPaletteOpen,
-                  selectedCount: <NoteSelection>{
-                    ...state.selectedNotes,
-                    if (state.selection != null) state.selection!,
-                  }.length,
-                  onToggle: () => setState(
-                    () => _groupingPaletteOpen = !_groupingPaletteOpen,
-                  ),
-                  onApply: ref
-                      .read(editorControllerProvider.notifier)
-                      .setBeamDirective,
                 ),
               ),
             ],

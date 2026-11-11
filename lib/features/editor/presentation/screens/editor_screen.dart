@@ -30,14 +30,25 @@ import '../widgets/help_dialog.dart';
 import '../widgets/note_context_menu.dart';
 import '../widgets/measure_time_menu.dart';
 
-class EditorScreen extends ConsumerWidget {
+class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key, this.tabsBar, this.focusNode});
 
   final Widget? tabsBar;
   final FocusNode? focusNode;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<EditorScreen> createState() => _EditorScreenState();
+}
+
+class _EditorScreenState extends ConsumerState<EditorScreen> {
+  bool _staffEditMode = false;
+  final GlobalKey _groupingPaletteKey = GlobalKey(
+    debugLabel: 'note-grouping-palette',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final WidgetRef ref = this.ref;
     final EditorState state = ref.watch(editorControllerProvider);
     final EditorController controller = ref.read(
       editorControllerProvider.notifier,
@@ -228,8 +239,8 @@ class EditorScreen extends ConsumerWidget {
             controller.clearSelection,
       },
       child: Focus(
-        focusNode: focusNode,
-        autofocus: focusNode == null,
+        focusNode: widget.focusNode,
+        autofocus: widget.focusNode == null,
         child: Scaffold(
           backgroundColor: palette.background,
           body: SafeArea(
@@ -242,7 +253,7 @@ class EditorScreen extends ConsumerWidget {
                     onRedo: controller.redo,
                     onShowHelp: () => showStudioHelp(context),
                   ),
-                  if (tabsBar case final Widget bar) bar,
+                  if (widget.tabsBar case final Widget bar) bar,
                   AppToolbar(
                     height: 56,
                     color: Colors.transparent,
@@ -252,6 +263,13 @@ class EditorScreen extends ConsumerWidget {
                     child: EditorScoreHeader(
                       state: state,
                       onTempoChanged: controller.setTempo,
+                      staffEditing: _staffEditMode,
+                      groupingPaletteKey: _groupingPaletteKey,
+                      selectedCount: <NoteSelection>{
+                        ...state.selectedNotes,
+                        if (state.selection != null) state.selection!,
+                      }.length,
+                      onGroupingDirective: controller.setBeamDirective,
 
                       onZoomIn: controller.zoomIn,
                       onZoomOut: controller.zoomOut,
@@ -284,6 +302,11 @@ class EditorScreen extends ConsumerWidget {
                         onCellContext: openNoteMenu,
                       ),
                       onMeasureTimeRequest: openMeasureMenu,
+                      groupingPaletteKey: _groupingPaletteKey,
+                      onStaffEditModeChanged: (editing) {
+                        if (_staffEditMode == editing) return;
+                        setState(() => _staffEditMode = editing);
+                      },
                     ),
                   ),
                   EditorSelectionBar(
@@ -306,9 +329,13 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.grid,
     required this.onMeasureTimeRequest,
     required this.onClearSelection,
+    required this.onStaffEditModeChanged,
+    required this.groupingPaletteKey,
   });
   final Widget grid;
   final VoidCallback onClearSelection;
+  final ValueChanged<bool> onStaffEditModeChanged;
+  final GlobalKey groupingPaletteKey;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
   @override
@@ -337,6 +364,8 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               offset: Offset(0, staffVerticalOffset),
               child: ScoreView(
                 onMeasureTimeRequest: widget.onMeasureTimeRequest,
+                onStaffEditModeChanged: widget.onStaffEditModeChanged,
+                groupingPaletteKey: widget.groupingPaletteKey,
               ),
             ),
           ),

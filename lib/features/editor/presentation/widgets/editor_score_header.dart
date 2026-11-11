@@ -13,6 +13,7 @@ import '../../domain/entities/pattern.dart';
 import '../controllers/editor_state.dart';
 import 'zoom_control.dart';
 import 'tempo_control.dart';
+import 'notation_grouping_palette.dart';
 import '../../../playback/presentation/playback_controller.dart';
 
 /// Secondary header for the score workspace: measure context and view controls.
@@ -25,6 +26,10 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.onZoomIn,
     required this.onZoomOut,
     required this.onZoomReset,
+    required this.staffEditing,
+    required this.groupingPaletteKey,
+    required this.selectedCount,
+    required this.onGroupingDirective,
   });
 
   final EditorState state;
@@ -33,6 +38,10 @@ class EditorScoreHeader extends ConsumerWidget {
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
   final VoidCallback onZoomReset;
+  final bool staffEditing;
+  final GlobalKey groupingPaletteKey;
+  final int selectedCount;
+  final ValueChanged<BeamDirective> onGroupingDirective;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,7 +57,7 @@ class EditorScoreHeader extends ConsumerWidget {
           onTempoChanged: onTempoChanged,
           palette: palette,
         );
-        final settings = compact
+        final settings = compact && !staffEditing
             ? SizedBox(
                 width: constraints.maxWidth * .25,
                 child: Text(
@@ -74,7 +83,47 @@ class EditorScoreHeader extends ConsumerWidget {
           child: Stack(
             alignment: Alignment.center,
             children: <Widget>[
-              Align(alignment: Alignment.centerLeft, child: settings),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    settings,
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      switchInCurve: Curves.easeOut,
+                      switchOutCurve: Curves.easeIn,
+                      layoutBuilder:
+                          (
+                            Widget? currentChild,
+                            List<Widget> previousChildren,
+                          ) => Stack(
+                            alignment: Alignment.centerLeft,
+                            clipBehavior: Clip.none,
+                            children: <Widget>[
+                              ...previousChildren,
+                              ?currentChild,
+                            ],
+                          ),
+                      child: staffEditing
+                          ? Transform.translate(
+                              key: groupingPaletteKey,
+                              offset: Offset(compact ? -4 : -14, 0),
+                              child: NotationGroupingPalette(
+                                visible: true,
+                                selectedCount: selectedCount,
+                                onApply: onGroupingDirective,
+                              ),
+                            )
+                          : const SizedBox.shrink(
+                              key: ValueKey<String>(
+                                'hidden-note-grouping-palette',
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
               Align(alignment: Alignment.center, child: controls),
               Align(alignment: Alignment.centerRight, child: zoom),
             ],
