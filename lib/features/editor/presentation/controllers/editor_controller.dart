@@ -36,6 +36,8 @@ final class EditorController extends Notifier<EditorState> {
   bool _groupedEditRecorded = false;
   String? _keyboardMoveGeneratedInstrumentId;
   String? _keyboardMoveGeneratedNoteId;
+  List<_NoteMoveOrigin>? _noteMoveOrigins;
+  DrumPattern? _noteMoveInitialPattern;
 
   void beginEraseGesture() {
     _beginGroupedEditGesture();
@@ -47,10 +49,33 @@ final class EditorController extends Notifier<EditorState> {
 
   void beginNoteMoveGesture() {
     _beginGroupedEditGesture();
+    _noteMoveInitialPattern = state.pattern;
+    final Set<NoteSelection> selected = _selectedNoteRefs();
+    _noteMoveOrigins = <_NoteMoveOrigin>[];
+    var measureStartTick = 0;
+    for (final Measure measure in state.pattern.measures) {
+      for (final DrumNote note in measure.notes) {
+        final NoteSelection selection = NoteSelection(
+          measureId: measure.id,
+          noteId: note.id,
+        );
+        if (selected.contains(selection)) {
+          _noteMoveOrigins!.add(
+            _NoteMoveOrigin(
+              note: note,
+              absoluteTick: measureStartTick + note.tick,
+            ),
+          );
+        }
+      }
+      measureStartTick += measure.lengthTicks;
+    }
   }
 
   void endNoteMoveGesture() {
     _endGroupedEditGesture();
+    _noteMoveOrigins = null;
+    _noteMoveInitialPattern = null;
   }
 
   void _beginGroupedEditGesture() {
@@ -219,6 +244,11 @@ final class EditorController extends Notifier<EditorState> {
     state = state.copyWith(
       selectedMeasureId: measureId,
       selection: NoteSelection(measureId: measureId, noteId: noteId),
+      selectedNotes: <NoteSelection>{
+        NoteSelection(measureId: measureId, noteId: noteId),
+      },
+      clearLoopRange: _isLoopSelectionOrigin(state.selectionOrigin),
+      clearSelectionOrigin: true,
     );
   }
 
@@ -483,6 +513,15 @@ final class EditorController extends Notifier<EditorState> {
     required String instrumentId,
     required int tick,
   }) {
+    if (_noteMoveOrigins != null && _noteMoveOrigins!.length > 1) {
+      _moveNoteGroup(
+        noteId: noteId,
+        destinationMeasureId: destinationMeasureId,
+        instrumentId: instrumentId,
+        tick: tick,
+      );
+      return;
+    }
     Measure? sourceMeasure;
     DrumNote? note;
     for (final Measure measure in state.pattern.measures) {
@@ -548,6 +587,187 @@ final class EditorController extends Notifier<EditorState> {
         noteId: noteId,
       ),
     );
+  }
+
+  void _moveNoteGroup({
+    required String noteId,
+    required String destinationMeasureId,
+    required String instrumentId,
+    required int tick,
+  }) {
+    final List<_NoteMoveOrigin>? origins = _noteMoveOrigins;
+    if (origins == null || origins.length < 2) return;
+    _NoteMoveOrigin? anchor;
+    for (final _NoteMoveOrigin origin in origins) {
+      if (origin.note.id == noteId) {
+        anchor = origin;
+        break;
+      }
+    }
+    if (anchor == null) return;
+
+    final DrumPattern initialPattern = _noteMoveInitialPattern ?? state.pattern;
+    // The drag origins are captured at pointer-down; derive all destinations
+    // from those fixed positions so repeated pointer events do not accumulate
+    // rounding error or distort the spacing between selected notes.
+    final List<Measure> measures = initialPattern.measures;
+    final int targetMeasureIndex = initialPattern.indexOfMeasure(
+      destinationMeasureId,
+    );
+    if (targetMeasureIndex < 0) return;
+    final Measure targetMeasure = measures[targetMeasureIndex];
+    final int snappedTick = RhythmCalculator.snapTick(
+      tick: tick,
+      grid: state.grid,
+      timeSignature: targetMeasure.timeSignature,
+    );
+    final int targetAbsoluteTick =
+        _measureStartTick(measures, targetMeasureIndex) + snappedTick;
+    final int tickDelta = targetAbsoluteTick - anchor.absoluteTick;
+
+    final int anchorRow = state.visibleInstrumentIds.indexOf(
+      anchor.note.instrumentId,
+    );
+    final int targetRow = state.visibleInstrumentIds.indexOf(instrumentId);
+    if (anchorRow < 0 || targetRow < 0) return;
+    final int rowDelta = targetRow - anchorRow;
+    final Set<String> movingIds = <String>{
+      for (final _NoteMoveOrigin origin in origins) origin.note.id,
+    };
+    final Map<String, List<DrumNote>> additions = <String, List<DrumNote>>{};
+    final Set<String> destinationCells = <String>{};
+    final Set<NoteSelection> movedSelections = <NoteSelection>{};
+    NoteSelection? movedAnchor;
+
+    for (final _NoteMoveOrigin origin in origins) {
+      final int destinationRow =
+          state.visibleInstrumentIds.indexOf(origin.note.instrumentId) +
+          rowDelta;
+      if (destinationRow < 0 ||
+          destinationRow >= state.visibleInstrumentIds.length) {
+        return;
+      }
+      final String destinationInstrumentId =
+          state.visibleInstrumentIds[destinationRow];
+      final int absoluteTick = origin.absoluteTick + tickDelta;
+      if (absoluteTick < 0 || absoluteTick >= initialPattern.totalTicks) return;
+
+      int measureStart = 0;
+      Measure? destinationMeasure;
+      var localTick = 0;
+      for (final Measure measure in measures) {
+        final int measureEnd = measureStart + measure.lengthTicks;
+        if (absoluteTick >= measureStart && absoluteTick < measureEnd) {
+          destinationMeasure = measure;
+          localTick = absoluteTick - measureStart;
+          break;
+        }
+        measureStart = measureEnd;
+      }
+      if (destinationMeasure == null ||
+          localTick + origin.note.durationTicks >
+              destinationMeasure.lengthTicks) {
+        return;
+      }
+
+      final String cellKey =
+          '${destinationMeasure.id}|$destinationInstrumentId|$localTick';
+      if (!destinationCells.add(cellKey)) return;
+      final bool occupiedByUnselected = destinationMeasure.notes.any(
+        (DrumNote note) =>
+            !movingIds.contains(note.id) &&
+            note.instrumentId == destinationInstrumentId &&
+            localTick < note.endTick &&
+            note.tick < localTick + origin.note.durationTicks,
+      );
+      if (occupiedByUnselected) return;
+
+      final DrumInstrument? targetInstrument = DrumKit.byId(
+        destinationInstrumentId,
+      );
+      if (targetInstrument == null) return;
+      final bool keepsArticulation = targetInstrument.supportsArticulation(
+        origin.note.articulation,
+      );
+      final DrumNote moved = origin.note.copyWith(
+        instrumentId: destinationInstrumentId,
+        tick: localTick,
+        articulation: keepsArticulation
+            ? origin.note.articulation
+            : NoteArticulation.normal,
+        velocity: keepsArticulation
+            ? origin.note.velocity
+            : NoteArticulation.normal.defaultVelocity,
+      );
+      additions
+          .putIfAbsent(destinationMeasure.id, () => <DrumNote>[])
+          .add(moved);
+      final NoteSelection movedSelection = NoteSelection(
+        measureId: destinationMeasure.id,
+        noteId: moved.id,
+      );
+      movedSelections.add(movedSelection);
+      if (origin.note.id == noteId) movedAnchor = movedSelection;
+    }
+
+    if (movedSelections.length != origins.length || movedAnchor == null) return;
+    final DrumPattern next = initialPattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in measures)
+          measure.copyWith(
+            notes: <DrumNote>[
+              ...measure.notes.where(
+                (DrumNote note) => !movingIds.contains(note.id),
+              ),
+              ...?additions[measure.id],
+            ],
+          ),
+      ],
+      modifiedAt: _now,
+    );
+    final Map<String, DrumNote> nextNotesById = <String, DrumNote>{
+      for (final Measure measure in next.measures)
+        for (final DrumNote note in measure.notes) note.id: note,
+    };
+    final Map<String, DrumNote> currentNotesById = <String, DrumNote>{
+      for (final Measure measure in state.pattern.measures)
+        for (final DrumNote note in measure.notes) note.id: note,
+    };
+    if (movingIds.every((String id) {
+      final DrumNote? a = nextNotesById[id];
+      final DrumNote? b = currentNotesById[id];
+      return a != null &&
+          b != null &&
+          a.tick == b.tick &&
+          a.instrumentId == b.instrumentId &&
+          a.articulation == b.articulation &&
+          a.velocity == b.velocity &&
+          _measureForNote(next, id)?.id ==
+              _measureForNote(state.pattern, id)?.id;
+    })) {
+      return;
+    }
+    _commit(
+      next,
+      selectedMeasureId: movedAnchor.measureId,
+      selection: movedAnchor,
+      selectedNotes: movedSelections,
+    );
+  }
+
+  int _measureStartTick(List<Measure> measures, int measureIndex) {
+    var tick = 0;
+    for (var index = 0; index < measureIndex; index++) {
+      tick += measures[index].lengthTicks;
+    }
+    return tick;
+  }
+
+  Measure? _measureForNote(DrumPattern pattern, String noteId) {
+    for (final Measure measure in pattern.measures) {
+      if (measure.noteById(noteId) != null) return measure;
+    }
+    return null;
   }
 
   /// Удаляет все ноты из текущего выделения одним действием Undo.
@@ -1476,4 +1696,11 @@ final class _ClipboardNote {
     velocity: velocity,
     beamDirective: beamDirective,
   );
+}
+
+final class _NoteMoveOrigin {
+  const _NoteMoveOrigin({required this.note, required this.absoluteTick});
+
+  final DrumNote note;
+  final int absoluteTick;
 }

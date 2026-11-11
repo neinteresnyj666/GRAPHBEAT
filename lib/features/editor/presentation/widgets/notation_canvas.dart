@@ -110,13 +110,21 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (cell == null) return false;
     final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
     if (note == null) return false;
-    _noteMoveController = ref.read(editorControllerProvider.notifier);
-    _noteMoveController!.beginNoteMoveGesture();
-    _draggedNoteId = note.id;
-    _noteMoveController!.selectNote(
+    final NoteSelection target = NoteSelection(
       measureId: cell.measure.id,
       noteId: note.id,
     );
+    _noteMoveController = ref.read(editorControllerProvider.notifier);
+    final bool alreadySelected =
+        widget.selection == target || widget.selectedNotes.contains(target);
+    if (!alreadySelected) {
+      _noteMoveController!.selectNote(
+        measureId: cell.measure.id,
+        noteId: note.id,
+      );
+    }
+    _draggedNoteId = note.id;
+    _noteMoveController!.beginNoteMoveGesture();
     setState(() {});
     return true;
   }
