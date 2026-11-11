@@ -3,12 +3,15 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../editor/domain/entities/instrument.dart';
+import '../../editor/domain/entities/note.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/domain/services/staff_rhythm.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
 import '../../editor/presentation/controllers/editor_state.dart';
 import '../data/drum_sample_bank.dart';
 import '../data/web_audio_engine.dart';
+import '../domain/drum_samples.dart';
 
 final playbackProvider = NotifierProvider<PlaybackController, PlaybackState>(
   PlaybackController.new,
@@ -267,6 +270,39 @@ class PlaybackController extends Notifier<PlaybackState> {
       metronomeRate: metronomeRate,
     );
     _engine?.stop();
+  }
+
+  /// Plays the instrument's sample once for audition while writing or
+  /// dragging notes. Failures stay silent: writing a hit must never depend on
+  /// audio availability.
+  Future<void> previewInstrument(
+    DrumInstrument instrument, {
+    NoteArticulation articulation = NoteArticulation.normal,
+    int velocity = 96,
+  }) async {
+    final engine = _engine;
+    if (engine == null) return;
+    final DrumNote note = DrumNote(
+      id: 'preview',
+      instrumentId: instrument.id,
+      tick: 0,
+      durationTicks: 120,
+      articulation: articulation,
+      velocity: velocity.clamp(1, 127),
+    );
+    final String key = DrumSamples.keyFor(note);
+    final double gain = (velocity / 127 * .5).clamp(.15, .6).toDouble();
+    try {
+      if (engine.hasSample(key)) {
+        await engine.audition(key, gain: gain);
+        return;
+      }
+      final samples = await DrumSampleBank.load();
+      if (!ref.mounted) return;
+      await engine.audition(key, samples: samples, gain: gain);
+    } catch (_) {
+      // A missing or blocked sample is not an editing error.
+    }
   }
 
   Future<void> toggleClick() async {

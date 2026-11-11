@@ -344,6 +344,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                               measureId,
                         ),
                         onCellTap: (NotationCell cell) {
+                          unawaited(
+                            ref
+                                .read(playbackProvider.notifier)
+                                .previewInstrument(cell.instrument),
+                          );
                           controller.addNote(
                             measureId: cell.measure.id,
                             instrument: cell.instrument,

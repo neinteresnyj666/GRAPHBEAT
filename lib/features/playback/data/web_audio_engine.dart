@@ -58,17 +58,7 @@ final class WebAudioEngine {
   ) async {
     _ensureAudioGraph();
     _pattern = pattern;
-    for (final entry in samples.entries) {
-      if (_buffers.containsKey(entry.key)) continue;
-      final pcm = entry.value;
-      final buffer = _context!.createBuffer(
-        1,
-        pcm.length,
-        PatternAudio.sampleRate,
-      );
-      buffer.copyToChannel(pcm.toJS, 0);
-      _buffers[entry.key] = buffer;
-    }
+    _loadSamples(samples);
 
     final events = <_PlaybackEvent>[];
     final closeHatTicks = <int>[];
@@ -120,6 +110,47 @@ final class WebAudioEngine {
     _appendMetronomeEvents(events, pattern);
     events.sort((a, b) => a.tick.compareTo(b.tick));
     _events = events;
+  }
+
+  bool hasSample(String sampleKey) => _buffers.containsKey(sampleKey);
+
+  /// Plays one sample immediately, so writing and dragging hits is audible
+  /// without starting the transport. Buffers are shared with playback.
+  Future<void> audition(
+    String sampleKey, {
+    Map<String, Float32List>? samples,
+    double gain = .5,
+  }) async {
+    _ensureAudioGraph();
+    if (!_buffers.containsKey(sampleKey) && samples != null) {
+      _loadSamples(samples);
+    }
+    final web.AudioBuffer? buffer = _buffers[sampleKey];
+    final web.GainNode? drumGain = _drumGain;
+    if (buffer == null || drumGain == null) return;
+    final context = _context!;
+    await context.resume().toDart;
+    final source = context.createBufferSource();
+    source.buffer = buffer;
+    final node = context.createGain();
+    node.gain.value = gain;
+    source.connect(node);
+    node.connect(drumGain);
+    source.start(context.currentTime);
+  }
+
+  void _loadSamples(Map<String, Float32List> samples) {
+    for (final entry in samples.entries) {
+      if (_buffers.containsKey(entry.key)) continue;
+      final pcm = entry.value;
+      final buffer = _context!.createBuffer(
+        1,
+        pcm.length,
+        PatternAudio.sampleRate,
+      );
+      buffer.copyToChannel(pcm.toJS, 0);
+      _buffers[entry.key] = buffer;
+    }
   }
 
   Future<void> play({

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
 import '../controllers/editor_state.dart';
@@ -64,6 +66,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   String? _draggedMeasureId;
   String? _measureDropTargetId;
   String? _draggedNoteId;
+  String? _previewedDragCellKey;
+  NoteArticulation _draggedNoteArticulation = NoteArticulation.normal;
+  int _draggedNoteVelocity = 96;
   EditorController? _noteMoveController;
   Offset? _selectionStart;
   Offset? _selectionCurrent;
@@ -97,9 +102,34 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       );
     }
     _draggedNoteId = note.id;
+    _draggedNoteArticulation = note.articulation;
+    _draggedNoteVelocity = note.velocity;
+    _previewedDragCellKey =
+        '${cell.measure.id}:${cell.instrument.id}:${cell.tick}';
     _noteMoveController!.beginNoteMoveGesture();
+    _auditionDrag(
+      cell.instrument,
+      articulation: note.articulation,
+      velocity: note.velocity,
+    );
     setState(() {});
     return true;
+  }
+
+  void _auditionDrag(
+    DrumInstrument instrument, {
+    required NoteArticulation articulation,
+    required int velocity,
+  }) {
+    unawaited(
+      ref
+          .read(playbackProvider.notifier)
+          .previewInstrument(
+            instrument,
+            articulation: articulation,
+            velocity: velocity,
+          ),
+    );
   }
 
   bool _canStartPan(Offset position) =>
@@ -225,6 +255,16 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (noteId == null) return;
     final NotationCell? target = widget.geometry.cellAt(position);
     if (target == null) return;
+    final String cellKey =
+        '${target.measure.id}:${target.instrument.id}:${target.tick}';
+    if (cellKey != _previewedDragCellKey) {
+      _previewedDragCellKey = cellKey;
+      _auditionDrag(
+        target.instrument,
+        articulation: _draggedNoteArticulation,
+        velocity: _draggedNoteVelocity,
+      );
+    }
     _noteMoveController?.moveNote(
       noteId: noteId,
       destinationMeasureId: target.measure.id,
@@ -237,6 +277,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (_draggedNoteId == null) return;
     _noteMoveController?.endNoteMoveGesture();
     _draggedNoteId = null;
+    _previewedDragCellKey = null;
     _noteMoveController = null;
     setState(() {});
   }

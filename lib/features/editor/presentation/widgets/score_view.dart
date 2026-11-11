@@ -173,6 +173,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       if (painter == null) return KeyEventResult.handled;
       final editor = ref.read(editorControllerProvider.notifier);
       if (event.logicalKey == LogicalKeyboardKey.keyW) {
+        _auditionInstrument(preview.instrument);
         editor.addScoreNote(
           measureId: measureId,
           instrument: preview.instrument,
@@ -249,6 +250,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
           );
         });
         _announceInstrument(instrumentId);
+        _auditionInstrument(DrumKit.requireById(instrumentId));
         return KeyEventResult.handled;
       default:
         return KeyEventResult.ignored;
@@ -293,6 +295,14 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     _categoryNoticeTimer = Timer(const Duration(milliseconds: 1450), () {
       if (mounted) setState(() => _announcedInstrumentId = null);
     });
+  }
+
+  /// Audition the note that is about to be written or the instrument the
+  /// keyboard just selected.
+  void _auditionInstrument(DrumInstrument instrument) {
+    unawaited(
+      ref.read(playbackProvider.notifier).previewInstrument(instrument),
+    );
   }
 
   StaffNotePreview? _previewForPosition(
@@ -936,6 +946,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                                   noteId: existingNoteId,
                                 );
                           } else {
+                            _auditionInstrument(editPreview.instrument);
                             ref
                                 .read(editorControllerProvider.notifier)
                                 .addScoreNote(

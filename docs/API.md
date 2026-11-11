@@ -199,6 +199,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | PlaybackController.build | Подписка на смену pattern, начальное состояние, регистрация cleanup |
 | toggle | Stop при playing/busy, иначе render/prepare/play с generation guards |
 | stop | Инвалидирует pending render, очищает позицию, останавливает player |
+| previewInstrument | Немедленный семпл инструмента для постановки/перетаскивания нот; ошибки аудио проглатываются |
 | toggleClick / toggleLoop | Меняет настройку без остановки уже работающего транспорта |
 | setClickOnly / setClickRate / setTempo | Обновляет click-only, четвертую/восьмую/16-ю частоту метронома или BPM в текущем engine |
 | onPositionChanged | Перевод фактической позиции плеера в ticks modulo длины |
