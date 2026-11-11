@@ -220,7 +220,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | _ScoreAndGrid | Выбор режима отображения и вертикальная адаптация |
 | EditorMasthead / _metaLine | Brand, имя/метаданные активного проекта, save/project/history/help |
 | EditorTransportBar | Play, TempoControl, metronome, loop |
-| EditorScoreHeader / EditorChoices | Выбор Grid/Mode, zoom, Add measure, metronome popup |
+| EditorScoreHeader / EditorChoices | Выбор Grid/Mode, zoom, metronome popup |
 | EditorWorkspace | Общая geometry rail/canvas, scroll controllers, прокрутка после добавления |
 | ScoreView | Подключение StaffPainter к editor/playback, выбор ноты тапом |
 | InstrumentRail | Подписи и glyph видимых инструментов |

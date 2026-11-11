@@ -52,6 +52,11 @@ class _StudioHelpDialog extends StatelessWidget {
             text: 'Right-click a measure to change its time signature. Right-click and drag to select notes.',
             palette: palette,
           ),
+          _HelpBullet(
+            icon: Icons.more_horiz_rounded,
+            text: 'Right-click empty space in the grid to add a measure after this one or to delete it.',
+            palette: palette,
+          ),
           const SizedBox(height: AppSpacing.lg),
           _SectionLabel(label: 'KEYBOARD', palette: palette),
           const SizedBox(height: AppSpacing.sm),

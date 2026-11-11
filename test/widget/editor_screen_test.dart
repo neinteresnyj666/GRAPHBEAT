@@ -20,6 +20,31 @@ Future<void> pumpApp(WidgetTester tester, ProviderContainer container) async {
   await tester.pumpAndSettle();
 }
 
+/// Ð¢Ð¾Ñ‡ÐºÐ° Ð¿ÑƒÑÑ‚Ð¾Ð³Ð¾ Ð¼ÐµÑÑ‚Ð° Ñ‚Ð°ÐºÑ‚Ð°: Ð¿Ð¾Ð»Ð¾ÑÐ° Ð½Ð°Ð´ ÑÐµÑ‚ÐºÐ¾Ð¹, Ð³Ð´Ðµ Ð½ÐµÑ‚ Ð½Ð¸ Ð¾Ð´Ð½Ð¾Ð¹ ÐºÐ»ÐµÑ‚ÐºÐ¸.
+Offset measurePoint(WidgetTester tester, int measureIndex) {
+  final geometry = tester
+      .widget<NotationCanvas>(find.byType(NotationCanvas))
+      .geometry;
+  final measure = geometry.measures[measureIndex];
+  return tester.getTopLeft(find.byKey(const Key('notation-canvas'))) +
+      Offset(measure.left + measure.width / 2, geometry.gridTop / 2);
+}
+
+Future<void> openMeasureMenu(WidgetTester tester, int measureIndex) async {
+  await tester.tapAt(
+    measurePoint(tester, measureIndex),
+    buttons: kSecondaryButton,
+    kind: PointerDeviceKind.mouse,
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> addMeasureFromMenu(WidgetTester tester, int measureIndex) async {
+  await openMeasureMenu(tester, measureIndex);
+  await tester.tap(find.text('Add measure'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('compact grid keeps Kit and inline add reachable by scrolling', (
     tester,
@@ -44,10 +69,8 @@ void main() {
       container.read(editorControllerProvider).visibleInstrumentIds,
       contains('high-tom'),
     );
-    await tester.ensureVisible(find.byKey(const Key('add-measure')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('add-measure')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-measure')), findsNothing);
+    await addMeasureFromMenu(tester, 0);
     expect(container.read(editorControllerProvider).pattern.measureCount, 3);
     expect(tester.takeException(), isNull);
   });
@@ -62,26 +85,7 @@ void main() {
       final original = container.read(editorControllerProvider).pattern;
       final secondId = original.measures[1].id;
 
-      // Пустое место такта: полоса над сеткой, где нет ни одной клетки.
-      Offset emptyPoint(int measureIndex) {
-        final geometry = tester
-            .widget<NotationCanvas>(find.byType(NotationCanvas))
-            .geometry;
-        final measure = geometry.measures[measureIndex];
-        return tester.getTopLeft(find.byKey(const Key('notation-canvas'))) +
-            Offset(measure.left + measure.width / 2, geometry.gridTop / 2);
-      }
-
-      Future<void> openMenu(int measureIndex) async {
-        await tester.tapAt(
-          emptyPoint(measureIndex),
-          buttons: kSecondaryButton,
-          kind: PointerDeviceKind.mouse,
-        );
-        await tester.pumpAndSettle();
-      }
-
-      await openMenu(0);
+      await openMeasureMenu(tester, 0);
       expect(find.text('Add measure'), findsOneWidget);
       expect(find.text('Delete measure'), findsOneWidget);
       final addItem = tester.widget<MenuItemButton>(
@@ -112,7 +116,7 @@ void main() {
         original.measures.map((m) => m.id),
       );
 
-      await openMenu(1);
+      await openMeasureMenu(tester, 1);
       await tester.tap(find.text('Delete measure'));
       await tester.pumpAndSettle();
       expect(find.text('Delete measure 2?'), findsOneWidget);
@@ -121,7 +125,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(editorControllerProvider).pattern, same(original));
 
-      await openMenu(1);
+      await openMeasureMenu(tester, 1);
       await tester.tap(find.text('Delete measure'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete measure'));
@@ -131,7 +135,7 @@ void main() {
         original.measures.first.id,
       );
 
-      await openMenu(0);
+      await openMeasureMenu(tester, 0);
       final lastDelete = tester.widget<MenuItemButton>(
         find.widgetWithText(MenuItemButton, 'Delete measure'),
       );
@@ -285,7 +289,7 @@ void main() {
     expect(find.text('New Groove'), findsOneWidget);
     expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
     expect(find.byTooltip('Play pattern'), findsOneWidget);
-    expect(find.byTooltip('Add measure'), findsOneWidget);
+    expect(find.byKey(const Key('add-measure')), findsNothing);
     expect(find.text('UNSAVED CHANGES'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -301,8 +305,7 @@ void main() {
     await pumpApp(tester, container);
     expect(container.read(editorControllerProvider).pattern.measureCount, 2);
 
-    await tester.tap(find.byTooltip('Add measure'));
-    await tester.pumpAndSettle();
+    await addMeasureFromMenu(tester, 1);
 
     expect(container.read(editorControllerProvider).pattern.measureCount, 3);
     expect(find.text('03 / 03'), findsOneWidget);
@@ -373,7 +376,7 @@ void main() {
 
     expect(find.text('OSTINATO'), findsOneWidget);
     expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
-    expect(find.byTooltip('Add measure'), findsOneWidget);
+    expect(find.byKey(const Key('add-measure')), findsNothing);
     expect(find.text('UNSAVED CHANGES'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
