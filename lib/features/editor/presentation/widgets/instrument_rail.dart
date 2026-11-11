@@ -135,27 +135,46 @@ List<Widget> _instrumentReplacementMenuChildren({
   required bool Function(String source, String target) canReplace,
   required ValueChanged<String> onSelected,
   required ValueChanged<bool> onHover,
+  required ValueChanged<String> onGroupHover,
+  required ValueListenable<String?> openAboveGroup,
+  required GlobalKey Function(String) groupKey,
 }) => [
   for (final group in _instrumentGroups)
-    SubmenuButton(
-      onHover: onHover,
-      style: _instrumentMenuButtonStyle(palette),
-      menuStyle: _instrumentMenuStyle(palette),
-      leadingIcon: const SizedBox(width: 16),
-      animated: true,
-      menuChildren: [
-        for (final id in group.instrumentIds)
-          _instrumentMenuItem(
-            DrumKit.requireById(id),
-            palette: palette,
-            isEnabled: (candidate) =>
-                canReplace(sourceInstrumentId, candidate.id),
-            onSelected: (candidate) => onSelected(candidate.id),
-            onHover: onHover,
-            checkedInstrumentIds: const {},
-          ),
-      ],
-      child: Text(group.name),
+    ValueListenableBuilder<String?>(
+      valueListenable: openAboveGroup,
+      builder: (context, openAbove, _) => SubmenuButton(
+        key: groupKey(group.name),
+        onHover: (hovering) {
+          onHover(hovering);
+          if (hovering) onGroupHover(group.name);
+        },
+        style: _instrumentMenuButtonStyle(palette),
+        menuStyle: _instrumentMenuStyle(
+          palette,
+          alignment: openAbove == group.name
+              ? AlignmentDirectional.bottomEnd
+              : AlignmentDirectional.topEnd,
+        ),
+        leadingIcon: const SizedBox(width: 16),
+        alignmentOffset: Offset(
+          12,
+          openAbove == group.name ? -_instrumentSubmenuHeight(group) : 0,
+        ),
+        animated: true,
+        menuChildren: [
+          for (final id in group.instrumentIds)
+            _instrumentMenuItem(
+              DrumKit.requireById(id),
+              palette: palette,
+              isEnabled: (candidate) =>
+                  canReplace(sourceInstrumentId, candidate.id),
+              onSelected: (candidate) => onSelected(candidate.id),
+              onHover: onHover,
+              checkedInstrumentIds: const {},
+            ),
+        ],
+        child: Text(group.name),
+      ),
     ),
 ];
 
@@ -222,6 +241,7 @@ Widget _addInstrumentMenuItem({
     }),
   ),
   menuStyle: _instrumentMenuStyle(palette),
+  alignmentOffset: const Offset(12, 0),
   leadingIcon: const Icon(
     Icons.add_circle_outline_rounded,
     size: 16,
@@ -827,6 +847,7 @@ class InstrumentRail extends ConsumerWidget {
                             onHover: onHover,
                             style: _instrumentMenuButtonStyle(palette),
                             menuStyle: _instrumentMenuStyle(palette),
+                            alignmentOffset: const Offset(12, 0),
                             leadingIcon: const Icon(
                               Icons.swap_horiz_rounded,
                               size: 16,
@@ -839,6 +860,9 @@ class InstrumentRail extends ConsumerWidget {
                               onSelected: (targetId) => controller
                                   .replaceInstrument(instrument.id, targetId),
                               onHover: onHover,
+                              onGroupHover: onGroupHover,
+                              openAboveGroup: openAboveGroup,
+                              groupKey: groupKey,
                             ),
                             child: const Text('Replace instrument'),
                           ),
