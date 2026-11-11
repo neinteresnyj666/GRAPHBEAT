@@ -409,6 +409,7 @@ final class EditorController extends Notifier<EditorState> {
       selectedMeasureId: measureId,
       selection: NoteSelection(measureId: measureId, noteId: note.id),
     );
+    setGridInsertionCursor(measureId: measureId, tick: snapped);
   }
 
   /// Adds a note from the score surface, snapping its onset and duration to

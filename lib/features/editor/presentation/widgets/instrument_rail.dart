@@ -602,6 +602,7 @@ class _InstrumentRailButton extends StatefulWidget {
     required this.instrument,
     required this.palette,
     required this.compact,
+    required this.highlighted,
     required this.onPressed,
     required this.onSecondaryTap,
   });
@@ -609,6 +610,7 @@ class _InstrumentRailButton extends StatefulWidget {
   final DrumInstrument instrument;
   final StudioPalette palette;
   final bool compact;
+  final bool highlighted;
   final VoidCallback onPressed;
   final VoidCallback onSecondaryTap;
 
@@ -620,49 +622,54 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
   bool _hovered = false;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-    child: InkWell(
-      onTap: widget.onPressed,
-      onSecondaryTap: widget.onSecondaryTap,
-      onHover: (hovered) {
-        if (_hovered == hovered) return;
-        setState(() => _hovered = hovered);
-      },
-      splashFactory: NoSplash.splashFactory,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: _hovered ? widget.palette.hoverOverlay : Colors.transparent,
-          borderRadius: BorderRadius.circular(5),
-          border: Border.all(
-            color: widget.palette.borderStrong.withValues(
-              alpha: _hovered ? .85 : .58,
-            ),
-          ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                widget.instrument.name,
-                textAlign: TextAlign.left,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: widget.compact ? 10 : 11,
-                  fontWeight: _hovered ? FontWeight.w600 : FontWeight.w500,
-                  color: widget.palette.textPrimary,
-                ),
+  Widget build(BuildContext context) {
+    final bool emphasized = _hovered || widget.highlighted;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      child: InkWell(
+        onTap: widget.onPressed,
+        onSecondaryTap: widget.onSecondaryTap,
+        onHover: (hovered) {
+          if (_hovered == hovered) return;
+          setState(() => _hovered = hovered);
+        },
+        splashFactory: NoSplash.splashFactory,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: emphasized
+                ? widget.palette.hoverOverlay
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(
+              color: widget.palette.borderStrong.withValues(
+                alpha: emphasized ? .85 : .58,
               ),
             ),
-          ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.instrument.name,
+                  textAlign: TextAlign.left,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: widget.compact ? 10 : 11,
+                    fontWeight: emphasized ? FontWeight.w600 : FontWeight.w500,
+                    color: widget.palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Закреплённые подписи инструментов; высота каждой строки строго совпадает
@@ -673,10 +680,12 @@ class InstrumentRail extends ConsumerWidget {
     required this.geometry,
     required this.palette,
     this.height,
+    this.highlightedInstrumentId,
   });
   final NotationGeometry geometry;
   final StudioPalette palette;
   final double? height;
+  final String? highlightedInstrumentId;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(editorControllerProvider);
@@ -812,6 +821,7 @@ class InstrumentRail extends ConsumerWidget {
                         instrument: instrument,
                         palette: palette,
                         compact: geometry.isCompact,
+                        highlighted: highlightedInstrumentId == instrument.id,
                         onPressed: onPressed,
                         onSecondaryTap: onSecondaryTap,
                       ),

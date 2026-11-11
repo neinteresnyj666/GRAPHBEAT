@@ -74,9 +74,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       }
     }
 
-    void setPlacementDurationFromShortcut(int ticks) =>
-        controller.setPlacementDuration(ticks);
-
     Future<void> requestTimeSignature(
       String measureId,
       TimeSignature signature,
@@ -199,14 +196,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
               const SingleActivator(LogicalKeyboardKey.space): () {
                 ref.read(playbackProvider.notifier).toggle();
               },
-              const SingleActivator(LogicalKeyboardKey.digit1): () =>
-                  setPlacementDurationFromShortcut(960),
-              const SingleActivator(LogicalKeyboardKey.digit2): () =>
-                  setPlacementDurationFromShortcut(480),
-              const SingleActivator(LogicalKeyboardKey.digit3): () =>
-                  setPlacementDurationFromShortcut(240),
-              const SingleActivator(LogicalKeyboardKey.digit4): () =>
-                  setPlacementDurationFromShortcut(120),
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                   controller.moveSelectedNote(-1),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>

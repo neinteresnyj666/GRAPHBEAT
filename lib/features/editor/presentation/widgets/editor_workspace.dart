@@ -47,6 +47,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   JSFunction? _wheelListener;
   late int _measureCount;
   bool _canScrollMeasures = false;
+  String? _hoveredPreviewInstrumentId;
   double _gridZoom = 1;
   double _rowHeightScale = 1;
   _ZoomAnchor? _pendingZoomAnchor;
@@ -338,6 +339,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                           geometry: geometry,
                           palette: palette,
                           height: rowHeight,
+                          highlightedInstrumentId: _hoveredPreviewInstrumentId,
                         ),
                         Expanded(
                           child: ClipRRect(
@@ -396,6 +398,17 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                           onCellTap: widget.onCellTap,
                                           onCellContext: widget.onCellContext,
                                           onMeasureContext: _openMeasureContext,
+                                          onHoverInstrumentChanged:
+                                              (instrumentId) {
+                                                if (_hoveredPreviewInstrumentId ==
+                                                    instrumentId) {
+                                                  return;
+                                                }
+                                                setState(() {
+                                                  _hoveredPreviewInstrumentId =
+                                                      instrumentId;
+                                                });
+                                              },
                                         ),
                                       ),
                                     ],

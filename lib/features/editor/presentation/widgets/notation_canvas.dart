@@ -39,6 +39,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
     required this.onCellTap,
     required this.onCellContext,
     required this.onMeasureContext,
+    this.onHoverInstrumentChanged,
   });
 
   final NotationGeometry geometry;
@@ -54,6 +55,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
   final void Function(String measureId, Offset globalPosition) onMeasureContext;
+  final ValueChanged<String?>? onHoverInstrumentChanged;
 
   @override
   ConsumerState<NotationCanvas> createState() => _NotationCanvasState();
@@ -402,6 +404,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (cell == _hoveredCell && rulerTick == _hoveredRulerTick) {
       return;
     }
+    if (_hoveredCell?.instrument.id != cell?.instrument.id) {
+      widget.onHoverInstrumentChanged?.call(cell?.instrument.id);
+    }
     setState(() {
       _hoveredCell = cell;
       _hoveredRulerTick = rulerTick;
@@ -478,6 +483,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (_hoveredCell == null && _hoveredRulerTick == null) {
       return;
     }
+    if (_hoveredCell != null) widget.onHoverInstrumentChanged?.call(null);
     setState(() {
       _hoveredCell = null;
       _hoveredRulerTick = null;

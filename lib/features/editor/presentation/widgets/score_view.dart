@@ -12,6 +12,7 @@ import '../../../playback/presentation/playback_controller.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
+import '../../domain/entities/grid_subdivision.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
 import '../../domain/services/staff_rhythm.dart';
@@ -69,9 +70,11 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   String? _hoveredTimeSignatureMeasureId;
   StaffNotePreview? _editPreview;
   int? _announcedDurationTicks;
+  GridMode? _announcedGridMode;
   String? _announcedInstrumentId;
   Timer? _durationNoticeTimer;
   Timer? _categoryNoticeTimer;
+  Timer? _gridModeNoticeTimer;
   Offset? _selectionStart;
   Offset? _selectionCurrent;
   Offset? _doubleTapPosition;
@@ -96,6 +99,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     );
     _durationNoticeTimer?.cancel();
     _categoryNoticeTimer?.cancel();
+    _gridModeNoticeTimer?.cancel();
     _keyboardFocusNode.dispose();
     super.dispose();
   }
@@ -155,6 +159,44 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     final measure = state.pattern.measures[measureIndex];
     var tick = preview.tick;
     var instrumentId = preview.instrument.id;
+
+    if (HardwareKeyboard.instance.isShiftPressed &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed) {
+      final EditorController editor = ref.read(
+        editorControllerProvider.notifier,
+      );
+      switch (event.logicalKey) {
+        case LogicalKeyboardKey.arrowUp:
+        case LogicalKeyboardKey.arrowDown:
+          const List<int> durations = <int>[960, 480, 240, 120];
+          final int currentIndex = durations.indexOf(
+            state.placementDurationTicks,
+          );
+          final int direction = event.logicalKey == LogicalKeyboardKey.arrowUp
+              ? 1
+              : -1;
+          final int nextIndex = (currentIndex + direction).clamp(
+            0,
+            durations.length - 1,
+          );
+          if (nextIndex != currentIndex) {
+            editor.setPlacementDuration(durations[nextIndex]);
+          }
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.arrowLeft:
+        case LogicalKeyboardKey.arrowRight:
+          final GridMode nextMode = state.grid.isTriplet
+              ? GridMode.straight
+              : GridMode.triplet;
+          editor.setGridMode(nextMode);
+          _announceGridMode(nextMode);
+          return KeyEventResult.handled;
+        default:
+          break;
+      }
+    }
 
     if (event.logicalKey == LogicalKeyboardKey.keyE &&
         !HardwareKeyboard.instance.isControlPressed &&
@@ -291,9 +333,23 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
 
   void _announceInstrument(String instrumentId) {
     _categoryNoticeTimer?.cancel();
+    _gridModeNoticeTimer?.cancel();
     setState(() => _announcedInstrumentId = instrumentId);
     _categoryNoticeTimer = Timer(const Duration(milliseconds: 1450), () {
       if (mounted) setState(() => _announcedInstrumentId = null);
+    });
+  }
+
+  void _announceGridMode(GridMode mode) {
+    _gridModeNoticeTimer?.cancel();
+    _categoryNoticeTimer?.cancel();
+    setState(() {
+      _announcedInstrumentId = null;
+      _announcedDurationTicks = null;
+      _announcedGridMode = mode;
+    });
+    _gridModeNoticeTimer = Timer(const Duration(milliseconds: 1450), () {
+      if (mounted) setState(() => _announcedGridMode = null);
     });
   }
 
@@ -605,7 +661,11 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
             .read(editorControllerProvider)
             .placementDurationTicks;
         _durationNoticeTimer?.cancel();
-        setState(() => _announcedDurationTicks = duration);
+        _gridModeNoticeTimer?.cancel();
+        setState(() {
+          _announcedGridMode = null;
+          _announcedDurationTicks = duration;
+        });
         _durationNoticeTimer = Timer(const Duration(milliseconds: 1450), () {
           if (mounted) setState(() => _announcedDurationTicks = null);
         });
@@ -1010,6 +1070,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             ),
                             palette: context.studio,
                           )
+                        : _announcedGridMode != null
+                        ? _GridModeAnnouncement(
+                            key: ValueKey('grid-mode-$_announcedGridMode'),
+                            mode: _announcedGridMode!,
+                            palette: context.studio,
+                          )
                         : _announcedDurationTicks == null
                         ? const SizedBox.shrink(
                             key: ValueKey('hidden-duration'),
@@ -1091,6 +1157,113 @@ class _DurationAnnouncement extends StatelessWidget {
       ),
     );
   }
+}
+
+class _GridModeAnnouncement extends StatelessWidget {
+  const _GridModeAnnouncement({
+    super.key,
+    required this.mode,
+    required this.palette,
+  });
+
+  final GridMode mode;
+  final StudioPalette palette;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: palette.surfaceElevated.withValues(alpha: .96),
+      border: Border.all(color: palette.borderStrong),
+      borderRadius: BorderRadius.circular(10),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: .24),
+          blurRadius: 16,
+          offset: const Offset(0, 5),
+        ),
+      ],
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 32,
+            height: 34,
+            child: CustomPaint(
+              painter: _GridModeGlyphPainter(
+                mode: mode,
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            mode == GridMode.triplet ? 'Triplet' : 'Straight',
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _GridModeGlyphPainter extends CustomPainter {
+  const _GridModeGlyphPainter({required this.mode, required this.color});
+
+  final GridMode mode;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final List<double> headXs = mode == GridMode.triplet
+        ? <double>[6, 16, 26]
+        : <double>[9, 23];
+    final Paint ink = Paint()
+      ..color = color
+      ..strokeWidth = 1.7
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.fill;
+    for (final double headX in headXs) {
+      canvas.save();
+      canvas.translate(headX, 26);
+      canvas.rotate(-.28);
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: 8, height: 5),
+        ink,
+      );
+      canvas.restore();
+      canvas.drawLine(Offset(headX + 3, 25), Offset(headX + 3, 9), ink);
+    }
+    canvas.drawLine(
+      Offset(headXs.first + 3, 9),
+      Offset(headXs.last + 3, 9),
+      ink..strokeWidth = 2.2,
+    );
+    if (mode == GridMode.triplet) {
+      final TextPainter triplet = TextPainter(
+        text: TextSpan(
+          text: '3',
+          style: TextStyle(
+            color: color,
+            fontSize: 8,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      triplet.paint(canvas, Offset((size.width - triplet.width) / 2, 0));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GridModeGlyphPainter oldDelegate) =>
+      mode != oldDelegate.mode || color != oldDelegate.color;
 }
 
 class _CategoryAnnouncement extends StatelessWidget {
