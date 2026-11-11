@@ -621,10 +621,7 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(
-      horizontal: 5,
-      vertical: widget.compact ? 8 : 9,
-    ),
+    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
     child: InkWell(
       onTap: widget.onPressed,
       onSecondaryTap: widget.onSecondaryTap,
@@ -789,7 +786,7 @@ class InstrumentRail extends ConsumerWidget {
                           child: const Text('Delete instrument'),
                         ),
                       ],
-                  menuChildrenBuilder: (onHover, _, __, ___, closeMenu) =>
+                  menuChildrenBuilder: (onHover, _, _, _, closeMenu) =>
                       _instrumentFillMenuChildren(
                         palette: palette,
                         onFill: (steps, allMeasures) =>
@@ -815,8 +812,8 @@ class InstrumentRail extends ConsumerWidget {
                         instrument: instrument,
                         palette: palette,
                         compact: geometry.isCompact,
-                        onPressed: onSecondaryTap,
-                        onSecondaryTap: onPressed,
+                        onPressed: onPressed,
+                        onSecondaryTap: onSecondaryTap,
                       ),
                 ),
               ),

@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import '../../../../core/widgets/app_dialog.dart';
-import '../../domain/entities/grid_subdivision.dart';
 import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -64,12 +63,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     );
     if (!(Offset.zero & viewportObject.size).contains(local)) return;
     final bool resizeRows = wheel.ctrlKey && !wheel.shiftKey && !wheel.altKey;
-    final bool adjustGrid = wheel.ctrlKey && wheel.shiftKey && !wheel.altKey;
-    final bool adjustMode = wheel.altKey && wheel.shiftKey && !wheel.ctrlKey;
     final bool zoomGrid = wheel.altKey && !wheel.shiftKey && !wheel.ctrlKey;
     final bool panGrid =
         wheel.shiftKey && !wheel.ctrlKey && !wheel.altKey && _canScrollMeasures;
-    if (!resizeRows && !adjustGrid && !adjustMode && !zoomGrid && !panGrid) {
+    if (!resizeRows && !zoomGrid && !panGrid) {
       return;
     }
 
@@ -92,40 +89,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       return;
     }
 
-    if (adjustGrid) {
-      if (delta == 0) return;
-      const List<GridSubdivision> subdivisions = <GridSubdivision>[
-        GridSubdivision.quarter,
-        GridSubdivision.eighth,
-        GridSubdivision.sixteenth,
-        GridSubdivision.thirtySecond,
-      ];
-      final int currentIndex = subdivisions.indexOf(
-        widget.state.grid.straightEquivalent,
-      );
-      final int nextIndex = (currentIndex + delta.sign.toInt()).clamp(
-        0,
-        subdivisions.length - 1,
-      );
-      final GridSubdivision subdivision = subdivisions[nextIndex];
-      ref
-          .read(editorControllerProvider.notifier)
-          .setGrid(
-            widget.state.grid.isTriplet
-                ? subdivision.tripletEquivalent
-                : subdivision,
-          );
-      return;
-    }
-
-    if (adjustMode) {
-      if (delta == 0) return;
-      ref
-          .read(editorControllerProvider.notifier)
-          .setGridMode(delta > 0 ? GridMode.triplet : GridMode.straight);
-      return;
-    }
-
     if (zoomGrid) {
       _zoomAtPointer(local.dx, delta, viewportObject);
       return;
@@ -140,19 +103,26 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   }
 
   Future<void> _openMeasureContext(String id, Offset globalPosition) async {
-    final MeasureMenuAction? action = await showMeasureContextMenu(
+    final MeasureMenuResult? result = await showMeasureContextMenu(
       context: context,
       globalPosition: globalPosition,
       canDelete: ref.read(editorControllerProvider).pattern.measureCount > 1,
+      visibleInstrumentIds: ref
+          .read(editorControllerProvider)
+          .visibleInstrumentIds
+          .toSet(),
     );
-    if (!mounted || action == null) return;
+    if (!mounted || result == null) return;
     final controller = ref.read(editorControllerProvider.notifier);
     controller.clearGridInsertionCursor();
-    switch (action) {
+    switch (result.action) {
       case MeasureMenuAction.add:
         controller.addMeasureAfter(id);
       case MeasureMenuAction.delete:
         await _deleteMeasure(id);
+      case MeasureMenuAction.addInstrument:
+        final String? instrumentId = result.instrumentId;
+        if (instrumentId != null) controller.toggleInstrument(instrumentId);
     }
   }
 
@@ -310,7 +280,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         );
         final double viewportHeight = math.max(
           0,
-          constraints.maxHeight - margin.vertical - 9,
+          constraints.maxHeight - margin.vertical,
         );
         final double railWidth = compact
             ? NotationMetrics.compactRowLabelWidth
@@ -339,7 +309,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         return Padding(
           padding: margin,
           child: Container(
-            padding: const EdgeInsets.only(top: 9),
             foregroundDecoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
               border: Border.all(

@@ -7,7 +7,7 @@ import '../../app/theme/app_spacing.dart';
 
 class AppMenuItem<T> {
   const AppMenuItem({
-    required this.value,
+    this.value,
     required this.label,
     this.icon,
     this.enabled = true,
@@ -16,9 +16,10 @@ class AppMenuItem<T> {
     this.accent,
     this.shortcut,
     this.key,
+    this.children,
   });
 
-  final T value;
+  final T? value;
   final String label;
   final IconData? icon;
   final bool enabled;
@@ -30,6 +31,9 @@ class AppMenuItem<T> {
   final Color? accent;
   final String? shortcut;
   final Key? key;
+
+  /// Nested menu rows. A non-empty list makes this item a submenu trigger.
+  final List<AppMenuItem<T>>? children;
 }
 
 /// Visual overrides for a context menu. Menus that should match another
@@ -231,44 +235,12 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
                 onClose: _dismiss,
                 menuChildren: [
                   for (final AppMenuItem<T> item in widget.items)
-                    MenuItemButton(
-                      key: item.key,
-                      onPressed: item.enabled
-                          ? () => _dismiss(item.value)
-                          : null,
-                      onHover: _onHover,
-                      style: itemStyle.copyWith(
-                        foregroundColor: WidgetStatePropertyAll(
-                          _itemForeground(palette, item),
-                        ),
-                        backgroundColor: item.accent == null
-                            ? null
-                            : WidgetStateProperty.resolveWith<Color?>((states) {
-                                if (states.contains(WidgetState.hovered) ||
-                                    states.contains(WidgetState.focused)) {
-                                  return item.accent!.withValues(alpha: .12);
-                                }
-                                return Colors.transparent;
-                              }),
-                      ),
-                      leadingIcon: item.icon == null
-                          ? const SizedBox(width: 16)
-                          : Icon(
-                              item.icon,
-                              size: 16,
-                              color: item.enabled ? item.accent : null,
-                            ),
-                      trailingIcon: item.checked
-                          ? const Icon(Icons.check_rounded, size: 15)
-                          : item.shortcut == null
-                          ? null
-                          : Text(
-                              item.shortcut!,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                      child: Text(item.label),
+                    _buildMenuItem(
+                      item,
+                      palette: palette,
+                      theme: theme,
+                      itemStyle: itemStyle,
+                      menuStyle: menuStyle,
                     ),
                 ],
                 builder: (context, controller, child) =>
@@ -278,6 +250,73 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildMenuItem(
+    AppMenuItem<T> item, {
+    required StudioPalette palette,
+    required ThemeData theme,
+    required ButtonStyle itemStyle,
+    required MenuStyle menuStyle,
+  }) {
+    final ButtonStyle style = itemStyle.copyWith(
+      foregroundColor: WidgetStatePropertyAll(_itemForeground(palette, item)),
+      backgroundColor: item.accent == null
+          ? null
+          : WidgetStateProperty.resolveWith<Color?>((states) {
+              if (states.contains(WidgetState.hovered) ||
+                  states.contains(WidgetState.focused)) {
+                return item.accent!.withValues(alpha: .12);
+              }
+              return Colors.transparent;
+            }),
+    );
+    final Widget leadingIcon = item.icon == null
+        ? const SizedBox(width: 16)
+        : Icon(item.icon, size: 16, color: item.enabled ? item.accent : null);
+    final List<AppMenuItem<T>>? children = item.children;
+    if (children != null && children.isNotEmpty) {
+      return SubmenuButton(
+        key: item.key,
+        onHover: _onHover,
+        style: style,
+        menuStyle: menuStyle.copyWith(alignment: AlignmentDirectional.topEnd),
+        alignmentOffset: const Offset(12, 0),
+        animated: true,
+        leadingIcon: leadingIcon,
+        menuChildren: [
+          for (final child in children)
+            _buildMenuItem(
+              child,
+              palette: palette,
+              theme: theme,
+              itemStyle: itemStyle,
+              menuStyle: menuStyle,
+            ),
+        ],
+        child: Text(item.label),
+      );
+    }
+    return MenuItemButton(
+      key: item.key,
+      onPressed: item.enabled && item.value != null
+          ? () => _dismiss(item.value)
+          : null,
+      onHover: _onHover,
+      style: style,
+      leadingIcon: leadingIcon,
+      trailingIcon: item.checked
+          ? const Icon(Icons.check_rounded, size: 15)
+          : item.shortcut == null
+          ? null
+          : Text(
+              item.shortcut!,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+      child: Text(item.label),
     );
   }
 }

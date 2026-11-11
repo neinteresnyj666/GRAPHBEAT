@@ -15,7 +15,6 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_toolbar.dart';
 import '../../domain/entities/instrument.dart';
-import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/time_signature.dart';
@@ -75,19 +74,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       }
     }
 
-    void setPlacementDurationAndGrid(int ticks) {
-      const Map<int, GridSubdivision> subdivisions = <int, GridSubdivision>{
-        960: GridSubdivision.quarter,
-        480: GridSubdivision.eighth,
-        240: GridSubdivision.sixteenth,
-        120: GridSubdivision.thirtySecond,
-      };
-      final GridSubdivision? subdivision = subdivisions[ticks];
-      if (subdivision == null) return;
-      final bool triplet = ref.read(editorControllerProvider).grid.isTriplet;
-      controller.setPlacementDuration(ticks);
-      controller.setGrid(triplet ? subdivision.tripletEquivalent : subdivision);
-    }
+    void setPlacementDurationFromShortcut(int ticks) =>
+        controller.setPlacementDuration(ticks);
 
     Future<void> requestTimeSignature(
       String measureId,
@@ -212,13 +200,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                 ref.read(playbackProvider.notifier).toggle();
               },
               const SingleActivator(LogicalKeyboardKey.digit1): () =>
-                  setPlacementDurationAndGrid(960),
+                  setPlacementDurationFromShortcut(960),
               const SingleActivator(LogicalKeyboardKey.digit2): () =>
-                  setPlacementDurationAndGrid(480),
+                  setPlacementDurationFromShortcut(480),
               const SingleActivator(LogicalKeyboardKey.digit3): () =>
-                  setPlacementDurationAndGrid(240),
+                  setPlacementDurationFromShortcut(240),
               const SingleActivator(LogicalKeyboardKey.digit4): () =>
-                  setPlacementDurationAndGrid(120),
+                  setPlacementDurationFromShortcut(120),
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                   controller.moveSelectedNote(-1),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
@@ -452,10 +440,12 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
         : (StaffPainter.height + gridTopInset) / 2 + 9;
     final double staffVerticalOffset =
         staffTargetCenterY - StaffPainter.staffCenterY;
-    final double handleLeftInset = compact ? AppSpacing.sm + 8 : 30;
+    final double handleLeftInset = _gridCollapsed
+        ? (compact ? AppSpacing.sm + 8 : 30)
+        : (compact ? AppSpacing.sm + 2 : 22);
     final double handleTop = _gridCollapsed
         ? availableHeight - 36
-        : StaffPainter.height + gridTopInset + 1;
+        : StaffPainter.height + gridTopInset;
 
     return SingleChildScrollView(
       child: SizedBox(
@@ -514,16 +504,37 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
             width: 38,
             height: 28,
             decoration: BoxDecoration(
-              color: _collapseHandleHovered
-                  ? palette.hoverOverlay
+              color: _gridCollapsed
+                  ? (_collapseHandleHovered
+                        ? palette.surfaceInteractive
+                        : palette.surface.withValues(alpha: .66))
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: _gridCollapsed
+                    ? palette.borderStrong.withValues(
+                        alpha: _collapseHandleHovered ? .58 : .32,
+                      )
+                    : Colors.transparent,
+              ),
             ),
             child: Icon(
               _gridCollapsed
                   ? Icons.expand_less_rounded
                   : Icons.expand_more_rounded,
               size: 27,
+              shadows: _collapseHandleHovered && !_gridCollapsed
+                  ? <Shadow>[
+                      Shadow(
+                        color: palette.textPrimary.withValues(alpha: .28),
+                        blurRadius: 4.3,
+                      ),
+                      Shadow(
+                        color: palette.textPrimary.withValues(alpha: .32),
+                        blurRadius: 1.9,
+                      ),
+                    ]
+                  : null,
               color: _collapseHandleHovered
                   ? palette.textPrimary
                   : palette.textSecondary,

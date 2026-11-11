@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
-import '../../../../app/theme/app_spacing.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/musical_time.dart';
@@ -395,23 +394,29 @@ class NotationInteractionPainter extends CustomPainter {
           NoteSelection(measureId: hover.measure.id, noteId: note.id),
         );
     if (!isSelected) {
-      final side = math.max(
-        0.0,
-        math.min(hover.cellRect.width, hover.cellRect.height) - 5,
-      );
-      final highlight = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: hover.cellRect.center,
-          width: side,
-          height: side,
+      final double diameter = math.min(
+        NotationMetrics.gridMarkerDiameter,
+        math.max(
+          0.0,
+          math.min(hover.cellRect.width, hover.cellRect.height) - 4,
         ),
-        const Radius.circular(AppRadii.sm),
       );
-      canvas.drawRRect(highlight, Paint()..color = palette.hoverOverlay);
-      canvas.drawRRect(
-        highlight,
+      final double half = diameter / 2;
+      final Offset center = hover.cellRect.center;
+      final Path previewDiamond = Path()
+        ..moveTo(center.dx, center.dy - half)
+        ..lineTo(center.dx + half, center.dy)
+        ..lineTo(center.dx, center.dy + half)
+        ..lineTo(center.dx - half, center.dy)
+        ..close();
+      canvas.drawPath(
+        previewDiamond,
+        Paint()..color = palette.textPrimary.withValues(alpha: .2),
+      );
+      canvas.drawPath(
+        previewDiamond,
         Paint()
-          ..color = palette.borderStrong.withValues(alpha: .65)
+          ..color = palette.textPrimary.withValues(alpha: .48)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1,
       );
