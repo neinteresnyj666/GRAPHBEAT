@@ -23,6 +23,7 @@ class EditorMasthead extends StatelessWidget {
     required this.onRedo,
     required this.onShowHelp,
     required this.onOpenMetronome,
+    required this.onOpenRhythmDictation,
     required this.onRename,
     required this.onNameEditingChanged,
   });
@@ -32,6 +33,7 @@ class EditorMasthead extends StatelessWidget {
   final VoidCallback onRedo;
   final VoidCallback onShowHelp;
   final VoidCallback onOpenMetronome;
+  final VoidCallback onOpenRhythmDictation;
 
   /// Called with the trimmed text once inline editing is committed.
   final ValueChanged<String> onRename;
@@ -115,6 +117,13 @@ class EditorMasthead extends StatelessWidget {
                 icon: Icons.timer_outlined,
                 tooltip: 'Open standalone metronome',
                 onPressed: onOpenMetronome,
+                size: compact ? 36 : 38,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              AppIconButton(
+                icon: Icons.hearing_rounded,
+                tooltip: 'Open rhythm dictation',
+                onPressed: onOpenRhythmDictation,
                 size: compact ? 36 : 38,
               ),
               Padding(

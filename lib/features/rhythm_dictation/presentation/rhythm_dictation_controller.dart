@@ -1,0 +1,286 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../editor/domain/entities/time_signature.dart';
+import '../../playback/data/drum_sample_bank.dart';
+import '../../playback/data/web_audio_engine.dart';
+import '../domain/rhythm_evaluator.dart';
+import '../domain/rhythm_exercise.dart';
+import '../domain/rhythm_exercise_generator.dart';
+
+final rhythmDictationProvider =
+    NotifierProvider<RhythmDictationController, RhythmDictationState>(
+      RhythmDictationController.new,
+    );
+
+final class RhythmDictationState {
+  const RhythmDictationState({
+    this.settings = const RhythmDictationSettings(),
+    this.phase = RhythmExercisePhase.ready,
+    this.exercise,
+    this.taps = const <RhythmTap>[],
+    this.evaluation,
+    this.currentTick = 0,
+    this.exerciseNumber = 1,
+    this.error,
+  });
+
+  final RhythmDictationSettings settings;
+  final RhythmExercisePhase phase;
+  final RhythmExercise? exercise;
+  final List<RhythmTap> taps;
+  final RhythmEvaluation? evaluation;
+  final double currentTick;
+  final int exerciseNumber;
+  final String? error;
+
+  bool get isPlaying =>
+      phase == RhythmExercisePhase.countIn ||
+      phase == RhythmExercisePhase.listening ||
+      phase == RhythmExercisePhase.responseCountIn ||
+      phase == RhythmExercisePhase.answering;
+
+  RhythmDictationState copyWith({
+    RhythmDictationSettings? settings,
+    RhythmExercisePhase? phase,
+    RhythmExercise? exercise,
+    List<RhythmTap>? taps,
+    RhythmEvaluation? evaluation,
+    double? currentTick,
+    int? exerciseNumber,
+    String? error,
+    bool clearExercise = false,
+    bool clearEvaluation = false,
+    bool clearError = false,
+  }) => RhythmDictationState(
+    settings: settings ?? this.settings,
+    phase: phase ?? this.phase,
+    exercise: clearExercise ? null : exercise ?? this.exercise,
+    taps: taps ?? this.taps,
+    evaluation: clearEvaluation ? null : evaluation ?? this.evaluation,
+    currentTick: currentTick ?? this.currentTick,
+    exerciseNumber: exerciseNumber ?? this.exerciseNumber,
+    error: clearError ? null : error ?? this.error,
+  );
+}
+
+/// Captures input against Web Audio time immediately on key-down; painting and
+/// Riverpod rebuilds never participate in the timing calculation.
+final class RhythmDictationController extends Notifier<RhythmDictationState> {
+  WebAudioEngine? _engine;
+  final Stopwatch _receiptClock = Stopwatch();
+  var _generation = 0;
+
+  @override
+  RhythmDictationState build() {
+    _receiptClock.start();
+    _engine ??= WebAudioEngine(onTick: _onTick, onComplete: _onComplete);
+    ref.onDispose(() {
+      _generation++;
+      _engine?.dispose();
+      _receiptClock.stop();
+    });
+    return const RhythmDictationState();
+  }
+
+  void updateSettings(RhythmDictationSettings settings) {
+    if (state.phase == RhythmExercisePhase.loading || state.isPlaying) return;
+    state = state.copyWith(settings: settings, clearError: true);
+  }
+
+  void setTimeSignature(TimeSignature signature) =>
+      updateSettings(state.settings.copyWith(timeSignature: signature));
+
+  void setTempoRange(double min, double max) => updateSettings(
+    state.settings.copyWith(minTempo: min.round(), maxTempo: max.round()),
+  );
+
+  void toggleDuration(RhythmDuration duration) {
+    final Set<RhythmDuration> next = Set<RhythmDuration>.of(
+      state.settings.durations,
+    );
+    if (next.contains(duration)) {
+      if (next.length == 1) return;
+      next.remove(duration);
+    } else {
+      next.add(duration);
+    }
+    updateSettings(state.settings.copyWith(durations: next));
+  }
+
+  void setRests(bool enabled) =>
+      updateSettings(state.settings.copyWith(includeRests: enabled));
+
+  void setDensity(double density) => updateSettings(
+    state.settings.copyWith(density: density.clamp(0, 1).toDouble()),
+  );
+
+  void setAccentsAndSyncopation(bool enabled) =>
+      updateSettings(state.settings.copyWith(accentsAndSyncopation: enabled));
+
+  void setBars(int count) =>
+      updateSettings(state.settings.copyWith(bars: count.clamp(1, 4).toInt()));
+
+  void setRepeats(int count) => updateSettings(
+    state.settings.copyWith(repeats: count.clamp(1, 3).toInt()),
+  );
+
+  void setCountInBars(int count) => updateSettings(
+    state.settings.copyWith(countInBars: count.clamp(0, 2).toInt()),
+  );
+
+  Future<void> startExercise({bool replay = false}) async {
+    if (state.phase == RhythmExercisePhase.loading || state.isPlaying) return;
+    final int generation = ++_generation;
+    final RhythmExercise exercise = replay && state.exercise != null
+        ? state.exercise!
+        : RhythmExerciseGenerator.generate(state.settings);
+    state = state.copyWith(
+      phase: RhythmExercisePhase.loading,
+      exercise: exercise,
+      taps: const <RhythmTap>[],
+      clearEvaluation: true,
+      clearError: true,
+      currentTick: 0,
+    );
+
+    // Invoke resume synchronously from the click handler, before awaiting the
+    // bundled samples. Otherwise browsers may reject the later audio start.
+    late final Future<void> activation;
+    try {
+      activation = _engine!.activateFromUserGesture();
+    } catch (error) {
+      state = state.copyWith(
+        phase: RhythmExercisePhase.ready,
+        error: 'Audio could not start: $error',
+      );
+      return;
+    }
+
+    try {
+      final samples = await DrumSampleBank.load();
+      await activation;
+      if (!ref.mounted || generation != _generation) return;
+      _engine!.configureMetronome(
+        pattern: exercise.pattern,
+        tickStep: exercise.pattern.measures.first.timeSignature.pulseTicks,
+        beatTicks: exercise.pattern.measures.first.timeSignature.pulseTicks,
+        accentedBeats: const <int>[0],
+        sampleKey: 'metronome',
+        accentSampleKey: 'metronome-up',
+        volume: .42,
+      );
+      await _engine!.prepare(exercise.pattern, samples);
+      if (!ref.mounted || generation != _generation) return;
+      _receiptClock.reset();
+      _receiptClock.start();
+      await _engine!.play(
+        startTick: 0,
+        endTick: exercise.endTick,
+        loopStartTick: 0,
+        loopEndTick: exercise.endTick,
+        loop: false,
+        metronome: true,
+        clickOnly: false,
+      );
+      if (!ref.mounted || generation != _generation) {
+        _engine?.stop();
+        return;
+      }
+      state = state.copyWith(
+        phase: exercise.phraseStartTick > 0
+            ? RhythmExercisePhase.countIn
+            : RhythmExercisePhase.listening,
+      );
+    } catch (error) {
+      if (ref.mounted && generation == _generation) {
+        state = state.copyWith(
+          phase: RhythmExercisePhase.ready,
+          error: 'Could not prepare the exercise: $error',
+        );
+      }
+    }
+  }
+
+  /// Called synchronously by the focused key handler on a non-repeat keydown.
+  /// Returns false outside the answer window and never snaps the captured tick.
+  bool recordSpaceTap() {
+    final double? audioTick = _engine?.currentAudibleTransportTick;
+    final RhythmExercise? exercise = state.exercise;
+    if (audioTick == null || exercise == null) return false;
+    if (audioTick < exercise.responseStartTick ||
+        audioTick >= exercise.endTick) {
+      return false;
+    }
+    // The UI phase is updated on a 25 ms timer, so the audio clock is the
+    // authority at the answer boundary. This accepts the first response press
+    // without waiting for another painted frame.
+    final RhythmTap tap = RhythmTap(
+      tick: audioTick,
+      receivedAt: _receiptClock.elapsed,
+    );
+    // Timestamp is sampled above before notifying listeners or painting.
+    state = state.copyWith(
+      taps: List<RhythmTap>.unmodifiable(<RhythmTap>[...state.taps, tap]),
+    );
+    return true;
+  }
+
+  void stop() {
+    _generation++;
+    _engine?.stop();
+    state = state.copyWith(
+      phase: RhythmExercisePhase.ready,
+      currentTick: 0,
+      clearError: true,
+    );
+  }
+
+  void nextExercise() {
+    final int nextNumber = state.exerciseNumber >= 5
+        ? 1
+        : state.exerciseNumber + 1;
+    state = state.copyWith(
+      phase: RhythmExercisePhase.ready,
+      exerciseNumber: nextNumber,
+      clearExercise: true,
+      clearEvaluation: true,
+      taps: const <RhythmTap>[],
+      currentTick: 0,
+      clearError: true,
+    );
+  }
+
+  void _onTick(double tick) {
+    if (!ref.mounted) return;
+    final RhythmExercise? exercise = state.exercise;
+    if (exercise == null) return;
+    final RhythmExercisePhase nextPhase = tick < exercise.phraseStartTick
+        ? RhythmExercisePhase.countIn
+        : tick < exercise.responseCountInStartTick
+        ? RhythmExercisePhase.listening
+        : tick < exercise.responseStartTick
+        ? RhythmExercisePhase.responseCountIn
+        : RhythmExercisePhase.answering;
+    if (state.currentTick == tick && state.phase == nextPhase) return;
+    state = state.copyWith(currentTick: tick, phase: nextPhase);
+  }
+
+  void _onComplete() {
+    if (!ref.mounted) return;
+    final RhythmExercise? exercise = state.exercise;
+    if (exercise == null) return;
+    final RhythmEvaluation evaluation = RhythmEvaluator.evaluate(
+      expectedTicks: exercise.responseOnsets,
+      taps: state.taps,
+      tempo: exercise.tempo,
+      shortestDurationTicks: exercise.shortestDurationTicks,
+    );
+    state = state.copyWith(
+      phase: RhythmExercisePhase.result,
+      evaluation: evaluation,
+      currentTick: exercise.endTick.toDouble(),
+    );
+  }
+}

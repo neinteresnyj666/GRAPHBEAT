@@ -37,22 +37,27 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   final List<ProjectTabSession> _tabs = <ProjectTabSession>[];
   ProviderContainer? _parent;
   String? _activeTabId;
+  bool _initialTabScheduled = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _parent ??= ProviderScope.containerOf(context, listen: false);
-    if (_tabs.isEmpty) {
+    if (_tabs.isEmpty && !_initialTabScheduled) {
+      _initialTabScheduled = true;
       final DrumPattern initial = ref.read(editorControllerProvider).pattern;
       final DrumPattern? saved = ref.read(savedPatternProvider);
-      final ProjectTabSession tab = _createSession(
-        initial,
-        savedPattern: saved,
-      );
-      _tabs.add(tab);
-      _activeTabId = tab.id;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) tab.focusNode.requestFocus();
+        if (!mounted) return;
+        final ProjectTabSession tab = _createSession(
+          initial,
+          savedPattern: saved,
+        );
+        setState(() {
+          _tabs.add(tab);
+          _activeTabId = tab.id;
+        });
+        tab.focusNode.requestFocus();
       });
     }
   }

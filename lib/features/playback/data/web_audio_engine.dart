@@ -37,6 +37,7 @@ final class WebAudioEngine {
   bool _clickOnly = false;
   int _metronomeTickStep = _ticksPerQuarter;
   int _metronomeBeatTicks = _ticksPerQuarter;
+  int? _metronomeEventEndTick;
   List<int> _metronomeAccentBeats = const <int>[0];
   String _metronomeSampleKey = 'metronome';
   String _metronomeAccentSampleKey = 'metronome-up';
@@ -121,6 +122,57 @@ final class WebAudioEngine {
   }
 
   bool hasSample(String sampleKey) => _buffers.containsKey(sampleKey);
+
+  /// Initializes/resumes Web Audio synchronously from a user gesture before
+  /// any asynchronous sample loading can lose the browser activation window.
+  Future<void> activateFromUserGesture() async {
+    _ensureAudioGraph();
+    await _context!.resume().toDart;
+  }
+
+  /// Current position read from Web Audio's monotonic clock, independent of
+  /// the 25 ms UI scheduler used to paint the playhead.
+  double? get currentTransportTick {
+    final context = _context;
+    if (!_playing || context == null) return null;
+    return _transportTickAt(context.currentTime);
+  }
+
+  /// Tick currently reaching the output device, rather than the render clock.
+  /// Keyboard input is triggered by what the player hears; comparing it to
+  /// [currentTransportTick] can make every press appear late by the device's
+  /// output latency.
+  double? get currentAudibleTransportTick {
+    final web.AudioContext? context = _context;
+    if (!_playing || context == null) return null;
+
+    double audibleAudioTime;
+    try {
+      final web.AudioTimestamp timestamp = context.getOutputTimestamp();
+      final double performanceNow = web.window.performance.now();
+      final double elapsedSinceOutput =
+          (performanceNow - timestamp.performanceTime) / 1000;
+      if (timestamp.contextTime > 0 &&
+          timestamp.performanceTime > 0 &&
+          elapsedSinceOutput.isFinite &&
+          elapsedSinceOutput >= 0) {
+        audibleAudioTime = timestamp.contextTime + elapsedSinceOutput;
+      } else {
+        audibleAudioTime = _fallbackAudibleAudioTime(context);
+      }
+    } catch (_) {
+      // Some browser audio backends do not implement getOutputTimestamp.
+      audibleAudioTime = _fallbackAudibleAudioTime(context);
+    }
+    return _transportTickAt(audibleAudioTime);
+  }
+
+  double _fallbackAudibleAudioTime(web.AudioContext context) {
+    final double latency = (context.baseLatency + context.outputLatency)
+        .clamp(0.0, .5)
+        .toDouble();
+    return math.max(0, context.currentTime - latency);
+  }
 
   /// Plays one sample immediately, so writing and dragging hits is audible
   /// without starting the transport. Buffers are shared with playback.
@@ -373,6 +425,7 @@ final class WebAudioEngine {
     required int tickStep,
     required int beatTicks,
     required List<int> accentedBeats,
+    int? eventEndTick,
     required String sampleKey,
     required String accentSampleKey,
     required double volume,
@@ -390,6 +443,7 @@ final class WebAudioEngine {
     _pattern = pattern;
     _metronomeTickStep = math.max(1, tickStep);
     _metronomeBeatTicks = math.max(1, beatTicks);
+    _metronomeEventEndTick = eventEndTick;
     _metronomeAccentBeats = List<int>.unmodifiable(accentedBeats);
     _metronomeSampleKey = sampleKey;
     _metronomeAccentSampleKey = accentSampleKey;
@@ -450,13 +504,18 @@ final class WebAudioEngine {
         tick < measure.lengthTicks;
         tick += _metronomeTickStep
       ) {
+        final int absoluteTick = offset + tick;
+        if (_metronomeEventEndTick case final int endTick
+            when absoluteTick >= endTick) {
+          continue;
+        }
         final bool isBeat = tick % _metronomeBeatTicks == 0;
         final int beatIndex = tick ~/ _metronomeBeatTicks;
         final bool accented =
             isBeat && _metronomeAccentBeats.contains(beatIndex);
         events.add(
           _PlaybackEvent(
-            tick: offset + tick,
+            tick: absoluteTick,
             sampleKey: accented && _metronomeSoundAccent
                 ? _metronomeAccentSampleKey
                 : _metronomeSampleKey,

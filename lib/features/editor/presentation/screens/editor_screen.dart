@@ -5,6 +5,7 @@ import '../widgets/score_view.dart';
 import '../painters/staff_painter.dart';
 import '../../../playback/presentation/playback_controller.dart';
 import '../../../playback/presentation/standalone_metronome_screen.dart';
+import '../../../rhythm_dictation/presentation/rhythm_dictation_screen.dart';
 import '../../../projects/presentation/project_actions.dart';
 
 import 'package:flutter/material.dart';
@@ -197,6 +198,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       );
     }
 
+    Future<void> openRhythmDictation() async {
+      await ref.read(playbackProvider.notifier).stop();
+      if (!context.mounted) return;
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => ProviderScope(child: const RhythmDictationScreen()),
+        ),
+      );
+    }
+
     return CallbackShortcuts(
       bindings: _projectNameEditing
           ? const <ShortcutActivator, VoidCallback>{}
@@ -286,6 +297,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     onShowHelp: () => showStudioHelp(context),
                     onOpenMetronome: () {
                       unawaited(openStandaloneMetronome());
+                    },
+                    onOpenRhythmDictation: () {
+                      unawaited(openRhythmDictation());
                     },
                     onRename: (String name) {
                       unawaited(commitProjectName(name));
