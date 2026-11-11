@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
@@ -25,7 +27,7 @@ final class NoteSelection {
   String toString() => 'NoteSelection($measureId/$noteId)';
 }
 
-enum SelectionOrigin { grid, score, objects }
+enum SelectionOrigin { grid, score, scoreObjects, objects }
 
 final class TimelineRangeSelection {
   const TimelineRangeSelection({
@@ -130,6 +132,17 @@ final class EditorState {
   int get selectedMeasureIndex => pattern.indexOfMeasure(selectedMeasureId);
 
   TimeSignature get selectedTimeSignature => selectedMeasure.timeSignature;
+
+  int get tempoControlValue {
+    if ((selectionOrigin == SelectionOrigin.score ||
+            selectionOrigin == SelectionOrigin.scoreObjects) &&
+        selectionRange != null) {
+      return pattern.tempoAtTick(
+        math.min(selectionRange!.startTick, selectionRange!.endTick).floor(),
+      );
+    }
+    return pattern.tempo;
+  }
 
   Measure? get selectionMeasure {
     final NoteSelection? current = selection;

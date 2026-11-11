@@ -808,12 +808,13 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             painter,
                             state,
                           );
-                          final TimelineRangeSelection? range = createLoop
-                              ? _rangeForNotes(
+                          final TimelineRangeSelection? range =
+                              selectedNotes.isEmpty
+                              ? null
+                              : _rangeForNotes(
                                   selectedNotes,
                                   state.scorePattern,
-                                )
-                              : null;
+                                );
                           final TimelineRangeSelection? loopRange = createLoop
                               ? _loopRangeForNotes(selectedNotes, state)
                               : null;
@@ -823,7 +824,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                                 selectedNotes,
                                 origin: createLoop
                                     ? SelectionOrigin.score
-                                    : SelectionOrigin.objects,
+                                    : SelectionOrigin.scoreObjects,
                                 range: range,
                                 loopRange: loopRange,
                               );

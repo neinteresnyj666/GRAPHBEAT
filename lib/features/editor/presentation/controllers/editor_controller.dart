@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utilities/id_factory.dart';
@@ -1124,6 +1126,32 @@ final class EditorController extends Notifier<EditorState> {
   /// Ограничивает BPM диапазоном 30–300. Реальное изменение входит в Undo.
   void setTempo(int bpm) {
     final int nextTempo = bpm.clamp(30, 300);
+    final bool scoreRangeSelected =
+        (state.selectionOrigin == SelectionOrigin.score ||
+            state.selectionOrigin == SelectionOrigin.scoreObjects) &&
+        state.selectionRange != null;
+    if (scoreRangeSelected) {
+      final TimelineRangeSelection range = state.selectionRange!;
+      final int start = math.min(range.startTick, range.endTick).floor();
+      final int end = math.max(range.startTick, range.endTick).ceil();
+      if (end > start) {
+        final DrumPattern next = PatternEditing.setTempoRange(
+          pattern: state.pattern,
+          startTick: start,
+          endTick: end,
+          tempo: nextTempo,
+          now: _now,
+        );
+        if (identical(next, state.pattern)) return;
+        _commit(
+          next,
+          selectedMeasureId: state.selectedMeasureId,
+          selection: state.selection,
+          selectedNotes: state.selectedNotes,
+        );
+        return;
+      }
+    }
     if (nextTempo == state.pattern.tempo) return;
     final DrumPattern next = PatternEditing.setTempo(
       pattern: state.pattern,

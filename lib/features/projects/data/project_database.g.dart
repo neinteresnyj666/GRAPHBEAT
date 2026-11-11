@@ -45,6 +45,18 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     requiredDuringInsert: false,
     defaultValue: const Constant('sixteenth'),
   );
+  static const VerificationMeta _tempoRegionsMeta = const VerificationMeta(
+    'tempoRegions',
+  );
+  @override
+  late final GeneratedColumn<String> tempoRegions = GeneratedColumn<String>(
+    'tempo_regions',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _createdMeta = const VerificationMeta(
     'created',
   );
@@ -73,6 +85,7 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     name,
     tempo,
     grid,
+    tempoRegions,
     created,
     modified,
   ];
@@ -113,6 +126,15 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
       context.handle(
         _gridMeta,
         grid.isAcceptableOrUnknown(data['grid']!, _gridMeta),
+      );
+    }
+    if (data.containsKey('tempo_regions')) {
+      context.handle(
+        _tempoRegionsMeta,
+        tempoRegions.isAcceptableOrUnknown(
+          data['tempo_regions']!,
+          _tempoRegionsMeta,
+        ),
       );
     }
     if (data.containsKey('created')) {
@@ -156,6 +178,10 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
         DriftSqlType.string,
         data['${effectivePrefix}grid'],
       )!,
+      tempoRegions: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tempo_regions'],
+      )!,
       created: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created'],
@@ -178,6 +204,7 @@ class Project extends DataClass implements Insertable<Project> {
   final String name;
   final int tempo;
   final String grid;
+  final String tempoRegions;
   final DateTime created;
   final DateTime modified;
   const Project({
@@ -185,6 +212,7 @@ class Project extends DataClass implements Insertable<Project> {
     required this.name,
     required this.tempo,
     required this.grid,
+    required this.tempoRegions,
     required this.created,
     required this.modified,
   });
@@ -195,6 +223,7 @@ class Project extends DataClass implements Insertable<Project> {
     map['name'] = Variable<String>(name);
     map['tempo'] = Variable<int>(tempo);
     map['grid'] = Variable<String>(grid);
+    map['tempo_regions'] = Variable<String>(tempoRegions);
     map['created'] = Variable<DateTime>(created);
     map['modified'] = Variable<DateTime>(modified);
     return map;
@@ -206,6 +235,7 @@ class Project extends DataClass implements Insertable<Project> {
       name: Value(name),
       tempo: Value(tempo),
       grid: Value(grid),
+      tempoRegions: Value(tempoRegions),
       created: Value(created),
       modified: Value(modified),
     );
@@ -221,6 +251,7 @@ class Project extends DataClass implements Insertable<Project> {
       name: serializer.fromJson<String>(json['name']),
       tempo: serializer.fromJson<int>(json['tempo']),
       grid: serializer.fromJson<String>(json['grid']),
+      tempoRegions: serializer.fromJson<String>(json['tempoRegions']),
       created: serializer.fromJson<DateTime>(json['created']),
       modified: serializer.fromJson<DateTime>(json['modified']),
     );
@@ -233,6 +264,7 @@ class Project extends DataClass implements Insertable<Project> {
       'name': serializer.toJson<String>(name),
       'tempo': serializer.toJson<int>(tempo),
       'grid': serializer.toJson<String>(grid),
+      'tempoRegions': serializer.toJson<String>(tempoRegions),
       'created': serializer.toJson<DateTime>(created),
       'modified': serializer.toJson<DateTime>(modified),
     };
@@ -243,6 +275,7 @@ class Project extends DataClass implements Insertable<Project> {
     String? name,
     int? tempo,
     String? grid,
+    String? tempoRegions,
     DateTime? created,
     DateTime? modified,
   }) => Project(
@@ -250,6 +283,7 @@ class Project extends DataClass implements Insertable<Project> {
     name: name ?? this.name,
     tempo: tempo ?? this.tempo,
     grid: grid ?? this.grid,
+    tempoRegions: tempoRegions ?? this.tempoRegions,
     created: created ?? this.created,
     modified: modified ?? this.modified,
   );
@@ -259,6 +293,9 @@ class Project extends DataClass implements Insertable<Project> {
       name: data.name.present ? data.name.value : this.name,
       tempo: data.tempo.present ? data.tempo.value : this.tempo,
       grid: data.grid.present ? data.grid.value : this.grid,
+      tempoRegions: data.tempoRegions.present
+          ? data.tempoRegions.value
+          : this.tempoRegions,
       created: data.created.present ? data.created.value : this.created,
       modified: data.modified.present ? data.modified.value : this.modified,
     );
@@ -271,6 +308,7 @@ class Project extends DataClass implements Insertable<Project> {
           ..write('name: $name, ')
           ..write('tempo: $tempo, ')
           ..write('grid: $grid, ')
+          ..write('tempoRegions: $tempoRegions, ')
           ..write('created: $created, ')
           ..write('modified: $modified')
           ..write(')'))
@@ -278,7 +316,8 @@ class Project extends DataClass implements Insertable<Project> {
   }
 
   @override
-  int get hashCode => Object.hash(id, name, tempo, grid, created, modified);
+  int get hashCode =>
+      Object.hash(id, name, tempo, grid, tempoRegions, created, modified);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -287,6 +326,7 @@ class Project extends DataClass implements Insertable<Project> {
           other.name == this.name &&
           other.tempo == this.tempo &&
           other.grid == this.grid &&
+          other.tempoRegions == this.tempoRegions &&
           other.created == this.created &&
           other.modified == this.modified);
 }
@@ -296,6 +336,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
   final Value<String> name;
   final Value<int> tempo;
   final Value<String> grid;
+  final Value<String> tempoRegions;
   final Value<DateTime> created;
   final Value<DateTime> modified;
   final Value<int> rowid;
@@ -304,6 +345,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     this.name = const Value.absent(),
     this.tempo = const Value.absent(),
     this.grid = const Value.absent(),
+    this.tempoRegions = const Value.absent(),
     this.created = const Value.absent(),
     this.modified = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -313,6 +355,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     required String name,
     required int tempo,
     this.grid = const Value.absent(),
+    this.tempoRegions = const Value.absent(),
     required DateTime created,
     required DateTime modified,
     this.rowid = const Value.absent(),
@@ -326,6 +369,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Expression<String>? name,
     Expression<int>? tempo,
     Expression<String>? grid,
+    Expression<String>? tempoRegions,
     Expression<DateTime>? created,
     Expression<DateTime>? modified,
     Expression<int>? rowid,
@@ -335,6 +379,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       if (name != null) 'name': name,
       if (tempo != null) 'tempo': tempo,
       if (grid != null) 'grid': grid,
+      if (tempoRegions != null) 'tempo_regions': tempoRegions,
       if (created != null) 'created': created,
       if (modified != null) 'modified': modified,
       if (rowid != null) 'rowid': rowid,
@@ -346,6 +391,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Value<String>? name,
     Value<int>? tempo,
     Value<String>? grid,
+    Value<String>? tempoRegions,
     Value<DateTime>? created,
     Value<DateTime>? modified,
     Value<int>? rowid,
@@ -355,6 +401,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       name: name ?? this.name,
       tempo: tempo ?? this.tempo,
       grid: grid ?? this.grid,
+      tempoRegions: tempoRegions ?? this.tempoRegions,
       created: created ?? this.created,
       modified: modified ?? this.modified,
       rowid: rowid ?? this.rowid,
@@ -376,6 +423,9 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     if (grid.present) {
       map['grid'] = Variable<String>(grid.value);
     }
+    if (tempoRegions.present) {
+      map['tempo_regions'] = Variable<String>(tempoRegions.value);
+    }
     if (created.present) {
       map['created'] = Variable<DateTime>(created.value);
     }
@@ -395,6 +445,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
           ..write('name: $name, ')
           ..write('tempo: $tempo, ')
           ..write('grid: $grid, ')
+          ..write('tempoRegions: $tempoRegions, ')
           ..write('created: $created, ')
           ..write('modified: $modified, ')
           ..write('rowid: $rowid')
@@ -1328,6 +1379,7 @@ typedef $$ProjectsTableCreateCompanionBuilder = ProjectsCompanion Function({
   required String name,
   required int tempo,
   Value<String> grid,
+  Value<String> tempoRegions,
   required DateTime created,
   required DateTime modified,
   Value<int> rowid,
@@ -1337,6 +1389,7 @@ typedef $$ProjectsTableUpdateCompanionBuilder = ProjectsCompanion Function({
   Value<String> name,
   Value<int> tempo,
   Value<String> grid,
+  Value<String> tempoRegions,
   Value<DateTime> created,
   Value<DateTime> modified,
   Value<int> rowid,
@@ -1392,6 +1445,11 @@ class $$ProjectsTableFilterComposer
 
   ColumnFilters<String> get grid => $composableBuilder(
     column: $table.grid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tempoRegions => $composableBuilder(
+    column: $table.tempoRegions,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1460,6 +1518,11 @@ class $$ProjectsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get tempoRegions => $composableBuilder(
+    column: $table.tempoRegions,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get created => $composableBuilder(
     column: $table.created,
     builder: (column) => ColumnOrderings(column),
@@ -1491,6 +1554,11 @@ class $$ProjectsTableAnnotationComposer
 
   GeneratedColumn<String> get grid =>
       $composableBuilder(column: $table.grid, builder: (column) => column);
+
+  GeneratedColumn<String> get tempoRegions => $composableBuilder(
+    column: $table.tempoRegions,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get created =>
       $composableBuilder(column: $table.created, builder: (column) => column);
@@ -1556,6 +1624,7 @@ class $$ProjectsTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<int> tempo = const Value.absent(),
                 Value<String> grid = const Value.absent(),
+                Value<String> tempoRegions = const Value.absent(),
                 Value<DateTime> created = const Value.absent(),
                 Value<DateTime> modified = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -1564,6 +1633,7 @@ class $$ProjectsTableTableManager
                 name: name,
                 tempo: tempo,
                 grid: grid,
+                tempoRegions: tempoRegions,
                 created: created,
                 modified: modified,
                 rowid: rowid,
@@ -1574,6 +1644,7 @@ class $$ProjectsTableTableManager
                 required String name,
                 required int tempo,
                 Value<String> grid = const Value.absent(),
+                Value<String> tempoRegions = const Value.absent(),
                 required DateTime created,
                 required DateTime modified,
                 Value<int> rowid = const Value.absent(),
@@ -1582,6 +1653,7 @@ class $$ProjectsTableTableManager
                 name: name,
                 tempo: tempo,
                 grid: grid,
+                tempoRegions: tempoRegions,
                 created: created,
                 modified: modified,
                 rowid: rowid,

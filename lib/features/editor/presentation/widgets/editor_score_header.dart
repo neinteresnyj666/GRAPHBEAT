@@ -150,6 +150,9 @@ class _PlaybackControls extends ConsumerWidget {
     final playback = ref.watch(playbackProvider);
     final controller = ref.read(playbackProvider.notifier);
     final beat = _beatAtTick(state.pattern, playback.tick);
+    final int tempo = playback.playing
+        ? state.pattern.tempoAtTick(playback.tick.floor())
+        : state.tempoControlValue;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -171,7 +174,7 @@ class _PlaybackControls extends ConsumerWidget {
         ),
         const SizedBox(width: 8),
         _TempoPulse(
-          tempo: state.pattern.tempo,
+          tempo: tempo,
           onTempoChanged: onTempoChanged,
           palette: palette,
           active: playback.playing && playback.click,

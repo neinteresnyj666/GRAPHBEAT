@@ -86,8 +86,8 @@ class PlaybackController extends Notifier<PlaybackState> {
       final tempoOnlyChange =
           previous != null &&
           patternChanged &&
-          previous.pattern.tempo != next.pattern.tempo &&
           previous.pattern.grid == next.pattern.grid &&
+          !_sameTempoSettings(previous.pattern, next.pattern) &&
           _sameMeasures(previous.pattern, next.pattern);
       final loopRangeChanged = !_sameRange(previous?.loopRange, next.loopRange);
       final voicingChanged = previous?.voicing != next.voicing;
@@ -122,7 +122,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       }
 
       if (patternChanged && tempoOnlyChange && state.playing) {
-        _engine?.setTempo(next.pattern.tempo);
+        _engine?.setTempoMap(next.pattern);
       } else if (patternChanged) {
         unawaited(stop());
       }
@@ -181,6 +181,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       // With no explicit range or caret, loop the whole pattern from its start.
       startTick = loopStartTick;
     } else if (editor.selectionOrigin != SelectionOrigin.objects &&
+        editor.selectionOrigin != SelectionOrigin.scoreObjects &&
         editor.selection != null) {
       final selected = editor.selection!;
       final measure = pattern.measureById(selected.measureId);
@@ -223,7 +224,6 @@ class PlaybackController extends Notifier<PlaybackState> {
         loopStartTick: loopStartTick,
         loopEndTick: loopEndTick,
         loopEventCutoffTick: state.loop ? _loopEventCutoffTick(editor) : null,
-        tempo: pattern.tempo,
         loop: state.loop,
         metronome: state.click,
         clickOnly: state.clickOnly,
@@ -378,6 +378,16 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (a.measures.length != b.measures.length) return false;
     for (var i = 0; i < a.measures.length; i++) {
       if (!identical(a.measures[i], b.measures[i])) return false;
+    }
+    return true;
+  }
+
+  bool _sameTempoSettings(DrumPattern a, DrumPattern b) {
+    if (a.tempo != b.tempo || a.tempoRegions.length != b.tempoRegions.length) {
+      return false;
+    }
+    for (var index = 0; index < a.tempoRegions.length; index++) {
+      if (a.tempoRegions[index] != b.tempoRegions[index]) return false;
     }
     return true;
   }

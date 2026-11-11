@@ -37,7 +37,6 @@ final class WebAudioEngine {
   bool _clickOnly = false;
   int _metronomeTickStep = _ticksPerQuarter;
   DrumPattern? _pattern;
-  int _tempo = 120;
   int _startTick = 0;
   int _endTick = 0;
   int _loopStartTick = 0;
@@ -129,7 +128,6 @@ final class WebAudioEngine {
     int loopStartTick = 0,
     int? loopEndTick,
     int? loopEventCutoffTick,
-    required int tempo,
     required bool loop,
     required bool metronome,
     required bool clickOnly,
@@ -150,7 +148,6 @@ final class WebAudioEngine {
     _pendingLoopEndTick = null;
     _pendingLoopEventCutoffTick = null;
     _pendingLoopActivationTick = null;
-    _tempo = tempo;
     _loop = loop;
     _clickOnly = clickOnly;
     _stopAtTransportTick = loop ? double.infinity : endTick.toDouble();
@@ -189,11 +186,14 @@ final class WebAudioEngine {
     if (context != null) unawaited(context.close().toDart);
   }
 
-  void setTempo(int tempo) {
-    _tempo = tempo;
-    if (!_playing || _context == null) return;
+  void setTempoMap(DrumPattern pattern) {
+    if (!_playing || _context == null) {
+      _pattern = pattern;
+      return;
+    }
     final now = _context!.currentTime;
     final currentTick = _transportTickAt(now);
+    _pattern = pattern;
     _cancelFutureSounds(now);
     _anchorTransportTick = currentTick;
     _anchorAudioTime = now;
@@ -570,13 +570,116 @@ final class WebAudioEngine {
   }
 
   double _transportTickAt(double audioTime) {
-    final elapsed = math.max(0, audioTime - _anchorAudioTime);
-    return _anchorTransportTick + elapsed * _tempo * _ticksPerQuarter / 60;
+    if (audioTime <= _anchorAudioTime) return _anchorTransportTick;
+    final double elapsed = audioTime - _anchorAudioTime;
+    var low = _anchorTransportTick;
+    var high = low + math.max(1, elapsed * 300 * _ticksPerQuarter / 60);
+    while (_timeAtTick(high) < audioTime) {
+      high = low + (high - low) * 2;
+    }
+    for (var iteration = 0; iteration < 36; iteration++) {
+      final double middle = (low + high) / 2;
+      if (_timeAtTick(middle) < audioTime) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    }
+    return (low + high) / 2;
   }
 
-  double _timeAtTick(double tick) =>
-      _anchorAudioTime +
-      (tick - _anchorTransportTick) * 60 / (_tempo * _ticksPerQuarter);
+  double _timeAtTick(double tick) {
+    if (tick >= _anchorTransportTick) {
+      return _anchorAudioTime +
+          _secondsBetweenTicks(_anchorTransportTick, tick);
+    }
+    return _anchorAudioTime - _secondsBetweenTicks(tick, _anchorTransportTick);
+  }
+
+  double _secondsBetweenTicks(double start, double end) {
+    final DrumPattern? pattern = _pattern;
+    if (pattern == null || end <= start) return 0;
+    var cursor = start;
+    var seconds = 0.0;
+    while (cursor < end - 1e-7) {
+      final _TempoLoopRegion? loop = _tempoLoopRegionAt(cursor);
+      if (loop == null) {
+        var next = end;
+        if (_loop && _loopActivationTick > cursor) {
+          next = math.min(next, _loopActivationTick);
+        }
+        final double? pendingAt = _pendingLoopActivationTick;
+        if (pendingAt != null && pendingAt > cursor) {
+          next = math.min(next, pendingAt);
+        }
+        final double? change = _nextTempoBoundaryAfter(cursor);
+        if (change != null) next = math.min(next, change);
+        final double span = next - cursor;
+        seconds += _secondsForPatternSpan(pattern, cursor, span);
+        cursor = next;
+      } else {
+        final double period = (loop.endTick - loop.startTick).toDouble();
+        if (period <= 0) return seconds;
+        final double phase = (cursor - loop.activationTick) % period;
+        final double visible = loop.startTick + phase;
+        final double untilWrap = period - phase;
+        final double untilRegionEnd = loop.endTick - visible;
+        final double? nextMark = _nextTempoBoundaryAfter(visible);
+        double span = math.min(
+          end - cursor,
+          math.min(untilWrap, untilRegionEnd),
+        );
+        if (nextMark != null && nextMark > visible) {
+          span = math.min(span, nextMark - visible);
+        }
+        if (span <= 1e-7) span = math.min(end - cursor, 1e-5);
+        seconds += _secondsForPatternSpan(pattern, visible, span);
+        cursor += span;
+      }
+    }
+    return seconds;
+  }
+
+  double _secondsForPatternSpan(
+    DrumPattern pattern,
+    double startTick,
+    double span,
+  ) => span * 60 / (pattern.tempoAtTick(startTick.floor()) * _ticksPerQuarter);
+
+  _TempoLoopRegion? _tempoLoopRegionAt(double transportTick) {
+    final double? pendingAt = _pendingLoopActivationTick;
+    if (pendingAt != null && transportTick >= pendingAt) {
+      final int? start = _pendingLoopStartTick;
+      final int? end = _pendingLoopEndTick;
+      if (start != null && end != null && end > start) {
+        return _TempoLoopRegion(start, end, pendingAt);
+      }
+    }
+    if (_loop &&
+        transportTick >= _loopActivationTick &&
+        _loopEndTick > _loopStartTick) {
+      return _TempoLoopRegion(
+        _loopStartTick,
+        _loopEndTick,
+        _loopActivationTick,
+      );
+    }
+    return null;
+  }
+
+  double? _nextTempoBoundaryAfter(double tick) {
+    final DrumPattern? pattern = _pattern;
+    if (pattern == null) return null;
+    double? next;
+    for (final region in pattern.tempoRegions) {
+      for (final int boundary in <int>[region.startTick, region.endTick]) {
+        if (boundary > tick && (next == null || boundary < next)) {
+          next = boundary.toDouble();
+        }
+      }
+    }
+    return next;
+  }
 
   void _finish() {
     _playing = false;
@@ -630,6 +733,14 @@ final class _PlaybackEvent {
   final double gain;
   final int? chokeTick;
   final bool metronome;
+}
+
+final class _TempoLoopRegion {
+  const _TempoLoopRegion(this.startTick, this.endTick, this.activationTick);
+
+  final int startTick;
+  final int endTick;
+  final double activationTick;
 }
 
 final class _ScheduledSound {

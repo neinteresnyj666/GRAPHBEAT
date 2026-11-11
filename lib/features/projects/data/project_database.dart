@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
@@ -6,6 +8,7 @@ import '../../editor/domain/entities/measure.dart';
 import '../../editor/domain/entities/note.dart';
 import '../../editor/domain/entities/time_signature.dart';
 import '../../editor/domain/entities/grid_subdivision.dart';
+import '../../editor/domain/entities/tempo_region.dart';
 
 part 'project_database.g.dart';
 
@@ -15,6 +18,7 @@ class Projects extends Table {
   TextColumn get name => text()();
   IntColumn get tempo => integer()();
   TextColumn get grid => text().withDefault(const Constant('sixteenth'))();
+  TextColumn get tempoRegions => text().withDefault(const Constant('[]'))();
   DateTimeColumn get created => dateTime()();
   DateTimeColumn get modified => dateTime()();
   @override
@@ -73,7 +77,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -81,6 +85,7 @@ class ProjectDatabase extends _$ProjectDatabase {
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.addColumn(projects, projects.grid);
       if (from < 3) await m.addColumn(hits, hits.beamDirective);
+      if (from < 4) await m.addColumn(projects, projects.tempoRegions);
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -97,6 +102,16 @@ class ProjectDatabase extends _$ProjectDatabase {
         name: pattern.name,
         tempo: pattern.tempo,
         grid: Value(pattern.grid.name),
+        tempoRegions: Value(
+          jsonEncode([
+            for (final TempoRegion region in pattern.tempoRegions)
+              {
+                'startTick': region.startTick,
+                'endTick': region.endTick,
+                'bpm': region.bpm,
+              },
+          ]),
+        ),
         created: pattern.createdAt,
         modified: pattern.modifiedAt,
       ),
@@ -173,11 +188,21 @@ class ProjectDatabase extends _$ProjectDatabase {
         ),
       );
     }
+    final List<dynamic> tempoRows = jsonDecode(p.tempoRegions) as List<dynamic>;
+    final List<TempoRegion> tempoRegions = <TempoRegion>[
+      for (final dynamic row in tempoRows)
+        TempoRegion(
+          startTick: row['startTick'] as int,
+          endTick: row['endTick'] as int,
+          bpm: row['bpm'] as int,
+        ),
+    ];
     return DrumPattern(
       id: p.id,
       name: p.name,
       tempo: p.tempo,
       grid: GridSubdivision.values.byName(p.grid),
+      tempoRegions: tempoRegions,
       measures: measures,
       createdAt: p.created,
       modifiedAt: p.modified,

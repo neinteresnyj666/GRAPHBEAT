@@ -1,6 +1,7 @@
 import 'measure.dart';
 import 'musical_time.dart';
 import 'grid_subdivision.dart';
+import 'tempo_region.dart';
 
 /// A complete drum chart.
 ///
@@ -12,6 +13,7 @@ final class DrumPattern {
     required this.name,
     required this.tempo,
     this.grid = GridSubdivision.sixteenth,
+    List<TempoRegion> tempoRegions = const <TempoRegion>[],
     required List<Measure> measures,
     required this.createdAt,
     required this.modifiedAt,
@@ -21,12 +23,28 @@ final class DrumPattern {
          'Tempo must be between ${MusicalTime.minTempo} and ${MusicalTime.maxTempo} BPM.',
        ),
        assert(measures.isNotEmpty, 'A pattern needs at least one measure.'),
-       measures = List<Measure>.unmodifiable(measures);
+       measures = List<Measure>.unmodifiable(measures),
+       tempoRegions = List<TempoRegion>.unmodifiable(
+         [...tempoRegions]..sort((a, b) => a.startTick.compareTo(b.startTick)),
+       ) {
+    assert(
+      this.tempoRegions.every((region) => region.endTick <= totalTicks),
+      'Tempo regions must fit inside the pattern.',
+    );
+    for (var index = 1; index < this.tempoRegions.length; index++) {
+      assert(
+        this.tempoRegions[index - 1].endTick <=
+            this.tempoRegions[index].startTick,
+        'Tempo regions cannot overlap.',
+      );
+    }
+  }
 
   final String id;
   final String name;
   final int tempo;
   final GridSubdivision grid;
+  final List<TempoRegion> tempoRegions;
   final List<Measure> measures;
   final DateTime createdAt;
   final DateTime modifiedAt;
@@ -38,6 +56,49 @@ final class DrumPattern {
 
   int get totalNotes =>
       measures.fold<int>(0, (int total, Measure m) => total + m.notes.length);
+
+  int tempoAtTick(int tick) {
+    var activeTempo = tempo;
+    for (final TempoRegion region in tempoRegions) {
+      if (region.startTick > tick) break;
+      activeTempo = region.bpm;
+    }
+    return activeTempo;
+  }
+
+  List<TempoMark> get tempoMarks {
+    return <TempoMark>[
+      TempoMark(tick: 0, bpm: tempoAtTick(0)),
+      for (final TempoRegion region in tempoRegions)
+        if (region.startTick > 0 &&
+            region.startTick < totalTicks &&
+            region.bpm != tempoAtTick(region.startTick - 1))
+          TempoMark(tick: region.startTick, bpm: region.bpm),
+    ];
+  }
+
+  /// Elapsed seconds from the start of the pattern to an absolute tick.
+  double secondsAtTick(num targetTick) {
+    final double target = targetTick.toDouble().clamp(0, totalTicks).toDouble();
+    var cursor = 0.0;
+    var seconds = 0.0;
+    var activeTempo = tempoAtTick(0);
+    for (final TempoRegion region in tempoRegions) {
+      final double start = region.startTick.toDouble();
+      if (start <= cursor) {
+        activeTempo = region.bpm;
+        continue;
+      }
+      if (start >= target) break;
+      seconds += (start - cursor) * 60 / (activeTempo * 960);
+      cursor = start;
+      activeTempo = region.bpm;
+    }
+    if (cursor < target) {
+      seconds += (target - cursor) * 60 / (activeTempo * 960);
+    }
+    return seconds;
+  }
 
   /// Возвращает позицию такта в партитуре; -1 означает, что ID отсутствует.
   int indexOfMeasure(String measureId) =>
@@ -56,6 +117,7 @@ final class DrumPattern {
     String? name,
     int? tempo,
     GridSubdivision? grid,
+    List<TempoRegion>? tempoRegions,
     List<Measure>? measures,
     DateTime? modifiedAt,
   }) {
@@ -64,6 +126,7 @@ final class DrumPattern {
       name: name ?? this.name,
       tempo: tempo ?? this.tempo,
       grid: grid ?? this.grid,
+      tempoRegions: tempoRegions ?? this.tempoRegions,
       measures: measures ?? this.measures,
       createdAt: createdAt,
       modifiedAt: modifiedAt ?? this.modifiedAt,

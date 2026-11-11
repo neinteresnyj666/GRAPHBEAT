@@ -2,6 +2,7 @@ import '../entities/measure.dart';
 import '../entities/note.dart';
 import '../entities/pattern.dart';
 import '../entities/time_signature.dart';
+import '../entities/tempo_region.dart';
 
 /// Immutable pattern transformations used by the editor controller.
 ///
@@ -137,6 +138,79 @@ abstract final class PatternEditing {
     return pattern.copyWith(tempo: tempo, modifiedAt: now);
   }
 
+  /// Sets a tempo change at the start of the selected score range. The change
+  /// remains active through the rest of the chart and appended measures inherit
+  /// it, like a conventional tempo marking in a score.
+  static DrumPattern setTempoRange({
+    required DrumPattern pattern,
+    required int startTick,
+    required int endTick,
+    required int tempo,
+    required DateTime now,
+  }) {
+    final int start = startTick.clamp(0, pattern.totalTicks - 1).toInt();
+    final int selectedEnd = endTick
+        .clamp(start + 1, pattern.totalTicks)
+        .toInt();
+    if (selectedEnd <= start) return pattern;
+    final int end = pattern.totalTicks;
+    final int bpm = tempo.clamp(30, 300).toInt();
+    final int tempoBeforeChange = start == 0
+        ? pattern.tempo
+        : pattern.tempoAtTick(start - 1);
+    final List<TempoRegion> prefix = pattern.tempoRegions
+        .where((TempoRegion region) => region.startTick < start)
+        .toList(growable: true);
+    final List<TempoRegion> next = <TempoRegion>[];
+    for (var index = 0; index < prefix.length; index++) {
+      final TempoRegion region = prefix[index];
+      final bool isLast = index == prefix.length - 1;
+      final int regionEnd = isLast
+          ? (bpm == tempoBeforeChange ? end : start)
+          : region.endTick;
+      if (regionEnd > region.startTick) {
+        next.add(
+          TempoRegion(
+            startTick: region.startTick,
+            endTick: regionEnd,
+            bpm: region.bpm,
+          ),
+        );
+      }
+    }
+    if (bpm != tempoBeforeChange) {
+      next.add(TempoRegion(startTick: start, endTick: end, bpm: bpm));
+    }
+    next.sort((a, b) => a.startTick.compareTo(b.startTick));
+    final List<TempoRegion> merged = <TempoRegion>[];
+    for (final TempoRegion region in next) {
+      if (merged.isNotEmpty &&
+          merged.last.endTick == region.startTick &&
+          merged.last.bpm == region.bpm) {
+        final TempoRegion previous = merged.removeLast();
+        merged.add(
+          TempoRegion(
+            startTick: previous.startTick,
+            endTick: region.endTick,
+            bpm: previous.bpm,
+          ),
+        );
+      } else {
+        merged.add(region);
+      }
+    }
+    if (_sameTempoRegions(pattern.tempoRegions, merged)) return pattern;
+    return pattern.copyWith(tempoRegions: merged, modifiedAt: now);
+  }
+
+  static bool _sameTempoRegions(List<TempoRegion> a, List<TempoRegion> b) {
+    if (a.length != b.length) return false;
+    for (var index = 0; index < a.length; index++) {
+      if (a[index] != b[index]) return false;
+    }
+    return true;
+  }
+
   /// Applies a new signature to one measure and drops notes that cannot fit.
   /// The UI asks for confirmation before calling this when notes would be lost.
   static DrumPattern setTimeSignature({
@@ -172,8 +246,22 @@ abstract final class PatternEditing {
     required Measure measure,
     required DateTime now,
   }) {
+    final int previousEndTick = pattern.totalTicks;
+    final int nextEndTick = previousEndTick + measure.lengthTicks;
+    final List<TempoRegion> tempoRegions = <TempoRegion>[
+      for (final TempoRegion region in pattern.tempoRegions)
+        if (region.endTick == previousEndTick)
+          TempoRegion(
+            startTick: region.startTick,
+            endTick: nextEndTick,
+            bpm: region.bpm,
+          )
+        else
+          region,
+    ];
     return pattern.copyWith(
       measures: <Measure>[...pattern.measures, measure],
+      tempoRegions: tempoRegions,
       modifiedAt: now,
     );
   }

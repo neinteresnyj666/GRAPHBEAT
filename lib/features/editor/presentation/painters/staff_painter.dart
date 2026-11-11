@@ -11,6 +11,7 @@ import '../../domain/entities/measure.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/time_signature.dart';
+import '../../domain/entities/tempo_region.dart';
 import '../../domain/services/staff_rhythm.dart';
 import '../controllers/editor_state.dart';
 import 'staff_glyphs.dart';
@@ -668,10 +669,67 @@ class StaffPainter extends CustomPainter {
       final start = left + 42;
       final usable = w - 60;
       double x(num tick) => start + tick / m.lengthTicks * usable;
-      text(canvas, '${index + 1}', left + 12, 24, color: palette.textSecondary);
+      text(canvas, '${index + 1}', left - 5, 76, color: palette.textSecondary);
       final bool showTimeSignature =
           index == 0 ||
           m.timeSignature != pattern.measures[index - 1].timeSignature;
+      for (final TempoMark mark in pattern.tempoMarks) {
+        if (mark.tick < absolute || mark.tick >= absolute + m.lengthTicks) {
+          continue;
+        }
+        final int localTick = mark.tick - absolute;
+        final double markerX = localTick == 0 ? left + 12 : x(localTick);
+        final String noteGlyph = String.fromCharCode(0xE1D5);
+        final TextPainter noteMeasure = TextPainter(
+          text: TextSpan(
+            text: noteGlyph,
+            style: const TextStyle(fontFamily: 'Bravura', fontSize: 24),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        StaffGlyphs.drawCentered(
+          canvas,
+          noteGlyph,
+          Offset(markerX, 33),
+          palette.textPrimary,
+          size: 24,
+        );
+        final TextPainter equals = TextPainter(
+          text: TextSpan(
+            text: '=',
+            style: StudioTypography.figure(
+              palette,
+              size: 14,
+              color: palette.textPrimary,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final TextPainter bpmDigits = TextPainter(
+          text: TextSpan(
+            text: StaffGlyphs.meter(mark.bpm),
+            style: TextStyle(
+              fontFamily: 'Bravura',
+              fontSize: 22,
+              color: palette.textPrimary,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        const double labelGap = 5;
+        final double equalsLeft = markerX + noteMeasure.width / 2 + labelGap;
+        equals.paint(canvas, Offset(equalsLeft, 28 - equals.height / 2));
+        bpmDigits.paint(
+          canvas,
+          Offset(
+            equalsLeft + equals.width + labelGap,
+            28 - bpmDigits.height / 2,
+          ),
+        );
+        noteMeasure.dispose();
+        equals.dispose();
+        bpmDigits.dispose();
+      }
       if (showTimeSignature) {
         StaffGlyphs.draw(
           canvas,

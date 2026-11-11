@@ -7,6 +7,7 @@ import '../../editor/domain/entities/note.dart';
 import '../../editor/domain/entities/time_signature.dart';
 import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/grid_subdivision.dart';
+import '../../editor/domain/entities/tempo_region.dart';
 
 /// Версионированный переносимый формат. Содержит музыкальные данные и сетку
 /// ввода, но не координаты, выделение или идентификаторы базы. Контракт:
@@ -20,6 +21,14 @@ abstract final class PatternCodec {
         'name': p.name,
         'tempo': p.tempo,
         'grid': p.grid.name,
+        'tempoRegions': [
+          for (final TempoRegion region in p.tempoRegions)
+            {
+              'startTick': region.startTick,
+              'endTick': region.endTick,
+              'bpm': region.bpm,
+            },
+        ],
         'measures': [
           for (final m in p.measures)
             {
@@ -59,6 +68,14 @@ abstract final class PatternCodec {
       } on ArgumentError {
         throw const FormatException('Invalid grid.');
       }
+      final List<TempoRegion> tempoRegions = <TempoRegion>[
+        for (final dynamic raw in (p['tempoRegions'] as List? ?? const []))
+          TempoRegion(
+            startTick: (raw as Map<String, dynamic>)['startTick'] as int,
+            endTick: raw['endTick'] as int,
+            bpm: raw['bpm'] as int,
+          ),
+      ];
       final bars = p['measures'] as List;
       if (name.isEmpty ||
           name.length > 120 ||
@@ -150,11 +167,26 @@ abstract final class PatternCodec {
         );
       }
       final now = DateTime.now();
+      final int totalTicks = measures.fold<int>(
+        0,
+        (int sum, Measure measure) => sum + measure.lengthTicks,
+      );
+      var previousTempoEnd = 0;
+      for (final TempoRegion region in tempoRegions) {
+        if (region.startTick < previousTempoEnd ||
+            region.endTick > totalTicks ||
+            region.bpm < 30 ||
+            region.bpm > 300) {
+          throw const FormatException('Invalid tempo region.');
+        }
+        previousTempoEnd = region.endTick;
+      }
       return DrumPattern(
         id: IdFactory.next('project'),
         name: name,
         tempo: tempo,
         grid: grid,
+        tempoRegions: tempoRegions,
         measures: measures,
         createdAt: now,
         modifiedAt: now,

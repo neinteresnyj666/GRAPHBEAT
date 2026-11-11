@@ -17,13 +17,16 @@ abstract final class PatternAudio {
   static int sampleForTick(int tick, int tempo) =>
       (tick * 60 * sampleRate / (tempo * 960)).round();
 
+  static int sampleForPatternTick(DrumPattern pattern, int tick) =>
+      (pattern.secondsAtTick(tick) * sampleRate).round();
+
   /// Создаёт mono PCM16 WAV 48000 Hz. Максимум 10 минут; click добавляется только при явном запросе.
   static Uint8List render(
     DrumPattern pattern, {
     bool click = false,
     Map<String, Float32List> bank = const {},
   }) {
-    final length = sampleForTick(pattern.totalTicks, pattern.tempo);
+    final length = sampleForPatternTick(pattern, pattern.totalTicks);
     if (length > sampleRate * 600) {
       throw StateError('Playback/export is limited to 10 minutes.');
     }
@@ -49,7 +52,7 @@ abstract final class PatternAudio {
     for (final m in pattern.measures) {
       for (final n in m.notes) {
         final instrument = DrumKit.requireById(n.instrumentId);
-        final start = sampleForTick(offset + n.tick, pattern.tempo);
+        final start = sampleForPatternTick(pattern, offset + n.tick);
         final recording = bank[DrumSamples.keyFor(n)];
         var duration = switch (instrument.family) {
           InstrumentFamily.bassDrum => .32,
@@ -76,7 +79,8 @@ abstract final class PatternAudio {
           if (chokeTick != null) {
             duration = math.min(
               duration,
-              (chokeTick - offset - n.tick) * 60 / (pattern.tempo * 960),
+              pattern.secondsAtTick(chokeTick) -
+                  pattern.secondsAtTick(offset + n.tick),
             );
           }
         }
@@ -139,7 +143,7 @@ abstract final class PatternAudio {
           tick < m.lengthTicks;
           tick += m.timeSignature.pulseTicks
         ) {
-          final start = sampleForTick(offset + tick, pattern.tempo);
+          final start = sampleForPatternTick(pattern, offset + tick);
           final clickSample = bank[tick == 0 ? 'metronome-up' : 'metronome'];
           if (clickSample != null) {
             for (var i = 0; i < clickSample.length && start + i < length; i++) {
