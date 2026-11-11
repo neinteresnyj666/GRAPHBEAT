@@ -402,7 +402,10 @@ class NotationInteractionPainter extends CustomPainter {
         ),
       );
       final double half = diameter / 2;
-      final Offset center = hover.cellRect.center;
+      final Offset center = Offset(
+        geometry.measures[hover.measureIndex].centerXForTick(hover.tick),
+        hover.cellRect.center.dy,
+      );
       final Path previewDiamond = Path()
         ..moveTo(center.dx, center.dy - half)
         ..lineTo(center.dx + half, center.dy)

@@ -625,7 +625,7 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
   Widget build(BuildContext context) {
     final bool emphasized = _hovered || widget.highlighted;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
       child: InkWell(
         onTap: widget.onPressed,
         onSecondaryTap: widget.onSecondaryTap,

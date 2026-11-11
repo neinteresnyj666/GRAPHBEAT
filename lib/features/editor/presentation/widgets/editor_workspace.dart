@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:js_interop';
 
@@ -44,17 +45,88 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   final ScrollController _horizontal = ScrollController();
   final ScrollController _vertical = ScrollController();
   final GlobalKey _canvasViewportKey = GlobalKey();
+  final GlobalKey _workspaceViewportKey = GlobalKey();
   JSFunction? _wheelListener;
   late int _measureCount;
   bool _canScrollMeasures = false;
+  bool _canScrollInstruments = false;
+  double _instrumentRowHeight = NotationMetrics.rowHeight;
+  int? _verticalScrollTargetRow;
   String? _hoveredPreviewInstrumentId;
   double _gridZoom = 1;
   double _rowHeightScale = 1;
   _ZoomAnchor? _pendingZoomAnchor;
 
+  double _geometryZoom(double viewportWidth) {
+    final int visiblePairTicks = widget.state.pattern.measures
+        .take(2)
+        .fold<int>(0, (total, measure) => total + measure.lengthTicks);
+    if (visiblePairTicks <= 0 || viewportWidth <= 0) {
+      return widget.state.zoom * _gridZoom;
+    }
+    final double fitZoom =
+        viewportWidth *
+        960 /
+        (NotationMetrics.quarterWidthAtFullZoom * visiblePairTicks);
+    return math.max(widget.state.zoom, fitZoom) * _gridZoom;
+  }
+
+  double _fittedRowHeightScale({
+    required double viewportHeight,
+    required int rowCount,
+    required bool compact,
+  }) {
+    if (rowCount == 0) return _rowHeightScale;
+    final double baseRowHeight = compact
+        ? NotationMetrics.compactRowHeight
+        : NotationMetrics.rowHeight;
+    final double availableRowsHeight = math.max(
+      0,
+      viewportHeight -
+          NotationMetrics.measureHeaderHeight -
+          NotationMetrics.beatLabelHeight,
+    );
+    final double fitScale = math.max(
+      1,
+      availableRowsHeight / (rowCount * baseRowHeight),
+    );
+    return _rowHeightScale * fitScale;
+  }
+
   void _handleDomWheel(web.Event event) {
-    if (!event.isA<web.WheelEvent>() || !_horizontal.hasClients) return;
+    if (!event.isA<web.WheelEvent>()) return;
     final web.WheelEvent wheel = event as web.WheelEvent;
+    if (_canScrollInstruments &&
+        !wheel.ctrlKey &&
+        !wheel.altKey &&
+        !wheel.shiftKey &&
+        _vertical.hasClients) {
+      final RenderObject? workspaceObject = _workspaceViewportKey.currentContext
+          ?.findRenderObject();
+      if (workspaceObject is RenderBox) {
+        final Offset workspaceLocal = workspaceObject.globalToLocal(
+          Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
+        );
+        if ((Offset.zero & workspaceObject.size).contains(workspaceLocal)) {
+          double verticalDelta = wheel.deltaY != 0
+              ? wheel.deltaY
+              : wheel.deltaX;
+          if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_LINE) {
+            verticalDelta *= 16;
+          } else if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_PAGE) {
+            verticalDelta *= workspaceObject.size.height;
+          }
+          if (verticalDelta != 0) {
+            wheel.preventDefault();
+            wheel.stopImmediatePropagation();
+            _scrollOneInstrumentRow(verticalDelta);
+            return;
+          }
+        }
+      }
+    }
+
+    if (!_horizontal.hasClients) return;
     final RenderObject? viewportObject = _canvasViewportKey.currentContext
         ?.findRenderObject();
     if (viewportObject is! RenderBox) return;
@@ -100,6 +172,32 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       (_horizontal.offset + delta)
           .clamp(position.minScrollExtent, position.maxScrollExtent)
           .toDouble(),
+    );
+  }
+
+  void _scrollOneInstrumentRow(double delta) {
+    if (!_vertical.hasClients || delta == 0) return;
+    final ScrollPosition position = _vertical.position;
+    final int currentRow =
+        _verticalScrollTargetRow ??
+        (_vertical.offset / _instrumentRowHeight).round();
+    final int maxRows = (position.maxScrollExtent / _instrumentRowHeight)
+        .round();
+    final int nextRow = (currentRow + delta.sign.toInt()).clamp(0, maxRows);
+    if (nextRow == currentRow) return;
+    _verticalScrollTargetRow = nextRow;
+    unawaited(
+      _vertical
+          .animateTo(
+            nextRow * _instrumentRowHeight,
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+            if (_verticalScrollTargetRow == nextRow) {
+              _verticalScrollTargetRow = null;
+            }
+          }),
     );
   }
 
@@ -160,10 +258,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       measures: widget.state.pattern.measures,
       instruments: widget.state.visibleInstruments,
       grid: widget.state.grid,
-      zoom: widget.state.zoom * _gridZoom,
+      zoom: _geometryZoom(math.max(0, viewportObject.size.width)),
       isCompact: MediaQuery.sizeOf(context).width < AppBreakpoints.compact,
       rowHeightScale: _rowHeightScale,
-      viewportWidth: math.max(0, viewportObject.size.width - 96),
+      viewportWidth: math.max(0, viewportObject.size.width),
       maxAutoGrowth: .62,
     );
     final MeasureLayout? anchorMeasure = geometry.measureAtX(contentX);
@@ -190,10 +288,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         measures: widget.state.pattern.measures,
         instruments: widget.state.visibleInstruments,
         grid: widget.state.grid,
-        zoom: widget.state.zoom * _gridZoom,
+        zoom: _geometryZoom(math.max(0, viewportObject.size.width)),
         isCompact: MediaQuery.sizeOf(context).width < AppBreakpoints.compact,
         rowHeightScale: _rowHeightScale,
-        viewportWidth: math.max(0, viewportObject.size.width - 96),
+        viewportWidth: math.max(0, viewportObject.size.width),
         maxAutoGrowth: .62,
       );
       final int index = widget.state.pattern.indexOfMeasure(anchor.measureId);
@@ -288,24 +386,38 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
             : NotationMetrics.rowLabelWidth;
         final double canvasViewport = math.max(0, surfaceWidth - railWidth);
 
+        final double geometryZoom = _geometryZoom(canvasViewport);
+        final double rowHeightScale = _fittedRowHeightScale(
+          viewportHeight: viewportHeight,
+          rowCount: widget.state.visibleInstrumentIds.length,
+          compact: compact,
+        );
         final NotationGeometry geometry = NotationGeometry(
           measures: widget.state.pattern.measures,
           instruments: widget.state.visibleInstruments,
           grid: widget.state.grid,
-          zoom: widget.state.zoom * _gridZoom,
+          zoom: geometryZoom,
           isCompact: compact,
-          rowHeightScale: _rowHeightScale,
-          viewportWidth: math.max(0, canvasViewport - 96),
-          maxAutoGrowth: .62,
+          rowHeightScale: rowHeightScale,
+          viewportWidth: canvasViewport,
+          maxAutoGrowth: 0,
         );
         _canScrollMeasures = geometry.contentWidth > canvasViewport;
-        final double canvasWidth = _canScrollMeasures
-            ? geometry.contentWidth + 96
-            : canvasViewport;
-        final double rowHeight = math.max(
-          viewportHeight,
-          geometry.contentHeight + 56,
+        final double canvasWidth = math.max(
+          geometry.contentWidth,
+          canvasViewport,
         );
+        final double contentHeight = math.max(
+          viewportHeight,
+          geometry.contentHeight,
+        );
+        _canScrollInstruments = geometry.contentHeight > viewportHeight;
+        _instrumentRowHeight = geometry.rowHeight;
+        final double maxScrollHeight = _canScrollInstruments
+            ? ((contentHeight - viewportHeight) / geometry.rowHeight).ceil() *
+                  geometry.rowHeight
+            : 0;
+        final double scrollContentHeight = viewportHeight + maxScrollHeight;
 
         return Padding(
           padding: margin,
@@ -325,100 +437,108 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(15),
-              child: Scrollbar(
-                controller: _vertical,
-                child: SingleChildScrollView(
+              child: SizedBox(
+                key: _workspaceViewportKey,
+                height: viewportHeight,
+                child: Scrollbar(
                   controller: _vertical,
-                  child: SizedBox(
-                    width: surfaceWidth,
-                    height: rowHeight,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        InstrumentRail(
-                          geometry: geometry,
-                          palette: palette,
-                          height: rowHeight,
-                          highlightedInstrumentId: _hoveredPreviewInstrumentId,
-                        ),
-                        Expanded(
-                          child: ClipRRect(
-                            key: _canvasViewportKey,
-                            borderRadius: BorderRadius.circular(8),
-                            child: Scrollbar(
-                              controller: _horizontal,
-                              interactive: _canScrollMeasures,
-                              thumbVisibility: _canScrollMeasures,
-                              child: SingleChildScrollView(
+                  child: SingleChildScrollView(
+                    controller: _vertical,
+                    child: SizedBox(
+                      width: surfaceWidth,
+                      height: scrollContentHeight,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          InstrumentRail(
+                            geometry: geometry,
+                            palette: palette,
+                            height: contentHeight,
+                            highlightedInstrumentId:
+                                _hoveredPreviewInstrumentId,
+                          ),
+                          Expanded(
+                            child: ClipRRect(
+                              key: _canvasViewportKey,
+                              borderRadius: BorderRadius.circular(8),
+                              child: Scrollbar(
                                 controller: _horizontal,
-                                scrollDirection: Axis.horizontal,
-                                physics: _canScrollMeasures
-                                    ? const ClampingScrollPhysics()
-                                    : const NeverScrollableScrollPhysics(),
-                                child: SizedBox(
-                                  width: canvasWidth,
-                                  height: rowHeight,
-                                  child: Stack(
-                                    children: [
-                                      Positioned.fill(
-                                        child: GestureDetector(
-                                          behavior: HitTestBehavior.opaque,
-                                          onTap: () {
-                                            final controller = ref.read(
-                                              editorControllerProvider.notifier,
-                                            );
-                                            controller.clearSelection();
-                                            controller
-                                                .clearGridInsertionCursor();
-                                          },
-                                          child: const SizedBox.expand(),
+                                interactive: _canScrollMeasures,
+                                thumbVisibility: _canScrollMeasures,
+                                child: SingleChildScrollView(
+                                  controller: _horizontal,
+                                  scrollDirection: Axis.horizontal,
+                                  physics: _canScrollMeasures
+                                      ? const ClampingScrollPhysics()
+                                      : const NeverScrollableScrollPhysics(),
+                                  child: SizedBox(
+                                    width: canvasWidth,
+                                    height: scrollContentHeight,
+                                    child: Stack(
+                                      children: [
+                                        Positioned.fill(
+                                          child: GestureDetector(
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap: () {
+                                              final controller = ref.read(
+                                                editorControllerProvider
+                                                    .notifier,
+                                              );
+                                              controller.clearSelection();
+                                              controller
+                                                  .clearGridInsertionCursor();
+                                            },
+                                            child: const SizedBox.expand(),
+                                          ),
                                         ),
-                                      ),
-                                      Positioned(
-                                        left: 0,
-                                        top: 0,
-                                        child: NotationCanvas(
-                                          geometry: geometry,
-                                          pattern: widget.state.pattern,
-                                          selectedMeasureId:
-                                              widget.state.selectedMeasureId,
-                                          selection: widget.state.selection,
-                                          selectedNotes:
-                                              widget.state.selectedNotes,
-                                          selectionOrigin:
-                                              widget.state.selectionOrigin,
-                                          selectionRange:
-                                              widget.state.selectionRange,
-                                          loopRange: widget.state.loopRange,
-                                          insertionCursorTick:
-                                              widget.state.loopRange == null
-                                              ? widget.state.insertionCursorTick
-                                              : null,
-                                          onMeasureTap: widget.onMeasureTap,
-                                          onCellTap: widget.onCellTap,
-                                          onCellContext: widget.onCellContext,
-                                          onMeasureContext: _openMeasureContext,
-                                          onHoverInstrumentChanged:
-                                              (instrumentId) {
-                                                if (_hoveredPreviewInstrumentId ==
-                                                    instrumentId) {
-                                                  return;
-                                                }
-                                                setState(() {
-                                                  _hoveredPreviewInstrumentId =
-                                                      instrumentId;
-                                                });
-                                              },
+                                        Positioned(
+                                          left: 0,
+                                          top: 0,
+                                          child: NotationCanvas(
+                                            geometry: geometry,
+                                            pattern: widget.state.pattern,
+                                            selectedMeasureId:
+                                                widget.state.selectedMeasureId,
+                                            selection: widget.state.selection,
+                                            selectedNotes:
+                                                widget.state.selectedNotes,
+                                            selectionOrigin:
+                                                widget.state.selectionOrigin,
+                                            selectionRange:
+                                                widget.state.selectionRange,
+                                            loopRange: widget.state.loopRange,
+                                            insertionCursorTick:
+                                                widget.state.loopRange == null
+                                                ? widget
+                                                      .state
+                                                      .insertionCursorTick
+                                                : null,
+                                            onMeasureTap: widget.onMeasureTap,
+                                            onCellTap: widget.onCellTap,
+                                            onCellContext: widget.onCellContext,
+                                            onMeasureContext:
+                                                _openMeasureContext,
+                                            onHoverInstrumentChanged: (instrumentId) {
+                                              if (_hoveredPreviewInstrumentId ==
+                                                  instrumentId) {
+                                                return;
+                                              }
+                                              setState(() {
+                                                _hoveredPreviewInstrumentId =
+                                                    instrumentId;
+                                              });
+                                            },
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
