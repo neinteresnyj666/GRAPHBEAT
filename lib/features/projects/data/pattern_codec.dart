@@ -111,8 +111,7 @@ abstract final class PatternCodec {
             ),
           );
         }
-        // Нельзя импортировать наложенные длительности одного инструмента:
-        // это создало бы две головки в одной позиции одного голоса.
+        final notesByInstrument = <String, List<DrumNote>>{};
         for (final note in notes) {
           final instrument = DrumKit.byId(note.instrumentId);
           if (instrument == null ||
@@ -121,15 +120,25 @@ abstract final class PatternCodec {
               'Unsupported instrument or articulation.',
             );
           }
-          if (notes.any(
-            (other) =>
-                other.instrumentId == note.instrumentId &&
-                other.tick > note.tick &&
-                other.tick < note.endTick,
-          )) {
-            throw const FormatException(
-              'Overlapping durations on one instrument.',
-            );
+          notesByInstrument
+              .putIfAbsent(note.instrumentId, () => <DrumNote>[])
+              .add(note);
+        }
+        // Sort once per instrument instead of comparing every note to every
+        // other note. Equal onsets retain the previous import behaviour; a
+        // later onset inside any earlier duration is rejected.
+        for (final List<DrumNote> instrumentNotes in notesByInstrument.values) {
+          instrumentNotes.sort((a, b) => a.tick.compareTo(b.tick));
+          var previousTick = -1;
+          var furthestEnd = -1;
+          for (final DrumNote note in instrumentNotes) {
+            if (note.tick > previousTick && note.tick < furthestEnd) {
+              throw const FormatException(
+                'Overlapping durations on one instrument.',
+              );
+            }
+            previousTick = note.tick;
+            if (note.endTick > furthestEnd) furthestEnd = note.endTick;
           }
         }
         measures.add(

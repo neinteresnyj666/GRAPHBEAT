@@ -18,6 +18,7 @@
 | GridSubdivision.stepCount(signature) | Округление числа ячеек вверх, включая неполную последнюю |
 | DrumNote.endTick | tick + durationTicks, относительно начала такта |
 | DrumNote.copyWith | Новый объект с прежним ID; не выполняет snapping |
+| DrumNote.beamDirective | Правило исходящего ребра: `automatic`, `connect`, `breakBeam`, `breakSecondary` |
 | DrumInstrument.isCymbal / isHiHat | Семейство, а не конкретная артикуляция; `stack` — cymbal instrument |
 | supportedArticulations | normal/accent, ghost при supportsGhost, open для hiHat |
 | DrumKit.byId(id) | Инструмент или null |
@@ -91,6 +92,7 @@ Playback-настройки click/loop меняются без остановк�
 | removeNote | Проверяет существование, удаляет и при необходимости снимает selection |
 | removeSelectedNote | Удаляет текущую ноту или множество выбранных объектов |
 | setArticulation | Проверяет поддержку инструментом, меняет articulation и defaultVelocity |
+| setBeamDirective | Применяет правило рёбер к соседним выбранным атакам одного голоса в такте; `automatic` сбрасывает директиву |
 | setTempo / incrementTempo | Абсолютный/относительный BPM с clamp; совпадение не создаёт history |
 | notesOutsideSelectedMeasure | Предварительная оценка для диалога смены размера |
 | setSelectedTimeSignature | Применяет размер; подтверждение уже должно быть получено UI |
@@ -110,7 +112,6 @@ Playback-настройки click/loop меняются без остановк�
 | replaceInstrument / canReplaceInstrument | Заменяет видимую строку и ID её нот на свободный целевой инструмент |
 | addScoreNote | Добавляет ноту из score preview с заданными инструментом, tick и длительностью |
 | selectNotes / toggleNoteSelection / copySelectedNotes / cutSelectedNotes / pasteNotes | Выбор отдельных объектов и операции clipboard |
-| setDuration(ticks) | Положительная длительность внутри такта; следующие атаки могут обрезать её |
 | undo / redo | Перенос снимков между стеками и _restore; пустой стек — no-op |
 | _commit | 100 снимков, clear redo, обновление selection/canUndo/canRedo |
 | _restore | Музыка и selection из снимка, view settings остаются текущими |
@@ -159,6 +160,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | GridHitPainter.paint | Стабильный ромб ввода для инструмента; допустимые articulation glyphs и полупрозрачный hover preview |
 | _paintSolidHead / Cross / CircleCross / Diamond / Triangle | Головки инструментов |
 | _paintAccent / Open / GhostParentheses | Артикуляционные знаки |
+| NotationGroupingPalette | Вертикальная панель ручных директив для рёбер выбранных нот |
 | NotationCanvas._cellFor | Приоритет actual note hit над текущей сеткой |
 | _handleHover / _clearHover | Локальное transient-состояние pointer |
 | _handleTapUp | Шапка выбирает такт; пустая ячейка добавляет, ромб удаляет; Ctrl-click переключает object selection |
@@ -171,8 +173,8 @@ clearSelection отдельно, поскольку null сам по себе о
 
 | API | Контракт |
 | --- | --- |
-| ProjectDatabase(executor?) | Подставляемый executor для тестов либо drift_flutter native/web |
-| schemaVersion / migration | v2; миграция v1 добавляет колонку Grid, foreign keys включены |
+| ProjectDatabase(executor?) | Подставляемый executor для тестов; рабочее браузерное хранилище использует SQLite WASM и локальные worker/WASM assets |
+| schemaVersion / migration | v3; v1→v2 добавляет Grid, v2→v3 добавляет Hits.beamDirective с default automatic; foreign keys включены |
 | listProjects | Метаданные по modified descending |
 | save(pattern) | Транзакционный upsert + полная замена дочерних строк этого проекта |
 | load(id) | Транзакционный согласованный снимок; неизвестный ID — ошибка |
@@ -265,7 +267,8 @@ no-op/ошибки, историю изменений и побочные эфф
 | Ctrl+wheel / Ctrl+Shift+wheel / Alt+Shift+wheel над сеткой | Высота строк / subdivision / Straight-Triplet mode |
 
 InstrumentRail primary click открывает меню add/replace/delete; secondary click
-открывает fill-pattern menu. Score edit state и E-held modifier локальны
-для ScoreView, общие действия/clipboard подключены в EditorScreen. DOM wheel
+открывает fill/clear меню. `NotationGroupingPalette` изменяет только
+гравировку рёбер и использует общий выбор объектов. Score edit state и E-held
+modifier локальны для ScoreView, общие действия/clipboard подключены в EditorScreen. DOM wheel
 обработчик в EditorWorkspace подавляет browser default только для описанных
 модификаторных сочетаний.

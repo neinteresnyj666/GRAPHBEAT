@@ -77,11 +77,58 @@ void main() {
     expect(state().pattern.tempo, 91);
   });
 
-  test('articulation updates velocity and refuses unsupported choices', () {
-    final DrumNote hiHat = state().pattern
+  test('undo and redo retain a multi-note selection for beam edits', () {
+    final DrumNote first = state().pattern
         .measureById('measure-1')!
         .noteAt('hi-hat', 0)!;
-    controller.selectNote(measureId: 'measure-1', noteId: hiHat.id);
+    final DrumNote second = state().pattern
+        .measureById('measure-1')!
+        .noteAt('hi-hat', 480)!;
+    final Set<NoteSelection> selection = <NoteSelection>{
+      NoteSelection(measureId: 'measure-1', noteId: first.id),
+      NoteSelection(measureId: 'measure-1', noteId: second.id),
+    };
+
+    controller.selectNotes(
+      selection,
+      origin: SelectionOrigin.objects,
+      range: null,
+    );
+    controller.setBeamDirective(BeamDirective.connect);
+    expect(
+      state().pattern
+          .measureById('measure-1')!
+          .noteById(first.id)!
+          .beamDirective,
+      BeamDirective.connect,
+    );
+
+    controller.undo();
+    expect(state().selectedNotes, selection);
+    expect(
+      state().pattern
+          .measureById('measure-1')!
+          .noteById(first.id)!
+          .beamDirective,
+      BeamDirective.automatic,
+    );
+
+    controller.redo();
+    expect(state().selectedNotes, selection);
+    expect(
+      state().pattern
+          .measureById('measure-1')!
+          .noteById(first.id)!
+          .beamDirective,
+      BeamDirective.connect,
+    );
+  });
+
+  test('articulation updates velocity and preserves unsupported choices', () {
+    final DrumNote snare = state().pattern
+        .measureById('measure-1')!
+        .noteAt('snare', 960)!;
+    controller.selectNote(measureId: 'measure-1', noteId: snare.id);
     controller.setArticulation(NoteArticulation.ghost);
 
     expect(state().selectedNote!.articulation, NoteArticulation.ghost);
@@ -90,12 +137,16 @@ void main() {
       NoteArticulation.ghost.defaultVelocity,
     );
 
-    final DrumNote kick = state().pattern
+    final DrumNote snareHit = state().pattern
         .measureById('measure-1')!
-        .noteAt('kick', 0)!;
-    controller.selectNote(measureId: 'measure-1', noteId: kick.id);
+        .noteAt('snare', 960)!;
+    controller.selectNote(measureId: 'measure-1', noteId: snareHit.id);
+    final NoteArticulation previousArticulation =
+        state().selectedNote!.articulation;
+    final int previousVelocity = state().selectedNote!.velocity;
     controller.setArticulation(NoteArticulation.open);
-    expect(state().selectedNote!.articulation, NoteArticulation.normal);
+    expect(state().selectedNote!.articulation, previousArticulation);
+    expect(state().selectedNote!.velocity, previousVelocity);
   });
 
   test('meter changes are undoable and drop notes outside the new bar', () {

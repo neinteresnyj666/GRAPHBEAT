@@ -141,11 +141,19 @@ class ProjectDatabase extends _$ProjectDatabase {
               ..where((b) => b.projectId.equals(id))
               ..orderBy([(b) => OrderingTerm.asc(b.position)]))
             .get();
+    final hitsByBar = <String, List<Hit>>{};
+    if (rows.isNotEmpty) {
+      final barIds = rows.map((bar) => bar.id).toList(growable: false);
+      final noteRows = await (select(
+        hits,
+      )..where((hit) => hit.barId.isIn(barIds))).get();
+      for (final note in noteRows) {
+        hitsByBar.putIfAbsent(note.barId, () => <Hit>[]).add(note);
+      }
+    }
     final measures = <Measure>[];
     for (final b in rows) {
-      final notes = await (select(
-        hits,
-      )..where((h) => h.barId.equals(b.id))).get();
+      final List<Hit> notes = hitsByBar[b.id] ?? const <Hit>[];
       measures.add(
         Measure(
           id: b.id,

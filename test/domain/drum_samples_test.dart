@@ -31,22 +31,19 @@ void main() {
       );
     }
   });
-  test(
-    'all 13 original 24-bit recordings decode at their native 48 kHz rate',
-    () {
-      expect(bank.length, 13);
-      for (final sample in bank.values) {
-        expect(sample.length, 144000);
-        expect(sample.every((v) => v.isFinite && v.abs() <= 1), isTrue);
-        expect(sample.any((v) => v.abs() > .01), isTrue);
-      }
-      expect(bank['snare-accent'], isNot(orderedEquals(bank['snare']!)));
-      expect(
-        bank['closed-hi-hat-accent'],
-        isNot(orderedEquals(bank['closed-hi-hat']!)),
-      );
-    },
-  );
+  test('all 18 drum recordings decode to valid normalized samples', () {
+    expect(bank.length, 18);
+    for (final sample in bank.values) {
+      expect(sample, isNotEmpty);
+      expect(sample.every((v) => v.isFinite && v.abs() <= 1), isTrue);
+      expect(sample.any((v) => v.abs() > .01), isTrue);
+    }
+    expect(bank['snare-accent'], isNot(orderedEquals(bank['snare']!)));
+    expect(
+      bank['closed-hi-hat-accent'],
+      isNot(orderedEquals(bank['closed-hi-hat']!)),
+    );
+  });
   test('accent recordings and open hats are selected by articulation', () {
     expect(
       DrumSamples.keyFor(hit('snare', articulation: NoteArticulation.accent)),
@@ -68,7 +65,7 @@ void main() {
     );
     expect(
       DrumSamples.keyFor(hit('snare', articulation: NoteArticulation.ghost)),
-      'snare',
+      'snare-ghost',
     );
     expect(
       DrumSamples.keyFor(hit('kick', articulation: NoteArticulation.accent)),
@@ -99,20 +96,17 @@ void main() {
       }
     },
   );
-  test(
-    'splash, cowbell and unmapped china preserve their synthesized sound',
-    () {
-      final pattern = createInitialPattern();
-      for (final instrument in ['splash', 'cowbell', 'china']) {
-        final p = pattern.copyWith(
-          measures: [
-            pattern.measures.first.copyWith(notes: [hit(instrument)]),
-          ],
-        );
-        expect(PatternAudio.render(p, bank: bank), PatternAudio.render(p));
-      }
-    },
-  );
+  test('splash, cowbell and china use their mapped recordings', () {
+    final pattern = createInitialPattern();
+    for (final instrument in ['splash', 'cowbell', 'china']) {
+      final p = pattern.copyWith(
+        measures: [
+          pattern.measures.first.copyWith(notes: [hit(instrument)]),
+        ],
+      );
+      expect(PatternAudio.render(p, bank: bank), isNot(PatternAudio.render(p)));
+    }
+  });
   test('a closed hat chokes an open recording at its onset', () {
     final pattern = createInitialPattern();
     final p = pattern.copyWith(
@@ -134,10 +128,36 @@ void main() {
     expect(wav.getInt16(44 + choke * 2, Endian.little), 0);
     expect(wav.getInt16(44 + (choke + 1000) * 2, Endian.little), 0);
   });
+  test('a hat choke is found across a measure boundary', () {
+    final source = createInitialPattern();
+    final pattern = source.copyWith(
+      measures: [
+        source.measures.first.copyWith(notes: [hit('open-hi-hat', tick: 3360)]),
+        source.measures.last.copyWith(notes: [hit('pedal-hi-hat', tick: 480)]),
+      ],
+    );
+    final syntheticBank = {
+      'open-hi-hat': Float32List(144000)..fillRange(0, 144000, .5),
+      'pedal-hi-hat': Float32List(144000),
+    };
+    final wav = ByteData.sublistView(
+      PatternAudio.render(pattern, bank: syntheticBank),
+    );
+    final int choke = PatternAudio.sampleForTick(3840 + 480, pattern.tempo);
+    expect(wav.getInt16(44 + (choke - 200) * 2, Endian.little), greaterThan(0));
+    expect(wav.getInt16(44 + choke * 2, Endian.little), 0);
+  });
   testWidgets('the packaged sample bank loads and is cached', (tester) async {
     await tester.runAsync(() async {
       final first = await DrumSampleBank.load();
-      expect(first.keys, unorderedEquals(DrumSamples.files.keys));
+      expect(
+        first.keys,
+        unorderedEquals(<String>{
+          ...DrumSamples.files.keys,
+          'metronome-up',
+          'metronome',
+        }),
+      );
       expect(await DrumSampleBank.load(), same(first));
     });
   });

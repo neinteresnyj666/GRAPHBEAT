@@ -16,8 +16,8 @@
       "numerator": 4,
       "denominator": 4,
       "notes": [
-        {"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal"},
-        {"instrument": "snare", "tick": 960, "duration": 240, "velocity": 42, "articulation": "ghost"}
+        {"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "beamDirective": "automatic"},
+        {"instrument": "snare", "tick": 960, "duration": 240, "velocity": 42, "articulation": "ghost", "beamDirective": "automatic"}
       ]
     }
   ]
@@ -48,6 +48,7 @@
 | duration | Integer >0, кратен 40, tick+duration не выходит за такт |
 | velocity | Integer 1–127 |
 | articulation | normal, accent, ghost, open; дополнительно допустима для инструмента |
+| beamDirective | Необязательный enum: automatic, connect, breakBeam, breakSecondary; отсутствие означает automatic |
 | Совпадение onset | Нельзя два события одного инструмента в один tick |
 | Перекрытие | Следующий onset одного инструмента не может быть раньше предыдущего endTick |
 
@@ -68,7 +69,10 @@ selection, zoom или visible rows. Настройка сетки ввода с
 и текущие даты. Поэтому импорт своего же файла создаёт самостоятельную копию,
 а не обновляет старую запись. После импорта нужен Save.
 
-Если формат меняется, увеличьте version и добавьте явную миграцию decode.
+Необязательные additive-поля должны иметь безопасное значение по умолчанию для
+старых файлов. Несовместимые изменения формата требуют увеличить `version` и
+добавить явную миграцию decode. Текущий JSON v1 при экспорте включает
+`beamDirective`; импорт старого v1 без этого поля восстанавливает automatic.
 Не интерпретируйте незнакомую версию как v1. PPQ — часть контракта, не cosmetic
 metadata. Пример для тестирования лежит в `docs/examples/basic-groove.json`.
 

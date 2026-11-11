@@ -45,7 +45,7 @@ void main() {
   test('maps pixels to snapped musical cells', () {
     final NotationGeometry layout = geometry();
     expect(layout.contentWidth, 416);
-    expect(layout.contentHeight, 90 + 3 * 58);
+    expect(layout.contentHeight, 72 + 3 * 58);
 
     final NotationCell cell = layout.cellAt(const Offset(39, 90 + 29))!;
     expect(cell.instrument.id, 'hi-hat');
@@ -91,6 +91,6 @@ void main() {
     );
     expect(compact.rowHeight, NotationMetrics.compactRowHeight);
     expect(compact.rowLabelWidth, NotationMetrics.compactRowLabelWidth);
-    expect(compact.gridTop, 90);
+    expect(compact.gridTop, 72);
   });
 }

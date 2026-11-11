@@ -61,7 +61,7 @@ void main() {
     },
   );
 
-  test('note movement, duration, measure edits and rename are undoable', () {
+  test('note movement and measure edits are undoable', () {
     final container = ProviderContainer.test();
     addTearDown(container.dispose);
     final c = container.read(editorControllerProvider.notifier);
@@ -73,12 +73,13 @@ void main() {
     );
     c.moveSelectedNote(1);
     expect(container.read(editorControllerProvider).selectedNote!.tick, 240);
-    c.setDuration(480);
+    // Placement duration is an editing preference. It does not rewrite the
+    // selected note or create a musical undo step.
+    c.setPlacementDuration(480);
     expect(
-      container.read(editorControllerProvider).selectedNote!.durationTicks,
+      container.read(editorControllerProvider).placementDurationTicks,
       480,
     );
-    c.undo();
     expect(
       container.read(editorControllerProvider).selectedNote!.durationTicks,
       240,

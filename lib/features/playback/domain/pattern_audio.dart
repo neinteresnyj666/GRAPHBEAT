@@ -28,6 +28,23 @@ abstract final class PatternAudio {
       throw StateError('Playback/export is limited to 10 minutes.');
     }
     final samples = Float64List(length);
+    final closedHatTicks = <int>[];
+    var scanOffset = 0;
+    for (final measure in pattern.measures) {
+      for (final note in measure.notes) {
+        if (const <String>{
+              'hi-hat',
+              'closed-hi-hat',
+              'pedal-hi-hat',
+            }.contains(note.instrumentId) &&
+            note.articulation != NoteArticulation.open) {
+          closedHatTicks.add(scanOffset + note.tick);
+        }
+      }
+      scanOffset += measure.lengthTicks;
+    }
+    closedHatTicks.sort();
+
     var offset = 0;
     for (final m in pattern.measures) {
       for (final n in m.notes) {
@@ -52,24 +69,15 @@ abstract final class PatternAudio {
         if (instrument.family == InstrumentFamily.hiHat &&
             (n.articulation == NoteArticulation.open ||
                 instrument.id == 'open-hi-hat')) {
-          var barOffset = 0;
-          for (final bar in pattern.measures) {
-            for (final hit in bar.notes) {
-              final at = barOffset + hit.tick;
-              if (at > offset + n.tick &&
-                  [
-                    'hi-hat',
-                    'closed-hi-hat',
-                    'pedal-hi-hat',
-                  ].contains(hit.instrumentId) &&
-                  hit.articulation != NoteArticulation.open) {
-                duration = math.min(
-                  duration,
-                  (at - offset - n.tick) * 60 / (pattern.tempo * 960),
-                );
-              }
-            }
-            barOffset += bar.lengthTicks;
+          final int? chokeTick = _firstTickAfter(
+            closedHatTicks,
+            offset + n.tick,
+          );
+          if (chokeTick != null) {
+            duration = math.min(
+              duration,
+              (chokeTick - offset - n.tick) * 60 / (pattern.tempo * 960),
+            );
           }
         }
         final count = (duration * sampleRate).round();
@@ -179,5 +187,20 @@ abstract final class PatternAudio {
       );
     }
     return bytes.buffer.asUint8List();
+  }
+
+  /// Returns the next closed/pedal hat onset after [tick] in logarithmic time.
+  static int? _firstTickAfter(List<int> sortedTicks, int tick) {
+    var low = 0;
+    var high = sortedTicks.length;
+    while (low < high) {
+      final int middle = (low + high) ~/ 2;
+      if (sortedTicks[middle] <= tick) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low < sortedTicks.length ? sortedTicks[low] : null;
   }
 }

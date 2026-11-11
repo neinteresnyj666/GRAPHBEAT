@@ -1353,6 +1353,7 @@ final class EditorController extends Notifier<EditorState> {
         pattern: state.pattern,
         selectedMeasureId: state.selectedMeasureId,
         selection: state.selection,
+        selectedNotes: state.selectedNotes,
       ),
     );
     _restore(snapshot);
@@ -1368,6 +1369,7 @@ final class EditorController extends Notifier<EditorState> {
         pattern: state.pattern,
         selectedMeasureId: state.selectedMeasureId,
         selection: state.selection,
+        selectedNotes: state.selectedNotes,
       ),
     );
     _restore(snapshot);
@@ -1389,6 +1391,7 @@ final class EditorController extends Notifier<EditorState> {
           pattern: state.pattern,
           selectedMeasureId: state.selectedMeasureId,
           selection: state.selection,
+          selectedNotes: state.selectedNotes,
         ),
       );
     }
@@ -1421,6 +1424,7 @@ final class EditorController extends Notifier<EditorState> {
       ),
       selectedMeasureId: snapshot.selectedMeasureId,
       selection: snapshot.selection,
+      selectedNotes: snapshot.selectedNotes,
       clearSelection: snapshot.selection == null,
       canUndo: _undo.isNotEmpty,
       canRedo: _redo.isNotEmpty,
@@ -1437,12 +1441,14 @@ final class _HistorySnapshot {
     required this.pattern,
     required this.selectedMeasureId,
     required this.selection,
+    required this.selectedNotes,
   });
 
   final List<String> visibleInstrumentIds;
   final DrumPattern pattern;
   final String selectedMeasureId;
   final NoteSelection? selection;
+  final Set<NoteSelection> selectedNotes;
 }
 
 final class _ClipboardNote {

@@ -42,8 +42,10 @@ engine без остановки воспроизведения. Выделен�
 
 ## EditorState и история
 
-`pattern` содержит музыку и сохраняемую Grid subdivision. `grid`, `zoomPercent`, `visibleInstrumentIds`,
-`selectedMeasureId`, `selection`, `canUndo`, `canRedo` описывают редактор.
+`pattern` содержит музыку, сохраняемую Grid subdivision и директиву рёбер на
+каждой ноте. `grid`, `zoomPercent`, `visibleInstrumentIds`, `selectedMeasureId`,
+`selection`, `selectedNotes`, `selectionOrigin`, `selectionRange`, `loopRange`,
+`canUndo`, `canRedo` описывают редактор и его выбор.
 Коллекции музыкальных сущностей копируются в unmodifiable списки.
 
 `_commit` записывает предыдущую партию/выделение в Undo, ограничивает стек
@@ -71,14 +73,17 @@ SQLite-библиотеку, но команды Save и Export читают с�
 | --- | --- | --- |
 | Projects | id, name, tempo, created, modified | PK id |
 | Bars | id, projectId, position, numerator, denominator | PK id; projectId → Projects |
-| Hits | id, barId, instrument, tick, duration, velocity, articulation | PK id; barId → Bars |
+| Hits | id, barId, instrument, tick, duration, velocity, articulation, beamDirective | PK id; barId → Bars |
 
 Внешние ключи включаются PRAGMA foreign_keys=ON при открытии. Cascade удаляет
 зависимые строки. save сначала upsert метаданных проекта, затем заменяет его
 такты/ноты в одной транзакции. Другие проекты не затрагиваются. load читает
 проект и такты по position в одной транзакции; порядок нот не определяет ритм.
 
-Текущая версия схемы 2; миграция v1→v2 добавляет сохраняемое поле Grid.
+Текущая версия схемы 3. Миграция v1→v2 добавила сохраняемое поле Grid;
+миграция v2→v3 добавила `Hits.beamDirective` со значением по умолчанию
+`automatic`, поэтому существующие ноты сохраняют прежнее автоматическое
+отображение рёбер.
 Будущие изменения требуют увеличить schemaVersion и добавить onUpgrade вместе
 с проверкой перехода существующей базы. Нельзя решать обновление удалением
 пользовательской базы. `project_database.g.dart` генерируется
@@ -118,8 +123,9 @@ Loop делает аудиобэкенд, и на его границе возм
 ## Экспорт и ограничения ресурсов
 
 JSON описан в FILE_FORMAT.md. WAV рендерится без click. PNG вызывает StaffPainter
-с белой палитрой. PDF (`score_pdf_export.dart`) строит SVG-пути партитуры и glyph
-Bravura/Inter, затем вставляет векторное содержимое в размерную страницу PDF;
+с белой палитрой. И PNG, и PDF учитывают ручные `BeamDirective`. PDF
+(`score_pdf_export.dart`) строит SVG-пути партитуры и glyph Bravura/Inter, затем
+вставляет векторное содержимое в размерную страницу PDF;
 снимок экрана и растровые ноты не используются. Отмена выбора файла не меняет
 состояние. Эта рабочая папка предназначена только для браузерной версии.
 
@@ -127,8 +133,9 @@ Bravura/Inter, затем вставляет векторное содержим
 
 1. Новый инструмент: добавить стабильный ID в DrumKit, MIDI metadata, семейство,
    голос, glyph, допустимые артикуляции и позицию StaffRhythm; проверить синтез/импорт.
-2. Новый размер: сначала тест длины и пульса, затем preset; специальные группировки
-   потребуют модели групп, а не только нового label.
+2. Новый размер: сначала тест длины и пульса, затем preset; произвольные tuplet-
+   группы потребуют модели групп, а не только нового label. `BeamDirective`
+   управляет только рёбрами соседних нот и не моделирует произвольные tuplets.
 3. Новая длительность: проверить целочисленный PPQ, snapping, StaffToken, renderer,
    импортный квант и аудио. Добавление только пункта меню недостаточно.
 4. Новый экспорт: отделить codec от UI и явно обработать отмену, ограничения
