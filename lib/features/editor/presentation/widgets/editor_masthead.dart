@@ -1,6 +1,7 @@
 import '../../../projects/presentation/project_actions.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -21,12 +22,20 @@ class EditorMasthead extends StatelessWidget {
     required this.onUndo,
     required this.onRedo,
     required this.onShowHelp,
+    required this.onRename,
+    required this.onNameEditingChanged,
   });
 
   final EditorState state;
   final VoidCallback onUndo;
   final VoidCallback onRedo;
   final VoidCallback onShowHelp;
+
+  /// Called with the trimmed text once inline editing is committed.
+  final ValueChanged<String> onRename;
+
+  /// Lets the screen suspend global shortcuts while the name is being typed.
+  final ValueChanged<bool> onNameEditingChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -56,30 +65,31 @@ class EditorMasthead extends StatelessWidget {
                 Container(width: 1, height: 20, color: palette.border),
                 const SizedBox(width: AppSpacing.xl),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        state.pattern.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontSize: 13,
-                          letterSpacing: 0,
-                        ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: IntrinsicWidth(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          _ProjectName(
+                            name: state.pattern.name,
+                            onSubmitted: onRename,
+                            onEditingChanged: onNameEditingChanged,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _metaLine(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: StudioTypography.overline(
+                              palette,
+                              color: palette.textDisabled,
+                            ).copyWith(fontSize: 10, letterSpacing: 0.7),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _metaLine(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: StudioTypography.overline(
-                          palette,
-                          color: palette.textDisabled,
-                        ).copyWith(fontSize: 10, letterSpacing: 0.7),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ] else if (!compact)
@@ -125,5 +135,177 @@ class EditorMasthead extends StatelessWidget {
     final String measures =
         '${state.pattern.measureCount} ${state.pattern.measureCount == 1 ? 'measure' : 'measures'}';
     return '$measures  ·  ${state.pattern.tempo} BPM  ·  $meter';
+  }
+}
+
+/// Project name in the masthead. Hovering glows like the meter glyphs in the
+/// staff; a left click swaps the label for an inline field. Enter or a click
+/// elsewhere commits, Escape reverts. A blank or unchanged name does nothing.
+class _ProjectName extends StatefulWidget {
+  const _ProjectName({
+    required this.name,
+    required this.onSubmitted,
+    required this.onEditingChanged,
+  });
+
+  final String name;
+  final ValueChanged<String> onSubmitted;
+  final ValueChanged<bool> onEditingChanged;
+
+  @override
+  State<_ProjectName> createState() => _ProjectNameState();
+}
+
+class _ProjectNameState extends State<_ProjectName> {
+  static const int _maxLength = 120;
+  static const double _rowHeight = 28;
+
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.name,
+  );
+  final FocusNode _focusNode = FocusNode(debugLabel: 'project-name');
+
+  bool _editing = false;
+  bool _hovered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_handleFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _handleFocusChange() {
+    if (!_focusNode.hasFocus && _editing) _commit();
+  }
+
+  void _startEditing() {
+    if (_editing) return;
+    _controller.text = widget.name;
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.name.length,
+    );
+    setState(() => _editing = true);
+    widget.onEditingChanged(true);
+    _focusNode.requestFocus();
+  }
+
+  void _cancel() {
+    if (!_editing) return;
+    setState(() => _editing = false);
+    widget.onEditingChanged(false);
+    _focusNode.unfocus();
+  }
+
+  void _commit() {
+    if (!_editing) return;
+    final String next = _controller.text.trim();
+    setState(() => _editing = false);
+    widget.onEditingChanged(false);
+    _focusNode.unfocus();
+    if (next.isEmpty || next == widget.name) return;
+    widget.onSubmitted(next);
+  }
+
+  List<Shadow> _glow(Color color) => <Shadow>[
+    Shadow(color: color.withValues(alpha: 0.45), blurRadius: 5),
+    Shadow(color: color.withValues(alpha: 0.35), blurRadius: 1.6),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final StudioPalette palette = theme.extension<StudioPalette>()!;
+    final TextStyle baseStyle =
+        theme.textTheme.titleMedium?.copyWith(fontSize: 13, letterSpacing: 0) ??
+        const TextStyle(fontSize: 13);
+    final Color color = baseStyle.color ?? palette.textPrimary;
+
+    if (_editing) {
+      final OutlineInputBorder border = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadii.xs),
+        borderSide: BorderSide(color: palette.border),
+      );
+      return SizedBox(
+        height: _rowHeight,
+        child: CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.escape): _cancel,
+          },
+          child: TextField(
+            key: const Key('project-name-field'),
+            controller: _controller,
+            focusNode: _focusNode,
+            autofocus: true,
+            maxLines: 1,
+            textAlignVertical: TextAlignVertical.center,
+            textInputAction: TextInputAction.done,
+            inputFormatters: <TextInputFormatter>[
+              LengthLimitingTextInputFormatter(_maxLength),
+            ],
+            style: baseStyle.copyWith(color: color),
+            cursorColor: color,
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: palette.canvas,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              border: border,
+              enabledBorder: border,
+              focusedBorder: border.copyWith(
+                borderSide: BorderSide(color: palette.borderStrong),
+              ),
+            ),
+            onSubmitted: (_) => _commit(),
+            onTapOutside: (_) => _commit(),
+          ),
+        ),
+      );
+    }
+
+    return Tooltip(
+      message: 'Click to rename this project',
+      waitDuration: const Duration(milliseconds: 600),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _startEditing,
+          child: SizedBox(
+            height: _rowHeight,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AnimatedDefaultTextStyle(
+                key: const Key('project-name'),
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOut,
+                style: baseStyle.copyWith(
+                  color: color,
+                  shadows: _hovered ? _glow(color) : null,
+                ),
+                child: Text(
+                  widget.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

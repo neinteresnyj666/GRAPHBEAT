@@ -218,7 +218,8 @@ clearSelection отдельно, поскольку null сам по себе о
 | EditorScreen.tabsBar / focusNode | Точка встраивания полосы вкладок под мастхедом и отдельный фокус клавиатуры |
 | EditorScreen | Комбинация панелей, shortcuts, подтверждение смены размера, context-menu routing |
 | _ScoreAndGrid | Выбор режима отображения и вертикальная адаптация |
-| EditorMasthead / _metaLine | Brand, имя/метаданные активного проекта, save/project/history/help |
+| EditorMasthead / _ProjectName / _metaLine | Brand, имя/метаданные активного проекта, hover-glow и inline-переименование, save/project/history/help |
+| showProjectNameDialog | Модальный выбор после изменённого имени: переименовать проект или создать новый |
 | EditorTransportBar | Play, TempoControl, metronome, loop |
 | EditorScoreHeader / EditorChoices | Выбор Grid/Mode, zoom, metronome popup |
 | EditorWorkspace | Общая geometry rail/canvas, scroll controllers, прокрутка после добавления |

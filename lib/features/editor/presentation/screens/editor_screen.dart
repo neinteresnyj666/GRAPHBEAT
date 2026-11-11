@@ -17,6 +17,7 @@ import '../../../../core/widgets/app_toolbar.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/entities/pattern.dart';
 import '../../domain/entities/time_signature.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
@@ -29,6 +30,9 @@ import '../widgets/editor_workspace.dart';
 import '../widgets/help_dialog.dart';
 import '../widgets/note_context_menu.dart';
 import '../widgets/measure_time_menu.dart';
+import '../widgets/project_name_dialog.dart';
+import '../../data/initial_pattern.dart';
+import '../../../projects/presentation/project_tab_scope.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key, this.tabsBar, this.focusNode});
@@ -42,6 +46,7 @@ class EditorScreen extends ConsumerStatefulWidget {
 
 class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _staffEditMode = false;
+  bool _projectNameEditing = false;
   final GlobalKey _groupingPaletteKey = GlobalKey(
     debugLabel: 'note-grouping-palette',
   );
@@ -172,72 +177,110 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       );
     }
 
+    Future<void> commitProjectName(String name) async {
+      final String current = ref.read(editorControllerProvider).pattern.name;
+      if (name.trim().isEmpty || name.trim() == current) return;
+      final ProjectNameAction? action = await showProjectNameDialog(
+        context: context,
+        currentName: current,
+        nextName: name.trim(),
+      );
+      if (action == null || !context.mounted) return;
+      switch (action) {
+        case ProjectNameAction.rename:
+          controller.rename(name);
+        case ProjectNameAction.createNew:
+          final DrumPattern pattern = createEmptyPattern(name);
+          final ProjectTabsScope? tabs = ProjectTabsScope.maybeOf(context);
+          if (tabs != null) {
+            tabs.openProject(pattern);
+          } else {
+            controller.openPattern(pattern);
+          }
+      }
+    }
+
     return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.keyS, control: true):
-            saveProject,
-        const SingleActivator(LogicalKeyboardKey.keyS, meta: true): saveProject,
-        const SingleActivator(LogicalKeyboardKey.space): () {
-          ref.read(playbackProvider.notifier).toggle();
-        },
-        const SingleActivator(LogicalKeyboardKey.digit1): () =>
-            setPlacementDurationAndGrid(960),
-        const SingleActivator(LogicalKeyboardKey.digit2): () =>
-            setPlacementDurationAndGrid(480),
-        const SingleActivator(LogicalKeyboardKey.digit3): () =>
-            setPlacementDurationAndGrid(240),
-        const SingleActivator(LogicalKeyboardKey.digit4): () =>
-            setPlacementDurationAndGrid(120),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-            controller.moveSelectedNote(-1),
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-            controller.moveSelectedNote(1),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-            controller.moveSelectedNoteRow(-1),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-            controller.moveSelectedNoteRow(1),
-        const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
-            controller.undo,
-        const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
-            controller.undo,
-        const SingleActivator(
-          LogicalKeyboardKey.keyZ,
-          control: true,
-          shift: true,
-        ): controller.redo,
-        const SingleActivator(LogicalKeyboardKey.keyZ, meta: true, shift: true):
-            controller.redo,
-        const SingleActivator(LogicalKeyboardKey.keyY, control: true):
-            controller.redo,
-        const SingleActivator(LogicalKeyboardKey.keyY, meta: true):
-            controller.redo,
-        const SingleActivator(LogicalKeyboardKey.keyC, control: true): () {
-          controller.copySelectedNotes();
-        },
-        const SingleActivator(LogicalKeyboardKey.keyC, meta: true): () {
-          controller.copySelectedNotes();
-        },
-        const SingleActivator(LogicalKeyboardKey.keyX, control: true): () {
-          controller.cutSelectedNotes();
-        },
-        const SingleActivator(LogicalKeyboardKey.keyX, meta: true): () {
-          controller.cutSelectedNotes();
-        },
-        const SingleActivator(LogicalKeyboardKey.keyV, control: true): () {
-          controller.pasteNotes();
-        },
-        const SingleActivator(LogicalKeyboardKey.keyV, meta: true): () {
-          controller.pasteNotes();
-        },
-        const SingleActivator(LogicalKeyboardKey.delete): () {
-          controller.removeSelectedNote();
-        },
-        const SingleActivator(LogicalKeyboardKey.backspace): () {
-          controller.removeSelectedNote();
-        },
-        const SingleActivator(LogicalKeyboardKey.escape):
-            controller.clearSelection,
-      },
+      bindings: _projectNameEditing
+          ? const <ShortcutActivator, VoidCallback>{}
+          : <ShortcutActivator, VoidCallback>{
+              const SingleActivator(LogicalKeyboardKey.keyS, control: true):
+                  saveProject,
+              const SingleActivator(LogicalKeyboardKey.keyS, meta: true):
+                  saveProject,
+              const SingleActivator(LogicalKeyboardKey.space): () {
+                ref.read(playbackProvider.notifier).toggle();
+              },
+              const SingleActivator(LogicalKeyboardKey.digit1): () =>
+                  setPlacementDurationAndGrid(960),
+              const SingleActivator(LogicalKeyboardKey.digit2): () =>
+                  setPlacementDurationAndGrid(480),
+              const SingleActivator(LogicalKeyboardKey.digit3): () =>
+                  setPlacementDurationAndGrid(240),
+              const SingleActivator(LogicalKeyboardKey.digit4): () =>
+                  setPlacementDurationAndGrid(120),
+              const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                  controller.moveSelectedNote(-1),
+              const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                  controller.moveSelectedNote(1),
+              const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                  controller.moveSelectedNoteRow(-1),
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                  controller.moveSelectedNoteRow(1),
+              const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+                  controller.undo,
+              const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
+                  controller.undo,
+              const SingleActivator(
+                LogicalKeyboardKey.keyZ,
+                control: true,
+                shift: true,
+              ): controller.redo,
+              const SingleActivator(
+                LogicalKeyboardKey.keyZ,
+                meta: true,
+                shift: true,
+              ): controller.redo,
+              const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+                  controller.redo,
+              const SingleActivator(LogicalKeyboardKey.keyY, meta: true):
+                  controller.redo,
+              const SingleActivator(
+                LogicalKeyboardKey.keyC,
+                control: true,
+              ): () {
+                controller.copySelectedNotes();
+              },
+              const SingleActivator(LogicalKeyboardKey.keyC, meta: true): () {
+                controller.copySelectedNotes();
+              },
+              const SingleActivator(
+                LogicalKeyboardKey.keyX,
+                control: true,
+              ): () {
+                controller.cutSelectedNotes();
+              },
+              const SingleActivator(LogicalKeyboardKey.keyX, meta: true): () {
+                controller.cutSelectedNotes();
+              },
+              const SingleActivator(
+                LogicalKeyboardKey.keyV,
+                control: true,
+              ): () {
+                controller.pasteNotes();
+              },
+              const SingleActivator(LogicalKeyboardKey.keyV, meta: true): () {
+                controller.pasteNotes();
+              },
+              const SingleActivator(LogicalKeyboardKey.delete): () {
+                controller.removeSelectedNote();
+              },
+              const SingleActivator(LogicalKeyboardKey.backspace): () {
+                controller.removeSelectedNote();
+              },
+              const SingleActivator(LogicalKeyboardKey.escape):
+                  controller.clearSelection,
+            },
       child: Focus(
         focusNode: widget.focusNode,
         autofocus: widget.focusNode == null,
@@ -252,6 +295,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     onUndo: controller.undo,
                     onRedo: controller.redo,
                     onShowHelp: () => showStudioHelp(context),
+                    onRename: (String name) {
+                      unawaited(commitProjectName(name));
+                    },
+                    onNameEditingChanged: (bool editing) {
+                      if (_projectNameEditing == editing) return;
+                      setState(() => _projectNameEditing = editing);
+                    },
                   ),
                   if (widget.tabsBar case final Widget bar) bar,
                   AppToolbar(

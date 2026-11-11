@@ -513,4 +513,114 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('hovering the project name glows like the meter', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+    final Finder name = find.byKey(const Key('project-name'));
+    final Finder label = find.descendant(of: name, matching: find.byType(Text));
+    expect(tester.widget<Text>(label).style?.shadows, isNull);
+
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(name));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Text>(label).style?.shadows, isNotEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an unchanged project name opens no dialog', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+    await tester.tap(find.byKey(const Key('project-name')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('project-name-field')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('project-name-field')),
+      'New Groove',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rename this project'), findsNothing);
+    expect(find.byKey(const Key('project-name-field')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a changed project name can rename the open project', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+    await tester.tap(find.byKey(const Key('project-name')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('project-name-field')),
+      'Slow Pocket',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rename this project'), findsOneWidget);
+    expect(find.text('Create new project'), findsOneWidget);
+    await tester.tap(find.text('Rename this project'));
+    await tester.pumpAndSettle();
+
+    expect(
+      container.read(editorControllerProvider).pattern.name,
+      'Slow Pocket',
+    );
+    expect(find.byKey(const Key('project-name-field')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a changed project name can start a new project tab', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+
+    await pumpApp(tester, container);
+    await tester.tap(find.byKey(const Key('project-name')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('project-name-field')),
+      'Fresh Beat',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Create new project'));
+    await tester.pumpAndSettle();
+
+    // The edited tab keeps its own name; the new project opens beside it.
+    expect(container.read(editorControllerProvider).pattern.name, 'New Groove');
+    expect(find.text('Fresh Beat'), findsWidgets);
+    expect(find.text('New Groove'), findsWidgets);
+    expect(container.read(editorControllerProvider).pattern.measureCount, 2);
+    expect(tester.takeException(), isNull);
+  });
 }
