@@ -9,8 +9,10 @@ final class Measure {
     required this.id,
     required this.timeSignature,
     String? sectionName,
+    String? teacherNote,
     List<DrumNote> notes = const <DrumNote>[],
   }) : sectionName = _normalizeSectionName(sectionName),
+       teacherNote = _normalizeTeacherNote(teacherNote),
        notes = List<DrumNote>.unmodifiable(notes) {
     _validate();
   }
@@ -18,6 +20,9 @@ final class Measure {
   final String id;
   final TimeSignature timeSignature;
   final String? sectionName;
+
+  /// A short teaching/comment annotation attached to this measure.
+  final String? teacherNote;
   final List<DrumNote> notes;
 
   int get lengthTicks => timeSignature.measureTicks;
@@ -91,12 +96,15 @@ final class Measure {
     TimeSignature? timeSignature,
     String? sectionName,
     bool clearSectionName = false,
+    String? teacherNote,
+    bool clearTeacherNote = false,
     List<DrumNote>? notes,
   }) {
     return Measure(
       id: id,
       timeSignature: timeSignature ?? this.timeSignature,
       sectionName: clearSectionName ? null : sectionName ?? this.sectionName,
+      teacherNote: clearTeacherNote ? null : teacherNote ?? this.teacherNote,
       notes: notes ?? this.notes,
     );
   }
@@ -104,6 +112,15 @@ final class Measure {
   @override
   String toString() =>
       'Measure($id, ${timeSignature.label}, ${notes.length} notes)';
+}
+
+String? _normalizeTeacherNote(String? value) {
+  final String? trimmed = value?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  if (trimmed.length > 1000) {
+    throw ArgumentError.value(value, 'teacherNote', 'Maximum length is 1000.');
+  }
+  return trimmed;
 }
 
 String? _normalizeSectionName(String? value) {

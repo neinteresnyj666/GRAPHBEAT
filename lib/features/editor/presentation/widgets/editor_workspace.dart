@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import '../../../../core/widgets/app_dialog.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -211,6 +212,8 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       canDelete: currentState.pattern.measureCount > 1,
       visibleInstrumentIds: currentState.visibleInstrumentIds.toSet(),
       currentSection: currentState.pattern.measures[measureIndex].sectionName,
+      hasTeacherNote:
+          currentState.pattern.measures[measureIndex].teacherNote != null,
     );
     if (!mounted || result == null) return;
     final controller = ref.read(editorControllerProvider.notifier);
@@ -232,7 +235,63 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         );
       case MeasureMenuAction.duplicateSection:
         controller.duplicateSection(id);
+      case MeasureMenuAction.editTeacherNote:
+        final String? note = await _editTeacherNote(
+          currentState.pattern.measures[measureIndex].teacherNote,
+        );
+        if (note != null && mounted) {
+          ref
+              .read(editorControllerProvider.notifier)
+              .setMeasureTeacherNote(id, note);
+        }
     }
+  }
+
+  Future<String?> _editTeacherNote(String? initialNote) async {
+    final TextEditingController input = TextEditingController(
+      text: initialNote ?? '',
+    );
+    final String? result = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) => AppDialog(
+        eyebrow: 'Measure note',
+        title: initialNote == null ? 'Add teacher note' : 'Edit teacher note',
+        description: 'Keep a reminder or teaching comment with this measure.',
+        maxWidth: 480,
+        content: TextField(
+          controller: input,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 6,
+          maxLength: 1000,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            hintText: 'Write a note for this measure…',
+            alignLabelWithHint: true,
+          ),
+        ),
+        actions: <Widget>[
+          if (initialNote != null)
+            AppButton(
+              label: 'Clear',
+              variant: AppButtonVariant.ghost,
+              onPressed: () => Navigator.of(dialogContext).pop(''),
+            ),
+          AppButton(
+            label: 'Cancel',
+            variant: AppButtonVariant.ghost,
+            onPressed: () => Navigator.of(dialogContext).pop(),
+          ),
+          AppButton(
+            label: 'Save note',
+            variant: AppButtonVariant.primary,
+            onPressed: () => Navigator.of(dialogContext).pop(input.text),
+          ),
+        ],
+      ),
+    );
+    input.dispose();
+    return result;
   }
 
   Future<void> _deleteMeasure(String id) async {

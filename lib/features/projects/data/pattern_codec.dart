@@ -22,10 +22,10 @@ abstract final class PatternCodec {
   static const int maxInstrumentSampleBytes = 2 * 1024 * 1024;
   static const int maxProjectSampleBytes = 8 * 1024 * 1024;
 
-  /// Serializes project data as portable JSON v6 without local record IDs.
+  /// Serializes project data as portable JSON v8 without local record IDs.
   static String encode(DrumPattern p) =>
       const JsonEncoder.withIndent('  ').convert({
-        'version': 6,
+        'version': 8,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -54,6 +54,7 @@ abstract final class PatternCodec {
               'numerator': m.timeSignature.numerator,
               'denominator': m.timeSignature.denominator,
               if (m.sectionName != null) 'sectionName': m.sectionName,
+              if (m.teacherNote != null) 'teacherNote': m.teacherNote,
               'notes': [
                 for (final n in m.notes)
                   {
@@ -63,6 +64,8 @@ abstract final class PatternCodec {
                     'velocity': n.velocity,
                     'articulation': n.articulation.name,
                     'beamDirective': n.beamDirective.name,
+                    if (n.teacherComment != null)
+                      'teacherComment': n.teacherComment,
                   },
               ],
             },
@@ -89,6 +92,8 @@ abstract final class PatternCodec {
                           'velocity': note.velocity,
                           'articulation': note.articulation.name,
                           'beamDirective': note.beamDirective.name,
+                          if (note.teacherComment != null)
+                            'teacherComment': note.teacherComment,
                         },
                     ],
                   },
@@ -110,7 +115,9 @@ abstract final class PatternCodec {
               version != 3 &&
               version != 4 &&
               version != 5 &&
-              version != 6) ||
+              version != 6 &&
+              version != 7 &&
+              version != 8) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -152,7 +159,11 @@ abstract final class PatternCodec {
       }
       final Map<String, InstrumentMixSettings> instrumentMix =
           <String, InstrumentMixSettings>{};
-      if (version == 4 || version == 5 || version == 6) {
+      if (version == 4 ||
+          version == 5 ||
+          version == 6 ||
+          version == 7 ||
+          version == 8) {
         final Object? rawMix = p['mix'];
         if (rawMix != null && rawMix is! Map) {
           throw const FormatException('Invalid project mix.');
@@ -171,7 +182,7 @@ abstract final class PatternCodec {
       }
       final Map<String, InstrumentSample> instrumentSamples =
           <String, InstrumentSample>{};
-      if (version == 5 || version == 6) {
+      if (version == 5 || version == 6 || version == 7 || version == 8) {
         final Object? rawSamples = p['samples'];
         if (rawSamples != null && rawSamples is! Map) {
           throw const FormatException('Invalid project samples.');
@@ -252,6 +263,9 @@ abstract final class PatternCodec {
               beamDirective: BeamDirective.values.byName(
                 n['beamDirective'] as String? ?? 'automatic',
               ),
+              teacherComment: fileVersion >= 8
+                  ? n['teacherComment'] as String?
+                  : null,
             ),
           );
         }
@@ -290,6 +304,7 @@ abstract final class PatternCodec {
             id: IdFactory.next('measure'),
             timeSignature: TimeSignature(numerator, denominator),
             sectionName: fileVersion >= 3 ? b['sectionName'] as String? : null,
+            teacherNote: fileVersion >= 7 ? b['teacherNote'] as String? : null,
             notes: notes,
           ),
         );
@@ -306,7 +321,7 @@ abstract final class PatternCodec {
       }
       final List<PatternVariation> variations = <PatternVariation>[];
       String? activeVariationId;
-      if (version == 6) {
+      if (version == 6 || version == 7 || version == 8) {
         final Object? rawVariations = p['variations'];
         if (rawVariations is! List || rawVariations.length > 16) {
           throw const FormatException('Invalid variations.');
@@ -472,6 +487,7 @@ abstract final class PatternCodec {
           beamDirective: BeamDirective.values.byName(
             item['beamDirective'] as String? ?? 'automatic',
           ),
+          teacherComment: item['teacherComment'] as String?,
         ),
       );
     }

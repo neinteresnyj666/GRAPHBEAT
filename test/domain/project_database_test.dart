@@ -9,12 +9,36 @@ import 'package:ostinato/features/editor/data/initial_pattern.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument_mix.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument_sample.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument.dart';
+import 'package:ostinato/features/editor/domain/entities/measure.dart';
+import 'package:ostinato/features/editor/domain/entities/note.dart';
+import 'package:ostinato/features/editor/domain/entities/pattern.dart';
+import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
 import 'package:ostinato/features/projects/data/pattern_codec.dart';
 import 'package:ostinato/features/projects/data/project_database.dart';
 
 void main() {
+  test('library meter metadata covers mixed-time projects', () async {
+    final original = createInitialPattern();
+    final pattern = original.copyWith(
+      measures: <Measure>[
+        original.measures.first,
+        original.measures.last.copyWith(
+          timeSignature: TimeSignature.sixEight,
+          notes: const [],
+        ),
+      ],
+    );
+    final ProjectDatabase db = ProjectDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.save(pattern);
+
+    expect(await db.listProjectMeters(), <String, Set<String>>{
+      pattern.id: <String>{'4/4', '6/8'},
+    });
+  });
+
   test('alternate variations survive local database save and reopen', () async {
     final container = ProviderContainer.test();
     addTearDown(container.dispose);
@@ -51,6 +75,10 @@ void main() {
       var db = ProjectDatabase(NativeDatabase(file));
       await db.save(pattern);
       await db.customStatement('ALTER TABLE projects DROP COLUMN variations');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN style');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
+      await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
+      await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
       await db.customStatement('PRAGMA user_version = 11');
       await db.close();
 
@@ -63,6 +91,30 @@ void main() {
     },
   );
 
+  test('schema v13 migration adds measure teacher notes safely', () async {
+    final Directory dir = await Directory.systemTemp.createTemp(
+      'ostinato-v13-migration-',
+    );
+    addTearDown(() => dir.delete(recursive: true));
+    final File file = File('${dir.path}/projects.sqlite');
+    final DrumPattern pattern = createInitialPattern();
+    var db = ProjectDatabase(NativeDatabase(file));
+    await db.save(pattern);
+    await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
+    await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+    await db.customStatement('PRAGMA user_version = 13');
+    await db.close();
+
+    db = ProjectDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    final DrumPattern restored = await db.load(pattern.id);
+    expect(restored.totalNotes, pattern.totalNotes);
+    expect(
+      restored.measures.every((measure) => measure.teacherNote == null),
+      isTrue,
+    );
+  });
+
   test(
     'normalized SQLite survives closing and reopening, updates and cascades',
     () async {
@@ -71,7 +123,10 @@ void main() {
       final file = File('${dir.path}/projects.sqlite');
       final pattern = createInitialPattern().copyWith(
         measures: [
-          createInitialPattern().measures.first.copyWith(sectionName: 'Verse'),
+          createInitialPattern().measures.first.copyWith(
+            sectionName: 'Verse',
+            teacherNote: 'Play the snare softer here.',
+          ),
           createInitialPattern().measures.last.copyWith(sectionName: 'Verse'),
         ],
         kitInstrumentIds: <String>[
@@ -121,14 +176,45 @@ void main() {
     await db.save(pattern);
     await db.setFavorite(pattern.id, true);
     await db.setCollection(pattern.id, 'Lessons');
+    await db.setLibraryMetadata(pattern.id, style: 'Funk', difficulty: 3);
     await db.save(pattern.copyWith(name: 'Updated'));
     final project = (await db.listProjects()).single;
     expect(project.favorite, isTrue);
     expect(project.collection, 'Lessons');
+    expect(project.style, 'Funk');
+    expect(project.difficulty, 3);
     expect(await db.listProjects(favoritesOnly: true), hasLength(1));
     await db.setFavorite(pattern.id, false);
     expect(await db.listProjects(favoritesOnly: true), isEmpty);
   });
+
+  test(
+    'schema v12 adds library classification without losing projects',
+    () async {
+      final Directory dir = await Directory.systemTemp.createTemp(
+        'ostinato-v12-migration-',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final File file = File('${dir.path}/projects.sqlite');
+      final pattern = createInitialPattern();
+      var db = ProjectDatabase(NativeDatabase(file));
+      await db.save(pattern);
+      await db.customStatement('ALTER TABLE projects DROP COLUMN style');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
+      await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
+      await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+      await db.customStatement('PRAGMA user_version = 12');
+      await db.close();
+
+      db = ProjectDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      final Project restored = (await db.listProjects()).single;
+      expect(restored.name, pattern.name);
+      expect(restored.style, isNull);
+      expect(restored.difficulty, isNull);
+      expect((await db.load(pattern.id)).totalNotes, pattern.totalNotes);
+    },
+  );
 
   test(
     'dictation history is stored independently and listed newest first',
@@ -204,6 +290,30 @@ void main() {
     },
   );
 
+  test('note-level teacher comments persist in the project database', () async {
+    final ProjectDatabase db = ProjectDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final DrumPattern base = createInitialPattern();
+    final Measure first = base.measures.first;
+    final DrumPattern annotated = base.copyWith(
+      measures: <Measure>[
+        first.copyWith(
+          notes: <DrumNote>[
+            first.notes.first.copyWith(teacherComment: 'Use a lighter touch.'),
+            ...first.notes.skip(1),
+          ],
+        ),
+        ...base.measures.skip(1),
+      ],
+    );
+    await db.save(annotated);
+    final DrumPattern restored = await db.load(annotated.id);
+    expect(
+      restored.measures.first.notes.first.teacherComment,
+      'Use a lighter touch.',
+    );
+  });
+
   test(
     'schema v8 migration adds practice history without changing grooves',
     () async {
@@ -219,6 +329,10 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN mix');
       await db.customStatement('ALTER TABLE projects DROP COLUMN samples');
       await db.customStatement('ALTER TABLE projects DROP COLUMN variations');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN style');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
+      await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
+      await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
       await db.customStatement('PRAGMA user_version = 8');
       await db.close();
 
@@ -249,6 +363,10 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN mix');
       await db.customStatement('ALTER TABLE projects DROP COLUMN samples');
       await db.customStatement('ALTER TABLE projects DROP COLUMN variations');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN style');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
+      await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
+      await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
       await db.customStatement('PRAGMA user_version = 4');
       await db.close();
 

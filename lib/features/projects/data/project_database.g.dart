@@ -127,6 +127,26 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _styleMeta = const VerificationMeta('style');
+  @override
+  late final GeneratedColumn<String> style = GeneratedColumn<String>(
+    'style',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _difficultyMeta = const VerificationMeta(
+    'difficulty',
+  );
+  @override
+  late final GeneratedColumn<int> difficulty = GeneratedColumn<int>(
+    'difficulty',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdMeta = const VerificationMeta(
     'created',
   );
@@ -162,6 +182,8 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     variations,
     favorite,
     collection,
+    style,
+    difficulty,
     created,
     modified,
   ];
@@ -249,6 +271,18 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
         collection.isAcceptableOrUnknown(data['collection']!, _collectionMeta),
       );
     }
+    if (data.containsKey('style')) {
+      context.handle(
+        _styleMeta,
+        style.isAcceptableOrUnknown(data['style']!, _styleMeta),
+      );
+    }
+    if (data.containsKey('difficulty')) {
+      context.handle(
+        _difficultyMeta,
+        difficulty.isAcceptableOrUnknown(data['difficulty']!, _difficultyMeta),
+      );
+    }
     if (data.containsKey('created')) {
       context.handle(
         _createdMeta,
@@ -318,6 +352,14 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
         DriftSqlType.string,
         data['${effectivePrefix}collection'],
       ),
+      style: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}style'],
+      ),
+      difficulty: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}difficulty'],
+      ),
       created: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created'],
@@ -347,6 +389,8 @@ class Project extends DataClass implements Insertable<Project> {
   final String variations;
   final bool favorite;
   final String? collection;
+  final String? style;
+  final int? difficulty;
   final DateTime created;
   final DateTime modified;
   const Project({
@@ -361,6 +405,8 @@ class Project extends DataClass implements Insertable<Project> {
     required this.variations,
     required this.favorite,
     this.collection,
+    this.style,
+    this.difficulty,
     required this.created,
     required this.modified,
   });
@@ -379,6 +425,12 @@ class Project extends DataClass implements Insertable<Project> {
     map['favorite'] = Variable<bool>(favorite);
     if (!nullToAbsent || collection != null) {
       map['collection'] = Variable<String>(collection);
+    }
+    if (!nullToAbsent || style != null) {
+      map['style'] = Variable<String>(style);
+    }
+    if (!nullToAbsent || difficulty != null) {
+      map['difficulty'] = Variable<int>(difficulty);
     }
     map['created'] = Variable<DateTime>(created);
     map['modified'] = Variable<DateTime>(modified);
@@ -400,6 +452,12 @@ class Project extends DataClass implements Insertable<Project> {
       collection: collection == null && nullToAbsent
           ? const Value.absent()
           : Value(collection),
+      style: style == null && nullToAbsent
+          ? const Value.absent()
+          : Value(style),
+      difficulty: difficulty == null && nullToAbsent
+          ? const Value.absent()
+          : Value(difficulty),
       created: Value(created),
       modified: Value(modified),
     );
@@ -422,6 +480,8 @@ class Project extends DataClass implements Insertable<Project> {
       variations: serializer.fromJson<String>(json['variations']),
       favorite: serializer.fromJson<bool>(json['favorite']),
       collection: serializer.fromJson<String?>(json['collection']),
+      style: serializer.fromJson<String?>(json['style']),
+      difficulty: serializer.fromJson<int?>(json['difficulty']),
       created: serializer.fromJson<DateTime>(json['created']),
       modified: serializer.fromJson<DateTime>(json['modified']),
     );
@@ -441,6 +501,8 @@ class Project extends DataClass implements Insertable<Project> {
       'variations': serializer.toJson<String>(variations),
       'favorite': serializer.toJson<bool>(favorite),
       'collection': serializer.toJson<String?>(collection),
+      'style': serializer.toJson<String?>(style),
+      'difficulty': serializer.toJson<int?>(difficulty),
       'created': serializer.toJson<DateTime>(created),
       'modified': serializer.toJson<DateTime>(modified),
     };
@@ -458,6 +520,8 @@ class Project extends DataClass implements Insertable<Project> {
     String? variations,
     bool? favorite,
     Value<String?> collection = const Value.absent(),
+    Value<String?> style = const Value.absent(),
+    Value<int?> difficulty = const Value.absent(),
     DateTime? created,
     DateTime? modified,
   }) => Project(
@@ -472,6 +536,8 @@ class Project extends DataClass implements Insertable<Project> {
     variations: variations ?? this.variations,
     favorite: favorite ?? this.favorite,
     collection: collection.present ? collection.value : this.collection,
+    style: style.present ? style.value : this.style,
+    difficulty: difficulty.present ? difficulty.value : this.difficulty,
     created: created ?? this.created,
     modified: modified ?? this.modified,
   );
@@ -494,6 +560,10 @@ class Project extends DataClass implements Insertable<Project> {
       collection: data.collection.present
           ? data.collection.value
           : this.collection,
+      style: data.style.present ? data.style.value : this.style,
+      difficulty: data.difficulty.present
+          ? data.difficulty.value
+          : this.difficulty,
       created: data.created.present ? data.created.value : this.created,
       modified: data.modified.present ? data.modified.value : this.modified,
     );
@@ -513,6 +583,8 @@ class Project extends DataClass implements Insertable<Project> {
           ..write('variations: $variations, ')
           ..write('favorite: $favorite, ')
           ..write('collection: $collection, ')
+          ..write('style: $style, ')
+          ..write('difficulty: $difficulty, ')
           ..write('created: $created, ')
           ..write('modified: $modified')
           ..write(')'))
@@ -532,6 +604,8 @@ class Project extends DataClass implements Insertable<Project> {
     variations,
     favorite,
     collection,
+    style,
+    difficulty,
     created,
     modified,
   );
@@ -550,6 +624,8 @@ class Project extends DataClass implements Insertable<Project> {
           other.variations == this.variations &&
           other.favorite == this.favorite &&
           other.collection == this.collection &&
+          other.style == this.style &&
+          other.difficulty == this.difficulty &&
           other.created == this.created &&
           other.modified == this.modified);
 }
@@ -566,6 +642,8 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
   final Value<String> variations;
   final Value<bool> favorite;
   final Value<String?> collection;
+  final Value<String?> style;
+  final Value<int?> difficulty;
   final Value<DateTime> created;
   final Value<DateTime> modified;
   final Value<int> rowid;
@@ -581,6 +659,8 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     this.variations = const Value.absent(),
     this.favorite = const Value.absent(),
     this.collection = const Value.absent(),
+    this.style = const Value.absent(),
+    this.difficulty = const Value.absent(),
     this.created = const Value.absent(),
     this.modified = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -597,6 +677,8 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     this.variations = const Value.absent(),
     this.favorite = const Value.absent(),
     this.collection = const Value.absent(),
+    this.style = const Value.absent(),
+    this.difficulty = const Value.absent(),
     required DateTime created,
     required DateTime modified,
     this.rowid = const Value.absent(),
@@ -617,6 +699,8 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Expression<String>? variations,
     Expression<bool>? favorite,
     Expression<String>? collection,
+    Expression<String>? style,
+    Expression<int>? difficulty,
     Expression<DateTime>? created,
     Expression<DateTime>? modified,
     Expression<int>? rowid,
@@ -633,6 +717,8 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       if (variations != null) 'variations': variations,
       if (favorite != null) 'favorite': favorite,
       if (collection != null) 'collection': collection,
+      if (style != null) 'style': style,
+      if (difficulty != null) 'difficulty': difficulty,
       if (created != null) 'created': created,
       if (modified != null) 'modified': modified,
       if (rowid != null) 'rowid': rowid,
@@ -651,6 +737,8 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Value<String>? variations,
     Value<bool>? favorite,
     Value<String?>? collection,
+    Value<String?>? style,
+    Value<int?>? difficulty,
     Value<DateTime>? created,
     Value<DateTime>? modified,
     Value<int>? rowid,
@@ -667,6 +755,8 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       variations: variations ?? this.variations,
       favorite: favorite ?? this.favorite,
       collection: collection ?? this.collection,
+      style: style ?? this.style,
+      difficulty: difficulty ?? this.difficulty,
       created: created ?? this.created,
       modified: modified ?? this.modified,
       rowid: rowid ?? this.rowid,
@@ -709,6 +799,12 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     if (collection.present) {
       map['collection'] = Variable<String>(collection.value);
     }
+    if (style.present) {
+      map['style'] = Variable<String>(style.value);
+    }
+    if (difficulty.present) {
+      map['difficulty'] = Variable<int>(difficulty.value);
+    }
     if (created.present) {
       map['created'] = Variable<DateTime>(created.value);
     }
@@ -735,6 +831,8 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
           ..write('variations: $variations, ')
           ..write('favorite: $favorite, ')
           ..write('collection: $collection, ')
+          ..write('style: $style, ')
+          ..write('difficulty: $difficulty, ')
           ..write('created: $created, ')
           ..write('modified: $modified, ')
           ..write('rowid: $rowid')
@@ -815,6 +913,17 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _teacherNoteMeta = const VerificationMeta(
+    'teacherNote',
+  );
+  @override
+  late final GeneratedColumn<String> teacherNote = GeneratedColumn<String>(
+    'teacher_note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -823,6 +932,7 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
     numerator,
     denominator,
     sectionName,
+    teacherNote,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -885,6 +995,15 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
         ),
       );
     }
+    if (data.containsKey('teacher_note')) {
+      context.handle(
+        _teacherNoteMeta,
+        teacherNote.isAcceptableOrUnknown(
+          data['teacher_note']!,
+          _teacherNoteMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -918,6 +1037,10 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
         DriftSqlType.string,
         data['${effectivePrefix}section_name'],
       ),
+      teacherNote: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}teacher_note'],
+      ),
     );
   }
 
@@ -934,6 +1057,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   final int numerator;
   final int denominator;
   final String? sectionName;
+  final String? teacherNote;
   const Bar({
     required this.id,
     required this.projectId,
@@ -941,6 +1065,7 @@ class Bar extends DataClass implements Insertable<Bar> {
     required this.numerator,
     required this.denominator,
     this.sectionName,
+    this.teacherNote,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -952,6 +1077,9 @@ class Bar extends DataClass implements Insertable<Bar> {
     map['denominator'] = Variable<int>(denominator);
     if (!nullToAbsent || sectionName != null) {
       map['section_name'] = Variable<String>(sectionName);
+    }
+    if (!nullToAbsent || teacherNote != null) {
+      map['teacher_note'] = Variable<String>(teacherNote);
     }
     return map;
   }
@@ -966,6 +1094,9 @@ class Bar extends DataClass implements Insertable<Bar> {
       sectionName: sectionName == null && nullToAbsent
           ? const Value.absent()
           : Value(sectionName),
+      teacherNote: teacherNote == null && nullToAbsent
+          ? const Value.absent()
+          : Value(teacherNote),
     );
   }
 
@@ -981,6 +1112,7 @@ class Bar extends DataClass implements Insertable<Bar> {
       numerator: serializer.fromJson<int>(json['numerator']),
       denominator: serializer.fromJson<int>(json['denominator']),
       sectionName: serializer.fromJson<String?>(json['sectionName']),
+      teacherNote: serializer.fromJson<String?>(json['teacherNote']),
     );
   }
   @override
@@ -993,6 +1125,7 @@ class Bar extends DataClass implements Insertable<Bar> {
       'numerator': serializer.toJson<int>(numerator),
       'denominator': serializer.toJson<int>(denominator),
       'sectionName': serializer.toJson<String?>(sectionName),
+      'teacherNote': serializer.toJson<String?>(teacherNote),
     };
   }
 
@@ -1003,6 +1136,7 @@ class Bar extends DataClass implements Insertable<Bar> {
     int? numerator,
     int? denominator,
     Value<String?> sectionName = const Value.absent(),
+    Value<String?> teacherNote = const Value.absent(),
   }) => Bar(
     id: id ?? this.id,
     projectId: projectId ?? this.projectId,
@@ -1010,6 +1144,7 @@ class Bar extends DataClass implements Insertable<Bar> {
     numerator: numerator ?? this.numerator,
     denominator: denominator ?? this.denominator,
     sectionName: sectionName.present ? sectionName.value : this.sectionName,
+    teacherNote: teacherNote.present ? teacherNote.value : this.teacherNote,
   );
   Bar copyWithCompanion(BarsCompanion data) {
     return Bar(
@@ -1023,6 +1158,9 @@ class Bar extends DataClass implements Insertable<Bar> {
       sectionName: data.sectionName.present
           ? data.sectionName.value
           : this.sectionName,
+      teacherNote: data.teacherNote.present
+          ? data.teacherNote.value
+          : this.teacherNote,
     );
   }
 
@@ -1034,14 +1172,22 @@ class Bar extends DataClass implements Insertable<Bar> {
           ..write('position: $position, ')
           ..write('numerator: $numerator, ')
           ..write('denominator: $denominator, ')
-          ..write('sectionName: $sectionName')
+          ..write('sectionName: $sectionName, ')
+          ..write('teacherNote: $teacherNote')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, projectId, position, numerator, denominator, sectionName);
+  int get hashCode => Object.hash(
+    id,
+    projectId,
+    position,
+    numerator,
+    denominator,
+    sectionName,
+    teacherNote,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1051,7 +1197,8 @@ class Bar extends DataClass implements Insertable<Bar> {
           other.position == this.position &&
           other.numerator == this.numerator &&
           other.denominator == this.denominator &&
-          other.sectionName == this.sectionName);
+          other.sectionName == this.sectionName &&
+          other.teacherNote == this.teacherNote);
 }
 
 class BarsCompanion extends UpdateCompanion<Bar> {
@@ -1061,6 +1208,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
   final Value<int> numerator;
   final Value<int> denominator;
   final Value<String?> sectionName;
+  final Value<String?> teacherNote;
   final Value<int> rowid;
   const BarsCompanion({
     this.id = const Value.absent(),
@@ -1069,6 +1217,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     this.numerator = const Value.absent(),
     this.denominator = const Value.absent(),
     this.sectionName = const Value.absent(),
+    this.teacherNote = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BarsCompanion.insert({
@@ -1078,6 +1227,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     required int numerator,
     required int denominator,
     this.sectionName = const Value.absent(),
+    this.teacherNote = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        projectId = Value(projectId),
@@ -1091,6 +1241,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Expression<int>? numerator,
     Expression<int>? denominator,
     Expression<String>? sectionName,
+    Expression<String>? teacherNote,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1100,6 +1251,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
       if (numerator != null) 'numerator': numerator,
       if (denominator != null) 'denominator': denominator,
       if (sectionName != null) 'section_name': sectionName,
+      if (teacherNote != null) 'teacher_note': teacherNote,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1111,6 +1263,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Value<int>? numerator,
     Value<int>? denominator,
     Value<String?>? sectionName,
+    Value<String?>? teacherNote,
     Value<int>? rowid,
   }) {
     return BarsCompanion(
@@ -1120,6 +1273,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
       numerator: numerator ?? this.numerator,
       denominator: denominator ?? this.denominator,
       sectionName: sectionName ?? this.sectionName,
+      teacherNote: teacherNote ?? this.teacherNote,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1145,6 +1299,9 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     if (sectionName.present) {
       map['section_name'] = Variable<String>(sectionName.value);
     }
+    if (teacherNote.present) {
+      map['teacher_note'] = Variable<String>(teacherNote.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1160,6 +1317,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
           ..write('numerator: $numerator, ')
           ..write('denominator: $denominator, ')
           ..write('sectionName: $sectionName, ')
+          ..write('teacherNote: $teacherNote, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1257,6 +1415,17 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     requiredDuringInsert: false,
     defaultValue: const Constant('automatic'),
   );
+  static const VerificationMeta _teacherCommentMeta = const VerificationMeta(
+    'teacherComment',
+  );
+  @override
+  late final GeneratedColumn<String> teacherComment = GeneratedColumn<String>(
+    'teacher_comment',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1267,6 +1436,7 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     velocity,
     articulation,
     beamDirective,
+    teacherComment,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1345,6 +1515,15 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         ),
       );
     }
+    if (data.containsKey('teacher_comment')) {
+      context.handle(
+        _teacherCommentMeta,
+        teacherComment.isAcceptableOrUnknown(
+          data['teacher_comment']!,
+          _teacherCommentMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1386,6 +1565,10 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         DriftSqlType.string,
         data['${effectivePrefix}beam_directive'],
       )!,
+      teacherComment: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}teacher_comment'],
+      ),
     );
   }
 
@@ -1404,6 +1587,7 @@ class Hit extends DataClass implements Insertable<Hit> {
   final int velocity;
   final String articulation;
   final String beamDirective;
+  final String? teacherComment;
   const Hit({
     required this.id,
     required this.barId,
@@ -1413,6 +1597,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     required this.velocity,
     required this.articulation,
     required this.beamDirective,
+    this.teacherComment,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1425,6 +1610,9 @@ class Hit extends DataClass implements Insertable<Hit> {
     map['velocity'] = Variable<int>(velocity);
     map['articulation'] = Variable<String>(articulation);
     map['beam_directive'] = Variable<String>(beamDirective);
+    if (!nullToAbsent || teacherComment != null) {
+      map['teacher_comment'] = Variable<String>(teacherComment);
+    }
     return map;
   }
 
@@ -1438,6 +1626,9 @@ class Hit extends DataClass implements Insertable<Hit> {
       velocity: Value(velocity),
       articulation: Value(articulation),
       beamDirective: Value(beamDirective),
+      teacherComment: teacherComment == null && nullToAbsent
+          ? const Value.absent()
+          : Value(teacherComment),
     );
   }
 
@@ -1455,6 +1646,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       velocity: serializer.fromJson<int>(json['velocity']),
       articulation: serializer.fromJson<String>(json['articulation']),
       beamDirective: serializer.fromJson<String>(json['beamDirective']),
+      teacherComment: serializer.fromJson<String?>(json['teacherComment']),
     );
   }
   @override
@@ -1469,6 +1661,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       'velocity': serializer.toJson<int>(velocity),
       'articulation': serializer.toJson<String>(articulation),
       'beamDirective': serializer.toJson<String>(beamDirective),
+      'teacherComment': serializer.toJson<String?>(teacherComment),
     };
   }
 
@@ -1481,6 +1674,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     int? velocity,
     String? articulation,
     String? beamDirective,
+    Value<String?> teacherComment = const Value.absent(),
   }) => Hit(
     id: id ?? this.id,
     barId: barId ?? this.barId,
@@ -1490,6 +1684,9 @@ class Hit extends DataClass implements Insertable<Hit> {
     velocity: velocity ?? this.velocity,
     articulation: articulation ?? this.articulation,
     beamDirective: beamDirective ?? this.beamDirective,
+    teacherComment: teacherComment.present
+        ? teacherComment.value
+        : this.teacherComment,
   );
   Hit copyWithCompanion(HitsCompanion data) {
     return Hit(
@@ -1507,6 +1704,9 @@ class Hit extends DataClass implements Insertable<Hit> {
       beamDirective: data.beamDirective.present
           ? data.beamDirective.value
           : this.beamDirective,
+      teacherComment: data.teacherComment.present
+          ? data.teacherComment.value
+          : this.teacherComment,
     );
   }
 
@@ -1520,7 +1720,8 @@ class Hit extends DataClass implements Insertable<Hit> {
           ..write('duration: $duration, ')
           ..write('velocity: $velocity, ')
           ..write('articulation: $articulation, ')
-          ..write('beamDirective: $beamDirective')
+          ..write('beamDirective: $beamDirective, ')
+          ..write('teacherComment: $teacherComment')
           ..write(')'))
         .toString();
   }
@@ -1535,6 +1736,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     velocity,
     articulation,
     beamDirective,
+    teacherComment,
   );
   @override
   bool operator ==(Object other) =>
@@ -1547,7 +1749,8 @@ class Hit extends DataClass implements Insertable<Hit> {
           other.duration == this.duration &&
           other.velocity == this.velocity &&
           other.articulation == this.articulation &&
-          other.beamDirective == this.beamDirective);
+          other.beamDirective == this.beamDirective &&
+          other.teacherComment == this.teacherComment);
 }
 
 class HitsCompanion extends UpdateCompanion<Hit> {
@@ -1559,6 +1762,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
   final Value<int> velocity;
   final Value<String> articulation;
   final Value<String> beamDirective;
+  final Value<String?> teacherComment;
   final Value<int> rowid;
   const HitsCompanion({
     this.id = const Value.absent(),
@@ -1569,6 +1773,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.velocity = const Value.absent(),
     this.articulation = const Value.absent(),
     this.beamDirective = const Value.absent(),
+    this.teacherComment = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   HitsCompanion.insert({
@@ -1580,6 +1785,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     required int velocity,
     required String articulation,
     this.beamDirective = const Value.absent(),
+    this.teacherComment = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        barId = Value(barId),
@@ -1597,6 +1803,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Expression<int>? velocity,
     Expression<String>? articulation,
     Expression<String>? beamDirective,
+    Expression<String>? teacherComment,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1608,6 +1815,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       if (velocity != null) 'velocity': velocity,
       if (articulation != null) 'articulation': articulation,
       if (beamDirective != null) 'beam_directive': beamDirective,
+      if (teacherComment != null) 'teacher_comment': teacherComment,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1621,6 +1829,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Value<int>? velocity,
     Value<String>? articulation,
     Value<String>? beamDirective,
+    Value<String?>? teacherComment,
     Value<int>? rowid,
   }) {
     return HitsCompanion(
@@ -1632,6 +1841,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       velocity: velocity ?? this.velocity,
       articulation: articulation ?? this.articulation,
       beamDirective: beamDirective ?? this.beamDirective,
+      teacherComment: teacherComment ?? this.teacherComment,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1663,6 +1873,9 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     if (beamDirective.present) {
       map['beam_directive'] = Variable<String>(beamDirective.value);
     }
+    if (teacherComment.present) {
+      map['teacher_comment'] = Variable<String>(teacherComment.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1680,6 +1893,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
           ..write('velocity: $velocity, ')
           ..write('articulation: $articulation, ')
           ..write('beamDirective: $beamDirective, ')
+          ..write('teacherComment: $teacherComment, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3706,6 +3920,8 @@ typedef $$ProjectsTableCreateCompanionBuilder = ProjectsCompanion Function({
   Value<String> variations,
   Value<bool> favorite,
   Value<String?> collection,
+  Value<String?> style,
+  Value<int?> difficulty,
   required DateTime created,
   required DateTime modified,
   Value<int> rowid,
@@ -3722,6 +3938,8 @@ typedef $$ProjectsTableUpdateCompanionBuilder = ProjectsCompanion Function({
   Value<String> variations,
   Value<bool> favorite,
   Value<String?> collection,
+  Value<String?> style,
+  Value<int?> difficulty,
   Value<DateTime> created,
   Value<DateTime> modified,
   Value<int> rowid,
@@ -3812,6 +4030,16 @@ class $$ProjectsTableFilterComposer
 
   ColumnFilters<String> get collection => $composableBuilder(
     column: $table.collection,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get style => $composableBuilder(
+    column: $table.style,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get difficulty => $composableBuilder(
+    column: $table.difficulty,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3915,6 +4143,16 @@ class $$ProjectsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get style => $composableBuilder(
+    column: $table.style,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get difficulty => $composableBuilder(
+    column: $table.difficulty,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get created => $composableBuilder(
     column: $table.created,
     builder: (column) => ColumnOrderings(column),
@@ -3971,6 +4209,14 @@ class $$ProjectsTableAnnotationComposer
 
   GeneratedColumn<String> get collection => $composableBuilder(
     column: $table.collection,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get style =>
+      $composableBuilder(column: $table.style, builder: (column) => column);
+
+  GeneratedColumn<int> get difficulty => $composableBuilder(
+    column: $table.difficulty,
     builder: (column) => column,
   );
 
@@ -4045,6 +4291,8 @@ class $$ProjectsTableTableManager
                 Value<String> variations = const Value.absent(),
                 Value<bool> favorite = const Value.absent(),
                 Value<String?> collection = const Value.absent(),
+                Value<String?> style = const Value.absent(),
+                Value<int?> difficulty = const Value.absent(),
                 Value<DateTime> created = const Value.absent(),
                 Value<DateTime> modified = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -4060,6 +4308,8 @@ class $$ProjectsTableTableManager
                 variations: variations,
                 favorite: favorite,
                 collection: collection,
+                style: style,
+                difficulty: difficulty,
                 created: created,
                 modified: modified,
                 rowid: rowid,
@@ -4077,6 +4327,8 @@ class $$ProjectsTableTableManager
                 Value<String> variations = const Value.absent(),
                 Value<bool> favorite = const Value.absent(),
                 Value<String?> collection = const Value.absent(),
+                Value<String?> style = const Value.absent(),
+                Value<int?> difficulty = const Value.absent(),
                 required DateTime created,
                 required DateTime modified,
                 Value<int> rowid = const Value.absent(),
@@ -4092,6 +4344,8 @@ class $$ProjectsTableTableManager
                 variations: variations,
                 favorite: favorite,
                 collection: collection,
+                style: style,
+                difficulty: difficulty,
                 created: created,
                 modified: modified,
                 rowid: rowid,
@@ -4157,6 +4411,7 @@ typedef $$BarsTableCreateCompanionBuilder = BarsCompanion Function({
   required int numerator,
   required int denominator,
   Value<String?> sectionName,
+  Value<String?> teacherNote,
   Value<int> rowid,
 });
 typedef $$BarsTableUpdateCompanionBuilder = BarsCompanion Function({
@@ -4166,6 +4421,7 @@ typedef $$BarsTableUpdateCompanionBuilder = BarsCompanion Function({
   Value<int> numerator,
   Value<int> denominator,
   Value<String?> sectionName,
+  Value<String?> teacherNote,
   Value<int> rowid,
 });
 
@@ -4241,6 +4497,11 @@ class $$BarsTableFilterComposer
 
   ColumnFilters<String> get sectionName => $composableBuilder(
     column: $table.sectionName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get teacherNote => $composableBuilder(
+    column: $table.teacherNote,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4327,6 +4588,11 @@ class $$BarsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get teacherNote => $composableBuilder(
+    column: $table.teacherNote,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$ProjectsTableOrderingComposer get projectId {
     final $$ProjectsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -4376,6 +4642,11 @@ class $$BarsTableAnnotationComposer
 
   GeneratedColumn<String> get sectionName => $composableBuilder(
     column: $table.sectionName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get teacherNote => $composableBuilder(
+    column: $table.teacherNote,
     builder: (column) => column,
   );
 
@@ -4462,6 +4733,7 @@ class $$BarsTableTableManager
                 Value<int> numerator = const Value.absent(),
                 Value<int> denominator = const Value.absent(),
                 Value<String?> sectionName = const Value.absent(),
+                Value<String?> teacherNote = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion(
                 id: id,
@@ -4470,6 +4742,7 @@ class $$BarsTableTableManager
                 numerator: numerator,
                 denominator: denominator,
                 sectionName: sectionName,
+                teacherNote: teacherNote,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4480,6 +4753,7 @@ class $$BarsTableTableManager
                 required int numerator,
                 required int denominator,
                 Value<String?> sectionName = const Value.absent(),
+                Value<String?> teacherNote = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion.insert(
                 id: id,
@@ -4488,6 +4762,7 @@ class $$BarsTableTableManager
                 numerator: numerator,
                 denominator: denominator,
                 sectionName: sectionName,
+                teacherNote: teacherNote,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -4581,6 +4856,7 @@ typedef $$HitsTableCreateCompanionBuilder = HitsCompanion Function({
   required int velocity,
   required String articulation,
   Value<String> beamDirective,
+  Value<String?> teacherComment,
   Value<int> rowid,
 });
 typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
@@ -4592,6 +4868,7 @@ typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
   Value<int> velocity,
   Value<String> articulation,
   Value<String> beamDirective,
+  Value<String?> teacherComment,
   Value<int> rowid,
 });
 
@@ -4658,6 +4935,11 @@ class $$HitsTableFilterComposer
 
   ColumnFilters<String> get beamDirective => $composableBuilder(
     column: $table.beamDirective,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get teacherComment => $composableBuilder(
+    column: $table.teacherComment,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4729,6 +5011,11 @@ class $$HitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get teacherComment => $composableBuilder(
+    column: $table.teacherComment,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BarsTableOrderingComposer get barId {
     final $$BarsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -4786,6 +5073,11 @@ class $$HitsTableAnnotationComposer
 
   GeneratedColumn<String> get beamDirective => $composableBuilder(
     column: $table.beamDirective,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get teacherComment => $composableBuilder(
+    column: $table.teacherComment,
     builder: (column) => column,
   );
 
@@ -4849,6 +5141,7 @@ class $$HitsTableTableManager
                 Value<int> velocity = const Value.absent(),
                 Value<String> articulation = const Value.absent(),
                 Value<String> beamDirective = const Value.absent(),
+                Value<String?> teacherComment = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => HitsCompanion(
                 id: id,
@@ -4859,6 +5152,7 @@ class $$HitsTableTableManager
                 velocity: velocity,
                 articulation: articulation,
                 beamDirective: beamDirective,
+                teacherComment: teacherComment,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4871,6 +5165,7 @@ class $$HitsTableTableManager
                 required int velocity,
                 required String articulation,
                 Value<String> beamDirective = const Value.absent(),
+                Value<String?> teacherComment = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => HitsCompanion.insert(
                 id: id,
@@ -4881,6 +5176,7 @@ class $$HitsTableTableManager
                 velocity: velocity,
                 articulation: articulation,
                 beamDirective: beamDirective,
+                teacherComment: teacherComment,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

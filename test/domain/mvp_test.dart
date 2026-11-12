@@ -11,6 +11,7 @@ import 'package:ostinato/features/editor/domain/entities/instrument_sample.dart'
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern.dart';
+import 'package:ostinato/features/editor/domain/entities/pattern_variation.dart';
 import 'package:ostinato/features/editor/domain/entities/tempo_region.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/domain/services/staff_rhythm.dart';
@@ -179,6 +180,81 @@ void main() {
     expect(container.read(editorControllerProvider).pattern.totalNotes, 1);
   });
 
+  test('selected-note variation shifts only selected hits and is undoable', () {
+    final container = ProviderContainer.test();
+    addTearDown(container.dispose);
+    final EditorController controller = container.read(
+      editorControllerProvider.notifier,
+    );
+    controller.newPattern('Variation from selection');
+    final String measureId = container
+        .read(editorControllerProvider)
+        .selectedMeasureId;
+    controller.setGrid(GridSubdivision.sixteenth);
+    controller.addNote(measureId: measureId, instrument: DrumKit.kick, tick: 0);
+    controller.addNote(
+      measureId: measureId,
+      instrument: DrumKit.kick,
+      tick: 480,
+    );
+    controller.addNote(
+      measureId: measureId,
+      instrument: DrumKit.kick,
+      tick: 960,
+    );
+    final EditorState beforeVariation = container.read(
+      editorControllerProvider,
+    );
+    final Measure sourceMeasure = beforeVariation.pattern.measures.first;
+    final Set<NoteSelection> selected = <NoteSelection>{
+      NoteSelection(measureId: measureId, noteId: sourceMeasure.notes[0].id),
+      NoteSelection(measureId: measureId, noteId: sourceMeasure.notes[2].id),
+    };
+    controller.selectNotes(
+      selected,
+      origin: SelectionOrigin.objects,
+      range: null,
+    );
+
+    controller.createVariationFromSelection();
+
+    final EditorState varied = container.read(editorControllerProvider);
+    expect(varied.pattern.variations, hasLength(2));
+    expect(varied.pattern.activeVariationId, isNotNull);
+    expect(varied.pattern.totalNotes, 3);
+    expect(varied.pattern.measures.first.notes.map((note) => note.tick), <int>[
+      240,
+      480,
+      720,
+    ]);
+    expect(varied.selectedNotes, selected);
+    final PatternVariation main = varied.pattern.variations.first;
+    expect(
+      main.notesFor(varied.pattern.measures.first).map((note) => note.tick),
+      <int>[0, 480, 960],
+    );
+
+    controller.undo();
+    final EditorState undone = container.read(editorControllerProvider);
+    expect(undone.pattern.variations, isEmpty);
+    expect(undone.pattern.measures.first.notes.map((note) => note.tick), <int>[
+      0,
+      480,
+      960,
+    ]);
+    controller.redo();
+    expect(
+      container
+          .read(editorControllerProvider)
+          .pattern
+          .measures
+          .first
+          .notes
+          .map((note) => note.tick),
+      <int>[240, 480, 720],
+    );
+  });
+
   test(
     'legacy v1 import infers the kit while v2 preserves empty rows/order',
     () {
@@ -249,6 +325,61 @@ void main() {
       'Chorus',
       'Chorus',
     ]);
+  });
+
+  test(
+    'v8 round trip preserves teacher notes and older files default empty',
+    () {
+      final DrumPattern original = createInitialPattern().copyWith(
+        measures: [
+          createInitialPattern().measures.first.copyWith(
+            teacherNote: 'Keep the hi-hat relaxed.',
+          ),
+          createInitialPattern().measures.last,
+        ],
+      );
+      final String encoded = PatternCodec.encode(original);
+      expect(jsonDecode(encoded)['version'], 8);
+      final DrumPattern imported = PatternCodec.decode(encoded);
+      expect(imported.measures.first.teacherNote, 'Keep the hi-hat relaxed.');
+      expect(imported.measures.last.teacherNote, isNull);
+
+      final Map<String, dynamic> legacy =
+          jsonDecode(encoded) as Map<String, dynamic>;
+      legacy['version'] = 6;
+      for (final dynamic measure in legacy['measures'] as List) {
+        (measure as Map<String, dynamic>).remove('teacherNote');
+      }
+      final DrumPattern restoredLegacy = PatternCodec.decode(
+        jsonEncode(legacy),
+      );
+      expect(
+        restoredLegacy.measures.every((measure) => measure.teacherNote == null),
+        isTrue,
+      );
+    },
+  );
+
+  test('v8 round trip preserves note-level teacher comments', () {
+    final DrumPattern base = createInitialPattern();
+    final Measure first = base.measures.first;
+    final DrumNote originalNote = first.notes.first;
+    final DrumPattern annotated = base.copyWith(
+      measures: <Measure>[
+        first.copyWith(
+          notes: <DrumNote>[
+            originalNote.copyWith(teacherComment: 'Play this softly.'),
+            ...first.notes.skip(1),
+          ],
+        ),
+        ...base.measures.skip(1),
+      ],
+    );
+    final DrumPattern restored = PatternCodec.decode(
+      PatternCodec.encode(annotated),
+    );
+    expect(restored.measures.first.notes.first.teacherComment, 'Play this softly.');
+    expect(restored.measures.first.notes.last.teacherComment, isNull);
   });
 
   test('project JSON v4 round trip preserves instrument mix', () {

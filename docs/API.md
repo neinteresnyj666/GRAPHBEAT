@@ -176,16 +176,23 @@ clearSelection отдельно, поскольку null сам по себе о
 | API | Контракт |
 | --- | --- |
 | ProjectDatabase(executor?) | Подставляемый executor для тестов; рабочее браузерное хранилище использует SQLite WASM и локальные worker/WASM assets |
-| schemaVersion / migration | v12; v1→v2 Grid, v2→v3 Hits.beamDirective, v3→v4 Projects.tempoRegions, v4→v5 Projects.kit, v5→v6 Bars.sectionName, v6→v7 Projects.favorite/collection, v7→v8 DictationSessions, v8→v9 PracticeSessions, v9→v10 Projects.mix, v10→v11 Projects.samples, v11→v12 Projects.variations; foreign keys включены |
+| schemaVersion / migration | v15; v1→v2 Grid, v2→v3 Hits.beamDirective, v3→v4 Projects.tempoRegions, v4→v5 Projects.kit, v5→v6 Bars.sectionName, v6→v7 Projects.favorite/collection, v7→v8 DictationSessions, v8→v9 PracticeSessions, v9→v10 Projects.mix, v10→v11 Projects.samples, v11→v12 Projects.variations, v12→v13 Projects.style/difficulty, v13→v14 Bars.teacherNote, v14→v15 Hits.teacherComment; foreign keys включены |
+| Measure.teacherNote / EditorController.setMeasureTeacherNote | Заметка к одному такту до 1000 символов; trim/очистка, Undo/Redo, локальное хранение и перенос через `.ost` |
+| DrumNote.teacherComment / EditorController.setNoteTeacherComment | Заметка к одной ноте до 1000 символов; контекстное редактирование, Undo/Redo, SQLite и `.ost` JSON v8 |
 | listProjects(favoritesOnly) | Метаданные по modified descending; опционально только избранное |
-| setFavorite / setCollection | Обновляют локальные метаданные библиотеки независимо от музыкального snapshot |
+| listProjectMeters | Размеры тактов по проектам без загрузки нот и аудиосэмплов |
+| setFavorite / setCollection / setLibraryMetadata | Обновляют локальные метаданные библиотеки независимо от музыкального snapshot; классификация хранит стиль и уровень 1–5 |
 | saveDictationSession / listDictationSessions(limit) | Сохраняют локальный снимок результата диктанта и отдают последние попытки по completedAt descending; история независима от проектов и `.ost` |
 | savePracticeSession / listPracticeSessions(limit) | Сохраняют диапазон грува, темп до/после, чистые серии, длительность и заглушённые инструменты; локальная история не меняет проект |
 | save(pattern) | Транзакционный upsert + полная замена дочерних строк этого проекта |
 | load(id) | Транзакционный согласованный снимок; неизвестный ID — ошибка |
 | remove(id) | Каскадное удаление; API существует, команды в UI нет |
-| PatternCodec.encode | JSON v6, включает kit, секции, mix, portable WAV overrides и варианты; без локальных ID и view state |
-| PatternCodec.decode | Принимает v1–v6; проверяет kit, mix, лимиты, WAV и варианты, создаёт новые ID |
+| PatternCodec.encode | JSON v8, включает kit, секции, заметки тактов/нот, mix, portable WAV overrides и варианты; без локальных ID и view state |
+| PatternCodec.decode | Принимает v1–v8; проверяет kit, mix, лимиты, WAV, варианты и заметки, создаёт новые ID |
+| PracticeAssignment.encode/decode | Проверяемый `.osttask` с полным проектом, инструкциями и включительным диапазоном тактов |
+| ProjectRepository / LocalProjectRepository | Граница хранения, используемая проектными и учебными экранами; текущий адаптер — локальная SQLite |
+| adaptRhythmDifficulty(settings, score) | Ограниченно увеличивает/уменьшает плотность и доступные длительности при включённой адаптации |
+| WebMidiInput | Web MIDI Note On передаётся в общий audio-clock путь регистрации ответа диктанта; требует поддержки Web MIDI и разрешения пользователя |
 | EditorController.createVariation / switchVariation | Сохраняет текущий рисунок как вариант и переключает активные ноты undoable-командой |
 | EditorController.renameVariation / deleteVariation | Переименовывает вариант с уникальным именем или удаляет его; активный переход заменяется оставшимся вариантом |
 | SavedPattern.build / mark | null до сохранения, затем точный сохранённый snapshot |
@@ -193,8 +200,8 @@ clearSelection отдельно, поскольку null сам по себе о
 | allowSwitch | Dirty-confirmation для команды, заменяющей данные активной сессии |
 | nameDialog | Имя ≤120 символов, trim, отмена → null |
 | export | Имя файла очищается, getSaveLocation, XFile.saveTo; отмена — no-op |
-| createProjectFromTemplate | Создаёт пустой проект или Basic rock; выдаёт свежие ID проекта, тактов и нот |
-| action | save/new/rename/open/json/wav/png/pdf/import; routing побочных эффектов |
+| createProjectFromTemplate | Создаёт Blank, Basic rock, Waltz 3/4, Compound 6/8 или Half-time 4/4; выдаёт свежие ID проекта, тактов и нот |
+| action | save/new/rename/open/project import-export/assignment import-export/wav/png/pdf; routing побочных эффектов |
 
 ## Аудио
 
@@ -205,7 +212,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | renderAudio | Top-level callback для Flutter compute |
 | PlaybackState | playing, busy, click, loop, clickOnly, metronomeRate, tick, error; UI без прямого владения аудиоресурсами |
 | PlaybackController.build | Подписка на смену pattern, начальное состояние, регистрация cleanup |
-| InstrumentMixSettings | Gain, accent gain, mute и solo на каждую дорожку; хранится в DrumPattern и JSON v6 |
+| InstrumentMixSettings | Gain, accent gain, mute и solo на каждую дорожку; хранится в DrumPattern и JSON v6+ |
 | InstrumentSample | Имя и base64 PCM WAV на инструмент; project-embedded, ≤2 MiB each / ≤8 MiB total |
 | toggle | Stop при playing/busy, иначе render/prepare/play с generation guards |
 | stop | Инвалидирует pending render, очищает позицию, останавливает player |

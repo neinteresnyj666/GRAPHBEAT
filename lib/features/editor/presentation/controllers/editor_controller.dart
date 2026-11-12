@@ -1074,6 +1074,51 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Adds or clears a teaching annotation on one hit as an undoable edit.
+  void setNoteTeacherComment({
+    required String measureId,
+    required String noteId,
+    required String? comment,
+  }) {
+    final Measure? measure = state.pattern.measureById(measureId);
+    final DrumNote? target = measure?.noteById(noteId);
+    if (measure == null || target == null) return;
+    final String? normalized = comment?.trim();
+    if (normalized != null && normalized.length > 1000) {
+      throw ArgumentError.value(comment, 'comment', 'Maximum length is 1000.');
+    }
+    final String? value = normalized == null || normalized.isEmpty
+        ? null
+        : normalized;
+    if (value == target.teacherComment) return;
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure item in state.pattern.measures)
+          if (item.id != measureId)
+            item
+          else
+            item.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in item.notes)
+                  if (note.id != noteId)
+                    note
+                  else
+                    note.copyWith(
+                      teacherComment: value,
+                      clearTeacherComment: value == null,
+                    ),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: measureId,
+      selection: NoteSelection(measureId: measureId, noteId: noteId),
+    );
+  }
+
   /// Changes only score engraving for selected neighbouring hits. The
   /// directive is stored on the earlier hit as a rule for its outgoing beam.
   void setBeamDirective(BeamDirective directive) {
@@ -1421,6 +1466,28 @@ final class EditorController extends Notifier<EditorState> {
     measures[index] = target.copyWith(
       sectionName: normalized,
       clearSectionName: normalized == null || normalized.isEmpty,
+    );
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
+  /// Saves or clears the teaching annotation for one measure as an undoable edit.
+  void setMeasureTeacherNote(String measureId, String? teacherNote) {
+    final int index = state.pattern.indexOfMeasure(measureId);
+    if (index < 0) return;
+    final Measure target = state.pattern.measures[index];
+    final String? normalized = teacherNote?.trim();
+    if ((normalized == null || normalized.isEmpty) &&
+        target.teacherNote == null) {
+      return;
+    }
+    if (normalized == target.teacherNote) return;
+    final measures = [...state.pattern.measures];
+    measures[index] = target.copyWith(
+      teacherNote: normalized,
+      clearTeacherNote: normalized == null || normalized.isEmpty,
     );
     _commit(
       state.pattern.copyWith(measures: measures, modifiedAt: _now),
@@ -1942,6 +2009,126 @@ final class EditorController extends Notifier<EditorState> {
       ),
       selectedMeasureId: state.selectedMeasureId,
       clearSelection: true,
+    );
+  }
+
+  /// Creates an alternate arrangement from the current pattern, then gently
+  /// varies a subset of the selected hits by one active grid step. Hit count,
+  /// instruments, duration and articulation stay unchanged.
+  void createVariationFromSelection() {
+    final DrumPattern pattern = state.pattern;
+    if (pattern.variations.length >= 16) return;
+
+    final Set<NoteSelection> selected = _selectedNoteRefs();
+    if (selected.isEmpty) return;
+
+    final Map<String, List<DrumNote>> notesByMeasure = <String, List<DrumNote>>{
+      for (final Measure measure in pattern.measures)
+        measure.id: <DrumNote>[...measure.notes],
+    };
+    final Map<String, int> measureOrder = <String, int>{
+      for (var index = 0; index < pattern.measures.length; index++)
+        pattern.measures[index].id: index,
+    };
+    final List<NoteSelection> orderedSelection = selected.toList()
+      ..sort((NoteSelection a, NoteSelection b) {
+        final int byMeasure = (measureOrder[a.measureId] ?? -1).compareTo(
+          measureOrder[b.measureId] ?? -1,
+        );
+        if (byMeasure != 0) return byMeasure;
+        final Measure? measure = pattern.measureById(a.measureId);
+        final int aTick = measure?.noteById(a.noteId)?.tick ?? -1;
+        final int bTick = measure?.noteById(b.noteId)?.tick ?? -1;
+        return aTick.compareTo(bTick);
+      });
+
+    // Prefer alternating selected hits so the result remains recognizable.
+    // If the preferred subset cannot move (for example, it is at a bar edge),
+    // try the remaining selected hits before abandoning the operation.
+    final List<NoteSelection> preferred = <NoteSelection>[
+      for (var index = 0; index < orderedSelection.length; index++)
+        if (index.isEven) orderedSelection[index],
+    ];
+    final List<NoteSelection> candidates = <NoteSelection>[
+      ...preferred,
+      for (var index = 0; index < orderedSelection.length; index++)
+        if (index.isOdd) orderedSelection[index],
+    ];
+    final int step = state.grid.tickStep;
+    var movedCount = 0;
+    for (final NoteSelection ref in candidates) {
+      final Measure? measure = pattern.measureById(ref.measureId);
+      final List<DrumNote>? measureNotes = notesByMeasure[ref.measureId];
+      if (measure == null || measureNotes == null) continue;
+      final int noteIndex = measureNotes.indexWhere(
+        (DrumNote note) => note.id == ref.noteId,
+      );
+      if (noteIndex < 0) continue;
+      final DrumNote note = measureNotes[noteIndex];
+      final int preferredOffset = movedCount.isEven ? step : -step;
+      final List<int> offsets = <int>[preferredOffset, -preferredOffset];
+      for (final int offset in offsets) {
+        final int nextTick = note.tick + offset;
+        if (nextTick < 0 ||
+            nextTick + note.durationTicks > measure.lengthTicks) {
+          continue;
+        }
+        final bool occupied = measureNotes.any(
+          (DrumNote other) =>
+              other.id != note.id &&
+              other.instrumentId == note.instrumentId &&
+              other.tick == nextTick,
+        );
+        if (occupied) continue;
+        measureNotes[noteIndex] = note.copyWith(tick: nextTick);
+        movedCount++;
+        break;
+      }
+    }
+    if (movedCount == 0) return;
+
+    final List<PatternVariation> variations = <PatternVariation>[
+      ...pattern.variations,
+    ];
+    final Map<String, List<DrumNote>> originalNotes = <String, List<DrumNote>>{
+      for (final Measure measure in pattern.measures) measure.id: measure.notes,
+    };
+    if (variations.isEmpty) {
+      variations.add(
+        PatternVariation(
+          id: IdFactory.next('variation'),
+          name: 'Main',
+          notesByMeasureId: originalNotes,
+        ),
+      );
+    }
+    var suffix = variations.length + 1;
+    var name = 'Variation $suffix';
+    while (variations.any(
+      (PatternVariation variation) =>
+          variation.name.toLowerCase() == name.toLowerCase(),
+    )) {
+      name = 'Variation ${++suffix}';
+    }
+    final PatternVariation added = PatternVariation(
+      id: IdFactory.next('variation'),
+      name: name,
+      notesByMeasureId: notesByMeasure,
+    );
+    variations.add(added);
+    _commit(
+      pattern.copyWith(
+        measures: <Measure>[
+          for (final Measure measure in pattern.measures)
+            measure.copyWith(notes: notesByMeasure[measure.id]),
+        ],
+        variations: variations,
+        activeVariationId: added.id,
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: state.selectedNotes,
     );
   }
 

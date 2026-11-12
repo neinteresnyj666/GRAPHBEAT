@@ -28,4 +28,40 @@ void main() {
     expect(firstNoteIds.intersection(secondNoteIds), isEmpty);
     expect(first.id, isNot(second.id));
   });
+
+  test('meter and style templates produce valid multi-measure patterns', () {
+    final waltz = createProjectFromTemplate(
+      'Waltz',
+      ProjectTemplate.waltzThreeFour,
+    );
+    final compound = createProjectFromTemplate(
+      'Compound',
+      ProjectTemplate.compoundSixEight,
+    );
+    final halftime = createProjectFromTemplate(
+      'Half-time',
+      ProjectTemplate.halftime,
+    );
+
+    expect(waltz.measures, everyElement(isNotNull));
+    expect(waltz.measures.first.timeSignature.numerator, 3);
+    expect(compound.measures.first.timeSignature.numerator, 6);
+    expect(compound.totalNotes, greaterThan(0));
+    expect(halftime.measures.first.timeSignature.numerator, 4);
+    expect(halftime.totalNotes, greaterThan(0));
+    expect(
+      <String>{
+        ...waltz.measures
+            .expand((measure) => measure.notes)
+            .map((note) => note.id),
+        ...compound.measures
+            .expand((measure) => measure.notes)
+            .map((note) => note.id),
+        ...halftime.measures
+            .expand((measure) => measure.notes)
+            .map((note) => note.id),
+      }.length,
+      waltz.totalNotes + compound.totalNotes + halftime.totalNotes,
+    );
+  });
 }

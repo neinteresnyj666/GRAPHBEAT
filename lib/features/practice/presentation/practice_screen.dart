@@ -198,7 +198,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
       );
       unawaited(
         ref
-            .read(projectDatabaseProvider)
+            .read(projectRepositoryProvider)
             .savePracticeSession(record)
             .catchError((Object error) {
               if (mounted) {
@@ -348,7 +348,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
 
   Future<void> _showHistory() async {
     final sessions = await ref
-        .read(projectDatabaseProvider)
+        .read(projectRepositoryProvider)
         .listPracticeSessions();
     if (!mounted) return;
     await showDialog<void>(

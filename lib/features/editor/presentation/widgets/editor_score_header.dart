@@ -29,6 +29,7 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.onVoicingChanged,
     required this.onVariationChanged,
     required this.onVariationCreate,
+    required this.onVariationCreateFromSelection,
     required this.onVariationRename,
     required this.onVariationDelete,
 
@@ -46,6 +47,7 @@ class EditorScoreHeader extends ConsumerWidget {
   final ValueChanged<StaffVoicing> onVoicingChanged;
   final ValueChanged<String> onVariationChanged;
   final VoidCallback onVariationCreate;
+  final VoidCallback onVariationCreateFromSelection;
   final void Function(String id, String name) onVariationRename;
   final ValueChanged<String> onVariationDelete;
 
@@ -114,6 +116,8 @@ class EditorScoreHeader extends ConsumerWidget {
                       palette: palette,
                       onSelected: onVariationChanged,
                       onCreate: onVariationCreate,
+                      onCreateFromSelection: onVariationCreateFromSelection,
+                      selectedCount: selectedCount,
                       onRename: onVariationRename,
                       onDelete: onVariationDelete,
                     ),
@@ -171,6 +175,8 @@ class _VariationSelector extends StatelessWidget {
     required this.palette,
     required this.onSelected,
     required this.onCreate,
+    required this.onCreateFromSelection,
+    required this.selectedCount,
     required this.onRename,
     required this.onDelete,
   });
@@ -180,6 +186,8 @@ class _VariationSelector extends StatelessWidget {
   final StudioPalette palette;
   final ValueChanged<String> onSelected;
   final VoidCallback onCreate;
+  final VoidCallback onCreateFromSelection;
+  final int selectedCount;
   final void Function(String id, String name) onRename;
   final ValueChanged<String> onDelete;
 
@@ -194,6 +202,8 @@ class _VariationSelector extends StatelessWidget {
       onSelected: (String action) async {
         if (action == 'create') {
           onCreate();
+        } else if (action == 'create-from-selection') {
+          onCreateFromSelection();
         } else if (action.startsWith('select:')) {
           onSelected(action.substring(7));
         } else if (action == 'rename' && active != null) {
@@ -253,6 +263,11 @@ class _VariationSelector extends StatelessWidget {
               child: Text(variation.name),
             ),
         const PopupMenuDivider(),
+        PopupMenuItem<String>(
+          value: 'create-from-selection',
+          enabled: selectedCount > 0 && variations.length < 16,
+          child: const Text('Create variation from selection'),
+        ),
         PopupMenuItem<String>(
           value: 'create',
           enabled: variations.length < 16,

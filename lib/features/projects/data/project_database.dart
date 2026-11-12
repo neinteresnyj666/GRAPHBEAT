@@ -29,6 +29,8 @@ class Projects extends Table {
   TextColumn get variations => text().withDefault(const Constant('[]'))();
   BoolColumn get favorite => boolean().withDefault(const Constant(false))();
   TextColumn get collection => text().nullable()();
+  TextColumn get style => text().nullable()();
+  IntColumn get difficulty => integer().nullable()();
   DateTimeColumn get created => dateTime()();
   DateTimeColumn get modified => dateTime()();
   @override
@@ -44,6 +46,7 @@ class Bars extends Table {
   IntColumn get numerator => integer()();
   IntColumn get denominator => integer()();
   TextColumn get sectionName => text().nullable()();
+  TextColumn get teacherNote => text().nullable()();
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -60,6 +63,7 @@ class Hits extends Table {
   TextColumn get articulation => text()();
   TextColumn get beamDirective =>
       text().withDefault(const Constant('automatic'))();
+  TextColumn get teacherComment => text().nullable()();
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -214,7 +218,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -234,6 +238,12 @@ class ProjectDatabase extends _$ProjectDatabase {
       if (from < 10) await m.addColumn(projects, projects.mix);
       if (from < 11) await m.addColumn(projects, projects.samples);
       if (from < 12) await m.addColumn(projects, projects.variations);
+      if (from < 13) {
+        await m.addColumn(projects, projects.style);
+        await m.addColumn(projects, projects.difficulty);
+      }
+      if (from < 14) await m.addColumn(bars, bars.teacherNote);
+      if (from < 15) await m.addColumn(hits, hits.teacherComment);
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -244,6 +254,27 @@ class ProjectDatabase extends _$ProjectDatabase {
       ..orderBy([(p) => OrderingTerm.desc(p.modified)]);
     if (favoritesOnly) query.where((p) => p.favorite);
     return query.get();
+  }
+
+  /// Returns meters per library project without decoding its notes or samples.
+  Future<Map<String, Set<String>>> listProjectMeters() async {
+    final rows = await customSelect(
+      'SELECT project_id, numerator, denominator FROM bars '
+      'ORDER BY project_id, position',
+    ).get();
+    final Map<String, Set<String>> meters = <String, Set<String>>{};
+    for (final row in rows) {
+      final String projectId = row.read<String>('project_id');
+      final int numerator = row.read<int>('numerator');
+      final int denominator = row.read<int>('denominator');
+      meters
+          .putIfAbsent(projectId, () => <String>{})
+          .add('$numerator/$denominator');
+    }
+    return Map<String, Set<String>>.unmodifiable(<String, Set<String>>{
+      for (final MapEntry<String, Set<String>> entry in meters.entries)
+        entry.key: Set<String>.unmodifiable(entry.value),
+    });
   }
 
   Future<void> setFavorite(String id, bool favorite) =>
@@ -258,6 +289,20 @@ class ProjectDatabase extends _$ProjectDatabase {
         collection: Value(
           normalized == null || normalized.isEmpty ? null : normalized,
         ),
+      ),
+    );
+  }
+
+  Future<void> setLibraryMetadata(
+    String id, {
+    required String? style,
+    required int? difficulty,
+  }) {
+    final String? normalized = style?.trim();
+    return (update(projects)..where((p) => p.id.equals(id))).write(
+      ProjectsCompanion(
+        style: Value(normalized?.isEmpty ?? true ? null : normalized),
+        difficulty: Value(difficulty?.clamp(1, 5)),
       ),
     );
   }
@@ -373,6 +418,8 @@ class ProjectDatabase extends _$ProjectDatabase {
                             'velocity': note.velocity,
                             'articulation': note.articulation.name,
                             'beamDirective': note.beamDirective.name,
+                            if (note.teacherComment != null)
+                              'teacherComment': note.teacherComment,
                           },
                       ],
                   },
@@ -395,6 +442,7 @@ class ProjectDatabase extends _$ProjectDatabase {
           numerator: bar.timeSignature.numerator,
           denominator: bar.timeSignature.denominator,
           sectionName: Value(bar.sectionName),
+          teacherNote: Value(bar.teacherNote),
         ),
       );
       await batch(
@@ -409,6 +457,7 @@ class ProjectDatabase extends _$ProjectDatabase {
               velocity: n.velocity,
               articulation: n.articulation.name,
               beamDirective: Value(n.beamDirective.name),
+              teacherComment: Value(n.teacherComment),
             ),
         ]),
       );
@@ -443,6 +492,7 @@ class ProjectDatabase extends _$ProjectDatabase {
           id: b.id,
           timeSignature: TimeSignature(b.numerator, b.denominator),
           sectionName: b.sectionName,
+          teacherNote: b.teacherNote,
           notes: [
             for (final n in notes)
               DrumNote(
@@ -453,6 +503,7 @@ class ProjectDatabase extends _$ProjectDatabase {
                 velocity: n.velocity,
                 articulation: NoteArticulation.values.byName(n.articulation),
                 beamDirective: BeamDirective.values.byName(n.beamDirective),
+                teacherComment: n.teacherComment,
               ),
           ],
         ),
@@ -556,6 +607,7 @@ class ProjectDatabase extends _$ProjectDatabase {
                 beamDirective: BeamDirective.values.byName(
                   rawNote['beamDirective'] as String,
                 ),
+                teacherComment: rawNote['teacherComment'] as String?,
               )
             else
               (throw const FormatException('Invalid stored variation note.')),

@@ -66,7 +66,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     Future<void> saveProject() async {
       try {
         final pattern = ref.read(editorControllerProvider).pattern;
-        await ref.read(projectDatabaseProvider).save(pattern);
+        await ref.read(projectRepositoryProvider).save(pattern);
         if (context.mounted) {
           ref.read(savedPatternProvider.notifier).mark(pattern);
         }
@@ -129,8 +129,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         globalPosition: globalPosition,
         note: note,
         instrument: instrument,
+        hasTeacherComment: note.teacherComment != null,
       );
       if (action == null) return;
+      if (!context.mounted) return;
       switch (action) {
         case NoteMenuAction.normal:
           controller.setArticulation(NoteArticulation.normal);
@@ -142,6 +144,56 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           controller.setArticulation(NoteArticulation.open);
         case NoteMenuAction.delete:
           controller.removeNote(measureId: cell.measure.id, noteId: note.id);
+        case NoteMenuAction.teacherComment:
+          final TextEditingController input = TextEditingController(
+            text: note.teacherComment ?? '',
+          );
+          final String? comment = await showDialog<String>(
+            context: context,
+            builder: (BuildContext dialogContext) => AlertDialog(
+              title: Text(
+                note.teacherComment == null
+                    ? 'Add note comment'
+                    : 'Edit note comment',
+              ),
+              content: SizedBox(
+                width: 380,
+                child: TextField(
+                  controller: input,
+                  autofocus: true,
+                  maxLength: 1000,
+                  minLines: 3,
+                  maxLines: 8,
+                  decoration: const InputDecoration(
+                    hintText: 'Feedback for this hit',
+                  ),
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                if (note.teacherComment != null)
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, ''),
+                    child: const Text('Clear'),
+                  ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, input.text),
+                  child: const Text('Save'),
+                ),
+              ],
+            ),
+          );
+          input.dispose();
+          if (comment != null && context.mounted) {
+            controller.setNoteTeacherComment(
+              measureId: cell.measure.id,
+              noteId: note.id,
+              comment: comment,
+            );
+          }
       }
     }
 
@@ -345,6 +397,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       onVoicingChanged: controller.setVoicing,
                       onVariationChanged: controller.switchVariation,
                       onVariationCreate: controller.createVariation,
+                      onVariationCreateFromSelection:
+                          controller.createVariationFromSelection,
                       onVariationRename: controller.renameVariation,
                       onVariationDelete: controller.deleteVariation,
                       staffEditing: _staffEditMode,

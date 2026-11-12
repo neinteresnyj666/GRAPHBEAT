@@ -5,7 +5,7 @@ import '../../../../core/widgets/app_context_menu.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
 
-enum NoteMenuAction { normal, accent, ghost, open, delete }
+enum NoteMenuAction { normal, accent, ghost, open, teacherComment, delete }
 
 /// Shows the hit action menu. Callers are responsible for selecting the note
 /// before invoking this so the menu and the inspector agree on the target.
@@ -14,6 +14,7 @@ Future<NoteMenuAction?> showNoteContextMenu({
   required Offset globalPosition,
   required DrumNote note,
   required DrumInstrument instrument,
+  bool hasTeacherComment = false,
 }) {
   final List<AppMenuItem<NoteMenuAction>> items = <AppMenuItem<NoteMenuAction>>[
     for (final NoteArticulation articulation
@@ -26,6 +27,12 @@ Future<NoteMenuAction?> showNoteContextMenu({
         icon: _iconFor(articulation),
         checked: note.articulation == articulation,
       ),
+    AppMenuItem<NoteMenuAction>(
+      value: NoteMenuAction.teacherComment,
+      label: hasTeacherComment ? 'Edit teacher note' : 'Add teacher note',
+      icon: Icons.sticky_note_2_outlined,
+      checked: hasTeacherComment,
+    ),
     AppMenuItem<NoteMenuAction>(
       value: NoteMenuAction.delete,
       label: 'Delete hit',

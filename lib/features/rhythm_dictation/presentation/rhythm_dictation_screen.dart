@@ -59,7 +59,10 @@ class RhythmDictationScreen extends ConsumerWidget {
           result == null) {
         return;
       }
-      final RhythmDictationSettings settings = next.settings;
+      // Record the settings that generated this completed exercise; adaptive
+      // adjustments are applied for the *next* round on the result transition.
+      final RhythmDictationSettings settings =
+          previous?.settings ?? next.settings;
       final DictationSessionRecord record = DictationSessionRecord(
         id: 'dictation-${DateTime.now().microsecondsSinceEpoch}',
         completedAt: DateTime.now(),
@@ -87,7 +90,7 @@ class RhythmDictationScreen extends ConsumerWidget {
       );
       unawaited(
         ref
-            .read(projectDatabaseProvider)
+            .read(projectRepositoryProvider)
             .saveDictationSession(record)
             .catchError((Object error) {
               if (context.mounted) {
@@ -148,7 +151,7 @@ class RhythmDictationScreen extends ConsumerWidget {
 
   Future<void> _showHistory(BuildContext context, WidgetRef ref) async {
     final List<DictationSession> sessions = await ref
-        .read(projectDatabaseProvider)
+        .read(projectRepositoryProvider)
         .listDictationSessions();
     if (!context.mounted) return;
     await showDialog<void>(
@@ -436,6 +439,23 @@ class _SettingsPanel extends StatelessWidget {
                   value: settings.accentsAndSyncopation,
                   enabled: !locked,
                   onChanged: controller.setAccentsAndSyncopation,
+                ),
+                _SwitchSetting(
+                  label: 'Adaptive difficulty',
+                  value: settings.adaptiveDifficulty,
+                  enabled: !locked,
+                  onChanged: controller.setAdaptiveDifficulty,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                _SettingsValue(
+                  label: state.midiConnected
+                      ? (state.midiDeviceName ?? 'MIDI connected')
+                      : 'MIDI input',
+                  value: state.midiConnected ? 'Connected' : 'Connect device',
+                  icon: state.midiConnected
+                      ? Icons.piano_rounded
+                      : Icons.piano_off_rounded,
+                  onPressed: () => controller.connectMidi(),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 _StepperSetting(

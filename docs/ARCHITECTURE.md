@@ -38,10 +38,10 @@ engine без остановки воспроизведения. Выделен�
   будущие события и не останавливают транспорт.
 - App/core: маршрутизация, дизайн-токены, шрифты и общие компоненты.
 
-Сейчас controller вызывает чистый PatternEditing, а project UI обращается к
-конкретному ProjectDatabase через provider. Отдельного domain repository-интерфейса
-для проектов пока нет. Его стоит выделить при появлении второго хранилища,
-а не считать облачную синхронизацию уже реализованной.
+Project UI и экраны практики/диктанта работают через `ProjectRepository`.
+`LocalProjectRepository` пока делегирует существующей SQLite базе и сохраняет её
+проверенное поведение. Это точка подмены хранилища; remote adapter, учётные записи,
+синхронизация, разрешение конфликтов и совместное редактирование не реализованы.
 
 ## EditorState и история
 
@@ -75,9 +75,9 @@ SQLite-библиотеку, но команды Save и Export читают с�
 
 | Таблица | Поля | Ключ / связь |
 | --- | --- | --- |
-| Projects | id, name, tempo, grid, tempoRegions, kit, mix, favorite, collection, created, modified | PK id |
-| Bars | id, projectId, position, numerator, denominator | PK id; projectId → Projects |
-| Hits | id, barId, instrument, tick, duration, velocity, articulation, beamDirective | PK id; barId → Bars |
+| Projects | id, name, tempo, grid, tempoRegions, kit, mix, samples, variations, favorite, collection, style, difficulty, created, modified | PK id |
+| Bars | id, projectId, position, numerator, denominator, sectionName, teacherNote | PK id; projectId → Projects |
+| Hits | id, barId, instrument, tick, duration, velocity, articulation, beamDirective, teacherComment | PK id; barId → Bars |
 | DictationSessions | id, completedAt, tempo, meter, settings, score, timing counts, target/response onsets | PK id |
 | PracticeSessions | id, completedAt, project/range, starting/ending tempo, clean sets, duration, muted kit, reveal mode | PK id |
 
@@ -86,7 +86,7 @@ SQLite-библиотеку, но команды Save и Export читают с�
 такты/ноты в одной транзакции. Другие проекты не затрагиваются. load читает
 проект и такты по position в одной транзакции; порядок нот не определяет ритм.
 
-Текущая версия схемы 12. Миграция v1→v2 добавила сохраняемое поле Grid;
+Текущая версия схемы 15. Миграция v1→v2 добавила сохраняемое поле Grid;
 v2→v3 добавила `Hits.beamDirective` со значением по умолчанию `automatic`;
 v3→v4 добавила `Projects.tempoRegions`; v4→v5 добавила `Projects.kit` с
 пустым JSON-массивом для старых баз; v5→v6 добавила nullable `Bars.sectionName`;
@@ -95,20 +95,30 @@ v6→v7 добавила локальные метаданные избранн�
 `PracticeSessions` для занятий на сохранённых грувах; v9→v10 добавила `Projects.mix`
 для уровней дорожек и акцентов, mute и solo; v10→v11 добавила `Projects.samples`
 для встроенных пользовательских WAV-файлов; v11→v12 добавила `Projects.variations`
-для альтернативных нотных рисунков.
+для альтернативных нотных рисунков; v12→v13 добавила локальные `Projects.style`
+и `Projects.difficulty` для классификации грувов в библиотеке; v13→v14 добавила
+nullable `Bars.teacherNote` для заметок к отдельным тактам; v14→v15 добавила
+nullable `Hits.teacherComment` для заметок к отдельным нотам. Обе аннотации входят
+в Undo/Redo и `.ost`, но не меняют музыкальное звучание.
 При чтении старого пустого kit состав восстанавливается из стандартного набора
 и инструментов существующих нот. Секция хранится на такте и экспортируется в
 JSON v3+; микшер и portable WAV overrides входят в JSON v6. JSON v6 переносит
-варианты и активный выбор; варианты хранят отдельные ноты и ручную группировку,
+варианты и активный выбор; JSON v7 переносит заметки преподавателя к тактам,
+JSON v8 — комментарии к нотам. Варианты хранят отдельные ноты и ручную группировку,
 а структура тактов, размеры, секции, темп, кит и микшер остаются общими.
 В SQLite активный рисунок хранится в Bars/Hits, остальные снимки — в поле
 Projects.variations. Сэмплы хранятся как
-проверенные PCM WAV, а не как локальные файловые пути. Одинаковые соседние метки образуют один раздел. Избранное и коллекция
+проверенные PCM WAV, а не как локальные файловые пути. Одинаковые соседние метки образуют один раздел. Избранное, коллекция, стиль и сложность
 относятся к библиотеке браузера, остаются вне музыкальной модели и `.ost`;
 upsert музыкального проекта не сбрасывает эти поля.
 История диктанта независима от проектов и хранит условия задания и числовые
 результаты вместе с исходными/введёнными onset ticks; обычное сохранение или
 удаление проекта её не меняет.
+Завершённая практика сохраняется отдельно: диапазон, изменение темпа, чистые
+серии, длительность, mute-набор и progressive reveal. `.osttask` — переносимый
+учебный пакет проекта с инструкциями и диапазоном тактов; при импорте он открывает
+проект и выделяет диапазон. Связанный серверный журнал выполнения задания пока
+отсутствует.
 Новый формат сохраняет порядок всех настроенных дорожек, в том числе пустых;
 скрытие дорожки остаётся только состоянием отображения.
 Будущие изменения требуют увеличить schemaVersion и добавить onUpgrade вместе

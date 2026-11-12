@@ -12,6 +12,7 @@ enum MeasureMenuAction {
   addInstrument,
   setSection,
   duplicateSection,
+  editTeacherNote,
 }
 
 class MeasureMenuResult {
@@ -49,6 +50,7 @@ Future<MeasureMenuResult?> showMeasureContextMenu({
   required bool canDelete,
   required Set<String> visibleInstrumentIds,
   String? currentSection,
+  bool hasTeacherNote = false,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
   final MeasureMenuResult addMeasure = const MeasureMenuResult(
@@ -95,6 +97,11 @@ Future<MeasureMenuResult?> showMeasureContextMenu({
         value: duplicateCurrentMeasure,
         label: 'Duplicate measure',
         icon: Icons.copy_rounded,
+      ),
+      AppMenuItem<MeasureMenuResult>(
+        value: const MeasureMenuResult(MeasureMenuAction.editTeacherNote),
+        label: hasTeacherNote ? 'Edit teacher note' : 'Add teacher note',
+        icon: Icons.sticky_note_2_outlined,
       ),
       AppMenuItem<MeasureMenuResult>(
         value: deleteMeasure,

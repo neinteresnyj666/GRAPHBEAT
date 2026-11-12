@@ -38,6 +38,7 @@ final class RhythmDictationSettings {
     this.includeRests = true,
     this.density = .48,
     this.accentsAndSyncopation = false,
+    this.adaptiveDifficulty = false,
     this.bars = 1,
     this.repeats = 1,
     this.countInBars = 1,
@@ -50,6 +51,7 @@ final class RhythmDictationSettings {
   final bool includeRests;
   final double density;
   final bool accentsAndSyncopation;
+  final bool adaptiveDifficulty;
   final int bars;
   final int repeats;
   final int countInBars;
@@ -62,6 +64,7 @@ final class RhythmDictationSettings {
     bool? includeRests,
     double? density,
     bool? accentsAndSyncopation,
+    bool? adaptiveDifficulty,
     int? bars,
     int? repeats,
     int? countInBars,
@@ -73,10 +76,45 @@ final class RhythmDictationSettings {
     includeRests: includeRests ?? this.includeRests,
     density: density ?? this.density,
     accentsAndSyncopation: accentsAndSyncopation ?? this.accentsAndSyncopation,
+    adaptiveDifficulty: adaptiveDifficulty ?? this.adaptiveDifficulty,
     bars: bars ?? this.bars,
     repeats: repeats ?? this.repeats,
     countInBars: countInBars ?? this.countInBars,
   );
+}
+
+/// Nudges enabled adaptive settings after a completed exercise, with hard
+/// bounds so successive exercises cannot drift into impractical values.
+RhythmDictationSettings adaptRhythmDifficulty(
+  RhythmDictationSettings settings,
+  int scorePercent,
+) {
+  if (!settings.adaptiveDifficulty) return settings;
+  if (scorePercent >= 85) {
+    final Set<RhythmDuration> durations = Set<RhythmDuration>.of(
+      settings.durations,
+    );
+    if (durations.contains(RhythmDuration.quarter)) {
+      durations.add(RhythmDuration.eighth);
+    } else if (durations.contains(RhythmDuration.eighth)) {
+      durations.add(RhythmDuration.sixteenth);
+    }
+    return settings.copyWith(
+      density: (settings.density + .06).clamp(.15, .9).toDouble(),
+      durations: durations,
+    );
+  }
+  if (scorePercent < 60) {
+    final Set<RhythmDuration> durations = Set<RhythmDuration>.of(
+      settings.durations,
+    );
+    if (durations.length > 1) durations.remove(durations.last);
+    return settings.copyWith(
+      density: (settings.density - .06).clamp(.15, .9).toDouble(),
+      durations: durations,
+    );
+  }
+  return settings;
 }
 
 @immutable

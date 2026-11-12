@@ -685,6 +685,30 @@ class StaffPainter extends CustomPainter {
         );
       }
       text(canvas, '${index + 1}', left - 5, 76, color: palette.textSecondary);
+      if (m.teacherNote != null) {
+        final Offset noteCenter = Offset(left + w - 17, 76);
+        final Paint noteMark = Paint()
+          ..color = palette.textSecondary
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1;
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: noteCenter, width: 9, height: 7),
+            const Radius.circular(2),
+          ),
+          noteMark,
+        );
+        canvas.drawLine(
+          Offset(noteCenter.dx - 1.5, noteCenter.dy - 1),
+          Offset(noteCenter.dx + 1.5, noteCenter.dy - 1),
+          noteMark,
+        );
+        canvas.drawLine(
+          Offset(noteCenter.dx - 1.5, noteCenter.dy + 1),
+          Offset(noteCenter.dx + .5, noteCenter.dy + 1),
+          noteMark,
+        );
+      }
       final bool showTimeSignature =
           index == 0 ||
           m.timeSignature != pattern.measures[index - 1].timeSignature;
@@ -871,6 +895,13 @@ class StaffPainter extends CustomPainter {
                     _isNoteSelected(m.id, n.id) ||
                     notePreview?.existingNoteId == n.id,
               );
+              if (n.teacherComment != null) {
+                canvas.drawCircle(
+                  Offset(headX + 10, yy - 7),
+                  2.2,
+                  Paint()..color = palette.textSecondary,
+                );
+              }
             }
             final stemX = xx + (up ? 5.4 : -5.4);
             {

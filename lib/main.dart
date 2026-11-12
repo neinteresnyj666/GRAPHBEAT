@@ -29,10 +29,10 @@ class _StartupState extends State<_Startup> {
   Future<void> restore() async {
     final next = ProviderContainer();
     try {
-      final db = next.read(projectDatabaseProvider);
-      final projects = await db.listProjects();
+      final repository = next.read(projectRepositoryProvider);
+      final projects = await repository.listProjects();
       if (projects.isNotEmpty) {
-        final p = await db.load(projects.first.id);
+        final p = await repository.load(projects.first.id);
         next.read(editorControllerProvider.notifier).openPattern(p);
         next.read(savedPatternProvider.notifier).mark(p);
       }

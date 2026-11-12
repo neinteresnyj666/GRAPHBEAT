@@ -35,6 +35,7 @@ final class DrumNote {
     this.articulation = NoteArticulation.normal,
     this.velocity = 96,
     this.beamDirective = BeamDirective.automatic,
+    this.teacherComment,
   }) : assert(tick >= 0, 'Note ticks cannot be negative.'),
        assert(durationTicks > 0, 'A note must have a positive duration.'),
        assert(
@@ -49,6 +50,7 @@ final class DrumNote {
   final NoteArticulation articulation;
   final int velocity;
   final BeamDirective beamDirective;
+  final String? teacherComment;
 
   int get endTick => tick + durationTicks;
 
@@ -60,6 +62,8 @@ final class DrumNote {
     NoteArticulation? articulation,
     int? velocity,
     BeamDirective? beamDirective,
+    String? teacherComment,
+    bool clearTeacherComment = false,
   }) {
     return DrumNote(
       id: id,
@@ -69,6 +73,9 @@ final class DrumNote {
       articulation: articulation ?? this.articulation,
       velocity: velocity ?? this.velocity,
       beamDirective: beamDirective ?? this.beamDirective,
+      teacherComment: clearTeacherComment
+          ? null
+          : teacherComment ?? this.teacherComment,
     );
   }
 

@@ -159,21 +159,56 @@ void main() {
     },
   );
 
+  test('measure teacher notes are undoable and normalized', () {
+    controller.setMeasureTeacherNote(
+      'measure-1',
+      '  Emphasize the backbeat.  ',
+    );
+    expect(
+      state().pattern.measures.first.teacherNote,
+      'Emphasize the backbeat.',
+    );
+    controller.undo();
+    expect(state().pattern.measures.first.teacherNote, isNull);
+    controller.redo();
+    expect(
+      state().pattern.measures.first.teacherNote,
+      'Emphasize the backbeat.',
+    );
+
+    controller.setMeasureTeacherNote('measure-1', '   ');
+    expect(state().pattern.measures.first.teacherNote, isNull);
+  });
+
   test('context duplication targets the requested measure, not selection', () {
     final String originalSelection = state().selectedMeasureId;
+    final source = state().pattern.measureById('measure-2')!;
     controller.duplicateMeasure('measure-2');
 
     expect(state().pattern.measureCount, 3);
-    expect(
-      state().pattern.measures[2].timeSignature,
-      state().pattern.measures[1].timeSignature,
-    );
+    final copy = state().pattern.measures[2];
+    expect(copy.timeSignature, source.timeSignature);
+    expect(copy.sectionName, source.sectionName);
+    expect(copy.notes, hasLength(source.notes.length));
+    for (var index = 0; index < source.notes.length; index++) {
+      final originalNote = source.notes[index];
+      final copiedNote = copy.notes[index];
+      expect(copiedNote.id, isNot(originalNote.id));
+      expect(copiedNote.instrumentId, originalNote.instrumentId);
+      expect(copiedNote.tick, originalNote.tick);
+      expect(copiedNote.durationTicks, originalNote.durationTicks);
+      expect(copiedNote.articulation, originalNote.articulation);
+      expect(copiedNote.velocity, originalNote.velocity);
+      expect(copiedNote.beamDirective, originalNote.beamDirective);
+    }
     expect(state().selectedMeasureId, state().pattern.measures[2].id);
     expect(state().selectedMeasureId, isNot(originalSelection));
 
     controller.undo();
     expect(state().pattern.measureCount, 2);
     expect(state().selectedMeasureId, originalSelection);
+    controller.redo();
+    expect(state().pattern.measureCount, 3);
   });
 
   test('duplicate section copies the full contiguous passage with new IDs', () {

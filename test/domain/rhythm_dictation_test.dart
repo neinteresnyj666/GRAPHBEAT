@@ -108,6 +108,50 @@ void main() {
     });
   });
 
+  group('adaptive dictation difficulty', () {
+    test('raises density and duration complexity after a strong score', () {
+      const settings = RhythmDictationSettings(
+        adaptiveDifficulty: true,
+        density: .5,
+        durations: <RhythmDuration>{RhythmDuration.quarter},
+      );
+      final adapted = adaptRhythmDifficulty(settings, 90);
+      expect(adapted.density, closeTo(.56, .0001));
+      expect(adapted.durations, <RhythmDuration>{
+        RhythmDuration.quarter,
+        RhythmDuration.eighth,
+      });
+    });
+
+    test('reduces density and duration complexity after a low score', () {
+      const settings = RhythmDictationSettings(
+        adaptiveDifficulty: true,
+        density: .5,
+        durations: <RhythmDuration>{
+          RhythmDuration.quarter,
+          RhythmDuration.eighth,
+        },
+      );
+      final adapted = adaptRhythmDifficulty(settings, 40);
+      expect(adapted.density, closeTo(.44, .0001));
+      expect(adapted.durations, <RhythmDuration>{RhythmDuration.quarter});
+    });
+
+    test('does not modify manual settings or mid-range scores', () {
+      const settings = RhythmDictationSettings(
+        density: .4,
+        durations: <RhythmDuration>{RhythmDuration.eighth},
+      );
+      final manual = adaptRhythmDifficulty(settings, 99);
+      expect(manual.density, settings.density);
+      expect(manual.durations, settings.durations);
+      final enabled = settings.copyWith(adaptiveDifficulty: true);
+      final midRange = adaptRhythmDifficulty(enabled, 70);
+      expect(midRange.density, enabled.density);
+      expect(midRange.durations, enabled.durations);
+    });
+  });
+
   test('Space is consumed but only a physical key-down records one press', () {
     var presses = 0;
     final KeyEventResult downResult = handleRhythmSpaceKeyEvent(

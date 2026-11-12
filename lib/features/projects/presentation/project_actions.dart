@@ -12,9 +12,12 @@ import '../../../app/theme/app_typography.dart';
 import '../../editor/presentation/painters/staff_painter.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
+import '../../editor/presentation/controllers/editor_state.dart';
 import '../../playback/domain/pattern_audio.dart';
 import '../../playback/data/drum_sample_bank.dart';
 import '../data/project_database.dart';
+import '../data/project_repository.dart';
+import '../data/practice_assignment.dart';
 import '../data/pattern_codec.dart';
 import '../data/project_templates.dart';
 import 'project_tab_scope.dart';
@@ -27,6 +30,9 @@ final projectDatabaseProvider = Provider<ProjectDatabase>((ref) {
   });
   return db;
 });
+final projectRepositoryProvider = Provider<ProjectRepository>(
+  (ref) => LocalProjectRepository(ref.watch(projectDatabaseProvider)),
+);
 final savedPatternProvider = NotifierProvider<SavedPattern, DrumPattern?>(
   SavedPattern.new,
 );
@@ -72,7 +78,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
 
   Future<void> editProjectCollection(
     Project project,
-    ProjectDatabase db,
+    ProjectRepository repository,
     ValueChanged<String?> onSaved,
   ) async {
     final input = TextEditingController(text: project.collection ?? '');
@@ -106,7 +112,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
     );
     input.dispose();
     if (next == null) return;
-    await db.setCollection(project.id, next);
+    await repository.setCollection(project.id, next);
     onSaved(next.trim().isEmpty ? null : next.trim());
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -114,6 +120,96 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         content: Text('Collection saved. Reopen the library to refresh.'),
       ),
     );
+  }
+
+  Future<void> editProjectClassification(
+    Project project,
+    ProjectRepository repository,
+    ValueChanged<String?> onStyleSaved,
+    ValueChanged<int?> onDifficultySaved,
+  ) async {
+    final input = TextEditingController(text: project.style ?? '');
+    int? difficulty = project.difficulty;
+    final result = await showDialog<({String? style, int? difficulty})>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Groove details'),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: input,
+                  maxLength: 32,
+                  decoration: const InputDecoration(
+                    labelText: 'Style',
+                    hintText: 'For example: Funk',
+                  ),
+                  onSubmitted: (_) => Navigator.pop(context, (
+                    style: input.text.trim().isEmpty ? null : input.text.trim(),
+                    difficulty: difficulty,
+                  )),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                DropdownButtonFormField<int?>(
+                  initialValue: difficulty,
+                  decoration: const InputDecoration(labelText: 'Difficulty'),
+                  items: const [
+                    DropdownMenuItem<int?>(value: null, child: Text('Not set')),
+                    DropdownMenuItem<int?>(
+                      value: 1,
+                      child: Text('1 · Beginner'),
+                    ),
+                    DropdownMenuItem<int?>(value: 2, child: Text('2 · Easy')),
+                    DropdownMenuItem<int?>(
+                      value: 3,
+                      child: Text('3 · Intermediate'),
+                    ),
+                    DropdownMenuItem<int?>(
+                      value: 4,
+                      child: Text('4 · Advanced'),
+                    ),
+                    DropdownMenuItem<int?>(value: 5, child: Text('5 · Expert')),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => difficulty = value),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            if (project.style != null || project.difficulty != null)
+              TextButton(
+                onPressed: () =>
+                    Navigator.pop(context, (style: null, difficulty: null)),
+                child: const Text('Clear'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, (
+                style: input.text.trim().isEmpty ? null : input.text.trim(),
+                difficulty: difficulty,
+              )),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    input.dispose();
+    if (result == null) return;
+    await repository.setLibraryMetadata(
+      project.id,
+      style: result.style,
+      difficulty: result.difficulty,
+    );
+    onStyleSaved(result.style);
+    onDifficultySaved(result.difficulty);
   }
 
   /// Разрешает смену проекта без диалога только при совпадении с последним сохранённым снимком.
@@ -238,11 +334,144 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
     return result;
   }
 
+  Future<PracticeAssignment?> assignmentDialog(DrumPattern pattern) async {
+    final TextEditingController title = TextEditingController(
+      text: '${pattern.name} practice',
+    );
+    final TextEditingController instructions = TextEditingController();
+    int first = 1;
+    int last = pattern.measureCount;
+    final PracticeAssignment? assignment = await showDialog<PracticeAssignment>(
+      context: context,
+      builder: (BuildContext dialogContext) => StatefulBuilder(
+        builder: (BuildContext dialogContext, StateSetter setDialogState) =>
+            AlertDialog(
+              title: const Text('Create practice assignment'),
+              content: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    TextField(
+                      controller: title,
+                      autofocus: true,
+                      maxLength: 120,
+                      decoration: const InputDecoration(
+                        labelText: 'Assignment title',
+                      ),
+                    ),
+                    TextField(
+                      controller: instructions,
+                      maxLength: 2000,
+                      minLines: 2,
+                      maxLines: 5,
+                      decoration: const InputDecoration(
+                        labelText: 'Teacher instructions',
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Row(
+                      children: <Widget>[
+                        const Text('Measures'),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: first,
+                            items: <DropdownMenuItem<int>>[
+                              for (
+                                int value = 1;
+                                value <= pattern.measureCount;
+                                value++
+                              )
+                                DropdownMenuItem(
+                                  value: value,
+                                  child: Text('$value'),
+                                ),
+                            ],
+                            onChanged: (int? value) {
+                              if (value == null) return;
+                              setDialogState(() {
+                                first = value;
+                                if (last < first) last = first;
+                              });
+                            },
+                          ),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8),
+                          child: Text('to'),
+                        ),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: last,
+                            items: <DropdownMenuItem<int>>[
+                              for (
+                                int value = first;
+                                value <= pattern.measureCount;
+                                value++
+                              )
+                                DropdownMenuItem(
+                                  value: value,
+                                  child: Text('$value'),
+                                ),
+                            ],
+                            onChanged: (int? value) {
+                              if (value != null) {
+                                setDialogState(() => last = value);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    if (title.text.trim().isEmpty) return;
+                    Navigator.pop(
+                      dialogContext,
+                      PracticeAssignment(
+                        title: title.text.trim(),
+                        instructions: instructions.text.trim(),
+                        pattern: pattern,
+                        firstMeasure: first,
+                        lastMeasure: last,
+                        createdAt: DateTime.now(),
+                      ),
+                    );
+                  },
+                  child: const Text('Export assignment'),
+                ),
+              ],
+            ),
+      ),
+    );
+    Future<void>.delayed(const Duration(seconds: 1), title.dispose);
+    Future<void>.delayed(const Duration(seconds: 1), instructions.dispose);
+    return assignment;
+  }
+
   /// Запрашивает путь/скачивание через file_selector; отмена не считается ошибкой.
-  Future<void> export(Uint8List bytes, String extension, String mime) async {
+  Future<void> export(
+    Uint8List bytes,
+    String extension,
+    String mime, {
+    String? suggestedName,
+  }) async {
     final p = ref.read(editorControllerProvider).pattern;
-    final filename =
-        '${p.name.replaceAll(RegExp(r'[^\w\s-]'), '').trim().replaceAll(' ', '_')}.$extension';
+    final String basename = (suggestedName ?? p.name)
+        .replaceAll(RegExp(r'[^\w\s-]'), '')
+        .trim()
+        .replaceAll(' ', '_');
+    final filename = '${basename.isEmpty ? 'ostinato' : basename}.$extension';
     final location = await getSaveLocation(suggestedName: filename);
     if (location == null) return;
     await XFile.fromData(
@@ -258,7 +487,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
     final pattern = ref.read(editorControllerProvider).pattern;
     switch (value) {
       case 'save':
-        await ref.read(projectDatabaseProvider).save(pattern);
+        await ref.read(projectRepositoryProvider).save(pattern);
         ref.read(savedPatternProvider.notifier).mark(pattern);
       case 'new':
         if (!mounted) return;
@@ -279,14 +508,39 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         if (name != null && mounted) controller.rename(name);
       case 'open':
         if (!mounted) return;
-        final db = ref.read(projectDatabaseProvider);
-        final items = await db.listProjects();
+        final repository = ref.read(projectRepositoryProvider);
+        final items = await repository.listProjects();
+        final Map<String, Set<String>> projectMeters = await repository
+            .listProjectMeters();
         if (!mounted) return;
         var favoritesOnly = false;
         String? collectionFilter;
+        String? meterFilter;
+        String? styleFilter;
+        int? difficultyFilter;
+        var tempoFilter = '';
+        var searchQuery = '';
+        final TextEditingController searchController = TextEditingController();
         final collections = <String, String?>{
           for (final item in items) item.id: item.collection,
         };
+        final styles = <String, String?>{
+          for (final item in items) item.id: item.style,
+        };
+        final difficulties = <String, int?>{
+          for (final item in items) item.id: item.difficulty,
+        };
+        final List<String> meterOptions =
+            projectMeters.values
+                .expand((Set<String> values) => values)
+                .toSet()
+                .toList()
+              ..sort((String a, String b) {
+                final List<int> left = a.split('/').map(int.parse).toList();
+                final List<int> right = b.split('/').map(int.parse).toList();
+                final int top = left.first.compareTo(right.first);
+                return top != 0 ? top : left.last.compareTo(right.last);
+              });
         final favorites = items
             .where((item) => item.favorite)
             .map((item) => item.id)
@@ -295,13 +549,56 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
           context: context,
           builder: (context) => StatefulBuilder(
             builder: (context, setDialogState) {
+              final List<Project> filtered = items.where((item) {
+                if (favoritesOnly && !favorites.contains(item.id)) return false;
+                if (collectionFilter != null &&
+                    collections[item.id] != collectionFilter) {
+                  return false;
+                }
+                if (meterFilter != null &&
+                    !(projectMeters[item.id]?.contains(meterFilter) ?? false)) {
+                  return false;
+                }
+                if (styleFilter != null && styles[item.id] != styleFilter) {
+                  return false;
+                }
+                if (difficultyFilter != null &&
+                    difficulties[item.id] != difficultyFilter) {
+                  return false;
+                }
+                final bool matchesTempo = switch (tempoFilter) {
+                  'slow' => item.tempo <= 80,
+                  'mid' => item.tempo >= 81 && item.tempo <= 110,
+                  'fast' => item.tempo >= 111 && item.tempo <= 140,
+                  'very-fast' => item.tempo >= 141,
+                  _ => true,
+                };
+                if (!matchesTempo) return false;
+                final String query = searchQuery.trim().toLowerCase();
+                return query.isEmpty ||
+                    item.name.toLowerCase().contains(query) ||
+                    (collections[item.id]?.toLowerCase().contains(query) ??
+                        false) ||
+                    (styles[item.id]?.toLowerCase().contains(query) ?? false);
+              }).toList();
               return AlertDialog(
                 title: const Text('Project library'),
                 content: SizedBox(
                   width: 440,
-                  height: 360,
+                  height: 430,
                   child: Column(
                     children: [
+                      TextField(
+                        controller: searchController,
+                        decoration: const InputDecoration(
+                          hintText: 'Search projects, styles or collections',
+                          prefixIcon: Icon(Icons.search_rounded),
+                          isDense: true,
+                        ),
+                        onChanged: (String value) =>
+                            setDialogState(() => searchQuery = value),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
                       Align(
                         alignment: Alignment.centerLeft,
                         child: Wrap(
@@ -345,84 +642,264 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                           ],
                         ),
                       ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: meterFilter ?? '',
+                              isDense: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Meter',
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text('Any meter'),
+                                ),
+                                for (final String meter in meterOptions)
+                                  DropdownMenuItem(
+                                    value: meter,
+                                    child: Text(meter),
+                                  ),
+                              ],
+                              onChanged: (String? value) => setDialogState(
+                                () =>
+                                    meterFilter = value == null || value.isEmpty
+                                    ? null
+                                    : value,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: tempoFilter,
+                              isDense: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Tempo',
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                              ),
+                              items: const <DropdownMenuItem<String>>[
+                                DropdownMenuItem(
+                                  value: '',
+                                  child: Text('Any tempo'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'slow',
+                                  child: Text('Up to 80 BPM'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'mid',
+                                  child: Text('81–110 BPM'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'fast',
+                                  child: Text('111–140 BPM'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'very-fast',
+                                  child: Text('141+ BPM'),
+                                ),
+                              ],
+                              onChanged: (String? value) => setDialogState(
+                                () => tempoFilter = value ?? '',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: styleFilter ?? '',
+                              isDense: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Style',
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text('Any style'),
+                                ),
+                                for (final style
+                                    in styles.values
+                                        .whereType<String>()
+                                        .toSet()
+                                        .toList()
+                                      ..sort())
+                                  DropdownMenuItem(
+                                    value: style,
+                                    child: Text(style),
+                                  ),
+                              ],
+                              onChanged: (value) => setDialogState(
+                                () =>
+                                    styleFilter = value == null || value.isEmpty
+                                    ? null
+                                    : value,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: DropdownButtonFormField<int?>(
+                              initialValue: difficultyFilter,
+                              isDense: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Level',
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                              ),
+                              items: const [
+                                DropdownMenuItem<int?>(
+                                  value: null,
+                                  child: Text('Any level'),
+                                ),
+                                DropdownMenuItem<int?>(
+                                  value: 1,
+                                  child: Text('1 · Beginner'),
+                                ),
+                                DropdownMenuItem<int?>(
+                                  value: 2,
+                                  child: Text('2 · Easy'),
+                                ),
+                                DropdownMenuItem<int?>(
+                                  value: 3,
+                                  child: Text('3 · Mid'),
+                                ),
+                                DropdownMenuItem<int?>(
+                                  value: 4,
+                                  child: Text('4 · Advanced'),
+                                ),
+                                DropdownMenuItem<int?>(
+                                  value: 5,
+                                  child: Text('5 · Expert'),
+                                ),
+                              ],
+                              onChanged: (value) => setDialogState(
+                                () => difficultyFilter = value,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
                       Expanded(
                         child: items.isEmpty
                             ? const Center(
                                 child: Text('No saved projects yet.'),
                               )
-                            : ListView(
-                                children: [
-                                  for (final item in items)
-                                    if ((!favoritesOnly ||
-                                            favorites.contains(item.id)) &&
-                                        (collectionFilter == null ||
-                                            collections[item.id] ==
-                                                collectionFilter))
-                                      ListTile(
-                                        title: Text(item.name),
-                                        subtitle: Text(
-                                          '${collections[item.id] == null ? '' : '${collections[item.id]} · '}${item.tempo} BPM · ${item.modified.toLocal().toString().substring(0, 16)}',
-                                        ),
-                                        leading: const Icon(
-                                          Icons.music_note_outlined,
-                                        ),
-                                        trailing: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            IconButton(
-                                              tooltip: 'Edit collection',
-                                              onPressed: () =>
-                                                  editProjectCollection(
-                                                    item,
-                                                    db,
-                                                    (name) => setDialogState(
-                                                      () =>
-                                                          collections[item.id] =
-                                                              name,
-                                                    ),
-                                                  ),
-                                              icon: const Icon(
-                                                Icons.folder_outlined,
-                                              ),
-                                            ),
-                                            IconButton(
-                                              tooltip:
-                                                  favorites.contains(item.id)
-                                                  ? 'Remove from favorites'
-                                                  : 'Add to favorites',
-                                              onPressed: () async {
-                                                final next = !favorites
-                                                    .contains(item.id);
-                                                await db.setFavorite(
-                                                  item.id,
-                                                  next,
-                                                );
-                                                setDialogState(() {
-                                                  if (next) {
-                                                    favorites.add(item.id);
-                                                  } else {
-                                                    favorites.remove(item.id);
-                                                  }
-                                                });
-                                              },
-                                              icon: Icon(
-                                                favorites.contains(item.id)
-                                                    ? Icons.star_rounded
-                                                    : Icons
-                                                          .star_outline_rounded,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        onTap: () =>
-                                            Navigator.pop(context, item.id),
-                                      ),
-                                  if (favoritesOnly && favorites.isEmpty)
-                                    const Padding(
-                                      padding: EdgeInsets.all(24),
-                                      child: Text('No favorite projects yet.'),
+                            : filtered.isEmpty
+                            ? const Center(
+                                child: Text('No projects match these filters.'),
+                              )
+                            : ListView.builder(
+                                itemCount: filtered.length,
+                                itemBuilder: (context, index) {
+                                  final item = filtered[index];
+                                  final Set<String> meters =
+                                      projectMeters[item.id] ??
+                                      const <String>{};
+                                  final String meterLabel = meters.isEmpty
+                                      ? 'Unknown meter'
+                                      : meters.length == 1
+                                      ? meters.single
+                                      : 'Mixed meter';
+                                  final String classification = <String>[
+                                    if (styles[item.id] != null)
+                                      styles[item.id]!,
+                                    if (difficulties[item.id] != null)
+                                      'Level ${difficulties[item.id]}',
+                                  ].join(' · ');
+                                  return ListTile(
+                                    title: Text(item.name),
+                                    subtitle: Text(
+                                      '${collections[item.id] == null ? '' : '${collections[item.id]} · '}${classification.isEmpty ? '' : '$classification · '}$meterLabel · ${item.tempo} BPM · ${item.modified.toLocal().toString().substring(0, 16)}',
                                     ),
-                                ],
+                                    leading: const Icon(
+                                      Icons.music_note_outlined,
+                                    ),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Edit style and difficulty',
+                                          onPressed: () =>
+                                              editProjectClassification(
+                                                item,
+                                                repository,
+                                                (style) => setDialogState(
+                                                  () => styles[item.id] = style,
+                                                ),
+                                                (level) => setDialogState(
+                                                  () => difficulties[item.id] =
+                                                      level,
+                                                ),
+                                              ),
+                                          icon: const Icon(Icons.tune_rounded),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Edit collection',
+                                          onPressed: () =>
+                                              editProjectCollection(
+                                                item,
+                                                repository,
+                                                (name) => setDialogState(
+                                                  () => collections[item.id] =
+                                                      name,
+                                                ),
+                                              ),
+                                          icon: const Icon(
+                                            Icons.folder_outlined,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: favorites.contains(item.id)
+                                              ? 'Remove from favorites'
+                                              : 'Add to favorites',
+                                          onPressed: () async {
+                                            final next = !favorites.contains(
+                                              item.id,
+                                            );
+                                            await repository.setFavorite(
+                                              item.id,
+                                              next,
+                                            );
+                                            setDialogState(() {
+                                              if (next) {
+                                                favorites.add(item.id);
+                                              } else {
+                                                favorites.remove(item.id);
+                                              }
+                                            });
+                                          },
+                                          icon: Icon(
+                                            favorites.contains(item.id)
+                                                ? Icons.star_rounded
+                                                : Icons.star_outline_rounded,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    onTap: () =>
+                                        Navigator.pop(context, item.id),
+                                  );
+                                },
                               ),
                       ),
                     ],
@@ -438,8 +915,12 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
             },
           ),
         );
+        Future<void>.delayed(
+          const Duration(seconds: 1),
+          searchController.dispose,
+        );
         if (id == null) return;
-        final loaded = await db.load(id);
+        final loaded = await repository.load(id);
         if (!mounted) return;
         final ProjectTabsScope? tabs = ProjectTabsScope.maybeOf(context);
         if (tabs != null) {
@@ -454,6 +935,64 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
           'ost',
           'application/vnd.ostinato.project+json',
         );
+      case 'assignment-export':
+        final PracticeAssignment? assignment = await assignmentDialog(pattern);
+        if (assignment == null) return;
+        await export(
+          Uint8List.fromList(utf8.encode(assignment.encode())),
+          'osttask',
+          'application/vnd.ostinato.assignment+json',
+          suggestedName: assignment.title,
+        );
+      case 'assignment-import':
+        if (!await allowSwitch()) return;
+        final XFile? taskFile = await openFile(
+          acceptedTypeGroups: <XTypeGroup>[
+            const XTypeGroup(
+              label: 'Ostinato assignment',
+              extensions: <String>['osttask'],
+            ),
+          ],
+        );
+        if (taskFile == null) return;
+        final PracticeAssignment assignment = PracticeAssignment.decode(
+          await taskFile.readAsString(),
+        );
+        controller.openPattern(assignment.pattern);
+        var startTick = 0;
+        for (int index = 0; index < assignment.firstMeasure - 1; index++) {
+          startTick += assignment.pattern.measures[index].lengthTicks;
+        }
+        var endTick = startTick;
+        for (
+          int index = assignment.firstMeasure - 1;
+          index < assignment.lastMeasure;
+          index++
+        ) {
+          endTick += assignment.pattern.measures[index].lengthTicks;
+        }
+        final TimelineRangeSelection range = TimelineRangeSelection(
+          startTick: startTick.toDouble(),
+          endTick: endTick.toDouble(),
+        );
+        controller.selectNotes(
+          const <NoteSelection>[],
+          origin: SelectionOrigin.grid,
+          range: range,
+          loopRange: range,
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Assignment “${assignment.title}” · measures '
+                '${assignment.firstMeasure}–${assignment.lastMeasure}. '
+                '${assignment.instructions}',
+              ),
+              duration: const Duration(seconds: 8),
+            ),
+          );
+        }
       case 'wav':
         final bank = await DrumSampleBank.load();
         await export(
@@ -582,6 +1121,8 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
               ('rename', 'Rename'),
               ('import', 'Import project file'),
               ('project-file', 'Export project file (.ost)'),
+              ('assignment-import', 'Open practice assignment (.osttask)'),
+              ('assignment-export', 'Create practice assignment (.osttask)'),
               ('wav', 'Export WAV'),
               ('png', 'Export score PNG'),
               ('pdf', 'Export score PDF'),
@@ -590,7 +1131,14 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                 value: item.$1,
                 enabled:
                     canExport ||
-                    !['project-file', 'wav', 'png', 'pdf'].contains(item.$1),
+                    ![
+                      'project-file',
+                      'assignment-import',
+                      'assignment-export',
+                      'wav',
+                      'png',
+                      'pdf',
+                    ].contains(item.$1),
                 child: Text(item.$2),
               ),
           ],

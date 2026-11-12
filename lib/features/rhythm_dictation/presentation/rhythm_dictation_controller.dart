@@ -8,6 +8,8 @@ import '../../playback/data/web_audio_engine.dart';
 import '../domain/rhythm_evaluator.dart';
 import '../domain/rhythm_exercise.dart';
 import '../domain/rhythm_exercise_generator.dart';
+import 'web_midi_input_stub.dart'
+    if (dart.library.js_interop) 'web_midi_input.dart';
 
 final rhythmDictationProvider =
     NotifierProvider<RhythmDictationController, RhythmDictationState>(
@@ -24,6 +26,8 @@ final class RhythmDictationState {
     this.currentTick = 0,
     this.exerciseNumber = 1,
     this.error,
+    this.midiConnected = false,
+    this.midiDeviceName,
   });
 
   final RhythmDictationSettings settings;
@@ -34,6 +38,8 @@ final class RhythmDictationState {
   final double currentTick;
   final int exerciseNumber;
   final String? error;
+  final bool midiConnected;
+  final String? midiDeviceName;
 
   bool get isPlaying =>
       phase == RhythmExercisePhase.countIn ||
@@ -50,6 +56,8 @@ final class RhythmDictationState {
     double? currentTick,
     int? exerciseNumber,
     String? error,
+    bool? midiConnected,
+    String? midiDeviceName,
     bool clearExercise = false,
     bool clearEvaluation = false,
     bool clearError = false,
@@ -62,6 +70,8 @@ final class RhythmDictationState {
     currentTick: currentTick ?? this.currentTick,
     exerciseNumber: exerciseNumber ?? this.exerciseNumber,
     error: clearError ? null : error ?? this.error,
+    midiConnected: midiConnected ?? this.midiConnected,
+    midiDeviceName: midiDeviceName ?? this.midiDeviceName,
   );
 }
 
@@ -69,6 +79,7 @@ final class RhythmDictationState {
 /// Riverpod rebuilds never participate in the timing calculation.
 final class RhythmDictationController extends Notifier<RhythmDictationState> {
   WebAudioEngine? _engine;
+  final WebMidiInput _midiInput = WebMidiInput();
   final Stopwatch _receiptClock = Stopwatch();
   var _generation = 0;
 
@@ -79,6 +90,7 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
     ref.onDispose(() {
       _generation++;
       _engine?.dispose();
+      _midiInput.disconnect();
       _receiptClock.stop();
     });
     return const RhythmDictationState();
@@ -118,6 +130,9 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
 
   void setAccentsAndSyncopation(bool enabled) =>
       updateSettings(state.settings.copyWith(accentsAndSyncopation: enabled));
+
+  void setAdaptiveDifficulty(bool enabled) =>
+      updateSettings(state.settings.copyWith(adaptiveDifficulty: enabled));
 
   void setBars(int count) =>
       updateSettings(state.settings.copyWith(bars: count.clamp(1, 4).toInt()));
@@ -206,6 +221,12 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
   /// Called synchronously by the focused key handler on a non-repeat keydown.
   /// Returns false outside the answer window and never snaps the captured tick.
   bool recordSpaceTap() {
+    return _recordTap();
+  }
+
+  bool recordMidiTap() => _recordTap();
+
+  bool _recordTap() {
     final double? audioTick = _engine?.currentAudibleTransportTick;
     final RhythmExercise? exercise = state.exercise;
     if (audioTick == null || exercise == null) return false;
@@ -225,6 +246,26 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
       taps: List<RhythmTap>.unmodifiable(<RhythmTap>[...state.taps, tap]),
     );
     return true;
+  }
+
+  Future<void> connectMidi() async {
+    if (state.midiConnected) {
+      await _midiInput.disconnect();
+      state = state.copyWith(midiConnected: false, clearError: true);
+      return;
+    }
+    try {
+      final String device = await _midiInput.connect(recordMidiTap);
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        midiConnected: true,
+        midiDeviceName: device,
+        clearError: true,
+      );
+    } catch (error) {
+      if (!ref.mounted) return;
+      state = state.copyWith(error: 'MIDI input unavailable: $error');
+    }
   }
 
   void stop() {
@@ -277,8 +318,13 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
       tempo: exercise.tempo,
       shortestDurationTicks: exercise.shortestDurationTicks,
     );
+    final RhythmDictationSettings settings = adaptRhythmDifficulty(
+      state.settings,
+      evaluation.scorePercent,
+    );
     state = state.copyWith(
       phase: RhythmExercisePhase.result,
+      settings: settings,
       evaluation: evaluation,
       currentTick: exercise.endTick.toDouble(),
     );
