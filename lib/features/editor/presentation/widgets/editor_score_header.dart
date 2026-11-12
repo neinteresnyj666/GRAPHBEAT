@@ -40,6 +40,9 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.groupingPaletteKey,
     required this.selectedCount,
     required this.onGroupingDirective,
+    required this.sheetView,
+    required this.onSheetViewChanged,
+    required this.onEditSelectedMeasure,
   });
 
   final EditorState state;
@@ -58,6 +61,9 @@ class EditorScoreHeader extends ConsumerWidget {
   final GlobalKey groupingPaletteKey;
   final int selectedCount;
   final ValueChanged<BeamDirective> onGroupingDirective;
+  final bool sheetView;
+  final ValueChanged<bool> onSheetViewChanged;
+  final VoidCallback onEditSelectedMeasure;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -159,11 +165,133 @@ class EditorScoreHeader extends ConsumerWidget {
                 ),
               ),
               Align(alignment: Alignment.center, child: controls),
-              Align(alignment: Alignment.centerRight, child: zoom),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (sheetView)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: TextButton.icon(
+                          onPressed: onEditSelectedMeasure,
+                          icon: const Icon(Icons.tune_rounded, size: 15),
+                          label: Text(compact ? 'EDIT' : 'EDIT MEASURE'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: palette.textPrimary,
+                            textStyle: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: .35,
+                            ),
+                            minimumSize: const Size(0, 34),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(7),
+                              side: BorderSide(
+                                color: palette.borderStrong.withValues(
+                                  alpha: .8,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    _ScoreViewModeControl(
+                      sheetView: sheetView,
+                      onChanged: onSheetViewChanged,
+                      palette: palette,
+                    ),
+                    if (showZoom) ...<Widget>[const SizedBox(width: 8), zoom],
+                  ],
+                ),
+              ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _ScoreViewModeControl extends StatelessWidget {
+  const _ScoreViewModeControl({
+    required this.sheetView,
+    required this.onChanged,
+    required this.palette,
+  });
+
+  final bool sheetView;
+  final ValueChanged<bool> onChanged;
+  final StudioPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option({
+      required bool selected,
+      required IconData icon,
+      required String label,
+      required VoidCallback onTap,
+    }) => InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        decoration: BoxDecoration(
+          color: selected
+              ? palette.textPrimary.withValues(alpha: .12)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              icon,
+              size: 14,
+              color: selected ? palette.textPrimary : palette.textSecondary,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? palette.textPrimary : palette.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return Container(
+      height: 36,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: palette.surface.withValues(alpha: .55),
+        border: Border.all(color: palette.borderStrong.withValues(alpha: .8)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          option(
+            selected: !sheetView,
+            icon: Icons.grid_on_rounded,
+            label: 'SEQUENCER',
+            onTap: () => onChanged(false),
+          ),
+          option(
+            selected: sheetView,
+            icon: Icons.menu_book_rounded,
+            label: 'SHEET',
+            onTap: () => onChanged(true),
+          ),
+        ],
+      ),
     );
   }
 }

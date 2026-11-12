@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../../../app/widgets/studio_backdrop.dart';
 import '../widgets/score_view.dart';
+import '../widgets/notation_sheet_view.dart';
 import '../painters/staff_painter.dart';
 import '../../../playback/presentation/playback_controller.dart';
 import '../../../playback/presentation/standalone_metronome_screen.dart';
@@ -49,6 +50,7 @@ class EditorScreen extends ConsumerStatefulWidget {
 
 class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _staffEditMode = false;
+  bool _sheetView = false;
   bool _projectNameEditing = false;
   final GlobalKey _groupingPaletteKey = GlobalKey(
     debugLabel: 'note-grouping-palette',
@@ -402,6 +404,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       onVariationRename: controller.renameVariation,
                       onVariationDelete: controller.deleteVariation,
                       staffEditing: _staffEditMode,
+                      sheetView: _sheetView,
+                      onSheetViewChanged: (bool sheet) {
+                        if (_sheetView == sheet) return;
+                        setState(() {
+                          _sheetView = sheet;
+                          if (sheet) _staffEditMode = false;
+                        });
+                        if (sheet) controller.clearGridInsertionCursor();
+                      },
+                      onEditSelectedMeasure: () => setState(() {
+                        _sheetView = false;
+                        _staffEditMode = false;
+                      }),
                       groupingPaletteKey: _groupingPaletteKey,
                       selectedCount: <NoteSelection>{
                         ...state.selectedNotes,
@@ -416,6 +431,28 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                   ),
                   Expanded(
                     child: _ScoreAndGrid(
+                      pattern: state.scorePattern,
+                      zoom: state.zoom,
+                      selectedMeasureId: state.selectedMeasureId,
+                      sheetView: _sheetView,
+                      onMeasureSelected: (String measureId) {
+                        controller.selectMeasure(
+                          measureId,
+                          preserveRangeSelection: true,
+                        );
+                        controller.clearGridInsertionCursor();
+                      },
+                      onEditMeasure: (String measureId) {
+                        controller.selectMeasure(
+                          measureId,
+                          preserveRangeSelection: true,
+                        );
+                        controller.clearGridInsertionCursor();
+                        setState(() {
+                          _sheetView = false;
+                          _staffEditMode = false;
+                        });
+                      },
                       onClearSelection: () {
                         controller.clearSelection();
                         controller.clearGridInsertionCursor();
@@ -469,12 +506,24 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
 class _ScoreAndGrid extends StatefulWidget {
   const _ScoreAndGrid({
+    required this.pattern,
+    required this.zoom,
+    required this.selectedMeasureId,
+    required this.sheetView,
+    required this.onMeasureSelected,
+    required this.onEditMeasure,
     required this.grid,
     required this.onMeasureTimeRequest,
     required this.onClearSelection,
     required this.onStaffEditModeChanged,
     required this.groupingPaletteKey,
   });
+  final DrumPattern pattern;
+  final double zoom;
+  final String selectedMeasureId;
+  final bool sheetView;
+  final ValueChanged<String> onMeasureSelected;
+  final ValueChanged<String> onEditMeasure;
   final Widget grid;
   final VoidCallback onClearSelection;
   final ValueChanged<bool> onStaffEditModeChanged;
@@ -518,6 +567,32 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
   );
 
   Widget _bothPanels(double availableHeight) {
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        Offstage(
+          offstage: widget.sheetView,
+          child: TickerMode(
+            enabled: !widget.sheetView,
+            child: _sequencerPanels(availableHeight),
+          ),
+        ),
+        if (widget.sheetView)
+          Positioned.fill(
+            child: NotationSheetView(
+              pattern: widget.pattern,
+              zoom: widget.zoom,
+              selectedMeasureId: widget.selectedMeasureId,
+              onMeasureSelected: widget.onMeasureSelected,
+              onEditMeasure: widget.onEditMeasure,
+              onMeasureContext: widget.onMeasureTimeRequest,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _sequencerPanels(double availableHeight) {
     const Duration duration = Duration(milliseconds: 320);
     const Curve curve = Curves.easeInOutCubic;
     final double gridHeight = (availableHeight - StaffPainter.height)

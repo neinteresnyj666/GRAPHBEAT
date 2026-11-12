@@ -1,0 +1,351 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../app/theme/app_colors.dart';
+import '../../../../app/theme/app_spacing.dart';
+import '../../domain/entities/measure.dart';
+import '../../domain/entities/pattern.dart';
+import '../../domain/entities/tempo_region.dart';
+import '../../../playback/presentation/playback_controller.dart';
+import '../painters/staff_painter.dart';
+
+/// Multi-system score overview. It uses the same engraving painter and pattern
+/// snapshot as the editor, while measure selection/editing stays in the shared
+/// editor controller.
+class NotationSheetView extends ConsumerStatefulWidget {
+  const NotationSheetView({
+    super.key,
+    required this.pattern,
+    required this.zoom,
+    required this.selectedMeasureId,
+    required this.onMeasureSelected,
+    required this.onEditMeasure,
+    required this.onMeasureContext,
+  });
+
+  final DrumPattern pattern;
+  final double zoom;
+  final String selectedMeasureId;
+  final ValueChanged<String> onMeasureSelected;
+  final ValueChanged<String> onEditMeasure;
+  final void Function(String measureId, Offset globalPosition) onMeasureContext;
+
+  @override
+  ConsumerState<NotationSheetView> createState() => _NotationSheetViewState();
+}
+
+class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
+  String? _hoveredMeasureId;
+  String? _doubleTapMeasureId;
+
+  @override
+  Widget build(BuildContext context) {
+    final StudioPalette palette = context.studio;
+    final playback = ref.watch(playbackProvider);
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool compact = constraints.maxWidth < 700;
+        final double horizontalPadding = compact ? 12 : 28;
+        final double contentInset = compact ? 8 : 18;
+        final double availableWidth = math.max(
+          160,
+          constraints.maxWidth - horizontalPadding * 2 - contentInset * 2,
+        );
+        final StaffPainter measureMetrics = StaffPainter(
+          pattern: widget.pattern,
+          palette: palette,
+          zoom: widget.zoom,
+          devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+        );
+        final List<_SheetSystem> systems = _layoutSystems(
+          widget.pattern,
+          measureMetrics,
+          availableWidth,
+        );
+
+        return Container(
+          margin: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            compact ? 8 : 14,
+            horizontalPadding,
+            compact ? 8 : 14,
+          ),
+          decoration: BoxDecoration(
+            color: palette.canvas,
+            border: Border.all(
+              color: palette.borderStrong.withValues(alpha: .7),
+            ),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(13),
+            child: SingleChildScrollView(
+              key: PageStorageKey<String>(
+                'notation-sheet-${widget.pattern.id}',
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: contentInset,
+                  vertical: compact ? 12 : 18,
+                ),
+                child: Column(
+                  children: <Widget>[
+                    for (
+                      int systemIndex = 0;
+                      systemIndex < systems.length;
+                      systemIndex++
+                    ) ...<Widget>[
+                      _buildSystem(
+                        context,
+                        systems[systemIndex],
+                        palette,
+                        playback.playing ? playback.tick : null,
+                      ),
+                      if (systemIndex != systems.length - 1)
+                        SizedBox(height: compact ? 14 : 24),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSystem(
+    BuildContext context,
+    _SheetSystem system,
+    StudioPalette palette,
+    double? absolutePlayTick,
+  ) {
+    final DrumPattern fragment = _fragmentFor(system, widget.pattern);
+    final bool showTempoAtStart =
+        system.startTick == 0 ||
+        widget.pattern.tempoRegions.any(
+          (TempoRegion region) => region.startTick == system.startTick,
+        );
+    final double? localPlayTick =
+        absolutePlayTick != null &&
+            absolutePlayTick >= system.startTick &&
+            absolutePlayTick < system.endTick
+        ? absolutePlayTick - system.startTick
+        : null;
+    final StaffPainter painter = StaffPainter(
+      pattern: fragment,
+      palette: palette,
+      grid: widget.pattern.grid,
+      zoom: widget.zoom,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      playTick: localPlayTick,
+      measureNumberOffset: system.firstMeasureIndex,
+      showTempoAtStart: showTempoAtStart,
+      firstMeasureContinuesSection: system.continuesSection,
+    );
+    final double painterWidth = math.max(painter.width, 180);
+    final double staffHeight = StaffPainter.height * StaffPainter.scale;
+    return SizedBox(
+      width: math.max(painterWidth, 1),
+      height: staffHeight,
+      child: MouseRegion(
+        onHover: (PointerHoverEvent event) {
+          final String? measureId = painter.measureAt(event.localPosition);
+          if (measureId != _hoveredMeasureId) {
+            setState(() => _hoveredMeasureId = measureId);
+          }
+        },
+        onExit: (_) {
+          if (_hoveredMeasureId != null) {
+            setState(() => _hoveredMeasureId = null);
+          }
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (TapUpDetails details) {
+            final String? measureId = painter.measureAt(details.localPosition);
+            if (measureId != null) widget.onMeasureSelected(measureId);
+          },
+          onDoubleTapDown: (TapDownDetails details) {
+            _doubleTapMeasureId = painter.measureAt(details.localPosition);
+            if (_doubleTapMeasureId != null) {
+              widget.onMeasureSelected(_doubleTapMeasureId!);
+            }
+          },
+          onDoubleTap: () {
+            final String? measureId = _doubleTapMeasureId;
+            _doubleTapMeasureId = null;
+            if (measureId != null) widget.onEditMeasure(measureId);
+          },
+          onSecondaryTapUp: (TapUpDetails details) {
+            final String? measureId = painter.measureAt(details.localPosition);
+            if (measureId != null) {
+              widget.onMeasureContext(measureId, details.globalPosition);
+            }
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              CustomPaint(
+                painter: _MeasureFocusPainter(
+                  measureMetrics: painter,
+                  selectedMeasureId: widget.selectedMeasureId,
+                  hoveredMeasureId: _hoveredMeasureId,
+                  palette: palette,
+                ),
+              ),
+              CustomPaint(painter: painter),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<_SheetSystem> _layoutSystems(
+    DrumPattern pattern,
+    StaffPainter metrics,
+    double availableWidth,
+  ) {
+    final List<_SheetSystem> systems = <_SheetSystem>[];
+    int firstIndex = 0;
+    int startTick = 0;
+    while (firstIndex < pattern.measureCount) {
+      int endIndex = firstIndex;
+      double usedWidth = 72 * StaffPainter.scale;
+      while (endIndex < pattern.measureCount) {
+        final double nextWidth =
+            metrics.barWidth(endIndex) * StaffPainter.scale;
+        if (endIndex > firstIndex && usedWidth + nextWidth > availableWidth) {
+          break;
+        }
+        usedWidth += nextWidth;
+        endIndex++;
+      }
+      endIndex = math.max(endIndex, firstIndex + 1);
+      final List<Measure> measures = pattern.measures.sublist(
+        firstIndex,
+        endIndex,
+      );
+      final int endTick =
+          startTick +
+          measures.fold<int>(
+            0,
+            (int sum, Measure measure) => sum + measure.lengthTicks,
+          );
+      final String? firstSection = measures.first.sectionName;
+      final bool continuesSection =
+          firstIndex > 0 &&
+          firstSection != null &&
+          pattern.measures[firstIndex - 1].sectionName == firstSection;
+      systems.add(
+        _SheetSystem(
+          firstMeasureIndex: firstIndex,
+          startTick: startTick,
+          endTick: endTick,
+          measures: measures,
+          continuesSection: continuesSection,
+        ),
+      );
+      startTick = endTick;
+      firstIndex = endIndex;
+    }
+    return systems;
+  }
+
+  DrumPattern _fragmentFor(_SheetSystem system, DrumPattern source) {
+    final int startTick = system.startTick;
+    final int endTick = system.endTick;
+    final List<TempoRegion> regions = <TempoRegion>[
+      for (final TempoRegion region in source.tempoRegions)
+        if (region.startTick > startTick && region.startTick < endTick)
+          TempoRegion(
+            startTick: region.startTick - startTick,
+            endTick: math.min(region.endTick, endTick) - startTick,
+            bpm: region.bpm,
+          ),
+    ];
+    return DrumPattern(
+      id: source.id,
+      name: source.name,
+      tempo: source.tempoAtTick(startTick),
+      grid: source.grid,
+      tempoRegions: regions,
+      kitInstrumentIds: source.effectiveKitInstrumentIds,
+      instrumentMix: source.instrumentMix,
+      instrumentSamples: source.instrumentSamples,
+      measures: system.measures,
+      createdAt: source.createdAt,
+      modifiedAt: source.modifiedAt,
+    );
+  }
+}
+
+final class _SheetSystem {
+  const _SheetSystem({
+    required this.firstMeasureIndex,
+    required this.startTick,
+    required this.endTick,
+    required this.measures,
+    required this.continuesSection,
+  });
+
+  final int firstMeasureIndex;
+  final int startTick;
+  final int endTick;
+  final List<Measure> measures;
+  final bool continuesSection;
+}
+
+class _MeasureFocusPainter extends CustomPainter {
+  const _MeasureFocusPainter({
+    required this.measureMetrics,
+    required this.selectedMeasureId,
+    required this.hoveredMeasureId,
+    required this.palette,
+  });
+
+  final StaffPainter measureMetrics;
+  final String selectedMeasureId;
+  final String? hoveredMeasureId;
+  final StudioPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(StaffPainter.scale);
+    double left = 60;
+    for (int index = 0; index < measureMetrics.pattern.measureCount; index++) {
+      final Measure measure = measureMetrics.pattern.measures[index];
+      final double width = measureMetrics.barWidth(index);
+      if (measure.id == selectedMeasureId || measure.id == hoveredMeasureId) {
+        final bool selected = measure.id == selectedMeasureId;
+        final Rect rect = Rect.fromLTRB(
+          left + 2,
+          5,
+          left + width - 2,
+          StaffPainter.height - 5,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(10)),
+          Paint()
+            ..color = palette.textPrimary.withValues(
+              alpha: selected ? .045 : .025,
+            ),
+        );
+      }
+      left += width;
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _MeasureFocusPainter oldDelegate) =>
+      measureMetrics.pattern != oldDelegate.measureMetrics.pattern ||
+      selectedMeasureId != oldDelegate.selectedMeasureId ||
+      hoveredMeasureId != oldDelegate.hoveredMeasureId ||
+      palette != oldDelegate.palette;
+}

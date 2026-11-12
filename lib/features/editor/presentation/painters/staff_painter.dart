@@ -62,6 +62,9 @@ class StaffPainter extends CustomPainter {
     this.hoveredTimeSignatureMeasureId,
     this.notePreview,
     this.previewDurationTicks = 240,
+    this.measureNumberOffset = 0,
+    this.showTempoAtStart = true,
+    this.firstMeasureContinuesSection = false,
   });
   final DrumPattern pattern;
   final StudioPalette palette;
@@ -78,6 +81,15 @@ class StaffPainter extends CustomPainter {
   final String? hoveredTimeSignatureMeasureId;
   final StaffNotePreview? notePreview;
   final int previewDurationTicks;
+
+  /// Global one-based measure numbering offset for reflowed score systems.
+  final int measureNumberOffset;
+
+  /// A new system only repeats its opening tempo when the tempo actually changed.
+  final bool showTempoAtStart;
+
+  /// Prevents a section label from being repeated when a system continues it.
+  final bool firstMeasureContinuesSection;
   static const scale = 1.2;
   static const height = 272.0;
   static const staffLinesTop = 88.0;
@@ -672,8 +684,9 @@ class StaffPainter extends CustomPainter {
       final String? sectionName = m.sectionName;
       final bool startsSection =
           sectionName != null &&
-          (index == 0 ||
-              pattern.measures[index - 1].sectionName != sectionName);
+          (index == 0
+              ? !firstMeasureContinuesSection
+              : pattern.measures[index - 1].sectionName != sectionName);
       if (startsSection) {
         text(
           canvas,
@@ -684,7 +697,13 @@ class StaffPainter extends CustomPainter {
           color: palette.textSecondary,
         );
       }
-      text(canvas, '${index + 1}', left - 5, 76, color: palette.textSecondary);
+      text(
+        canvas,
+        '${measureNumberOffset + index + 1}',
+        left - 5,
+        76,
+        color: palette.textSecondary,
+      );
       if (m.teacherNote != null) {
         final Offset noteCenter = Offset(left + w - 17, 76);
         final Paint noteMark = Paint()
@@ -713,6 +732,7 @@ class StaffPainter extends CustomPainter {
           index == 0 ||
           m.timeSignature != pattern.measures[index - 1].timeSignature;
       for (final TempoMark mark in pattern.tempoMarks) {
+        if (mark.tick == 0 && !showTempoAtStart) continue;
         if (mark.tick < absolute || mark.tick >= absolute + m.lengthTicks) {
           continue;
         }
@@ -1134,6 +1154,9 @@ class StaffPainter extends CustomPainter {
       hoveredTimeSignatureMeasureId != old.hoveredTimeSignatureMeasureId ||
       notePreview != old.notePreview ||
       previewDurationTicks != old.previewDurationTicks ||
+      measureNumberOffset != old.measureNumberOffset ||
+      showTempoAtStart != old.showTempoAtStart ||
+      firstMeasureContinuesSection != old.firstMeasureContinuesSection ||
       grid != old.grid ||
       pattern != old.pattern ||
       selection != old.selection ||
