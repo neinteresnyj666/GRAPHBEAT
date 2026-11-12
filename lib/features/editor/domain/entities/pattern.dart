@@ -2,6 +2,11 @@ import 'measure.dart';
 import 'musical_time.dart';
 import 'grid_subdivision.dart';
 import 'tempo_region.dart';
+import 'instrument.dart';
+import 'note.dart';
+import 'instrument_mix.dart';
+import 'instrument_sample.dart';
+import 'pattern_variation.dart';
 
 /// A complete drum chart.
 ///
@@ -14,6 +19,11 @@ final class DrumPattern {
     required this.tempo,
     this.grid = GridSubdivision.sixteenth,
     List<TempoRegion> tempoRegions = const <TempoRegion>[],
+    List<String>? kitInstrumentIds,
+    Map<String, InstrumentMixSettings> instrumentMix = const {},
+    Map<String, InstrumentSample> instrumentSamples = const {},
+    List<PatternVariation> variations = const <PatternVariation>[],
+    this.activeVariationId,
     required List<Measure> measures,
     required this.createdAt,
     required this.modifiedAt,
@@ -24,6 +34,16 @@ final class DrumPattern {
        ),
        assert(measures.isNotEmpty, 'A pattern needs at least one measure.'),
        measures = List<Measure>.unmodifiable(measures),
+       kitInstrumentIds = List<String>.unmodifiable(
+         _resolveKit(kitInstrumentIds, measures, variations),
+       ),
+       instrumentMix = Map<String, InstrumentMixSettings>.unmodifiable(
+         instrumentMix,
+       ),
+       instrumentSamples = Map<String, InstrumentSample>.unmodifiable(
+         instrumentSamples,
+       ),
+       variations = List<PatternVariation>.unmodifiable(variations),
        tempoRegions = List<TempoRegion>.unmodifiable(
          [...tempoRegions]..sort((a, b) => a.startTick.compareTo(b.startTick)),
        ) {
@@ -38,12 +58,49 @@ final class DrumPattern {
         'Tempo regions cannot overlap.',
       );
     }
+    final Set<String> variationIds = <String>{};
+    final Set<String> variationNames = <String>{};
+    final Set<String> measureIds = this.measures
+        .map((Measure measure) => measure.id)
+        .toSet();
+    for (final PatternVariation variation in this.variations) {
+      if (!variationIds.add(variation.id)) {
+        throw ArgumentError('Variation IDs must be unique.');
+      }
+      if (!variationNames.add(variation.name.toLowerCase())) {
+        throw ArgumentError('Variation names must be unique.');
+      }
+      if (variation.notesByMeasureId.keys
+              .toSet()
+              .difference(measureIds)
+              .isNotEmpty ||
+          variation.notesByMeasureId.length != measureIds.length) {
+        throw ArgumentError('A variation must cover every project measure.');
+      }
+      for (final Measure measure in this.measures) {
+        measure.copyWith(notes: variation.notesFor(measure));
+      }
+    }
+    if (this.variations.isEmpty && activeVariationId != null) {
+      throw ArgumentError('An active variation requires saved variations.');
+    }
+    if (this.variations.isNotEmpty &&
+        !variationIds.contains(activeVariationId)) {
+      throw ArgumentError('The active variation must exist in the project.');
+    }
   }
 
   final String id;
   final String name;
   final int tempo;
   final GridSubdivision grid;
+
+  /// Ordered project kit. View-only row visibility remains in EditorState.
+  final List<String> kitInstrumentIds;
+  final Map<String, InstrumentMixSettings> instrumentMix;
+  final Map<String, InstrumentSample> instrumentSamples;
+  final List<PatternVariation> variations;
+  final String? activeVariationId;
   final List<TempoRegion> tempoRegions;
   final List<Measure> measures;
   final DateTime createdAt;
@@ -56,6 +113,29 @@ final class DrumPattern {
 
   int get totalNotes =>
       measures.fold<int>(0, (int total, Measure m) => total + m.notes.length);
+
+  /// Configured rows plus any instrument referenced by music edited through an
+  /// older or lower-level path. Transfer and persistence boundaries use this
+  /// complete immutable list so no note is ever orphaned from its kit.
+  List<String> get effectiveKitInstrumentIds {
+    final List<String> ids = <String>[...kitInstrumentIds];
+    for (final Measure measure in measures) {
+      for (final DrumNote note in measure.notes) {
+        if (!ids.contains(note.instrumentId)) ids.add(note.instrumentId);
+      }
+    }
+    for (final PatternVariation variation in variations) {
+      for (final List<DrumNote> notes in variation.notesByMeasureId.values) {
+        for (final DrumNote note in notes) {
+          if (!ids.contains(note.instrumentId)) ids.add(note.instrumentId);
+        }
+      }
+    }
+    return List<String>.unmodifiable(ids);
+  }
+
+  InstrumentMixSettings mixForInstrument(String instrumentId) =>
+      instrumentMix[instrumentId] ?? InstrumentMixSettings.defaults;
 
   int tempoAtTick(int tick) {
     var activeTempo = tempo;
@@ -117,6 +197,12 @@ final class DrumPattern {
     String? name,
     int? tempo,
     GridSubdivision? grid,
+    List<String>? kitInstrumentIds,
+    Map<String, InstrumentMixSettings>? instrumentMix,
+    Map<String, InstrumentSample>? instrumentSamples,
+    List<PatternVariation>? variations,
+    String? activeVariationId,
+    bool clearActiveVariationId = false,
     List<TempoRegion>? tempoRegions,
     List<Measure>? measures,
     DateTime? modifiedAt,
@@ -126,6 +212,13 @@ final class DrumPattern {
       name: name ?? this.name,
       tempo: tempo ?? this.tempo,
       grid: grid ?? this.grid,
+      kitInstrumentIds: kitInstrumentIds ?? this.kitInstrumentIds,
+      instrumentMix: instrumentMix ?? this.instrumentMix,
+      instrumentSamples: instrumentSamples ?? this.instrumentSamples,
+      variations: variations ?? this.variations,
+      activeVariationId: clearActiveVariationId
+          ? null
+          : activeVariationId ?? this.activeVariationId,
       tempoRegions: tempoRegions ?? this.tempoRegions,
       measures: measures ?? this.measures,
       createdAt: createdAt,
@@ -136,4 +229,42 @@ final class DrumPattern {
   @override
   String toString() =>
       'DrumPattern($id, "$name", $tempo BPM, $measureCount measures)';
+}
+
+List<String> _resolveKit(
+  List<String>? kit,
+  List<Measure> measures,
+  List<PatternVariation> variations,
+) {
+  final List<String> resolved;
+  if (kit == null || kit.isEmpty) {
+    resolved = <String>[...DrumKit.initialRowIds];
+    for (final Measure measure in measures) {
+      for (final DrumNote note in measure.notes) {
+        if (!resolved.contains(note.instrumentId)) {
+          resolved.add(note.instrumentId);
+        }
+      }
+    }
+    for (final PatternVariation variation in variations) {
+      for (final List<DrumNote> notes in variation.notesByMeasureId.values) {
+        for (final DrumNote note in notes) {
+          if (!resolved.contains(note.instrumentId)) {
+            resolved.add(note.instrumentId);
+          }
+        }
+      }
+    }
+  } else {
+    resolved = List<String>.of(kit);
+  }
+  if (resolved.isEmpty || resolved.toSet().length != resolved.length) {
+    throw ArgumentError('The project kit must contain unique instruments.');
+  }
+  for (final String id in resolved) {
+    if (DrumKit.byId(id) == null) {
+      throw ArgumentError.value(id, 'kitInstrumentIds', 'Unknown instrument');
+    }
+  }
+  return resolved;
 }

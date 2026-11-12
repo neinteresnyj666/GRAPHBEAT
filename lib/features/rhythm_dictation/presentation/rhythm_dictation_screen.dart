@@ -21,6 +21,8 @@ import '../../editor/domain/entities/pattern.dart';
 import '../../editor/domain/entities/staff_voicing.dart';
 import '../../editor/presentation/painters/staff_painter.dart';
 import '../../editor/presentation/widgets/measure_time_menu.dart';
+import '../../projects/data/project_database.dart';
+import '../../projects/presentation/project_actions.dart';
 import '../domain/rhythm_exercise.dart';
 import 'rhythm_dictation_controller.dart';
 import 'rhythm_space_input.dart';
@@ -48,6 +50,57 @@ class RhythmDictationScreen extends ConsumerWidget {
     final bool compact = MediaQuery.sizeOf(context).width < 1120;
     final StudioPalette palette = context.studio;
 
+    ref.listen<RhythmDictationState>(rhythmDictationProvider, (previous, next) {
+      final RhythmExercise? exercise = next.exercise;
+      final RhythmEvaluation? result = next.evaluation;
+      if (previous?.phase == RhythmExercisePhase.result ||
+          next.phase != RhythmExercisePhase.result ||
+          exercise == null ||
+          result == null) {
+        return;
+      }
+      final RhythmDictationSettings settings = next.settings;
+      final DictationSessionRecord record = DictationSessionRecord(
+        id: 'dictation-${DateTime.now().microsecondsSinceEpoch}',
+        completedAt: DateTime.now(),
+        tempo: exercise.tempo,
+        numerator: settings.timeSignature.numerator,
+        denominator: settings.timeSignature.denominator,
+        bars: settings.bars,
+        repeats: settings.repeats,
+        scorePercent: result.scorePercent,
+        correctHits: result.correctHits,
+        expectedHits: exercise.responseOnsets.length,
+        earlyCount: result.earlyCount,
+        lateCount: result.lateCount,
+        missedCount: result.missedTicks.length,
+        extraCount: result.extraTaps.length,
+        toleranceMilliseconds: result.toleranceMilliseconds,
+        durations: settings.durations.map((duration) => duration.name).toList(),
+        includeRests: settings.includeRests,
+        accentsAndSyncopation: settings.accentsAndSyncopation,
+        density: settings.density,
+        targetOnsets: exercise.responseOnsets,
+        responseOnsets: next.taps
+            .map((tap) => tap.tick - exercise.responseStartTick)
+            .toList(),
+      );
+      unawaited(
+        ref
+            .read(projectDatabaseProvider)
+            .saveDictationSession(record)
+            .catchError((Object error) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Could not save session history: $error'),
+                  ),
+                );
+              }
+            }),
+      );
+    });
+
     return Focus(
       autofocus: true,
       onKeyEvent: (FocusNode node, KeyEvent event) {
@@ -64,6 +117,7 @@ class RhythmDictationScreen extends ConsumerWidget {
               children: <Widget>[
                 _DictationHeader(
                   onBack: () => Navigator.of(context).maybePop(),
+                  onHistory: () => _showHistory(context, ref),
                 ),
                 Expanded(
                   child: compact
@@ -88,6 +142,58 @@ class RhythmDictationScreen extends ConsumerWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Future<void> _showHistory(BuildContext context, WidgetRef ref) async {
+    final List<DictationSession> sessions = await ref
+        .read(projectDatabaseProvider)
+        .listDictationSessions();
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Recent dictation sessions'),
+        content: SizedBox(
+          width: 460,
+          height: 400,
+          child: sessions.isEmpty
+              ? const Center(
+                  child: Text('Completed exercises will appear here.'),
+                )
+              : ListView.builder(
+                  itemCount: sessions.length,
+                  itemBuilder: (BuildContext context, int index) {
+                    final DictationSession session = sessions[index];
+                    final String date = session.completedAt
+                        .toLocal()
+                        .toString()
+                        .substring(0, 16);
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(
+                        child: Text('${session.scorePercent}%'),
+                      ),
+                      title: Text(
+                        '${session.correctHits}/${session.expectedHits} hits · ${session.tempo} BPM',
+                      ),
+                      subtitle: Text(
+                        '${session.numerator}/${session.denominator} · $date\n'
+                        'Early ${session.earlyCount}  ·  Late ${session.lateCount}  ·  '
+                        'Missed ${session.missedCount}  ·  Extra ${session.extraCount}',
+                      ),
+                      isThreeLine: true,
+                    );
+                  },
+                ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }
@@ -164,9 +270,10 @@ class RhythmDictationScreen extends ConsumerWidget {
 }
 
 class _DictationHeader extends StatelessWidget {
-  const _DictationHeader({required this.onBack});
+  const _DictationHeader({required this.onBack, required this.onHistory});
 
   final VoidCallback onBack;
+  final VoidCallback onHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -201,6 +308,11 @@ class _DictationHeader extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          IconButton(
+            tooltip: 'Recent sessions',
+            onPressed: onHistory,
+            icon: const Icon(Icons.history_rounded, size: 19),
           ),
           TextButton.icon(
             onPressed: onBack,

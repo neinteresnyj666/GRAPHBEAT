@@ -1,16 +1,37 @@
-﻿# Форматы файлов и обмен
+# Форматы файлов и обмен
 
-## JSON v1
+## Файл проекта Ostinato (.ost)
+
+Это пользовательский формат для переноса и обмена партией. Файл содержит
+UTF-8 JSON текущей версии проекта (JSON v6 ниже) с расширением `.ost`:
+сохраняются название, BPM, темповые участки, размер каждого такта, сетка,
+состав и порядок инструментальных дорожек (включая пустые), позиции и
+длительности нот, артикуляции, группировка рёбер, названия секций, настройки
+микшера инструментов и вложенные WAV-сэмплы дорожек.
+Импорт `.ost` создаёт отдельный проект; локальные ID и состояние интерфейса
+не переносятся. Старые файлы `.json` продолжают импортироваться.
+
+Встроенные сэмплы доступны в приложении. Выбранные пользователем WAV-файлы
+вкладываются в проект и переносятся вместе с ним; локальные пути не сохраняются.
+
+## JSON v6
 
 Импорт/экспорт реализован в `PatternCodec`. UTF-8, объект верхнего уровня:
 
 ```json
 {
-  "version": 1,
+  "version": 6,
   "ppq": 960,
   "name": "Example",
   "tempo": 90,
   "grid": "sixteenth",
+  "kit": ["hi-hat", "snare", "kick", "cowbell"],
+  "mix": {
+    "kick": {"gain": 0.9, "accentGain": 1.1, "muted": false, "solo": false}
+  },
+  "samples": {
+    "kick": {"name": "kick-tight.wav", "wav": "<base64 RIFF/WAVE PCM>"}
+  },
   "tempoRegions": [
     {"startTick": 1920, "endTick": 3840, "bpm": 120}
   ],
@@ -18,19 +39,59 @@
     {
       "numerator": 4,
       "denominator": 4,
+      "sectionName": "Verse",
       "notes": [
         {"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "beamDirective": "automatic"},
         {"instrument": "snare", "tick": 960, "duration": 240, "velocity": 42, "articulation": "ghost", "beamDirective": "automatic"}
+      ]
+    }
+  ],
+  "activeVariationIndex": 1,
+  "variations": [
+    {
+      "name": "Main",
+      "measures": [
+        {"notes": [{"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "beamDirective": "automatic"}]}
+      ]
+    },
+    {
+      "name": "Variation 2",
+      "measures": [
+        {"notes": [
+          {"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "beamDirective": "automatic"},
+          {"instrument": "snare", "tick": 960, "duration": 240, "velocity": 42, "articulation": "ghost", "beamDirective": "automatic"}
+        ]}
       ]
     }
   ]
 }
 ```
 
+Each variation's `measures` array aligns by index with the top-level `measures`
+array and stores only its note events. The top-level measures represent the
+active variation and must match the corresponding variation snapshot. Variants
+share measure count/order, time signatures, sections, tempo, kit, mix and samples;
+only their notes and beam directives differ. `activeVariationIndex` is null when
+there are no variations. Names are unique, trimmed, and 1–32 characters.
+
 Порядок measures — порядок проигрывания. Tick ноты отсчитывается от начала её
 такта. Duration — нотная длительность, а не длина звукового файла/сэмпла.
 Инструменты звучат одновременно, если onset совпадает. Notes не обязаны быть
 отсортированы; дубликаты одного instrument/tick запрещены.
+
+Необязательное `sectionName` задаёт название секции для такта (до 32 символов).
+Соседние такты с одинаковым названием образуют одну секцию. Пустое или
+отсутствующее значение означает, что секция не назначена.
+
+Необязательный `mix` задаёт настройки дорожек. Дорожка без записи настройки
+использует значения по умолчанию: gain 1, accentGain 1, muted false, solo false.
+Оба коэффициента принимаются в диапазоне 0–1.5. Mute и solo влияют только на
+воспроизведение; они не удаляют ноты и не меняют нотацию. Необязательный
+`samples` сопоставляет ID инструмента с именем файла и base64-данными WAV.
+Поддерживается PCM RIFF/WAVE, до 2 MiB на дорожку и до 8 MiB исходных WAV на
+проект. Некорректные или слишком большие файлы отклоняются при выборе и импорте.
+Пользовательский сэмпл заменяет звук соответствующей дорожки; удаление override
+возвращает встроенный звук. Проект не сохраняет файловые пути и не загружает URL.
 
 `tempo` задаёт основной темп проекта до первой метки. Необязательный
 `tempoRegions` содержит темповые метки в абсолютных тиках от начала партитуры.
@@ -44,12 +105,18 @@
 
 | Поле / предел | Правило |
 | --- | --- |
-| Размер файла | UI проверяет ≤5 000 000 bytes перед чтением; codec дополнительно ограничивает длину строки |
-| version | Ровно integer 1 |
+| Размер файла | UI проверяет ≤12 000 000 bytes перед чтением; codec ограничивает длину строки |
+| version | Integer 1 (legacy), 2 (kit-aware), 3 (sections), 4 (mixer), 5 (samples) или 6 (current, variations) |
 | ppq | Ровно integer 960; автоматического пересчёта другого PPQ нет |
 | name | String, trim, 1–120 символов |
 | tempo | Integer 30–300 |
 | grid | Необязательный enum `GridSubdivision`; если поля нет, используется `sixteenth` |
+| kit | Для v2–v6 обязателен: непустой упорядоченный список уникальных ID `DrumKit`; должен включать инструмент каждой ноты. В v1 отсутствует и восстанавливается из стандартного набора плюс использованные в нотах инструменты |
+| sectionName | Для v3–v6 необязательная строка до 32 символов; в v1/v2 отсутствует |
+| mix | Для v4–v6 необязательная карта по ID `DrumKit`; коэффициенты gain/accentGain 0–1.5, muted/solo boolean |
+| samples | Для v5/v6 необязательная карта ID `DrumKit` → имя и base64 WAV; файл должен декодироваться как PCM RIFF/WAVE |
+| variations | Для v6 обязателен список до 16 уникально названных вариантов; у каждого массив measures той же длины, что основной, со списком notes каждого такта |
+| activeVariationIndex | Для v6 null без вариантов или целый индекс варианта; его ноты должны совпадать с основными `measures` |
 | tempoRegions | Необязательный список `{startTick, endTick, bpm}`; абсолютные тики, упорядоченные участки внутри проекта, BPM 30–300 |
 | measures | Непустой список, не больше 256 |
 | numerator | Integer 1–32 |
@@ -78,13 +145,15 @@ FormatException. Текущая партия не заменяется до ус
 JSON намеренно не содержит ID базы, created/modified timestamps, history,
 selection, zoom или visible rows. Настройка сетки ввода сохраняется как часть
 проекта. Импорт создаёт новые project/measure/note ID
-и текущие даты. Поэтому импорт своего же файла создаёт самостоятельную копию,
+и текущие даты; варианты также получают новые внутренние ID. Поэтому импорт своего же файла создаёт самостоятельную копию,
 а не обновляет старую запись. После импорта нужен Save.
 
 Необязательные additive-поля должны иметь безопасное значение по умолчанию для
 старых файлов. Несовместимые изменения формата требуют увеличить `version` и
-добавить явную миграцию decode. Текущий JSON v1 при экспорте включает
-`beamDirective`; импорт старого v1 без этого поля восстанавливает automatic.
+добавить явную миграцию decode. Экспорт создаёт JSON v6; импорт поддерживает
+v1–v6. Старый v1 без `kit` восстанавливает стандартные дорожки и добавляет
+любые инструменты из нот. JSON v1 при экспорте включал `beamDirective`; импорт
+v1 без этого поля восстанавливает automatic.
 Не интерпретируйте незнакомую версию как v1. PPQ — часть контракта, не cosmetic
 metadata. Пример для тестирования лежит в `docs/examples/basic-groove.json`.
 

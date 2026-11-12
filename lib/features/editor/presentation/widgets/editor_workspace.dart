@@ -202,14 +202,15 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   }
 
   Future<void> _openMeasureContext(String id, Offset globalPosition) async {
+    final currentState = ref.read(editorControllerProvider);
+    final int measureIndex = currentState.pattern.indexOfMeasure(id);
+    if (measureIndex < 0) return;
     final MeasureMenuResult? result = await showMeasureContextMenu(
       context: context,
       globalPosition: globalPosition,
-      canDelete: ref.read(editorControllerProvider).pattern.measureCount > 1,
-      visibleInstrumentIds: ref
-          .read(editorControllerProvider)
-          .visibleInstrumentIds
-          .toSet(),
+      canDelete: currentState.pattern.measureCount > 1,
+      visibleInstrumentIds: currentState.visibleInstrumentIds.toSet(),
+      currentSection: currentState.pattern.measures[measureIndex].sectionName,
     );
     if (!mounted || result == null) return;
     final controller = ref.read(editorControllerProvider.notifier);
@@ -217,11 +218,20 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     switch (result.action) {
       case MeasureMenuAction.add:
         controller.addMeasureAfter(id);
+      case MeasureMenuAction.duplicateMeasure:
+        controller.duplicateMeasure(id);
       case MeasureMenuAction.delete:
         await _deleteMeasure(id);
       case MeasureMenuAction.addInstrument:
         final String? instrumentId = result.instrumentId;
         if (instrumentId != null) controller.toggleInstrument(instrumentId);
+      case MeasureMenuAction.setSection:
+        controller.setMeasureSection(
+          id,
+          result.clearSection ? null : result.sectionName,
+        );
+      case MeasureMenuAction.duplicateSection:
+        controller.duplicateSection(id);
     }
   }
 

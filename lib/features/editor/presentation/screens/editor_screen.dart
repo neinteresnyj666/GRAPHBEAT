@@ -6,6 +6,7 @@ import '../painters/staff_painter.dart';
 import '../../../playback/presentation/playback_controller.dart';
 import '../../../playback/presentation/standalone_metronome_screen.dart';
 import '../../../rhythm_dictation/presentation/rhythm_dictation_screen.dart';
+import '../../../practice/presentation/practice_screen.dart';
 import '../../../projects/presentation/project_actions.dart';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,7 @@ import '../widgets/help_dialog.dart';
 import '../widgets/note_context_menu.dart';
 import '../widgets/measure_time_menu.dart';
 import '../widgets/project_name_dialog.dart';
+import '../widgets/instrument_mixer_dialog.dart';
 import '../../data/initial_pattern.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
 
@@ -208,6 +210,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       );
     }
 
+    Future<void> openPractice() async {
+      final DrumPattern source = ref.read(editorControllerProvider).pattern;
+      await ref.read(playbackProvider.notifier).stop();
+      if (!context.mounted) return;
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute<void>(builder: (_) => PracticeScreen(source: source)),
+      );
+    }
+
     return CallbackShortcuts(
       bindings: _projectNameEditing
           ? const <ShortcutActivator, VoidCallback>{}
@@ -301,6 +312,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     onOpenRhythmDictation: () {
                       unawaited(openRhythmDictation());
                     },
+                    onOpenPractice: () {
+                      unawaited(openPractice());
+                    },
+                    onOpenMixer: () {
+                      unawaited(
+                        showInstrumentMixer(
+                          context,
+                          state: ref.read(editorControllerProvider),
+                          controller: controller,
+                        ),
+                      );
+                    },
                     onRename: (String name) {
                       unawaited(commitProjectName(name));
                     },
@@ -320,6 +343,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       state: state,
                       onTempoChanged: controller.setTempo,
                       onVoicingChanged: controller.setVoicing,
+                      onVariationChanged: controller.switchVariation,
+                      onVariationCreate: controller.createVariation,
+                      onVariationRename: controller.renameVariation,
+                      onVariationDelete: controller.deleteVariation,
                       staffEditing: _staffEditMode,
                       groupingPaletteKey: _groupingPaletteKey,
                       selectedCount: <NoteSelection>{

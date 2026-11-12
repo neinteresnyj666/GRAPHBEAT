@@ -8,13 +8,16 @@ final class Measure {
   Measure({
     required this.id,
     required this.timeSignature,
+    String? sectionName,
     List<DrumNote> notes = const <DrumNote>[],
-  }) : notes = List<DrumNote>.unmodifiable(notes) {
+  }) : sectionName = _normalizeSectionName(sectionName),
+       notes = List<DrumNote>.unmodifiable(notes) {
     _validate();
   }
 
   final String id;
   final TimeSignature timeSignature;
+  final String? sectionName;
   final List<DrumNote> notes;
 
   int get lengthTicks => timeSignature.measureTicks;
@@ -84,10 +87,16 @@ final class Measure {
   }
 
   /// Создаёт и повторно валидирует такт с сохранением его ID.
-  Measure copyWith({TimeSignature? timeSignature, List<DrumNote>? notes}) {
+  Measure copyWith({
+    TimeSignature? timeSignature,
+    String? sectionName,
+    bool clearSectionName = false,
+    List<DrumNote>? notes,
+  }) {
     return Measure(
       id: id,
       timeSignature: timeSignature ?? this.timeSignature,
+      sectionName: clearSectionName ? null : sectionName ?? this.sectionName,
       notes: notes ?? this.notes,
     );
   }
@@ -95,4 +104,13 @@ final class Measure {
   @override
   String toString() =>
       'Measure($id, ${timeSignature.label}, ${notes.length} notes)';
+}
+
+String? _normalizeSectionName(String? value) {
+  final String? trimmed = value?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  if (trimmed.length > 32) {
+    throw ArgumentError.value(value, 'sectionName', 'Maximum length is 32.');
+  }
+  return trimmed;
 }

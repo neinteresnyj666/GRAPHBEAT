@@ -24,6 +24,8 @@ class EditorMasthead extends StatelessWidget {
     required this.onShowHelp,
     required this.onOpenMetronome,
     required this.onOpenRhythmDictation,
+    required this.onOpenPractice,
+    required this.onOpenMixer,
     required this.onRename,
     required this.onNameEditingChanged,
   });
@@ -34,6 +36,8 @@ class EditorMasthead extends StatelessWidget {
   final VoidCallback onShowHelp;
   final VoidCallback onOpenMetronome;
   final VoidCallback onOpenRhythmDictation;
+  final VoidCallback onOpenPractice;
+  final VoidCallback onOpenMixer;
 
   /// Called with the trimmed text once inline editing is committed.
   final ValueChanged<String> onRename;
@@ -124,6 +128,19 @@ class EditorMasthead extends StatelessWidget {
                 icon: Icons.hearing_rounded,
                 tooltip: 'Open rhythm dictation',
                 onPressed: onOpenRhythmDictation,
+                size: compact ? 36 : 38,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              AppIconButton(
+                icon: Icons.fitness_center_rounded,
+                tooltip: 'Practice this groove',
+                onPressed: onOpenPractice,
+                size: compact ? 36 : 38,
+              ),
+              AppIconButton(
+                icon: Icons.tune_rounded,
+                tooltip: 'Kit mixer',
+                onPressed: onOpenMixer,
                 size: compact ? 36 : 38,
               ),
               Padding(

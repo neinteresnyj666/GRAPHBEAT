@@ -8,6 +8,9 @@ import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/entities/instrument_mix.dart';
+import '../../domain/entities/instrument_sample.dart';
+import '../../domain/entities/pattern_variation.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/time_signature.dart';
 import '../../domain/entities/staff_voicing.dart';
@@ -99,7 +102,16 @@ final class EditorController extends Notifier<EditorState> {
     final from = ids.indexOf(source), to = ids.indexOf(target);
     if (from < 0 || to < 0 || from == to) return;
     ids.insert(to, ids.removeAt(from));
-    state = state.copyWith(visibleInstrumentIds: ids);
+    final List<String> kitIds = <String>[...state.pattern.kitInstrumentIds];
+    final int kitFrom = kitIds.indexOf(source);
+    final int kitTo = kitIds.indexOf(target);
+    if (kitFrom < 0 || kitTo < 0) return;
+    kitIds.insert(kitTo, kitIds.removeAt(kitFrom));
+    _commit(
+      state.pattern.copyWith(kitInstrumentIds: kitIds, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+      visibleInstrumentIds: ids,
+    );
   }
 
   bool canReplaceInstrument(String source, String target) =>
@@ -109,6 +121,12 @@ final class EditorController extends Notifier<EditorState> {
       !state.visibleInstrumentIds.contains(target) &&
       !state.pattern.measures.any(
         (bar) => bar.notes.any((note) => note.instrumentId == target),
+      ) &&
+      !state.pattern.variations.any(
+        (PatternVariation variation) => variation.notesByMeasureId.values.any(
+          (List<DrumNote> notes) =>
+              notes.any((DrumNote note) => note.instrumentId == target),
+        ),
       );
 
   void replaceInstrument(String source, String target) {
@@ -134,14 +152,54 @@ final class EditorController extends Notifier<EditorState> {
           ],
         ),
     ];
+    final int sourceKitIndex = state.pattern.kitInstrumentIds.indexOf(source);
+    final List<String> kitInstrumentIds = <String>[
+      ...state.pattern.kitInstrumentIds.where(
+        (String id) => id != source && id != target,
+      ),
+    ];
+    kitInstrumentIds.insert(
+      sourceKitIndex < 0
+          ? kitInstrumentIds.length
+          : sourceKitIndex.clamp(0, kitInstrumentIds.length),
+      target,
+    );
+    final List<PatternVariation> variations = <PatternVariation>[
+      for (final PatternVariation variation in state.pattern.variations)
+        variation.copyWith(
+          notesByMeasureId: <String, List<DrumNote>>{
+            for (final MapEntry<String, List<DrumNote>> entry
+                in variation.notesByMeasureId.entries)
+              entry.key: <DrumNote>[
+                for (final DrumNote note in entry.value)
+                  if (note.instrumentId != source)
+                    note
+                  else
+                    note.copyWith(
+                      instrumentId: target,
+                      articulation:
+                          instrument.supportedArticulations.contains(
+                            note.articulation,
+                          )
+                          ? note.articulation
+                          : NoteArticulation.normal,
+                    ),
+              ],
+          },
+        ),
+    ];
     _commit(
-      state.pattern.copyWith(measures: bars, modifiedAt: _now),
+      state.pattern.copyWith(
+        measures: bars,
+        kitInstrumentIds: kitInstrumentIds,
+        variations: variations,
+        modifiedAt: _now,
+      ),
       selectedMeasureId: state.selectedMeasureId,
       selection: state.selection,
-    );
-    state = state.copyWith(
-      visibleInstrumentIds: [
-        for (final id in state.visibleInstrumentIds) id == source ? target : id,
+      visibleInstrumentIds: <String>[
+        for (final String id in state.visibleInstrumentIds)
+          id == source ? target : id,
       ],
     );
   }
@@ -405,7 +463,13 @@ final class EditorController extends Notifier<EditorState> {
       now: _now,
     );
     _commit(
-      next,
+      next.copyWith(
+        kitInstrumentIds: <String>[
+          ...state.pattern.kitInstrumentIds,
+          if (!state.pattern.kitInstrumentIds.contains(instrument.id))
+            instrument.id,
+        ],
+      ),
       selectedMeasureId: measureId,
       selection: NoteSelection(measureId: measureId, noteId: note.id),
     );
@@ -1116,6 +1180,85 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Starts one grouped slider gesture in the project undo history.
+  void beginMixGesture() => _beginGroupedEditGesture();
+
+  /// Ends one grouped slider gesture in the project undo history.
+  void endMixGesture() => _endGroupedEditGesture();
+
+  /// Updates one track's saved mix and records it in project undo history.
+  void setInstrumentMix(String instrumentId, InstrumentMixSettings settings) {
+    if (!state.pattern.effectiveKitInstrumentIds.contains(instrumentId)) return;
+    final Map<String, InstrumentMixSettings> nextMix =
+        Map<String, InstrumentMixSettings>.of(state.pattern.instrumentMix);
+    if (settings == InstrumentMixSettings.defaults) {
+      nextMix.remove(instrumentId);
+    } else {
+      nextMix[instrumentId] = settings;
+    }
+    if (_sameMix(nextMix, state.pattern.instrumentMix)) return;
+    _commit(
+      state.pattern.copyWith(instrumentMix: nextMix, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: state.selectedNotes,
+    );
+  }
+
+  void resetInstrumentMix() {
+    if (state.pattern.instrumentMix.isEmpty) return;
+    _commit(
+      state.pattern.copyWith(
+        instrumentMix: const <String, InstrumentMixSettings>{},
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: state.selectedNotes,
+    );
+  }
+
+  /// Saves or removes a portable WAV override for a kit instrument.
+  void setInstrumentSample(String instrumentId, InstrumentSample? sample) {
+    if (!state.pattern.effectiveKitInstrumentIds.contains(instrumentId)) return;
+    final Map<String, InstrumentSample> nextSamples =
+        Map<String, InstrumentSample>.of(state.pattern.instrumentSamples);
+    if (sample == null) {
+      nextSamples.remove(instrumentId);
+    } else {
+      nextSamples[instrumentId] = sample;
+    }
+    if (_sameSamples(nextSamples, state.pattern.instrumentSamples)) return;
+    _commit(
+      state.pattern.copyWith(instrumentSamples: nextSamples, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: state.selectedNotes,
+    );
+  }
+
+  bool _sameSamples(
+    Map<String, InstrumentSample> a,
+    Map<String, InstrumentSample> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
+    }
+    return true;
+  }
+
+  bool _sameMix(
+    Map<String, InstrumentMixSettings> a,
+    Map<String, InstrumentMixSettings> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
+    }
+    return true;
+  }
+
   /// Ограничивает BPM диапазоном 30–300. Реальное изменение входит в Undo.
   void setTempo(int bpm) {
     final int nextTempo = bpm.clamp(30, 300);
@@ -1208,7 +1351,11 @@ final class EditorController extends Notifier<EditorState> {
   void addMeasure() {
     final TimeSignature signature = state.selectedMeasure.timeSignature;
     final String id = IdFactory.next('measure');
-    final Measure measure = Measure(id: id, timeSignature: signature);
+    final Measure measure = Measure(
+      id: id,
+      timeSignature: signature,
+      sectionName: state.selectedMeasure.sectionName,
+    );
     final DrumPattern next = PatternEditing.appendMeasure(
       pattern: state.pattern,
       measure: measure,
@@ -1226,6 +1373,7 @@ final class EditorController extends Notifier<EditorState> {
     final Measure measure = Measure(
       id: id,
       timeSignature: state.pattern.measures[index].timeSignature,
+      sectionName: state.pattern.measures[index].sectionName,
     );
     final measures = [...state.pattern.measures]..insert(index + 1, measure);
     _commit(
@@ -1239,12 +1387,8 @@ final class EditorController extends Notifier<EditorState> {
   void openPattern(DrumPattern pattern) {
     _undo.clear();
     _redo.clear();
-    state = EditorState.initial(pattern: pattern).copyWith(
-      visibleInstrumentIds: {
-        ...DrumKit.initialRowIds,
-        ...pattern.measures.expand((m) => m.notes.map((n) => n.instrumentId)),
-      }.toList(),
-    );
+    state = EditorState.initial(pattern: pattern)
+        .copyWith(visibleInstrumentIds: pattern.effectiveKitInstrumentIds);
   }
 
   /// Создаёт новый проект 4/4 при 90 BPM с уникальными ID. Проверка имени выполняется диалогом.
@@ -1262,12 +1406,39 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Assigns or clears a measure section as an undoable project edit.
+  void setMeasureSection(String measureId, String? sectionName) {
+    final int index = state.pattern.indexOfMeasure(measureId);
+    if (index < 0) return;
+    final Measure target = state.pattern.measures[index];
+    final String? normalized = sectionName?.trim();
+    if ((normalized == null || normalized.isEmpty) &&
+        target.sectionName == null) {
+      return;
+    }
+    if (normalized == target.sectionName) return;
+    final measures = [...state.pattern.measures];
+    measures[index] = target.copyWith(
+      sectionName: normalized,
+      clearSectionName: normalized == null || normalized.isEmpty,
+    );
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
   /// Копирует выбранный такт следом за оригиналом. Все ID новые, чтобы SQLite не конфликтовала.
-  void duplicateMeasure() {
-    final source = state.selectedMeasure;
+  void duplicateMeasure([String? measureId]) {
+    final int sourceIndex = measureId == null
+        ? state.selectedMeasureIndex
+        : state.pattern.indexOfMeasure(measureId);
+    if (sourceIndex < 0) return;
+    final Measure source = state.pattern.measures[sourceIndex];
     final copy = Measure(
       id: IdFactory.next('measure'),
       timeSignature: source.timeSignature,
+      sectionName: source.sectionName,
       notes: [
         for (final n in source.notes)
           DrumNote(
@@ -1281,11 +1452,77 @@ final class EditorController extends Notifier<EditorState> {
           ),
       ],
     );
-    final measures = [...state.pattern.measures]
-      ..insert(state.selectedMeasureIndex + 1, copy);
+    final measures = [...state.pattern.measures]..insert(sourceIndex + 1, copy);
     _commit(
       state.pattern.copyWith(measures: measures, modifiedAt: _now),
       selectedMeasureId: copy.id,
+      clearSelection: true,
+    );
+  }
+
+  /// Duplicates the contiguous section containing [measureId] after its source.
+  /// The copy receives a distinct section label and fresh IDs throughout.
+  void duplicateSection(String measureId) {
+    final int targetIndex = state.pattern.indexOfMeasure(measureId);
+    if (targetIndex < 0) return;
+    final String? sourceName = state.pattern.measures[targetIndex].sectionName;
+    if (sourceName == null) return;
+
+    int start = targetIndex;
+    while (start > 0 &&
+        state.pattern.measures[start - 1].sectionName == sourceName) {
+      start--;
+    }
+    int end = targetIndex;
+    while (end + 1 < state.pattern.measureCount &&
+        state.pattern.measures[end + 1].sectionName == sourceName) {
+      end++;
+    }
+
+    final String rawBase = '$sourceName Copy';
+    final String base = rawBase.length <= 32
+        ? rawBase
+        : rawBase.substring(0, 32);
+    final Set<String> names = state.pattern.measures
+        .map((measure) => measure.sectionName)
+        .whereType<String>()
+        .toSet();
+    String copyName = base;
+    var suffix = 2;
+    while (names.contains(copyName)) {
+      final String tail = ' $suffix';
+      final int prefixLength = (32 - tail.length).clamp(0, base.length).toInt();
+      copyName = '${base.substring(0, prefixLength)}$tail';
+      suffix++;
+    }
+
+    final List<Measure> copies = [
+      for (final Measure source in state.pattern.measures.sublist(
+        start,
+        end + 1,
+      ))
+        Measure(
+          id: IdFactory.next('measure'),
+          timeSignature: source.timeSignature,
+          sectionName: copyName,
+          notes: [
+            for (final DrumNote note in source.notes)
+              DrumNote(
+                id: IdFactory.next('note'),
+                instrumentId: note.instrumentId,
+                tick: note.tick,
+                durationTicks: note.durationTicks,
+                articulation: note.articulation,
+                velocity: note.velocity,
+                beamDirective: note.beamDirective,
+              ),
+          ],
+        ),
+    ];
+    final measures = [...state.pattern.measures]..insertAll(end + 1, copies);
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: copies.first.id,
       clearSelection: true,
     );
   }
@@ -1326,6 +1563,17 @@ final class EditorController extends Notifier<EditorState> {
       visible.remove(id);
     } else {
       visible.add(id);
+      if (!state.pattern.kitInstrumentIds.contains(id)) {
+        _commit(
+          state.pattern.copyWith(
+            kitInstrumentIds: <String>[...state.pattern.kitInstrumentIds, id],
+            modifiedAt: _now,
+          ),
+          selectedMeasureId: state.selectedMeasureId,
+          visibleInstrumentIds: visible,
+        );
+        return;
+      }
     }
     state = state.copyWith(
       visibleInstrumentIds: visible,
@@ -1352,7 +1600,24 @@ final class EditorController extends Notifier<EditorState> {
               ),
     ];
     _commit(
-      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      state.pattern.copyWith(
+        measures: measures,
+        kitInstrumentIds: <String>[
+          for (final String instrumentId in state.pattern.kitInstrumentIds)
+            if (instrumentId != id) instrumentId,
+        ],
+        instrumentMix: <String, InstrumentMixSettings>{
+          for (final MapEntry<String, InstrumentMixSettings> entry
+              in state.pattern.instrumentMix.entries)
+            if (entry.key != id) entry.key: entry.value,
+        },
+        instrumentSamples: <String, InstrumentSample>{
+          for (final MapEntry<String, InstrumentSample> entry
+              in state.pattern.instrumentSamples.entries)
+            if (entry.key != id) entry.key: entry.value,
+        },
+        modifiedAt: _now,
+      ),
       selectedMeasureId: state.selectedMeasureId,
       clearSelection: state.selectedNote?.instrumentId == id,
       visibleInstrumentIds: visible,
@@ -1522,13 +1787,46 @@ final class EditorController extends Notifier<EditorState> {
           ? note.velocity
           : NoteArticulation.normal.defaultVelocity,
     );
+    final List<String> kitInstrumentIds = <String>[
+      ...state.pattern.kitInstrumentIds,
+    ];
+    if (sourceIsGeneratedForThisNote && !sourceHasOtherNotes) {
+      final int sourceKitIndex = kitInstrumentIds.indexOf(note.instrumentId);
+      final int targetKitIndex = kitInstrumentIds.indexOf(instrumentId);
+      if (sourceKitIndex >= 0) {
+        kitInstrumentIds.removeAt(sourceKitIndex);
+        if (targetKitIndex >= 0) {
+          kitInstrumentIds.remove(instrumentId);
+        }
+        kitInstrumentIds.insert(
+          sourceKitIndex.clamp(0, kitInstrumentIds.length),
+          instrumentId,
+        );
+      } else if (!kitInstrumentIds.contains(instrumentId)) {
+        kitInstrumentIds.add(instrumentId);
+      }
+    } else if (!kitInstrumentIds.contains(instrumentId)) {
+      kitInstrumentIds.add(instrumentId);
+    }
+    final List<Measure> measures = <Measure>[
+      for (final Measure bar in state.pattern.measures)
+        if (bar.id != measure.id)
+          bar
+        else
+          bar.copyWith(
+            notes: <DrumNote>[
+              for (final DrumNote existing in bar.notes)
+                if (existing.id == note.id) moved else existing,
+            ],
+          ),
+    ];
+    final DrumPattern updatedPattern = state.pattern.copyWith(
+      measures: measures,
+      kitInstrumentIds: kitInstrumentIds,
+      modifiedAt: _now,
+    );
     _commit(
-      PatternEditing.replaceNote(
-        pattern: state.pattern,
-        measureId: measure.id,
-        note: moved,
-        now: _now,
-      ),
+      updatedPattern,
       selectedMeasureId: measure.id,
       selection: state.selection,
       visibleInstrumentIds: visibleInstrumentIds,
@@ -1602,6 +1900,137 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Saves the current arrangement as a named alternate note variation.
+  /// Variations share meter, sections, tempo, kit and mix with the project.
+  void createVariation() {
+    final DrumPattern pattern = state.pattern;
+    if (pattern.variations.length >= 16) return;
+    final Map<String, List<DrumNote>> current = <String, List<DrumNote>>{
+      for (final Measure measure in pattern.measures) measure.id: measure.notes,
+    };
+    final List<PatternVariation> variations = <PatternVariation>[
+      ...pattern.variations,
+    ];
+    if (variations.isEmpty) {
+      variations.add(
+        PatternVariation(
+          id: IdFactory.next('variation'),
+          name: 'Main',
+          notesByMeasureId: current,
+        ),
+      );
+    }
+    var suffix = variations.length + 1;
+    var name = 'Variation $suffix';
+    while (variations.any(
+      (PatternVariation variation) =>
+          variation.name.toLowerCase() == name.toLowerCase(),
+    )) {
+      name = 'Variation ${++suffix}';
+    }
+    final PatternVariation added = PatternVariation(
+      id: IdFactory.next('variation'),
+      name: name,
+      notesByMeasureId: current,
+    );
+    variations.add(added);
+    _commit(
+      pattern.copyWith(
+        variations: variations,
+        activeVariationId: added.id,
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: state.selectedMeasureId,
+      clearSelection: true,
+    );
+  }
+
+  void switchVariation(String variationId) {
+    final DrumPattern pattern = state.pattern;
+    if (pattern.activeVariationId == variationId) return;
+    PatternVariation? target;
+    for (final PatternVariation variation in pattern.variations) {
+      if (variation.id == variationId) target = variation;
+    }
+    if (target == null) return;
+    final List<Measure> measures = <Measure>[
+      for (final Measure measure in pattern.measures)
+        measure.copyWith(notes: target.notesFor(measure)),
+    ];
+    _commit(
+      pattern.copyWith(
+        measures: measures,
+        activeVariationId: target.id,
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: state.selectedMeasureId,
+      clearSelection: true,
+    );
+  }
+
+  void renameVariation(String variationId, String name) {
+    final String normalized = name.trim();
+    final List<PatternVariation> variations = <PatternVariation>[
+      ...state.pattern.variations,
+    ];
+    final int index = variations.indexWhere(
+      (PatternVariation variation) => variation.id == variationId,
+    );
+    if (index < 0 || normalized.isEmpty || normalized.length > 32) return;
+    if (variations.any(
+      (PatternVariation variation) =>
+          variation.id != variationId &&
+          variation.name.toLowerCase() == normalized.toLowerCase(),
+    )) {
+      return;
+    }
+    variations[index] = variations[index].copyWith(name: normalized);
+    _commit(
+      state.pattern.copyWith(variations: variations, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
+  void deleteVariation(String variationId) {
+    final DrumPattern pattern = state.pattern;
+    final List<PatternVariation> remaining = <PatternVariation>[
+      for (final PatternVariation variation in pattern.variations)
+        if (variation.id != variationId) variation,
+    ];
+    if (remaining.length == pattern.variations.length) return;
+    if (remaining.isEmpty) {
+      _commit(
+        pattern.copyWith(
+          variations: const <PatternVariation>[],
+          clearActiveVariationId: true,
+          modifiedAt: _now,
+        ),
+        selectedMeasureId: state.selectedMeasureId,
+      );
+      return;
+    }
+    String activeId = pattern.activeVariationId!;
+    List<Measure> measures = pattern.measures;
+    if (activeId == variationId) {
+      final PatternVariation next = remaining.first;
+      activeId = next.id;
+      measures = <Measure>[
+        for (final Measure measure in pattern.measures)
+          measure.copyWith(notes: next.notesFor(measure)),
+      ];
+    }
+    _commit(
+      pattern.copyWith(
+        measures: measures,
+        variations: remaining,
+        activeVariationId: activeId,
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: state.selectedMeasureId,
+      clearSelection: pattern.activeVariationId == variationId,
+    );
+  }
+
   /// Восстанавливает предыдущий музыкальный снимок вместе с выделением; текущий переносит в Redo.
   void undo() {
     if (_undo.isEmpty) return;
@@ -1642,6 +2071,7 @@ final class EditorController extends Notifier<EditorState> {
     Set<NoteSelection>? selectedNotes,
     bool clearSelection = false,
     List<String>? visibleInstrumentIds,
+    List<String>? kitInstrumentIds,
   }) {
     if (!_groupedEditGesture || !_groupedEditRecorded) {
       _undo.add(
@@ -1657,6 +2087,10 @@ final class EditorController extends Notifier<EditorState> {
     if (_groupedEditGesture) _groupedEditRecorded = true;
     if (_undo.length > _historyLimit) _undo.removeAt(0);
     _redo.clear();
+    if (kitInstrumentIds != null) {
+      next = next.copyWith(kitInstrumentIds: kitInstrumentIds);
+    }
+    next = _syncVariationNotes(next, state.pattern);
     state = state.copyWith(
       pattern: next,
       visibleInstrumentIds: visibleInstrumentIds,
@@ -1669,6 +2103,42 @@ final class EditorController extends Notifier<EditorState> {
       canUndo: true,
       canRedo: false,
     );
+  }
+
+  DrumPattern _syncVariationNotes(DrumPattern next, DrumPattern previous) {
+    if (next.variations.isEmpty) return next;
+    final Map<String, PatternVariation> previousById =
+        <String, PatternVariation>{
+          for (final PatternVariation variation in previous.variations)
+            variation.id: variation,
+        };
+    final List<PatternVariation> synchronized = <PatternVariation>[];
+    for (final PatternVariation variation in next.variations) {
+      final PatternVariation? old = previousById[variation.id];
+      final Map<String, List<DrumNote>> notes = <String, List<DrumNote>>{};
+      for (final Measure measure in next.measures) {
+        if (variation.id == next.activeVariationId) {
+          notes[measure.id] = measure.notes;
+          continue;
+        }
+        final List<DrumNote>? saved =
+            variation.notesByMeasureId[measure.id] ??
+            old?.notesByMeasureId[measure.id];
+        if (saved == null) {
+          notes[measure.id] = measure.notes;
+        } else {
+          notes[measure.id] = <DrumNote>[
+            for (final DrumNote note in saved)
+              if (note.tick < measure.lengthTicks &&
+                  note.endTick <= measure.lengthTicks &&
+                  next.kitInstrumentIds.contains(note.instrumentId))
+                note,
+          ];
+        }
+      }
+      synchronized.add(variation.copyWith(notesByMeasureId: notes));
+    }
+    return next.copyWith(variations: synchronized);
   }
 
   /// Восстанавливает музыку/выделение, сохраняя текущие настройки сетки, масштаба и видимых строк.

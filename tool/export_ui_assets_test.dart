@@ -39,7 +39,7 @@ void main() {
     final manifest = <Map<String, dynamic>>[];
     final captures = <({String name, Widget widget, Size size})>[];
     final seen = <String>{};
-    final container = ProviderContainer.test();
+    final container = ProviderContainer();
     addTearDown(container.dispose);
     String clean(String s) => s.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '_').replaceAll(RegExp('^_|_\$'), '');
     void collect(String suffix) {

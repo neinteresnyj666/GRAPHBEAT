@@ -103,6 +103,8 @@ Playback-настройки click/loop меняются без остановк�
 | newPattern | Новый ID, 90 BPM, один такт 4/4; вызывающий UI проверяет имя |
 | rename | trim, пустое/равное игнорируется, остальное undoable |
 | duplicateMeasure | Вставляет копию следом, выдаёт новые ID такту и всем нотам |
+| setMeasureSection | Назначает/снимает название композиционного раздела в undoable состоянии |
+| duplicateSection | Копирует смежный раздел после оригинала, назначает уникальную метку и новые ID |
 | deleteMeasure | Нельзя удалить единственный такт; после удаления выбирает ближайший |
 | reorderMeasure(delta) | Сдвиг позиции в пределах списка, сохранение выбранного ID |
 | toggleInstrument | Видимость строк, минимум одна; не mute |
@@ -174,18 +176,24 @@ clearSelection отдельно, поскольку null сам по себе о
 | API | Контракт |
 | --- | --- |
 | ProjectDatabase(executor?) | Подставляемый executor для тестов; рабочее браузерное хранилище использует SQLite WASM и локальные worker/WASM assets |
-| schemaVersion / migration | v3; v1→v2 добавляет Grid, v2→v3 добавляет Hits.beamDirective с default automatic; foreign keys включены |
-| listProjects | Метаданные по modified descending |
+| schemaVersion / migration | v12; v1→v2 Grid, v2→v3 Hits.beamDirective, v3→v4 Projects.tempoRegions, v4→v5 Projects.kit, v5→v6 Bars.sectionName, v6→v7 Projects.favorite/collection, v7→v8 DictationSessions, v8→v9 PracticeSessions, v9→v10 Projects.mix, v10→v11 Projects.samples, v11→v12 Projects.variations; foreign keys включены |
+| listProjects(favoritesOnly) | Метаданные по modified descending; опционально только избранное |
+| setFavorite / setCollection | Обновляют локальные метаданные библиотеки независимо от музыкального snapshot |
+| saveDictationSession / listDictationSessions(limit) | Сохраняют локальный снимок результата диктанта и отдают последние попытки по completedAt descending; история независима от проектов и `.ost` |
+| savePracticeSession / listPracticeSessions(limit) | Сохраняют диапазон грува, темп до/после, чистые серии, длительность и заглушённые инструменты; локальная история не меняет проект |
 | save(pattern) | Транзакционный upsert + полная замена дочерних строк этого проекта |
 | load(id) | Транзакционный согласованный снимок; неизвестный ID — ошибка |
 | remove(id) | Каскадное удаление; API существует, команды в UI нет |
-| PatternCodec.encode | JSON v1, без локальных ID и view state |
-| PatternCodec.decode | Проверка лимитов/значений, новые ID; FormatException при плохом файле |
+| PatternCodec.encode | JSON v6, включает kit, секции, mix, portable WAV overrides и варианты; без локальных ID и view state |
+| PatternCodec.decode | Принимает v1–v6; проверяет kit, mix, лимиты, WAV и варианты, создаёт новые ID |
+| EditorController.createVariation / switchVariation | Сохраняет текущий рисунок как вариант и переключает активные ноты undoable-командой |
+| EditorController.renameVariation / deleteVariation | Переименовывает вариант с уникальным именем или удаляет его; активный переход заменяется оставшимся вариантом |
 | SavedPattern.build / mark | null до сохранения, затем точный сохранённый snapshot |
 | ProjectActions.run | busy-защита и обработка ошибки в SnackBar |
 | allowSwitch | Dirty-confirmation для команды, заменяющей данные активной сессии |
 | nameDialog | Имя ≤120 символов, trim, отмена → null |
 | export | Имя файла очищается, getSaveLocation, XFile.saveTo; отмена — no-op |
+| createProjectFromTemplate | Создаёт пустой проект или Basic rock; выдаёт свежие ID проекта, тактов и нот |
 | action | save/new/rename/open/json/wav/png/pdf/import; routing побочных эффектов |
 
 ## Аудио
@@ -197,6 +205,8 @@ clearSelection отдельно, поскольку null сам по себе о
 | renderAudio | Top-level callback для Flutter compute |
 | PlaybackState | playing, busy, click, loop, clickOnly, metronomeRate, tick, error; UI без прямого владения аудиоресурсами |
 | PlaybackController.build | Подписка на смену pattern, начальное состояние, регистрация cleanup |
+| InstrumentMixSettings | Gain, accent gain, mute и solo на каждую дорожку; хранится в DrumPattern и JSON v6 |
+| InstrumentSample | Имя и base64 PCM WAV на инструмент; project-embedded, ≤2 MiB each / ≤8 MiB total |
 | toggle | Stop при playing/busy, иначе render/prepare/play с generation guards |
 | stop | Инвалидирует pending render, очищает позицию, останавливает player |
 | previewInstrument | Немедленный семпл инструмента для постановки/перетаскивания нот; ошибки аудио проглатываются |

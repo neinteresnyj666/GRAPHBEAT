@@ -57,6 +57,76 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _kitMeta = const VerificationMeta('kit');
+  @override
+  late final GeneratedColumn<String> kit = GeneratedColumn<String>(
+    'kit',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _mixMeta = const VerificationMeta('mix');
+  @override
+  late final GeneratedColumn<String> mix = GeneratedColumn<String>(
+    'mix',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _samplesMeta = const VerificationMeta(
+    'samples',
+  );
+  @override
+  late final GeneratedColumn<String> samples = GeneratedColumn<String>(
+    'samples',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _variationsMeta = const VerificationMeta(
+    'variations',
+  );
+  @override
+  late final GeneratedColumn<String> variations = GeneratedColumn<String>(
+    'variations',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _favoriteMeta = const VerificationMeta(
+    'favorite',
+  );
+  @override
+  late final GeneratedColumn<bool> favorite = GeneratedColumn<bool>(
+    'favorite',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("favorite" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _collectionMeta = const VerificationMeta(
+    'collection',
+  );
+  @override
+  late final GeneratedColumn<String> collection = GeneratedColumn<String>(
+    'collection',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdMeta = const VerificationMeta(
     'created',
   );
@@ -86,6 +156,12 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     tempo,
     grid,
     tempoRegions,
+    kit,
+    mix,
+    samples,
+    variations,
+    favorite,
+    collection,
     created,
     modified,
   ];
@@ -137,6 +213,42 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
         ),
       );
     }
+    if (data.containsKey('kit')) {
+      context.handle(
+        _kitMeta,
+        kit.isAcceptableOrUnknown(data['kit']!, _kitMeta),
+      );
+    }
+    if (data.containsKey('mix')) {
+      context.handle(
+        _mixMeta,
+        mix.isAcceptableOrUnknown(data['mix']!, _mixMeta),
+      );
+    }
+    if (data.containsKey('samples')) {
+      context.handle(
+        _samplesMeta,
+        samples.isAcceptableOrUnknown(data['samples']!, _samplesMeta),
+      );
+    }
+    if (data.containsKey('variations')) {
+      context.handle(
+        _variationsMeta,
+        variations.isAcceptableOrUnknown(data['variations']!, _variationsMeta),
+      );
+    }
+    if (data.containsKey('favorite')) {
+      context.handle(
+        _favoriteMeta,
+        favorite.isAcceptableOrUnknown(data['favorite']!, _favoriteMeta),
+      );
+    }
+    if (data.containsKey('collection')) {
+      context.handle(
+        _collectionMeta,
+        collection.isAcceptableOrUnknown(data['collection']!, _collectionMeta),
+      );
+    }
     if (data.containsKey('created')) {
       context.handle(
         _createdMeta,
@@ -182,6 +294,30 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
         DriftSqlType.string,
         data['${effectivePrefix}tempo_regions'],
       )!,
+      kit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kit'],
+      )!,
+      mix: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mix'],
+      )!,
+      samples: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}samples'],
+      )!,
+      variations: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}variations'],
+      )!,
+      favorite: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}favorite'],
+      )!,
+      collection: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}collection'],
+      ),
       created: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created'],
@@ -205,6 +341,12 @@ class Project extends DataClass implements Insertable<Project> {
   final int tempo;
   final String grid;
   final String tempoRegions;
+  final String kit;
+  final String mix;
+  final String samples;
+  final String variations;
+  final bool favorite;
+  final String? collection;
   final DateTime created;
   final DateTime modified;
   const Project({
@@ -213,6 +355,12 @@ class Project extends DataClass implements Insertable<Project> {
     required this.tempo,
     required this.grid,
     required this.tempoRegions,
+    required this.kit,
+    required this.mix,
+    required this.samples,
+    required this.variations,
+    required this.favorite,
+    this.collection,
     required this.created,
     required this.modified,
   });
@@ -224,6 +372,14 @@ class Project extends DataClass implements Insertable<Project> {
     map['tempo'] = Variable<int>(tempo);
     map['grid'] = Variable<String>(grid);
     map['tempo_regions'] = Variable<String>(tempoRegions);
+    map['kit'] = Variable<String>(kit);
+    map['mix'] = Variable<String>(mix);
+    map['samples'] = Variable<String>(samples);
+    map['variations'] = Variable<String>(variations);
+    map['favorite'] = Variable<bool>(favorite);
+    if (!nullToAbsent || collection != null) {
+      map['collection'] = Variable<String>(collection);
+    }
     map['created'] = Variable<DateTime>(created);
     map['modified'] = Variable<DateTime>(modified);
     return map;
@@ -236,6 +392,14 @@ class Project extends DataClass implements Insertable<Project> {
       tempo: Value(tempo),
       grid: Value(grid),
       tempoRegions: Value(tempoRegions),
+      kit: Value(kit),
+      mix: Value(mix),
+      samples: Value(samples),
+      variations: Value(variations),
+      favorite: Value(favorite),
+      collection: collection == null && nullToAbsent
+          ? const Value.absent()
+          : Value(collection),
       created: Value(created),
       modified: Value(modified),
     );
@@ -252,6 +416,12 @@ class Project extends DataClass implements Insertable<Project> {
       tempo: serializer.fromJson<int>(json['tempo']),
       grid: serializer.fromJson<String>(json['grid']),
       tempoRegions: serializer.fromJson<String>(json['tempoRegions']),
+      kit: serializer.fromJson<String>(json['kit']),
+      mix: serializer.fromJson<String>(json['mix']),
+      samples: serializer.fromJson<String>(json['samples']),
+      variations: serializer.fromJson<String>(json['variations']),
+      favorite: serializer.fromJson<bool>(json['favorite']),
+      collection: serializer.fromJson<String?>(json['collection']),
       created: serializer.fromJson<DateTime>(json['created']),
       modified: serializer.fromJson<DateTime>(json['modified']),
     );
@@ -265,6 +435,12 @@ class Project extends DataClass implements Insertable<Project> {
       'tempo': serializer.toJson<int>(tempo),
       'grid': serializer.toJson<String>(grid),
       'tempoRegions': serializer.toJson<String>(tempoRegions),
+      'kit': serializer.toJson<String>(kit),
+      'mix': serializer.toJson<String>(mix),
+      'samples': serializer.toJson<String>(samples),
+      'variations': serializer.toJson<String>(variations),
+      'favorite': serializer.toJson<bool>(favorite),
+      'collection': serializer.toJson<String?>(collection),
       'created': serializer.toJson<DateTime>(created),
       'modified': serializer.toJson<DateTime>(modified),
     };
@@ -276,6 +452,12 @@ class Project extends DataClass implements Insertable<Project> {
     int? tempo,
     String? grid,
     String? tempoRegions,
+    String? kit,
+    String? mix,
+    String? samples,
+    String? variations,
+    bool? favorite,
+    Value<String?> collection = const Value.absent(),
     DateTime? created,
     DateTime? modified,
   }) => Project(
@@ -284,6 +466,12 @@ class Project extends DataClass implements Insertable<Project> {
     tempo: tempo ?? this.tempo,
     grid: grid ?? this.grid,
     tempoRegions: tempoRegions ?? this.tempoRegions,
+    kit: kit ?? this.kit,
+    mix: mix ?? this.mix,
+    samples: samples ?? this.samples,
+    variations: variations ?? this.variations,
+    favorite: favorite ?? this.favorite,
+    collection: collection.present ? collection.value : this.collection,
     created: created ?? this.created,
     modified: modified ?? this.modified,
   );
@@ -296,6 +484,16 @@ class Project extends DataClass implements Insertable<Project> {
       tempoRegions: data.tempoRegions.present
           ? data.tempoRegions.value
           : this.tempoRegions,
+      kit: data.kit.present ? data.kit.value : this.kit,
+      mix: data.mix.present ? data.mix.value : this.mix,
+      samples: data.samples.present ? data.samples.value : this.samples,
+      variations: data.variations.present
+          ? data.variations.value
+          : this.variations,
+      favorite: data.favorite.present ? data.favorite.value : this.favorite,
+      collection: data.collection.present
+          ? data.collection.value
+          : this.collection,
       created: data.created.present ? data.created.value : this.created,
       modified: data.modified.present ? data.modified.value : this.modified,
     );
@@ -309,6 +507,12 @@ class Project extends DataClass implements Insertable<Project> {
           ..write('tempo: $tempo, ')
           ..write('grid: $grid, ')
           ..write('tempoRegions: $tempoRegions, ')
+          ..write('kit: $kit, ')
+          ..write('mix: $mix, ')
+          ..write('samples: $samples, ')
+          ..write('variations: $variations, ')
+          ..write('favorite: $favorite, ')
+          ..write('collection: $collection, ')
           ..write('created: $created, ')
           ..write('modified: $modified')
           ..write(')'))
@@ -316,8 +520,21 @@ class Project extends DataClass implements Insertable<Project> {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, tempo, grid, tempoRegions, created, modified);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    tempo,
+    grid,
+    tempoRegions,
+    kit,
+    mix,
+    samples,
+    variations,
+    favorite,
+    collection,
+    created,
+    modified,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -327,6 +544,12 @@ class Project extends DataClass implements Insertable<Project> {
           other.tempo == this.tempo &&
           other.grid == this.grid &&
           other.tempoRegions == this.tempoRegions &&
+          other.kit == this.kit &&
+          other.mix == this.mix &&
+          other.samples == this.samples &&
+          other.variations == this.variations &&
+          other.favorite == this.favorite &&
+          other.collection == this.collection &&
           other.created == this.created &&
           other.modified == this.modified);
 }
@@ -337,6 +560,12 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
   final Value<int> tempo;
   final Value<String> grid;
   final Value<String> tempoRegions;
+  final Value<String> kit;
+  final Value<String> mix;
+  final Value<String> samples;
+  final Value<String> variations;
+  final Value<bool> favorite;
+  final Value<String?> collection;
   final Value<DateTime> created;
   final Value<DateTime> modified;
   final Value<int> rowid;
@@ -346,6 +575,12 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     this.tempo = const Value.absent(),
     this.grid = const Value.absent(),
     this.tempoRegions = const Value.absent(),
+    this.kit = const Value.absent(),
+    this.mix = const Value.absent(),
+    this.samples = const Value.absent(),
+    this.variations = const Value.absent(),
+    this.favorite = const Value.absent(),
+    this.collection = const Value.absent(),
     this.created = const Value.absent(),
     this.modified = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -356,6 +591,12 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     required int tempo,
     this.grid = const Value.absent(),
     this.tempoRegions = const Value.absent(),
+    this.kit = const Value.absent(),
+    this.mix = const Value.absent(),
+    this.samples = const Value.absent(),
+    this.variations = const Value.absent(),
+    this.favorite = const Value.absent(),
+    this.collection = const Value.absent(),
     required DateTime created,
     required DateTime modified,
     this.rowid = const Value.absent(),
@@ -370,6 +611,12 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Expression<int>? tempo,
     Expression<String>? grid,
     Expression<String>? tempoRegions,
+    Expression<String>? kit,
+    Expression<String>? mix,
+    Expression<String>? samples,
+    Expression<String>? variations,
+    Expression<bool>? favorite,
+    Expression<String>? collection,
     Expression<DateTime>? created,
     Expression<DateTime>? modified,
     Expression<int>? rowid,
@@ -380,6 +627,12 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       if (tempo != null) 'tempo': tempo,
       if (grid != null) 'grid': grid,
       if (tempoRegions != null) 'tempo_regions': tempoRegions,
+      if (kit != null) 'kit': kit,
+      if (mix != null) 'mix': mix,
+      if (samples != null) 'samples': samples,
+      if (variations != null) 'variations': variations,
+      if (favorite != null) 'favorite': favorite,
+      if (collection != null) 'collection': collection,
       if (created != null) 'created': created,
       if (modified != null) 'modified': modified,
       if (rowid != null) 'rowid': rowid,
@@ -392,6 +645,12 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Value<int>? tempo,
     Value<String>? grid,
     Value<String>? tempoRegions,
+    Value<String>? kit,
+    Value<String>? mix,
+    Value<String>? samples,
+    Value<String>? variations,
+    Value<bool>? favorite,
+    Value<String?>? collection,
     Value<DateTime>? created,
     Value<DateTime>? modified,
     Value<int>? rowid,
@@ -402,6 +661,12 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       tempo: tempo ?? this.tempo,
       grid: grid ?? this.grid,
       tempoRegions: tempoRegions ?? this.tempoRegions,
+      kit: kit ?? this.kit,
+      mix: mix ?? this.mix,
+      samples: samples ?? this.samples,
+      variations: variations ?? this.variations,
+      favorite: favorite ?? this.favorite,
+      collection: collection ?? this.collection,
       created: created ?? this.created,
       modified: modified ?? this.modified,
       rowid: rowid ?? this.rowid,
@@ -426,6 +691,24 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     if (tempoRegions.present) {
       map['tempo_regions'] = Variable<String>(tempoRegions.value);
     }
+    if (kit.present) {
+      map['kit'] = Variable<String>(kit.value);
+    }
+    if (mix.present) {
+      map['mix'] = Variable<String>(mix.value);
+    }
+    if (samples.present) {
+      map['samples'] = Variable<String>(samples.value);
+    }
+    if (variations.present) {
+      map['variations'] = Variable<String>(variations.value);
+    }
+    if (favorite.present) {
+      map['favorite'] = Variable<bool>(favorite.value);
+    }
+    if (collection.present) {
+      map['collection'] = Variable<String>(collection.value);
+    }
     if (created.present) {
       map['created'] = Variable<DateTime>(created.value);
     }
@@ -446,6 +729,12 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
           ..write('tempo: $tempo, ')
           ..write('grid: $grid, ')
           ..write('tempoRegions: $tempoRegions, ')
+          ..write('kit: $kit, ')
+          ..write('mix: $mix, ')
+          ..write('samples: $samples, ')
+          ..write('variations: $variations, ')
+          ..write('favorite: $favorite, ')
+          ..write('collection: $collection, ')
           ..write('created: $created, ')
           ..write('modified: $modified, ')
           ..write('rowid: $rowid')
@@ -515,6 +804,17 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _sectionNameMeta = const VerificationMeta(
+    'sectionName',
+  );
+  @override
+  late final GeneratedColumn<String> sectionName = GeneratedColumn<String>(
+    'section_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -522,6 +822,7 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
     position,
     numerator,
     denominator,
+    sectionName,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -575,6 +876,15 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
     } else if (isInserting) {
       context.missing(_denominatorMeta);
     }
+    if (data.containsKey('section_name')) {
+      context.handle(
+        _sectionNameMeta,
+        sectionName.isAcceptableOrUnknown(
+          data['section_name']!,
+          _sectionNameMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -604,6 +914,10 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
         DriftSqlType.int,
         data['${effectivePrefix}denominator'],
       )!,
+      sectionName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}section_name'],
+      ),
     );
   }
 
@@ -619,12 +933,14 @@ class Bar extends DataClass implements Insertable<Bar> {
   final int position;
   final int numerator;
   final int denominator;
+  final String? sectionName;
   const Bar({
     required this.id,
     required this.projectId,
     required this.position,
     required this.numerator,
     required this.denominator,
+    this.sectionName,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -634,6 +950,9 @@ class Bar extends DataClass implements Insertable<Bar> {
     map['position'] = Variable<int>(position);
     map['numerator'] = Variable<int>(numerator);
     map['denominator'] = Variable<int>(denominator);
+    if (!nullToAbsent || sectionName != null) {
+      map['section_name'] = Variable<String>(sectionName);
+    }
     return map;
   }
 
@@ -644,6 +963,9 @@ class Bar extends DataClass implements Insertable<Bar> {
       position: Value(position),
       numerator: Value(numerator),
       denominator: Value(denominator),
+      sectionName: sectionName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sectionName),
     );
   }
 
@@ -658,6 +980,7 @@ class Bar extends DataClass implements Insertable<Bar> {
       position: serializer.fromJson<int>(json['position']),
       numerator: serializer.fromJson<int>(json['numerator']),
       denominator: serializer.fromJson<int>(json['denominator']),
+      sectionName: serializer.fromJson<String?>(json['sectionName']),
     );
   }
   @override
@@ -669,6 +992,7 @@ class Bar extends DataClass implements Insertable<Bar> {
       'position': serializer.toJson<int>(position),
       'numerator': serializer.toJson<int>(numerator),
       'denominator': serializer.toJson<int>(denominator),
+      'sectionName': serializer.toJson<String?>(sectionName),
     };
   }
 
@@ -678,12 +1002,14 @@ class Bar extends DataClass implements Insertable<Bar> {
     int? position,
     int? numerator,
     int? denominator,
+    Value<String?> sectionName = const Value.absent(),
   }) => Bar(
     id: id ?? this.id,
     projectId: projectId ?? this.projectId,
     position: position ?? this.position,
     numerator: numerator ?? this.numerator,
     denominator: denominator ?? this.denominator,
+    sectionName: sectionName.present ? sectionName.value : this.sectionName,
   );
   Bar copyWithCompanion(BarsCompanion data) {
     return Bar(
@@ -694,6 +1020,9 @@ class Bar extends DataClass implements Insertable<Bar> {
       denominator: data.denominator.present
           ? data.denominator.value
           : this.denominator,
+      sectionName: data.sectionName.present
+          ? data.sectionName.value
+          : this.sectionName,
     );
   }
 
@@ -704,14 +1033,15 @@ class Bar extends DataClass implements Insertable<Bar> {
           ..write('projectId: $projectId, ')
           ..write('position: $position, ')
           ..write('numerator: $numerator, ')
-          ..write('denominator: $denominator')
+          ..write('denominator: $denominator, ')
+          ..write('sectionName: $sectionName')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, projectId, position, numerator, denominator);
+      Object.hash(id, projectId, position, numerator, denominator, sectionName);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -720,7 +1050,8 @@ class Bar extends DataClass implements Insertable<Bar> {
           other.projectId == this.projectId &&
           other.position == this.position &&
           other.numerator == this.numerator &&
-          other.denominator == this.denominator);
+          other.denominator == this.denominator &&
+          other.sectionName == this.sectionName);
 }
 
 class BarsCompanion extends UpdateCompanion<Bar> {
@@ -729,6 +1060,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
   final Value<int> position;
   final Value<int> numerator;
   final Value<int> denominator;
+  final Value<String?> sectionName;
   final Value<int> rowid;
   const BarsCompanion({
     this.id = const Value.absent(),
@@ -736,6 +1068,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     this.position = const Value.absent(),
     this.numerator = const Value.absent(),
     this.denominator = const Value.absent(),
+    this.sectionName = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BarsCompanion.insert({
@@ -744,6 +1077,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     required int position,
     required int numerator,
     required int denominator,
+    this.sectionName = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        projectId = Value(projectId),
@@ -756,6 +1090,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Expression<int>? position,
     Expression<int>? numerator,
     Expression<int>? denominator,
+    Expression<String>? sectionName,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -764,6 +1099,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
       if (position != null) 'position': position,
       if (numerator != null) 'numerator': numerator,
       if (denominator != null) 'denominator': denominator,
+      if (sectionName != null) 'section_name': sectionName,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -774,6 +1110,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Value<int>? position,
     Value<int>? numerator,
     Value<int>? denominator,
+    Value<String?>? sectionName,
     Value<int>? rowid,
   }) {
     return BarsCompanion(
@@ -782,6 +1119,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
       position: position ?? this.position,
       numerator: numerator ?? this.numerator,
       denominator: denominator ?? this.denominator,
+      sectionName: sectionName ?? this.sectionName,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -804,6 +1142,9 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     if (denominator.present) {
       map['denominator'] = Variable<int>(denominator.value);
     }
+    if (sectionName.present) {
+      map['section_name'] = Variable<String>(sectionName.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -818,6 +1159,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
           ..write('position: $position, ')
           ..write('numerator: $numerator, ')
           ..write('denominator: $denominator, ')
+          ..write('sectionName: $sectionName, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1344,17 +1686,1995 @@ class HitsCompanion extends UpdateCompanion<Hit> {
   }
 }
 
+class $DictationSessionsTable extends DictationSessions
+    with TableInfo<$DictationSessionsTable, DictationSession> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DictationSessionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _completedAtMeta = const VerificationMeta(
+    'completedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> completedAt = GeneratedColumn<DateTime>(
+    'completed_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tempoMeta = const VerificationMeta('tempo');
+  @override
+  late final GeneratedColumn<int> tempo = GeneratedColumn<int>(
+    'tempo',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _numeratorMeta = const VerificationMeta(
+    'numerator',
+  );
+  @override
+  late final GeneratedColumn<int> numerator = GeneratedColumn<int>(
+    'numerator',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _denominatorMeta = const VerificationMeta(
+    'denominator',
+  );
+  @override
+  late final GeneratedColumn<int> denominator = GeneratedColumn<int>(
+    'denominator',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _barsMeta = const VerificationMeta('bars');
+  @override
+  late final GeneratedColumn<int> bars = GeneratedColumn<int>(
+    'bars',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _repeatsMeta = const VerificationMeta(
+    'repeats',
+  );
+  @override
+  late final GeneratedColumn<int> repeats = GeneratedColumn<int>(
+    'repeats',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _scorePercentMeta = const VerificationMeta(
+    'scorePercent',
+  );
+  @override
+  late final GeneratedColumn<int> scorePercent = GeneratedColumn<int>(
+    'score_percent',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _correctHitsMeta = const VerificationMeta(
+    'correctHits',
+  );
+  @override
+  late final GeneratedColumn<int> correctHits = GeneratedColumn<int>(
+    'correct_hits',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _expectedHitsMeta = const VerificationMeta(
+    'expectedHits',
+  );
+  @override
+  late final GeneratedColumn<int> expectedHits = GeneratedColumn<int>(
+    'expected_hits',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _earlyCountMeta = const VerificationMeta(
+    'earlyCount',
+  );
+  @override
+  late final GeneratedColumn<int> earlyCount = GeneratedColumn<int>(
+    'early_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lateCountMeta = const VerificationMeta(
+    'lateCount',
+  );
+  @override
+  late final GeneratedColumn<int> lateCount = GeneratedColumn<int>(
+    'late_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _missedCountMeta = const VerificationMeta(
+    'missedCount',
+  );
+  @override
+  late final GeneratedColumn<int> missedCount = GeneratedColumn<int>(
+    'missed_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _extraCountMeta = const VerificationMeta(
+    'extraCount',
+  );
+  @override
+  late final GeneratedColumn<int> extraCount = GeneratedColumn<int>(
+    'extra_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _toleranceMillisecondsMeta =
+      const VerificationMeta('toleranceMilliseconds');
+  @override
+  late final GeneratedColumn<double> toleranceMilliseconds =
+      GeneratedColumn<double>(
+        'tolerance_milliseconds',
+        aliasedName,
+        false,
+        type: DriftSqlType.double,
+        requiredDuringInsert: true,
+      );
+  static const VerificationMeta _durationsMeta = const VerificationMeta(
+    'durations',
+  );
+  @override
+  late final GeneratedColumn<String> durations = GeneratedColumn<String>(
+    'durations',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _includeRestsMeta = const VerificationMeta(
+    'includeRests',
+  );
+  @override
+  late final GeneratedColumn<bool> includeRests = GeneratedColumn<bool>(
+    'include_rests',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("include_rests" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _accentsAndSyncopationMeta =
+      const VerificationMeta('accentsAndSyncopation');
+  @override
+  late final GeneratedColumn<bool> accentsAndSyncopation =
+      GeneratedColumn<bool>(
+        'accents_and_syncopation',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: true,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("accents_and_syncopation" IN (0, 1))',
+        ),
+      );
+  static const VerificationMeta _densityMeta = const VerificationMeta(
+    'density',
+  );
+  @override
+  late final GeneratedColumn<double> density = GeneratedColumn<double>(
+    'density',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetOnsetsMeta = const VerificationMeta(
+    'targetOnsets',
+  );
+  @override
+  late final GeneratedColumn<String> targetOnsets = GeneratedColumn<String>(
+    'target_onsets',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _responseOnsetsMeta = const VerificationMeta(
+    'responseOnsets',
+  );
+  @override
+  late final GeneratedColumn<String> responseOnsets = GeneratedColumn<String>(
+    'response_onsets',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    completedAt,
+    tempo,
+    numerator,
+    denominator,
+    bars,
+    repeats,
+    scorePercent,
+    correctHits,
+    expectedHits,
+    earlyCount,
+    lateCount,
+    missedCount,
+    extraCount,
+    toleranceMilliseconds,
+    durations,
+    includeRests,
+    accentsAndSyncopation,
+    density,
+    targetOnsets,
+    responseOnsets,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'dictation_sessions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DictationSession> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('completed_at')) {
+      context.handle(
+        _completedAtMeta,
+        completedAt.isAcceptableOrUnknown(
+          data['completed_at']!,
+          _completedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_completedAtMeta);
+    }
+    if (data.containsKey('tempo')) {
+      context.handle(
+        _tempoMeta,
+        tempo.isAcceptableOrUnknown(data['tempo']!, _tempoMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tempoMeta);
+    }
+    if (data.containsKey('numerator')) {
+      context.handle(
+        _numeratorMeta,
+        numerator.isAcceptableOrUnknown(data['numerator']!, _numeratorMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_numeratorMeta);
+    }
+    if (data.containsKey('denominator')) {
+      context.handle(
+        _denominatorMeta,
+        denominator.isAcceptableOrUnknown(
+          data['denominator']!,
+          _denominatorMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_denominatorMeta);
+    }
+    if (data.containsKey('bars')) {
+      context.handle(
+        _barsMeta,
+        bars.isAcceptableOrUnknown(data['bars']!, _barsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_barsMeta);
+    }
+    if (data.containsKey('repeats')) {
+      context.handle(
+        _repeatsMeta,
+        repeats.isAcceptableOrUnknown(data['repeats']!, _repeatsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_repeatsMeta);
+    }
+    if (data.containsKey('score_percent')) {
+      context.handle(
+        _scorePercentMeta,
+        scorePercent.isAcceptableOrUnknown(
+          data['score_percent']!,
+          _scorePercentMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_scorePercentMeta);
+    }
+    if (data.containsKey('correct_hits')) {
+      context.handle(
+        _correctHitsMeta,
+        correctHits.isAcceptableOrUnknown(
+          data['correct_hits']!,
+          _correctHitsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_correctHitsMeta);
+    }
+    if (data.containsKey('expected_hits')) {
+      context.handle(
+        _expectedHitsMeta,
+        expectedHits.isAcceptableOrUnknown(
+          data['expected_hits']!,
+          _expectedHitsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_expectedHitsMeta);
+    }
+    if (data.containsKey('early_count')) {
+      context.handle(
+        _earlyCountMeta,
+        earlyCount.isAcceptableOrUnknown(data['early_count']!, _earlyCountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_earlyCountMeta);
+    }
+    if (data.containsKey('late_count')) {
+      context.handle(
+        _lateCountMeta,
+        lateCount.isAcceptableOrUnknown(data['late_count']!, _lateCountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lateCountMeta);
+    }
+    if (data.containsKey('missed_count')) {
+      context.handle(
+        _missedCountMeta,
+        missedCount.isAcceptableOrUnknown(
+          data['missed_count']!,
+          _missedCountMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_missedCountMeta);
+    }
+    if (data.containsKey('extra_count')) {
+      context.handle(
+        _extraCountMeta,
+        extraCount.isAcceptableOrUnknown(data['extra_count']!, _extraCountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_extraCountMeta);
+    }
+    if (data.containsKey('tolerance_milliseconds')) {
+      context.handle(
+        _toleranceMillisecondsMeta,
+        toleranceMilliseconds.isAcceptableOrUnknown(
+          data['tolerance_milliseconds']!,
+          _toleranceMillisecondsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_toleranceMillisecondsMeta);
+    }
+    if (data.containsKey('durations')) {
+      context.handle(
+        _durationsMeta,
+        durations.isAcceptableOrUnknown(data['durations']!, _durationsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_durationsMeta);
+    }
+    if (data.containsKey('include_rests')) {
+      context.handle(
+        _includeRestsMeta,
+        includeRests.isAcceptableOrUnknown(
+          data['include_rests']!,
+          _includeRestsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_includeRestsMeta);
+    }
+    if (data.containsKey('accents_and_syncopation')) {
+      context.handle(
+        _accentsAndSyncopationMeta,
+        accentsAndSyncopation.isAcceptableOrUnknown(
+          data['accents_and_syncopation']!,
+          _accentsAndSyncopationMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_accentsAndSyncopationMeta);
+    }
+    if (data.containsKey('density')) {
+      context.handle(
+        _densityMeta,
+        density.isAcceptableOrUnknown(data['density']!, _densityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_densityMeta);
+    }
+    if (data.containsKey('target_onsets')) {
+      context.handle(
+        _targetOnsetsMeta,
+        targetOnsets.isAcceptableOrUnknown(
+          data['target_onsets']!,
+          _targetOnsetsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_targetOnsetsMeta);
+    }
+    if (data.containsKey('response_onsets')) {
+      context.handle(
+        _responseOnsetsMeta,
+        responseOnsets.isAcceptableOrUnknown(
+          data['response_onsets']!,
+          _responseOnsetsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_responseOnsetsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  DictationSession map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DictationSession(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      completedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}completed_at'],
+      )!,
+      tempo: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tempo'],
+      )!,
+      numerator: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}numerator'],
+      )!,
+      denominator: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}denominator'],
+      )!,
+      bars: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bars'],
+      )!,
+      repeats: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}repeats'],
+      )!,
+      scorePercent: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}score_percent'],
+      )!,
+      correctHits: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}correct_hits'],
+      )!,
+      expectedHits: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}expected_hits'],
+      )!,
+      earlyCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}early_count'],
+      )!,
+      lateCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}late_count'],
+      )!,
+      missedCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}missed_count'],
+      )!,
+      extraCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}extra_count'],
+      )!,
+      toleranceMilliseconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}tolerance_milliseconds'],
+      )!,
+      durations: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}durations'],
+      )!,
+      includeRests: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}include_rests'],
+      )!,
+      accentsAndSyncopation: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}accents_and_syncopation'],
+      )!,
+      density: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}density'],
+      )!,
+      targetOnsets: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_onsets'],
+      )!,
+      responseOnsets: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}response_onsets'],
+      )!,
+    );
+  }
+
+  @override
+  $DictationSessionsTable createAlias(String alias) {
+    return $DictationSessionsTable(attachedDatabase, alias);
+  }
+}
+
+class DictationSession extends DataClass
+    implements Insertable<DictationSession> {
+  final String id;
+  final DateTime completedAt;
+  final int tempo;
+  final int numerator;
+  final int denominator;
+  final int bars;
+  final int repeats;
+  final int scorePercent;
+  final int correctHits;
+  final int expectedHits;
+  final int earlyCount;
+  final int lateCount;
+  final int missedCount;
+  final int extraCount;
+  final double toleranceMilliseconds;
+  final String durations;
+  final bool includeRests;
+  final bool accentsAndSyncopation;
+  final double density;
+  final String targetOnsets;
+  final String responseOnsets;
+  const DictationSession({
+    required this.id,
+    required this.completedAt,
+    required this.tempo,
+    required this.numerator,
+    required this.denominator,
+    required this.bars,
+    required this.repeats,
+    required this.scorePercent,
+    required this.correctHits,
+    required this.expectedHits,
+    required this.earlyCount,
+    required this.lateCount,
+    required this.missedCount,
+    required this.extraCount,
+    required this.toleranceMilliseconds,
+    required this.durations,
+    required this.includeRests,
+    required this.accentsAndSyncopation,
+    required this.density,
+    required this.targetOnsets,
+    required this.responseOnsets,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['completed_at'] = Variable<DateTime>(completedAt);
+    map['tempo'] = Variable<int>(tempo);
+    map['numerator'] = Variable<int>(numerator);
+    map['denominator'] = Variable<int>(denominator);
+    map['bars'] = Variable<int>(bars);
+    map['repeats'] = Variable<int>(repeats);
+    map['score_percent'] = Variable<int>(scorePercent);
+    map['correct_hits'] = Variable<int>(correctHits);
+    map['expected_hits'] = Variable<int>(expectedHits);
+    map['early_count'] = Variable<int>(earlyCount);
+    map['late_count'] = Variable<int>(lateCount);
+    map['missed_count'] = Variable<int>(missedCount);
+    map['extra_count'] = Variable<int>(extraCount);
+    map['tolerance_milliseconds'] = Variable<double>(toleranceMilliseconds);
+    map['durations'] = Variable<String>(durations);
+    map['include_rests'] = Variable<bool>(includeRests);
+    map['accents_and_syncopation'] = Variable<bool>(accentsAndSyncopation);
+    map['density'] = Variable<double>(density);
+    map['target_onsets'] = Variable<String>(targetOnsets);
+    map['response_onsets'] = Variable<String>(responseOnsets);
+    return map;
+  }
+
+  DictationSessionsCompanion toCompanion(bool nullToAbsent) {
+    return DictationSessionsCompanion(
+      id: Value(id),
+      completedAt: Value(completedAt),
+      tempo: Value(tempo),
+      numerator: Value(numerator),
+      denominator: Value(denominator),
+      bars: Value(bars),
+      repeats: Value(repeats),
+      scorePercent: Value(scorePercent),
+      correctHits: Value(correctHits),
+      expectedHits: Value(expectedHits),
+      earlyCount: Value(earlyCount),
+      lateCount: Value(lateCount),
+      missedCount: Value(missedCount),
+      extraCount: Value(extraCount),
+      toleranceMilliseconds: Value(toleranceMilliseconds),
+      durations: Value(durations),
+      includeRests: Value(includeRests),
+      accentsAndSyncopation: Value(accentsAndSyncopation),
+      density: Value(density),
+      targetOnsets: Value(targetOnsets),
+      responseOnsets: Value(responseOnsets),
+    );
+  }
+
+  factory DictationSession.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DictationSession(
+      id: serializer.fromJson<String>(json['id']),
+      completedAt: serializer.fromJson<DateTime>(json['completedAt']),
+      tempo: serializer.fromJson<int>(json['tempo']),
+      numerator: serializer.fromJson<int>(json['numerator']),
+      denominator: serializer.fromJson<int>(json['denominator']),
+      bars: serializer.fromJson<int>(json['bars']),
+      repeats: serializer.fromJson<int>(json['repeats']),
+      scorePercent: serializer.fromJson<int>(json['scorePercent']),
+      correctHits: serializer.fromJson<int>(json['correctHits']),
+      expectedHits: serializer.fromJson<int>(json['expectedHits']),
+      earlyCount: serializer.fromJson<int>(json['earlyCount']),
+      lateCount: serializer.fromJson<int>(json['lateCount']),
+      missedCount: serializer.fromJson<int>(json['missedCount']),
+      extraCount: serializer.fromJson<int>(json['extraCount']),
+      toleranceMilliseconds: serializer.fromJson<double>(
+        json['toleranceMilliseconds'],
+      ),
+      durations: serializer.fromJson<String>(json['durations']),
+      includeRests: serializer.fromJson<bool>(json['includeRests']),
+      accentsAndSyncopation: serializer.fromJson<bool>(
+        json['accentsAndSyncopation'],
+      ),
+      density: serializer.fromJson<double>(json['density']),
+      targetOnsets: serializer.fromJson<String>(json['targetOnsets']),
+      responseOnsets: serializer.fromJson<String>(json['responseOnsets']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'completedAt': serializer.toJson<DateTime>(completedAt),
+      'tempo': serializer.toJson<int>(tempo),
+      'numerator': serializer.toJson<int>(numerator),
+      'denominator': serializer.toJson<int>(denominator),
+      'bars': serializer.toJson<int>(bars),
+      'repeats': serializer.toJson<int>(repeats),
+      'scorePercent': serializer.toJson<int>(scorePercent),
+      'correctHits': serializer.toJson<int>(correctHits),
+      'expectedHits': serializer.toJson<int>(expectedHits),
+      'earlyCount': serializer.toJson<int>(earlyCount),
+      'lateCount': serializer.toJson<int>(lateCount),
+      'missedCount': serializer.toJson<int>(missedCount),
+      'extraCount': serializer.toJson<int>(extraCount),
+      'toleranceMilliseconds': serializer.toJson<double>(toleranceMilliseconds),
+      'durations': serializer.toJson<String>(durations),
+      'includeRests': serializer.toJson<bool>(includeRests),
+      'accentsAndSyncopation': serializer.toJson<bool>(accentsAndSyncopation),
+      'density': serializer.toJson<double>(density),
+      'targetOnsets': serializer.toJson<String>(targetOnsets),
+      'responseOnsets': serializer.toJson<String>(responseOnsets),
+    };
+  }
+
+  DictationSession copyWith({
+    String? id,
+    DateTime? completedAt,
+    int? tempo,
+    int? numerator,
+    int? denominator,
+    int? bars,
+    int? repeats,
+    int? scorePercent,
+    int? correctHits,
+    int? expectedHits,
+    int? earlyCount,
+    int? lateCount,
+    int? missedCount,
+    int? extraCount,
+    double? toleranceMilliseconds,
+    String? durations,
+    bool? includeRests,
+    bool? accentsAndSyncopation,
+    double? density,
+    String? targetOnsets,
+    String? responseOnsets,
+  }) => DictationSession(
+    id: id ?? this.id,
+    completedAt: completedAt ?? this.completedAt,
+    tempo: tempo ?? this.tempo,
+    numerator: numerator ?? this.numerator,
+    denominator: denominator ?? this.denominator,
+    bars: bars ?? this.bars,
+    repeats: repeats ?? this.repeats,
+    scorePercent: scorePercent ?? this.scorePercent,
+    correctHits: correctHits ?? this.correctHits,
+    expectedHits: expectedHits ?? this.expectedHits,
+    earlyCount: earlyCount ?? this.earlyCount,
+    lateCount: lateCount ?? this.lateCount,
+    missedCount: missedCount ?? this.missedCount,
+    extraCount: extraCount ?? this.extraCount,
+    toleranceMilliseconds: toleranceMilliseconds ?? this.toleranceMilliseconds,
+    durations: durations ?? this.durations,
+    includeRests: includeRests ?? this.includeRests,
+    accentsAndSyncopation: accentsAndSyncopation ?? this.accentsAndSyncopation,
+    density: density ?? this.density,
+    targetOnsets: targetOnsets ?? this.targetOnsets,
+    responseOnsets: responseOnsets ?? this.responseOnsets,
+  );
+  DictationSession copyWithCompanion(DictationSessionsCompanion data) {
+    return DictationSession(
+      id: data.id.present ? data.id.value : this.id,
+      completedAt: data.completedAt.present
+          ? data.completedAt.value
+          : this.completedAt,
+      tempo: data.tempo.present ? data.tempo.value : this.tempo,
+      numerator: data.numerator.present ? data.numerator.value : this.numerator,
+      denominator: data.denominator.present
+          ? data.denominator.value
+          : this.denominator,
+      bars: data.bars.present ? data.bars.value : this.bars,
+      repeats: data.repeats.present ? data.repeats.value : this.repeats,
+      scorePercent: data.scorePercent.present
+          ? data.scorePercent.value
+          : this.scorePercent,
+      correctHits: data.correctHits.present
+          ? data.correctHits.value
+          : this.correctHits,
+      expectedHits: data.expectedHits.present
+          ? data.expectedHits.value
+          : this.expectedHits,
+      earlyCount: data.earlyCount.present
+          ? data.earlyCount.value
+          : this.earlyCount,
+      lateCount: data.lateCount.present ? data.lateCount.value : this.lateCount,
+      missedCount: data.missedCount.present
+          ? data.missedCount.value
+          : this.missedCount,
+      extraCount: data.extraCount.present
+          ? data.extraCount.value
+          : this.extraCount,
+      toleranceMilliseconds: data.toleranceMilliseconds.present
+          ? data.toleranceMilliseconds.value
+          : this.toleranceMilliseconds,
+      durations: data.durations.present ? data.durations.value : this.durations,
+      includeRests: data.includeRests.present
+          ? data.includeRests.value
+          : this.includeRests,
+      accentsAndSyncopation: data.accentsAndSyncopation.present
+          ? data.accentsAndSyncopation.value
+          : this.accentsAndSyncopation,
+      density: data.density.present ? data.density.value : this.density,
+      targetOnsets: data.targetOnsets.present
+          ? data.targetOnsets.value
+          : this.targetOnsets,
+      responseOnsets: data.responseOnsets.present
+          ? data.responseOnsets.value
+          : this.responseOnsets,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DictationSession(')
+          ..write('id: $id, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('tempo: $tempo, ')
+          ..write('numerator: $numerator, ')
+          ..write('denominator: $denominator, ')
+          ..write('bars: $bars, ')
+          ..write('repeats: $repeats, ')
+          ..write('scorePercent: $scorePercent, ')
+          ..write('correctHits: $correctHits, ')
+          ..write('expectedHits: $expectedHits, ')
+          ..write('earlyCount: $earlyCount, ')
+          ..write('lateCount: $lateCount, ')
+          ..write('missedCount: $missedCount, ')
+          ..write('extraCount: $extraCount, ')
+          ..write('toleranceMilliseconds: $toleranceMilliseconds, ')
+          ..write('durations: $durations, ')
+          ..write('includeRests: $includeRests, ')
+          ..write('accentsAndSyncopation: $accentsAndSyncopation, ')
+          ..write('density: $density, ')
+          ..write('targetOnsets: $targetOnsets, ')
+          ..write('responseOnsets: $responseOnsets')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    completedAt,
+    tempo,
+    numerator,
+    denominator,
+    bars,
+    repeats,
+    scorePercent,
+    correctHits,
+    expectedHits,
+    earlyCount,
+    lateCount,
+    missedCount,
+    extraCount,
+    toleranceMilliseconds,
+    durations,
+    includeRests,
+    accentsAndSyncopation,
+    density,
+    targetOnsets,
+    responseOnsets,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DictationSession &&
+          other.id == this.id &&
+          other.completedAt == this.completedAt &&
+          other.tempo == this.tempo &&
+          other.numerator == this.numerator &&
+          other.denominator == this.denominator &&
+          other.bars == this.bars &&
+          other.repeats == this.repeats &&
+          other.scorePercent == this.scorePercent &&
+          other.correctHits == this.correctHits &&
+          other.expectedHits == this.expectedHits &&
+          other.earlyCount == this.earlyCount &&
+          other.lateCount == this.lateCount &&
+          other.missedCount == this.missedCount &&
+          other.extraCount == this.extraCount &&
+          other.toleranceMilliseconds == this.toleranceMilliseconds &&
+          other.durations == this.durations &&
+          other.includeRests == this.includeRests &&
+          other.accentsAndSyncopation == this.accentsAndSyncopation &&
+          other.density == this.density &&
+          other.targetOnsets == this.targetOnsets &&
+          other.responseOnsets == this.responseOnsets);
+}
+
+class DictationSessionsCompanion extends UpdateCompanion<DictationSession> {
+  final Value<String> id;
+  final Value<DateTime> completedAt;
+  final Value<int> tempo;
+  final Value<int> numerator;
+  final Value<int> denominator;
+  final Value<int> bars;
+  final Value<int> repeats;
+  final Value<int> scorePercent;
+  final Value<int> correctHits;
+  final Value<int> expectedHits;
+  final Value<int> earlyCount;
+  final Value<int> lateCount;
+  final Value<int> missedCount;
+  final Value<int> extraCount;
+  final Value<double> toleranceMilliseconds;
+  final Value<String> durations;
+  final Value<bool> includeRests;
+  final Value<bool> accentsAndSyncopation;
+  final Value<double> density;
+  final Value<String> targetOnsets;
+  final Value<String> responseOnsets;
+  final Value<int> rowid;
+  const DictationSessionsCompanion({
+    this.id = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.tempo = const Value.absent(),
+    this.numerator = const Value.absent(),
+    this.denominator = const Value.absent(),
+    this.bars = const Value.absent(),
+    this.repeats = const Value.absent(),
+    this.scorePercent = const Value.absent(),
+    this.correctHits = const Value.absent(),
+    this.expectedHits = const Value.absent(),
+    this.earlyCount = const Value.absent(),
+    this.lateCount = const Value.absent(),
+    this.missedCount = const Value.absent(),
+    this.extraCount = const Value.absent(),
+    this.toleranceMilliseconds = const Value.absent(),
+    this.durations = const Value.absent(),
+    this.includeRests = const Value.absent(),
+    this.accentsAndSyncopation = const Value.absent(),
+    this.density = const Value.absent(),
+    this.targetOnsets = const Value.absent(),
+    this.responseOnsets = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DictationSessionsCompanion.insert({
+    required String id,
+    required DateTime completedAt,
+    required int tempo,
+    required int numerator,
+    required int denominator,
+    required int bars,
+    required int repeats,
+    required int scorePercent,
+    required int correctHits,
+    required int expectedHits,
+    required int earlyCount,
+    required int lateCount,
+    required int missedCount,
+    required int extraCount,
+    required double toleranceMilliseconds,
+    required String durations,
+    required bool includeRests,
+    required bool accentsAndSyncopation,
+    required double density,
+    required String targetOnsets,
+    required String responseOnsets,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       completedAt = Value(completedAt),
+       tempo = Value(tempo),
+       numerator = Value(numerator),
+       denominator = Value(denominator),
+       bars = Value(bars),
+       repeats = Value(repeats),
+       scorePercent = Value(scorePercent),
+       correctHits = Value(correctHits),
+       expectedHits = Value(expectedHits),
+       earlyCount = Value(earlyCount),
+       lateCount = Value(lateCount),
+       missedCount = Value(missedCount),
+       extraCount = Value(extraCount),
+       toleranceMilliseconds = Value(toleranceMilliseconds),
+       durations = Value(durations),
+       includeRests = Value(includeRests),
+       accentsAndSyncopation = Value(accentsAndSyncopation),
+       density = Value(density),
+       targetOnsets = Value(targetOnsets),
+       responseOnsets = Value(responseOnsets);
+  static Insertable<DictationSession> custom({
+    Expression<String>? id,
+    Expression<DateTime>? completedAt,
+    Expression<int>? tempo,
+    Expression<int>? numerator,
+    Expression<int>? denominator,
+    Expression<int>? bars,
+    Expression<int>? repeats,
+    Expression<int>? scorePercent,
+    Expression<int>? correctHits,
+    Expression<int>? expectedHits,
+    Expression<int>? earlyCount,
+    Expression<int>? lateCount,
+    Expression<int>? missedCount,
+    Expression<int>? extraCount,
+    Expression<double>? toleranceMilliseconds,
+    Expression<String>? durations,
+    Expression<bool>? includeRests,
+    Expression<bool>? accentsAndSyncopation,
+    Expression<double>? density,
+    Expression<String>? targetOnsets,
+    Expression<String>? responseOnsets,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (completedAt != null) 'completed_at': completedAt,
+      if (tempo != null) 'tempo': tempo,
+      if (numerator != null) 'numerator': numerator,
+      if (denominator != null) 'denominator': denominator,
+      if (bars != null) 'bars': bars,
+      if (repeats != null) 'repeats': repeats,
+      if (scorePercent != null) 'score_percent': scorePercent,
+      if (correctHits != null) 'correct_hits': correctHits,
+      if (expectedHits != null) 'expected_hits': expectedHits,
+      if (earlyCount != null) 'early_count': earlyCount,
+      if (lateCount != null) 'late_count': lateCount,
+      if (missedCount != null) 'missed_count': missedCount,
+      if (extraCount != null) 'extra_count': extraCount,
+      if (toleranceMilliseconds != null)
+        'tolerance_milliseconds': toleranceMilliseconds,
+      if (durations != null) 'durations': durations,
+      if (includeRests != null) 'include_rests': includeRests,
+      if (accentsAndSyncopation != null)
+        'accents_and_syncopation': accentsAndSyncopation,
+      if (density != null) 'density': density,
+      if (targetOnsets != null) 'target_onsets': targetOnsets,
+      if (responseOnsets != null) 'response_onsets': responseOnsets,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DictationSessionsCompanion copyWith({
+    Value<String>? id,
+    Value<DateTime>? completedAt,
+    Value<int>? tempo,
+    Value<int>? numerator,
+    Value<int>? denominator,
+    Value<int>? bars,
+    Value<int>? repeats,
+    Value<int>? scorePercent,
+    Value<int>? correctHits,
+    Value<int>? expectedHits,
+    Value<int>? earlyCount,
+    Value<int>? lateCount,
+    Value<int>? missedCount,
+    Value<int>? extraCount,
+    Value<double>? toleranceMilliseconds,
+    Value<String>? durations,
+    Value<bool>? includeRests,
+    Value<bool>? accentsAndSyncopation,
+    Value<double>? density,
+    Value<String>? targetOnsets,
+    Value<String>? responseOnsets,
+    Value<int>? rowid,
+  }) {
+    return DictationSessionsCompanion(
+      id: id ?? this.id,
+      completedAt: completedAt ?? this.completedAt,
+      tempo: tempo ?? this.tempo,
+      numerator: numerator ?? this.numerator,
+      denominator: denominator ?? this.denominator,
+      bars: bars ?? this.bars,
+      repeats: repeats ?? this.repeats,
+      scorePercent: scorePercent ?? this.scorePercent,
+      correctHits: correctHits ?? this.correctHits,
+      expectedHits: expectedHits ?? this.expectedHits,
+      earlyCount: earlyCount ?? this.earlyCount,
+      lateCount: lateCount ?? this.lateCount,
+      missedCount: missedCount ?? this.missedCount,
+      extraCount: extraCount ?? this.extraCount,
+      toleranceMilliseconds:
+          toleranceMilliseconds ?? this.toleranceMilliseconds,
+      durations: durations ?? this.durations,
+      includeRests: includeRests ?? this.includeRests,
+      accentsAndSyncopation:
+          accentsAndSyncopation ?? this.accentsAndSyncopation,
+      density: density ?? this.density,
+      targetOnsets: targetOnsets ?? this.targetOnsets,
+      responseOnsets: responseOnsets ?? this.responseOnsets,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (completedAt.present) {
+      map['completed_at'] = Variable<DateTime>(completedAt.value);
+    }
+    if (tempo.present) {
+      map['tempo'] = Variable<int>(tempo.value);
+    }
+    if (numerator.present) {
+      map['numerator'] = Variable<int>(numerator.value);
+    }
+    if (denominator.present) {
+      map['denominator'] = Variable<int>(denominator.value);
+    }
+    if (bars.present) {
+      map['bars'] = Variable<int>(bars.value);
+    }
+    if (repeats.present) {
+      map['repeats'] = Variable<int>(repeats.value);
+    }
+    if (scorePercent.present) {
+      map['score_percent'] = Variable<int>(scorePercent.value);
+    }
+    if (correctHits.present) {
+      map['correct_hits'] = Variable<int>(correctHits.value);
+    }
+    if (expectedHits.present) {
+      map['expected_hits'] = Variable<int>(expectedHits.value);
+    }
+    if (earlyCount.present) {
+      map['early_count'] = Variable<int>(earlyCount.value);
+    }
+    if (lateCount.present) {
+      map['late_count'] = Variable<int>(lateCount.value);
+    }
+    if (missedCount.present) {
+      map['missed_count'] = Variable<int>(missedCount.value);
+    }
+    if (extraCount.present) {
+      map['extra_count'] = Variable<int>(extraCount.value);
+    }
+    if (toleranceMilliseconds.present) {
+      map['tolerance_milliseconds'] = Variable<double>(
+        toleranceMilliseconds.value,
+      );
+    }
+    if (durations.present) {
+      map['durations'] = Variable<String>(durations.value);
+    }
+    if (includeRests.present) {
+      map['include_rests'] = Variable<bool>(includeRests.value);
+    }
+    if (accentsAndSyncopation.present) {
+      map['accents_and_syncopation'] = Variable<bool>(
+        accentsAndSyncopation.value,
+      );
+    }
+    if (density.present) {
+      map['density'] = Variable<double>(density.value);
+    }
+    if (targetOnsets.present) {
+      map['target_onsets'] = Variable<String>(targetOnsets.value);
+    }
+    if (responseOnsets.present) {
+      map['response_onsets'] = Variable<String>(responseOnsets.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DictationSessionsCompanion(')
+          ..write('id: $id, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('tempo: $tempo, ')
+          ..write('numerator: $numerator, ')
+          ..write('denominator: $denominator, ')
+          ..write('bars: $bars, ')
+          ..write('repeats: $repeats, ')
+          ..write('scorePercent: $scorePercent, ')
+          ..write('correctHits: $correctHits, ')
+          ..write('expectedHits: $expectedHits, ')
+          ..write('earlyCount: $earlyCount, ')
+          ..write('lateCount: $lateCount, ')
+          ..write('missedCount: $missedCount, ')
+          ..write('extraCount: $extraCount, ')
+          ..write('toleranceMilliseconds: $toleranceMilliseconds, ')
+          ..write('durations: $durations, ')
+          ..write('includeRests: $includeRests, ')
+          ..write('accentsAndSyncopation: $accentsAndSyncopation, ')
+          ..write('density: $density, ')
+          ..write('targetOnsets: $targetOnsets, ')
+          ..write('responseOnsets: $responseOnsets, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $PracticeSessionsTable extends PracticeSessions
+    with TableInfo<$PracticeSessionsTable, PracticeSession> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PracticeSessionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _completedAtMeta = const VerificationMeta(
+    'completedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> completedAt = GeneratedColumn<DateTime>(
+    'completed_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectNameMeta = const VerificationMeta(
+    'projectName',
+  );
+  @override
+  late final GeneratedColumn<String> projectName = GeneratedColumn<String>(
+    'project_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _firstMeasureMeta = const VerificationMeta(
+    'firstMeasure',
+  );
+  @override
+  late final GeneratedColumn<int> firstMeasure = GeneratedColumn<int>(
+    'first_measure',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastMeasureMeta = const VerificationMeta(
+    'lastMeasure',
+  );
+  @override
+  late final GeneratedColumn<int> lastMeasure = GeneratedColumn<int>(
+    'last_measure',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _startingTempoMeta = const VerificationMeta(
+    'startingTempo',
+  );
+  @override
+  late final GeneratedColumn<int> startingTempo = GeneratedColumn<int>(
+    'starting_tempo',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endingTempoMeta = const VerificationMeta(
+    'endingTempo',
+  );
+  @override
+  late final GeneratedColumn<int> endingTempo = GeneratedColumn<int>(
+    'ending_tempo',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _cleanSetsMeta = const VerificationMeta(
+    'cleanSets',
+  );
+  @override
+  late final GeneratedColumn<int> cleanSets = GeneratedColumn<int>(
+    'clean_sets',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _repeatsPerSetMeta = const VerificationMeta(
+    'repeatsPerSet',
+  );
+  @override
+  late final GeneratedColumn<int> repeatsPerSet = GeneratedColumn<int>(
+    'repeats_per_set',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _durationSecondsMeta = const VerificationMeta(
+    'durationSeconds',
+  );
+  @override
+  late final GeneratedColumn<int> durationSeconds = GeneratedColumn<int>(
+    'duration_seconds',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mutedInstrumentsMeta = const VerificationMeta(
+    'mutedInstruments',
+  );
+  @override
+  late final GeneratedColumn<String> mutedInstruments = GeneratedColumn<String>(
+    'muted_instruments',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _progressiveRevealMeta = const VerificationMeta(
+    'progressiveReveal',
+  );
+  @override
+  late final GeneratedColumn<bool> progressiveReveal = GeneratedColumn<bool>(
+    'progressive_reveal',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("progressive_reveal" IN (0, 1))',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    completedAt,
+    projectName,
+    firstMeasure,
+    lastMeasure,
+    startingTempo,
+    endingTempo,
+    cleanSets,
+    repeatsPerSet,
+    durationSeconds,
+    mutedInstruments,
+    progressiveReveal,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'practice_sessions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PracticeSession> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('completed_at')) {
+      context.handle(
+        _completedAtMeta,
+        completedAt.isAcceptableOrUnknown(
+          data['completed_at']!,
+          _completedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_completedAtMeta);
+    }
+    if (data.containsKey('project_name')) {
+      context.handle(
+        _projectNameMeta,
+        projectName.isAcceptableOrUnknown(
+          data['project_name']!,
+          _projectNameMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_projectNameMeta);
+    }
+    if (data.containsKey('first_measure')) {
+      context.handle(
+        _firstMeasureMeta,
+        firstMeasure.isAcceptableOrUnknown(
+          data['first_measure']!,
+          _firstMeasureMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_firstMeasureMeta);
+    }
+    if (data.containsKey('last_measure')) {
+      context.handle(
+        _lastMeasureMeta,
+        lastMeasure.isAcceptableOrUnknown(
+          data['last_measure']!,
+          _lastMeasureMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastMeasureMeta);
+    }
+    if (data.containsKey('starting_tempo')) {
+      context.handle(
+        _startingTempoMeta,
+        startingTempo.isAcceptableOrUnknown(
+          data['starting_tempo']!,
+          _startingTempoMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_startingTempoMeta);
+    }
+    if (data.containsKey('ending_tempo')) {
+      context.handle(
+        _endingTempoMeta,
+        endingTempo.isAcceptableOrUnknown(
+          data['ending_tempo']!,
+          _endingTempoMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_endingTempoMeta);
+    }
+    if (data.containsKey('clean_sets')) {
+      context.handle(
+        _cleanSetsMeta,
+        cleanSets.isAcceptableOrUnknown(data['clean_sets']!, _cleanSetsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_cleanSetsMeta);
+    }
+    if (data.containsKey('repeats_per_set')) {
+      context.handle(
+        _repeatsPerSetMeta,
+        repeatsPerSet.isAcceptableOrUnknown(
+          data['repeats_per_set']!,
+          _repeatsPerSetMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_repeatsPerSetMeta);
+    }
+    if (data.containsKey('duration_seconds')) {
+      context.handle(
+        _durationSecondsMeta,
+        durationSeconds.isAcceptableOrUnknown(
+          data['duration_seconds']!,
+          _durationSecondsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_durationSecondsMeta);
+    }
+    if (data.containsKey('muted_instruments')) {
+      context.handle(
+        _mutedInstrumentsMeta,
+        mutedInstruments.isAcceptableOrUnknown(
+          data['muted_instruments']!,
+          _mutedInstrumentsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_mutedInstrumentsMeta);
+    }
+    if (data.containsKey('progressive_reveal')) {
+      context.handle(
+        _progressiveRevealMeta,
+        progressiveReveal.isAcceptableOrUnknown(
+          data['progressive_reveal']!,
+          _progressiveRevealMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_progressiveRevealMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PracticeSession map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PracticeSession(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      completedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}completed_at'],
+      )!,
+      projectName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_name'],
+      )!,
+      firstMeasure: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}first_measure'],
+      )!,
+      lastMeasure: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_measure'],
+      )!,
+      startingTempo: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}starting_tempo'],
+      )!,
+      endingTempo: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ending_tempo'],
+      )!,
+      cleanSets: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}clean_sets'],
+      )!,
+      repeatsPerSet: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}repeats_per_set'],
+      )!,
+      durationSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}duration_seconds'],
+      )!,
+      mutedInstruments: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}muted_instruments'],
+      )!,
+      progressiveReveal: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}progressive_reveal'],
+      )!,
+    );
+  }
+
+  @override
+  $PracticeSessionsTable createAlias(String alias) {
+    return $PracticeSessionsTable(attachedDatabase, alias);
+  }
+}
+
+class PracticeSession extends DataClass implements Insertable<PracticeSession> {
+  final String id;
+  final DateTime completedAt;
+  final String projectName;
+  final int firstMeasure;
+  final int lastMeasure;
+  final int startingTempo;
+  final int endingTempo;
+  final int cleanSets;
+  final int repeatsPerSet;
+  final int durationSeconds;
+  final String mutedInstruments;
+  final bool progressiveReveal;
+  const PracticeSession({
+    required this.id,
+    required this.completedAt,
+    required this.projectName,
+    required this.firstMeasure,
+    required this.lastMeasure,
+    required this.startingTempo,
+    required this.endingTempo,
+    required this.cleanSets,
+    required this.repeatsPerSet,
+    required this.durationSeconds,
+    required this.mutedInstruments,
+    required this.progressiveReveal,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['completed_at'] = Variable<DateTime>(completedAt);
+    map['project_name'] = Variable<String>(projectName);
+    map['first_measure'] = Variable<int>(firstMeasure);
+    map['last_measure'] = Variable<int>(lastMeasure);
+    map['starting_tempo'] = Variable<int>(startingTempo);
+    map['ending_tempo'] = Variable<int>(endingTempo);
+    map['clean_sets'] = Variable<int>(cleanSets);
+    map['repeats_per_set'] = Variable<int>(repeatsPerSet);
+    map['duration_seconds'] = Variable<int>(durationSeconds);
+    map['muted_instruments'] = Variable<String>(mutedInstruments);
+    map['progressive_reveal'] = Variable<bool>(progressiveReveal);
+    return map;
+  }
+
+  PracticeSessionsCompanion toCompanion(bool nullToAbsent) {
+    return PracticeSessionsCompanion(
+      id: Value(id),
+      completedAt: Value(completedAt),
+      projectName: Value(projectName),
+      firstMeasure: Value(firstMeasure),
+      lastMeasure: Value(lastMeasure),
+      startingTempo: Value(startingTempo),
+      endingTempo: Value(endingTempo),
+      cleanSets: Value(cleanSets),
+      repeatsPerSet: Value(repeatsPerSet),
+      durationSeconds: Value(durationSeconds),
+      mutedInstruments: Value(mutedInstruments),
+      progressiveReveal: Value(progressiveReveal),
+    );
+  }
+
+  factory PracticeSession.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PracticeSession(
+      id: serializer.fromJson<String>(json['id']),
+      completedAt: serializer.fromJson<DateTime>(json['completedAt']),
+      projectName: serializer.fromJson<String>(json['projectName']),
+      firstMeasure: serializer.fromJson<int>(json['firstMeasure']),
+      lastMeasure: serializer.fromJson<int>(json['lastMeasure']),
+      startingTempo: serializer.fromJson<int>(json['startingTempo']),
+      endingTempo: serializer.fromJson<int>(json['endingTempo']),
+      cleanSets: serializer.fromJson<int>(json['cleanSets']),
+      repeatsPerSet: serializer.fromJson<int>(json['repeatsPerSet']),
+      durationSeconds: serializer.fromJson<int>(json['durationSeconds']),
+      mutedInstruments: serializer.fromJson<String>(json['mutedInstruments']),
+      progressiveReveal: serializer.fromJson<bool>(json['progressiveReveal']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'completedAt': serializer.toJson<DateTime>(completedAt),
+      'projectName': serializer.toJson<String>(projectName),
+      'firstMeasure': serializer.toJson<int>(firstMeasure),
+      'lastMeasure': serializer.toJson<int>(lastMeasure),
+      'startingTempo': serializer.toJson<int>(startingTempo),
+      'endingTempo': serializer.toJson<int>(endingTempo),
+      'cleanSets': serializer.toJson<int>(cleanSets),
+      'repeatsPerSet': serializer.toJson<int>(repeatsPerSet),
+      'durationSeconds': serializer.toJson<int>(durationSeconds),
+      'mutedInstruments': serializer.toJson<String>(mutedInstruments),
+      'progressiveReveal': serializer.toJson<bool>(progressiveReveal),
+    };
+  }
+
+  PracticeSession copyWith({
+    String? id,
+    DateTime? completedAt,
+    String? projectName,
+    int? firstMeasure,
+    int? lastMeasure,
+    int? startingTempo,
+    int? endingTempo,
+    int? cleanSets,
+    int? repeatsPerSet,
+    int? durationSeconds,
+    String? mutedInstruments,
+    bool? progressiveReveal,
+  }) => PracticeSession(
+    id: id ?? this.id,
+    completedAt: completedAt ?? this.completedAt,
+    projectName: projectName ?? this.projectName,
+    firstMeasure: firstMeasure ?? this.firstMeasure,
+    lastMeasure: lastMeasure ?? this.lastMeasure,
+    startingTempo: startingTempo ?? this.startingTempo,
+    endingTempo: endingTempo ?? this.endingTempo,
+    cleanSets: cleanSets ?? this.cleanSets,
+    repeatsPerSet: repeatsPerSet ?? this.repeatsPerSet,
+    durationSeconds: durationSeconds ?? this.durationSeconds,
+    mutedInstruments: mutedInstruments ?? this.mutedInstruments,
+    progressiveReveal: progressiveReveal ?? this.progressiveReveal,
+  );
+  PracticeSession copyWithCompanion(PracticeSessionsCompanion data) {
+    return PracticeSession(
+      id: data.id.present ? data.id.value : this.id,
+      completedAt: data.completedAt.present
+          ? data.completedAt.value
+          : this.completedAt,
+      projectName: data.projectName.present
+          ? data.projectName.value
+          : this.projectName,
+      firstMeasure: data.firstMeasure.present
+          ? data.firstMeasure.value
+          : this.firstMeasure,
+      lastMeasure: data.lastMeasure.present
+          ? data.lastMeasure.value
+          : this.lastMeasure,
+      startingTempo: data.startingTempo.present
+          ? data.startingTempo.value
+          : this.startingTempo,
+      endingTempo: data.endingTempo.present
+          ? data.endingTempo.value
+          : this.endingTempo,
+      cleanSets: data.cleanSets.present ? data.cleanSets.value : this.cleanSets,
+      repeatsPerSet: data.repeatsPerSet.present
+          ? data.repeatsPerSet.value
+          : this.repeatsPerSet,
+      durationSeconds: data.durationSeconds.present
+          ? data.durationSeconds.value
+          : this.durationSeconds,
+      mutedInstruments: data.mutedInstruments.present
+          ? data.mutedInstruments.value
+          : this.mutedInstruments,
+      progressiveReveal: data.progressiveReveal.present
+          ? data.progressiveReveal.value
+          : this.progressiveReveal,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PracticeSession(')
+          ..write('id: $id, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('projectName: $projectName, ')
+          ..write('firstMeasure: $firstMeasure, ')
+          ..write('lastMeasure: $lastMeasure, ')
+          ..write('startingTempo: $startingTempo, ')
+          ..write('endingTempo: $endingTempo, ')
+          ..write('cleanSets: $cleanSets, ')
+          ..write('repeatsPerSet: $repeatsPerSet, ')
+          ..write('durationSeconds: $durationSeconds, ')
+          ..write('mutedInstruments: $mutedInstruments, ')
+          ..write('progressiveReveal: $progressiveReveal')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    completedAt,
+    projectName,
+    firstMeasure,
+    lastMeasure,
+    startingTempo,
+    endingTempo,
+    cleanSets,
+    repeatsPerSet,
+    durationSeconds,
+    mutedInstruments,
+    progressiveReveal,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PracticeSession &&
+          other.id == this.id &&
+          other.completedAt == this.completedAt &&
+          other.projectName == this.projectName &&
+          other.firstMeasure == this.firstMeasure &&
+          other.lastMeasure == this.lastMeasure &&
+          other.startingTempo == this.startingTempo &&
+          other.endingTempo == this.endingTempo &&
+          other.cleanSets == this.cleanSets &&
+          other.repeatsPerSet == this.repeatsPerSet &&
+          other.durationSeconds == this.durationSeconds &&
+          other.mutedInstruments == this.mutedInstruments &&
+          other.progressiveReveal == this.progressiveReveal);
+}
+
+class PracticeSessionsCompanion extends UpdateCompanion<PracticeSession> {
+  final Value<String> id;
+  final Value<DateTime> completedAt;
+  final Value<String> projectName;
+  final Value<int> firstMeasure;
+  final Value<int> lastMeasure;
+  final Value<int> startingTempo;
+  final Value<int> endingTempo;
+  final Value<int> cleanSets;
+  final Value<int> repeatsPerSet;
+  final Value<int> durationSeconds;
+  final Value<String> mutedInstruments;
+  final Value<bool> progressiveReveal;
+  final Value<int> rowid;
+  const PracticeSessionsCompanion({
+    this.id = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.projectName = const Value.absent(),
+    this.firstMeasure = const Value.absent(),
+    this.lastMeasure = const Value.absent(),
+    this.startingTempo = const Value.absent(),
+    this.endingTempo = const Value.absent(),
+    this.cleanSets = const Value.absent(),
+    this.repeatsPerSet = const Value.absent(),
+    this.durationSeconds = const Value.absent(),
+    this.mutedInstruments = const Value.absent(),
+    this.progressiveReveal = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PracticeSessionsCompanion.insert({
+    required String id,
+    required DateTime completedAt,
+    required String projectName,
+    required int firstMeasure,
+    required int lastMeasure,
+    required int startingTempo,
+    required int endingTempo,
+    required int cleanSets,
+    required int repeatsPerSet,
+    required int durationSeconds,
+    required String mutedInstruments,
+    required bool progressiveReveal,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       completedAt = Value(completedAt),
+       projectName = Value(projectName),
+       firstMeasure = Value(firstMeasure),
+       lastMeasure = Value(lastMeasure),
+       startingTempo = Value(startingTempo),
+       endingTempo = Value(endingTempo),
+       cleanSets = Value(cleanSets),
+       repeatsPerSet = Value(repeatsPerSet),
+       durationSeconds = Value(durationSeconds),
+       mutedInstruments = Value(mutedInstruments),
+       progressiveReveal = Value(progressiveReveal);
+  static Insertable<PracticeSession> custom({
+    Expression<String>? id,
+    Expression<DateTime>? completedAt,
+    Expression<String>? projectName,
+    Expression<int>? firstMeasure,
+    Expression<int>? lastMeasure,
+    Expression<int>? startingTempo,
+    Expression<int>? endingTempo,
+    Expression<int>? cleanSets,
+    Expression<int>? repeatsPerSet,
+    Expression<int>? durationSeconds,
+    Expression<String>? mutedInstruments,
+    Expression<bool>? progressiveReveal,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (completedAt != null) 'completed_at': completedAt,
+      if (projectName != null) 'project_name': projectName,
+      if (firstMeasure != null) 'first_measure': firstMeasure,
+      if (lastMeasure != null) 'last_measure': lastMeasure,
+      if (startingTempo != null) 'starting_tempo': startingTempo,
+      if (endingTempo != null) 'ending_tempo': endingTempo,
+      if (cleanSets != null) 'clean_sets': cleanSets,
+      if (repeatsPerSet != null) 'repeats_per_set': repeatsPerSet,
+      if (durationSeconds != null) 'duration_seconds': durationSeconds,
+      if (mutedInstruments != null) 'muted_instruments': mutedInstruments,
+      if (progressiveReveal != null) 'progressive_reveal': progressiveReveal,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PracticeSessionsCompanion copyWith({
+    Value<String>? id,
+    Value<DateTime>? completedAt,
+    Value<String>? projectName,
+    Value<int>? firstMeasure,
+    Value<int>? lastMeasure,
+    Value<int>? startingTempo,
+    Value<int>? endingTempo,
+    Value<int>? cleanSets,
+    Value<int>? repeatsPerSet,
+    Value<int>? durationSeconds,
+    Value<String>? mutedInstruments,
+    Value<bool>? progressiveReveal,
+    Value<int>? rowid,
+  }) {
+    return PracticeSessionsCompanion(
+      id: id ?? this.id,
+      completedAt: completedAt ?? this.completedAt,
+      projectName: projectName ?? this.projectName,
+      firstMeasure: firstMeasure ?? this.firstMeasure,
+      lastMeasure: lastMeasure ?? this.lastMeasure,
+      startingTempo: startingTempo ?? this.startingTempo,
+      endingTempo: endingTempo ?? this.endingTempo,
+      cleanSets: cleanSets ?? this.cleanSets,
+      repeatsPerSet: repeatsPerSet ?? this.repeatsPerSet,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      mutedInstruments: mutedInstruments ?? this.mutedInstruments,
+      progressiveReveal: progressiveReveal ?? this.progressiveReveal,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (completedAt.present) {
+      map['completed_at'] = Variable<DateTime>(completedAt.value);
+    }
+    if (projectName.present) {
+      map['project_name'] = Variable<String>(projectName.value);
+    }
+    if (firstMeasure.present) {
+      map['first_measure'] = Variable<int>(firstMeasure.value);
+    }
+    if (lastMeasure.present) {
+      map['last_measure'] = Variable<int>(lastMeasure.value);
+    }
+    if (startingTempo.present) {
+      map['starting_tempo'] = Variable<int>(startingTempo.value);
+    }
+    if (endingTempo.present) {
+      map['ending_tempo'] = Variable<int>(endingTempo.value);
+    }
+    if (cleanSets.present) {
+      map['clean_sets'] = Variable<int>(cleanSets.value);
+    }
+    if (repeatsPerSet.present) {
+      map['repeats_per_set'] = Variable<int>(repeatsPerSet.value);
+    }
+    if (durationSeconds.present) {
+      map['duration_seconds'] = Variable<int>(durationSeconds.value);
+    }
+    if (mutedInstruments.present) {
+      map['muted_instruments'] = Variable<String>(mutedInstruments.value);
+    }
+    if (progressiveReveal.present) {
+      map['progressive_reveal'] = Variable<bool>(progressiveReveal.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PracticeSessionsCompanion(')
+          ..write('id: $id, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('projectName: $projectName, ')
+          ..write('firstMeasure: $firstMeasure, ')
+          ..write('lastMeasure: $lastMeasure, ')
+          ..write('startingTempo: $startingTempo, ')
+          ..write('endingTempo: $endingTempo, ')
+          ..write('cleanSets: $cleanSets, ')
+          ..write('repeatsPerSet: $repeatsPerSet, ')
+          ..write('durationSeconds: $durationSeconds, ')
+          ..write('mutedInstruments: $mutedInstruments, ')
+          ..write('progressiveReveal: $progressiveReveal, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$ProjectDatabase extends GeneratedDatabase {
   _$ProjectDatabase(QueryExecutor e) : super(e);
   $ProjectDatabaseManager get managers => $ProjectDatabaseManager(this);
   late final $ProjectsTable projects = $ProjectsTable(this);
   late final $BarsTable bars = $BarsTable(this);
   late final $HitsTable hits = $HitsTable(this);
+  late final $DictationSessionsTable dictationSessions =
+      $DictationSessionsTable(this);
+  late final $PracticeSessionsTable practiceSessions = $PracticeSessionsTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [projects, bars, hits];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    projects,
+    bars,
+    hits,
+    dictationSessions,
+    practiceSessions,
+  ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
     WritePropagation(
@@ -1380,6 +3700,12 @@ typedef $$ProjectsTableCreateCompanionBuilder = ProjectsCompanion Function({
   required int tempo,
   Value<String> grid,
   Value<String> tempoRegions,
+  Value<String> kit,
+  Value<String> mix,
+  Value<String> samples,
+  Value<String> variations,
+  Value<bool> favorite,
+  Value<String?> collection,
   required DateTime created,
   required DateTime modified,
   Value<int> rowid,
@@ -1390,6 +3716,12 @@ typedef $$ProjectsTableUpdateCompanionBuilder = ProjectsCompanion Function({
   Value<int> tempo,
   Value<String> grid,
   Value<String> tempoRegions,
+  Value<String> kit,
+  Value<String> mix,
+  Value<String> samples,
+  Value<String> variations,
+  Value<bool> favorite,
+  Value<String?> collection,
   Value<DateTime> created,
   Value<DateTime> modified,
   Value<int> rowid,
@@ -1450,6 +3782,36 @@ class $$ProjectsTableFilterComposer
 
   ColumnFilters<String> get tempoRegions => $composableBuilder(
     column: $table.tempoRegions,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kit => $composableBuilder(
+    column: $table.kit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mix => $composableBuilder(
+    column: $table.mix,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get samples => $composableBuilder(
+    column: $table.samples,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get variations => $composableBuilder(
+    column: $table.variations,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get favorite => $composableBuilder(
+    column: $table.favorite,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get collection => $composableBuilder(
+    column: $table.collection,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1523,6 +3885,36 @@ class $$ProjectsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get kit => $composableBuilder(
+    column: $table.kit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mix => $composableBuilder(
+    column: $table.mix,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get samples => $composableBuilder(
+    column: $table.samples,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get variations => $composableBuilder(
+    column: $table.variations,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get favorite => $composableBuilder(
+    column: $table.favorite,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get collection => $composableBuilder(
+    column: $table.collection,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get created => $composableBuilder(
     column: $table.created,
     builder: (column) => ColumnOrderings(column),
@@ -1557,6 +3949,28 @@ class $$ProjectsTableAnnotationComposer
 
   GeneratedColumn<String> get tempoRegions => $composableBuilder(
     column: $table.tempoRegions,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get kit =>
+      $composableBuilder(column: $table.kit, builder: (column) => column);
+
+  GeneratedColumn<String> get mix =>
+      $composableBuilder(column: $table.mix, builder: (column) => column);
+
+  GeneratedColumn<String> get samples =>
+      $composableBuilder(column: $table.samples, builder: (column) => column);
+
+  GeneratedColumn<String> get variations => $composableBuilder(
+    column: $table.variations,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get favorite =>
+      $composableBuilder(column: $table.favorite, builder: (column) => column);
+
+  GeneratedColumn<String> get collection => $composableBuilder(
+    column: $table.collection,
     builder: (column) => column,
   );
 
@@ -1625,6 +4039,12 @@ class $$ProjectsTableTableManager
                 Value<int> tempo = const Value.absent(),
                 Value<String> grid = const Value.absent(),
                 Value<String> tempoRegions = const Value.absent(),
+                Value<String> kit = const Value.absent(),
+                Value<String> mix = const Value.absent(),
+                Value<String> samples = const Value.absent(),
+                Value<String> variations = const Value.absent(),
+                Value<bool> favorite = const Value.absent(),
+                Value<String?> collection = const Value.absent(),
                 Value<DateTime> created = const Value.absent(),
                 Value<DateTime> modified = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -1634,6 +4054,12 @@ class $$ProjectsTableTableManager
                 tempo: tempo,
                 grid: grid,
                 tempoRegions: tempoRegions,
+                kit: kit,
+                mix: mix,
+                samples: samples,
+                variations: variations,
+                favorite: favorite,
+                collection: collection,
                 created: created,
                 modified: modified,
                 rowid: rowid,
@@ -1645,6 +4071,12 @@ class $$ProjectsTableTableManager
                 required int tempo,
                 Value<String> grid = const Value.absent(),
                 Value<String> tempoRegions = const Value.absent(),
+                Value<String> kit = const Value.absent(),
+                Value<String> mix = const Value.absent(),
+                Value<String> samples = const Value.absent(),
+                Value<String> variations = const Value.absent(),
+                Value<bool> favorite = const Value.absent(),
+                Value<String?> collection = const Value.absent(),
                 required DateTime created,
                 required DateTime modified,
                 Value<int> rowid = const Value.absent(),
@@ -1654,6 +4086,12 @@ class $$ProjectsTableTableManager
                 tempo: tempo,
                 grid: grid,
                 tempoRegions: tempoRegions,
+                kit: kit,
+                mix: mix,
+                samples: samples,
+                variations: variations,
+                favorite: favorite,
+                collection: collection,
                 created: created,
                 modified: modified,
                 rowid: rowid,
@@ -1718,6 +4156,7 @@ typedef $$BarsTableCreateCompanionBuilder = BarsCompanion Function({
   required int position,
   required int numerator,
   required int denominator,
+  Value<String?> sectionName,
   Value<int> rowid,
 });
 typedef $$BarsTableUpdateCompanionBuilder = BarsCompanion Function({
@@ -1726,6 +4165,7 @@ typedef $$BarsTableUpdateCompanionBuilder = BarsCompanion Function({
   Value<int> position,
   Value<int> numerator,
   Value<int> denominator,
+  Value<String?> sectionName,
   Value<int> rowid,
 });
 
@@ -1796,6 +4236,11 @@ class $$BarsTableFilterComposer
 
   ColumnFilters<int> get denominator => $composableBuilder(
     column: $table.denominator,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sectionName => $composableBuilder(
+    column: $table.sectionName,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1877,6 +4322,11 @@ class $$BarsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get sectionName => $composableBuilder(
+    column: $table.sectionName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$ProjectsTableOrderingComposer get projectId {
     final $$ProjectsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -1921,6 +4371,11 @@ class $$BarsTableAnnotationComposer
 
   GeneratedColumn<int> get denominator => $composableBuilder(
     column: $table.denominator,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sectionName => $composableBuilder(
+    column: $table.sectionName,
     builder: (column) => column,
   );
 
@@ -2006,6 +4461,7 @@ class $$BarsTableTableManager
                 Value<int> position = const Value.absent(),
                 Value<int> numerator = const Value.absent(),
                 Value<int> denominator = const Value.absent(),
+                Value<String?> sectionName = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion(
                 id: id,
@@ -2013,6 +4469,7 @@ class $$BarsTableTableManager
                 position: position,
                 numerator: numerator,
                 denominator: denominator,
+                sectionName: sectionName,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2022,6 +4479,7 @@ class $$BarsTableTableManager
                 required int position,
                 required int numerator,
                 required int denominator,
+                Value<String?> sectionName = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion.insert(
                 id: id,
@@ -2029,6 +4487,7 @@ class $$BarsTableTableManager
                 position: position,
                 numerator: numerator,
                 denominator: denominator,
+                sectionName: sectionName,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -2488,6 +4947,930 @@ typedef $$HitsTableProcessedTableManager =
       Hit,
       PrefetchHooks Function({bool barId})
     >;
+typedef $$DictationSessionsTableCreateCompanionBuilder =
+    DictationSessionsCompanion Function({
+      required String id,
+      required DateTime completedAt,
+      required int tempo,
+      required int numerator,
+      required int denominator,
+      required int bars,
+      required int repeats,
+      required int scorePercent,
+      required int correctHits,
+      required int expectedHits,
+      required int earlyCount,
+      required int lateCount,
+      required int missedCount,
+      required int extraCount,
+      required double toleranceMilliseconds,
+      required String durations,
+      required bool includeRests,
+      required bool accentsAndSyncopation,
+      required double density,
+      required String targetOnsets,
+      required String responseOnsets,
+      Value<int> rowid,
+    });
+typedef $$DictationSessionsTableUpdateCompanionBuilder =
+    DictationSessionsCompanion Function({
+      Value<String> id,
+      Value<DateTime> completedAt,
+      Value<int> tempo,
+      Value<int> numerator,
+      Value<int> denominator,
+      Value<int> bars,
+      Value<int> repeats,
+      Value<int> scorePercent,
+      Value<int> correctHits,
+      Value<int> expectedHits,
+      Value<int> earlyCount,
+      Value<int> lateCount,
+      Value<int> missedCount,
+      Value<int> extraCount,
+      Value<double> toleranceMilliseconds,
+      Value<String> durations,
+      Value<bool> includeRests,
+      Value<bool> accentsAndSyncopation,
+      Value<double> density,
+      Value<String> targetOnsets,
+      Value<String> responseOnsets,
+      Value<int> rowid,
+    });
+
+class $$DictationSessionsTableFilterComposer
+    extends Composer<_$ProjectDatabase, $DictationSessionsTable> {
+  $$DictationSessionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tempo => $composableBuilder(
+    column: $table.tempo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get numerator => $composableBuilder(
+    column: $table.numerator,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get denominator => $composableBuilder(
+    column: $table.denominator,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bars => $composableBuilder(
+    column: $table.bars,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get repeats => $composableBuilder(
+    column: $table.repeats,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get scorePercent => $composableBuilder(
+    column: $table.scorePercent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get correctHits => $composableBuilder(
+    column: $table.correctHits,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get expectedHits => $composableBuilder(
+    column: $table.expectedHits,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get earlyCount => $composableBuilder(
+    column: $table.earlyCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lateCount => $composableBuilder(
+    column: $table.lateCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get missedCount => $composableBuilder(
+    column: $table.missedCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get extraCount => $composableBuilder(
+    column: $table.extraCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get toleranceMilliseconds => $composableBuilder(
+    column: $table.toleranceMilliseconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get durations => $composableBuilder(
+    column: $table.durations,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get includeRests => $composableBuilder(
+    column: $table.includeRests,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get accentsAndSyncopation => $composableBuilder(
+    column: $table.accentsAndSyncopation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get density => $composableBuilder(
+    column: $table.density,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetOnsets => $composableBuilder(
+    column: $table.targetOnsets,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get responseOnsets => $composableBuilder(
+    column: $table.responseOnsets,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DictationSessionsTableOrderingComposer
+    extends Composer<_$ProjectDatabase, $DictationSessionsTable> {
+  $$DictationSessionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tempo => $composableBuilder(
+    column: $table.tempo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get numerator => $composableBuilder(
+    column: $table.numerator,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get denominator => $composableBuilder(
+    column: $table.denominator,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get bars => $composableBuilder(
+    column: $table.bars,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get repeats => $composableBuilder(
+    column: $table.repeats,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get scorePercent => $composableBuilder(
+    column: $table.scorePercent,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get correctHits => $composableBuilder(
+    column: $table.correctHits,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get expectedHits => $composableBuilder(
+    column: $table.expectedHits,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get earlyCount => $composableBuilder(
+    column: $table.earlyCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lateCount => $composableBuilder(
+    column: $table.lateCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get missedCount => $composableBuilder(
+    column: $table.missedCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get extraCount => $composableBuilder(
+    column: $table.extraCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get toleranceMilliseconds => $composableBuilder(
+    column: $table.toleranceMilliseconds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get durations => $composableBuilder(
+    column: $table.durations,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get includeRests => $composableBuilder(
+    column: $table.includeRests,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get accentsAndSyncopation => $composableBuilder(
+    column: $table.accentsAndSyncopation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get density => $composableBuilder(
+    column: $table.density,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetOnsets => $composableBuilder(
+    column: $table.targetOnsets,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get responseOnsets => $composableBuilder(
+    column: $table.responseOnsets,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DictationSessionsTableAnnotationComposer
+    extends Composer<_$ProjectDatabase, $DictationSessionsTable> {
+  $$DictationSessionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get tempo =>
+      $composableBuilder(column: $table.tempo, builder: (column) => column);
+
+  GeneratedColumn<int> get numerator =>
+      $composableBuilder(column: $table.numerator, builder: (column) => column);
+
+  GeneratedColumn<int> get denominator => $composableBuilder(
+    column: $table.denominator,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get bars =>
+      $composableBuilder(column: $table.bars, builder: (column) => column);
+
+  GeneratedColumn<int> get repeats =>
+      $composableBuilder(column: $table.repeats, builder: (column) => column);
+
+  GeneratedColumn<int> get scorePercent => $composableBuilder(
+    column: $table.scorePercent,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get correctHits => $composableBuilder(
+    column: $table.correctHits,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get expectedHits => $composableBuilder(
+    column: $table.expectedHits,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get earlyCount => $composableBuilder(
+    column: $table.earlyCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lateCount =>
+      $composableBuilder(column: $table.lateCount, builder: (column) => column);
+
+  GeneratedColumn<int> get missedCount => $composableBuilder(
+    column: $table.missedCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get extraCount => $composableBuilder(
+    column: $table.extraCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get toleranceMilliseconds => $composableBuilder(
+    column: $table.toleranceMilliseconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get durations =>
+      $composableBuilder(column: $table.durations, builder: (column) => column);
+
+  GeneratedColumn<bool> get includeRests => $composableBuilder(
+    column: $table.includeRests,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get accentsAndSyncopation => $composableBuilder(
+    column: $table.accentsAndSyncopation,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get density =>
+      $composableBuilder(column: $table.density, builder: (column) => column);
+
+  GeneratedColumn<String> get targetOnsets => $composableBuilder(
+    column: $table.targetOnsets,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get responseOnsets => $composableBuilder(
+    column: $table.responseOnsets,
+    builder: (column) => column,
+  );
+}
+
+class $$DictationSessionsTableTableManager
+    extends
+        RootTableManager<
+          _$ProjectDatabase,
+          $DictationSessionsTable,
+          DictationSession,
+          $$DictationSessionsTableFilterComposer,
+          $$DictationSessionsTableOrderingComposer,
+          $$DictationSessionsTableAnnotationComposer,
+          $$DictationSessionsTableCreateCompanionBuilder,
+          $$DictationSessionsTableUpdateCompanionBuilder,
+          (
+            DictationSession,
+            BaseReferences<
+              _$ProjectDatabase,
+              $DictationSessionsTable,
+              DictationSession
+            >,
+          ),
+          DictationSession,
+          PrefetchHooks Function()
+        > {
+  $$DictationSessionsTableTableManager(
+    _$ProjectDatabase db,
+    $DictationSessionsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DictationSessionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DictationSessionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DictationSessionsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<DateTime> completedAt = const Value.absent(),
+                Value<int> tempo = const Value.absent(),
+                Value<int> numerator = const Value.absent(),
+                Value<int> denominator = const Value.absent(),
+                Value<int> bars = const Value.absent(),
+                Value<int> repeats = const Value.absent(),
+                Value<int> scorePercent = const Value.absent(),
+                Value<int> correctHits = const Value.absent(),
+                Value<int> expectedHits = const Value.absent(),
+                Value<int> earlyCount = const Value.absent(),
+                Value<int> lateCount = const Value.absent(),
+                Value<int> missedCount = const Value.absent(),
+                Value<int> extraCount = const Value.absent(),
+                Value<double> toleranceMilliseconds = const Value.absent(),
+                Value<String> durations = const Value.absent(),
+                Value<bool> includeRests = const Value.absent(),
+                Value<bool> accentsAndSyncopation = const Value.absent(),
+                Value<double> density = const Value.absent(),
+                Value<String> targetOnsets = const Value.absent(),
+                Value<String> responseOnsets = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DictationSessionsCompanion(
+                id: id,
+                completedAt: completedAt,
+                tempo: tempo,
+                numerator: numerator,
+                denominator: denominator,
+                bars: bars,
+                repeats: repeats,
+                scorePercent: scorePercent,
+                correctHits: correctHits,
+                expectedHits: expectedHits,
+                earlyCount: earlyCount,
+                lateCount: lateCount,
+                missedCount: missedCount,
+                extraCount: extraCount,
+                toleranceMilliseconds: toleranceMilliseconds,
+                durations: durations,
+                includeRests: includeRests,
+                accentsAndSyncopation: accentsAndSyncopation,
+                density: density,
+                targetOnsets: targetOnsets,
+                responseOnsets: responseOnsets,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required DateTime completedAt,
+                required int tempo,
+                required int numerator,
+                required int denominator,
+                required int bars,
+                required int repeats,
+                required int scorePercent,
+                required int correctHits,
+                required int expectedHits,
+                required int earlyCount,
+                required int lateCount,
+                required int missedCount,
+                required int extraCount,
+                required double toleranceMilliseconds,
+                required String durations,
+                required bool includeRests,
+                required bool accentsAndSyncopation,
+                required double density,
+                required String targetOnsets,
+                required String responseOnsets,
+                Value<int> rowid = const Value.absent(),
+              }) => DictationSessionsCompanion.insert(
+                id: id,
+                completedAt: completedAt,
+                tempo: tempo,
+                numerator: numerator,
+                denominator: denominator,
+                bars: bars,
+                repeats: repeats,
+                scorePercent: scorePercent,
+                correctHits: correctHits,
+                expectedHits: expectedHits,
+                earlyCount: earlyCount,
+                lateCount: lateCount,
+                missedCount: missedCount,
+                extraCount: extraCount,
+                toleranceMilliseconds: toleranceMilliseconds,
+                durations: durations,
+                includeRests: includeRests,
+                accentsAndSyncopation: accentsAndSyncopation,
+                density: density,
+                targetOnsets: targetOnsets,
+                responseOnsets: responseOnsets,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DictationSessionsTable, DictationSession>(table),
+                  BaseReferences<
+                    _$ProjectDatabase,
+                    $DictationSessionsTable,
+                    DictationSession
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DictationSessionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$ProjectDatabase,
+      $DictationSessionsTable,
+      DictationSession,
+      $$DictationSessionsTableFilterComposer,
+      $$DictationSessionsTableOrderingComposer,
+      $$DictationSessionsTableAnnotationComposer,
+      $$DictationSessionsTableCreateCompanionBuilder,
+      $$DictationSessionsTableUpdateCompanionBuilder,
+      (
+        DictationSession,
+        BaseReferences<
+          _$ProjectDatabase,
+          $DictationSessionsTable,
+          DictationSession
+        >,
+      ),
+      DictationSession,
+      PrefetchHooks Function()
+    >;
+typedef $$PracticeSessionsTableCreateCompanionBuilder =
+    PracticeSessionsCompanion Function({
+      required String id,
+      required DateTime completedAt,
+      required String projectName,
+      required int firstMeasure,
+      required int lastMeasure,
+      required int startingTempo,
+      required int endingTempo,
+      required int cleanSets,
+      required int repeatsPerSet,
+      required int durationSeconds,
+      required String mutedInstruments,
+      required bool progressiveReveal,
+      Value<int> rowid,
+    });
+typedef $$PracticeSessionsTableUpdateCompanionBuilder =
+    PracticeSessionsCompanion Function({
+      Value<String> id,
+      Value<DateTime> completedAt,
+      Value<String> projectName,
+      Value<int> firstMeasure,
+      Value<int> lastMeasure,
+      Value<int> startingTempo,
+      Value<int> endingTempo,
+      Value<int> cleanSets,
+      Value<int> repeatsPerSet,
+      Value<int> durationSeconds,
+      Value<String> mutedInstruments,
+      Value<bool> progressiveReveal,
+      Value<int> rowid,
+    });
+
+class $$PracticeSessionsTableFilterComposer
+    extends Composer<_$ProjectDatabase, $PracticeSessionsTable> {
+  $$PracticeSessionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get projectName => $composableBuilder(
+    column: $table.projectName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get firstMeasure => $composableBuilder(
+    column: $table.firstMeasure,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastMeasure => $composableBuilder(
+    column: $table.lastMeasure,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startingTempo => $composableBuilder(
+    column: $table.startingTempo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get endingTempo => $composableBuilder(
+    column: $table.endingTempo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get cleanSets => $composableBuilder(
+    column: $table.cleanSets,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get repeatsPerSet => $composableBuilder(
+    column: $table.repeatsPerSet,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get durationSeconds => $composableBuilder(
+    column: $table.durationSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mutedInstruments => $composableBuilder(
+    column: $table.mutedInstruments,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get progressiveReveal => $composableBuilder(
+    column: $table.progressiveReveal,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PracticeSessionsTableOrderingComposer
+    extends Composer<_$ProjectDatabase, $PracticeSessionsTable> {
+  $$PracticeSessionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get projectName => $composableBuilder(
+    column: $table.projectName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get firstMeasure => $composableBuilder(
+    column: $table.firstMeasure,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastMeasure => $composableBuilder(
+    column: $table.lastMeasure,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startingTempo => $composableBuilder(
+    column: $table.startingTempo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get endingTempo => $composableBuilder(
+    column: $table.endingTempo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get cleanSets => $composableBuilder(
+    column: $table.cleanSets,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get repeatsPerSet => $composableBuilder(
+    column: $table.repeatsPerSet,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get durationSeconds => $composableBuilder(
+    column: $table.durationSeconds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mutedInstruments => $composableBuilder(
+    column: $table.mutedInstruments,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get progressiveReveal => $composableBuilder(
+    column: $table.progressiveReveal,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PracticeSessionsTableAnnotationComposer
+    extends Composer<_$ProjectDatabase, $PracticeSessionsTable> {
+  $$PracticeSessionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get projectName => $composableBuilder(
+    column: $table.projectName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get firstMeasure => $composableBuilder(
+    column: $table.firstMeasure,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastMeasure => $composableBuilder(
+    column: $table.lastMeasure,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get startingTempo => $composableBuilder(
+    column: $table.startingTempo,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get endingTempo => $composableBuilder(
+    column: $table.endingTempo,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get cleanSets =>
+      $composableBuilder(column: $table.cleanSets, builder: (column) => column);
+
+  GeneratedColumn<int> get repeatsPerSet => $composableBuilder(
+    column: $table.repeatsPerSet,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get durationSeconds => $composableBuilder(
+    column: $table.durationSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mutedInstruments => $composableBuilder(
+    column: $table.mutedInstruments,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get progressiveReveal => $composableBuilder(
+    column: $table.progressiveReveal,
+    builder: (column) => column,
+  );
+}
+
+class $$PracticeSessionsTableTableManager
+    extends
+        RootTableManager<
+          _$ProjectDatabase,
+          $PracticeSessionsTable,
+          PracticeSession,
+          $$PracticeSessionsTableFilterComposer,
+          $$PracticeSessionsTableOrderingComposer,
+          $$PracticeSessionsTableAnnotationComposer,
+          $$PracticeSessionsTableCreateCompanionBuilder,
+          $$PracticeSessionsTableUpdateCompanionBuilder,
+          (
+            PracticeSession,
+            BaseReferences<
+              _$ProjectDatabase,
+              $PracticeSessionsTable,
+              PracticeSession
+            >,
+          ),
+          PracticeSession,
+          PrefetchHooks Function()
+        > {
+  $$PracticeSessionsTableTableManager(
+    _$ProjectDatabase db,
+    $PracticeSessionsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PracticeSessionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PracticeSessionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PracticeSessionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<DateTime> completedAt = const Value.absent(),
+                Value<String> projectName = const Value.absent(),
+                Value<int> firstMeasure = const Value.absent(),
+                Value<int> lastMeasure = const Value.absent(),
+                Value<int> startingTempo = const Value.absent(),
+                Value<int> endingTempo = const Value.absent(),
+                Value<int> cleanSets = const Value.absent(),
+                Value<int> repeatsPerSet = const Value.absent(),
+                Value<int> durationSeconds = const Value.absent(),
+                Value<String> mutedInstruments = const Value.absent(),
+                Value<bool> progressiveReveal = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PracticeSessionsCompanion(
+                id: id,
+                completedAt: completedAt,
+                projectName: projectName,
+                firstMeasure: firstMeasure,
+                lastMeasure: lastMeasure,
+                startingTempo: startingTempo,
+                endingTempo: endingTempo,
+                cleanSets: cleanSets,
+                repeatsPerSet: repeatsPerSet,
+                durationSeconds: durationSeconds,
+                mutedInstruments: mutedInstruments,
+                progressiveReveal: progressiveReveal,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required DateTime completedAt,
+                required String projectName,
+                required int firstMeasure,
+                required int lastMeasure,
+                required int startingTempo,
+                required int endingTempo,
+                required int cleanSets,
+                required int repeatsPerSet,
+                required int durationSeconds,
+                required String mutedInstruments,
+                required bool progressiveReveal,
+                Value<int> rowid = const Value.absent(),
+              }) => PracticeSessionsCompanion.insert(
+                id: id,
+                completedAt: completedAt,
+                projectName: projectName,
+                firstMeasure: firstMeasure,
+                lastMeasure: lastMeasure,
+                startingTempo: startingTempo,
+                endingTempo: endingTempo,
+                cleanSets: cleanSets,
+                repeatsPerSet: repeatsPerSet,
+                durationSeconds: durationSeconds,
+                mutedInstruments: mutedInstruments,
+                progressiveReveal: progressiveReveal,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PracticeSessionsTable, PracticeSession>(table),
+                  BaseReferences<
+                    _$ProjectDatabase,
+                    $PracticeSessionsTable,
+                    PracticeSession
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PracticeSessionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$ProjectDatabase,
+      $PracticeSessionsTable,
+      PracticeSession,
+      $$PracticeSessionsTableFilterComposer,
+      $$PracticeSessionsTableOrderingComposer,
+      $$PracticeSessionsTableAnnotationComposer,
+      $$PracticeSessionsTableCreateCompanionBuilder,
+      $$PracticeSessionsTableUpdateCompanionBuilder,
+      (
+        PracticeSession,
+        BaseReferences<
+          _$ProjectDatabase,
+          $PracticeSessionsTable,
+          PracticeSession
+        >,
+      ),
+      PracticeSession,
+      PrefetchHooks Function()
+    >;
 
 class $ProjectDatabaseManager {
   final _$ProjectDatabase _db;
@@ -2496,4 +5879,8 @@ class $ProjectDatabaseManager {
       $$ProjectsTableTableManager(_db, _db.projects);
   $$BarsTableTableManager get bars => $$BarsTableTableManager(_db, _db.bars);
   $$HitsTableTableManager get hits => $$HitsTableTableManager(_db, _db.hits);
+  $$DictationSessionsTableTableManager get dictationSessions =>
+      $$DictationSessionsTableTableManager(_db, _db.dictationSessions);
+  $$PracticeSessionsTableTableManager get practiceSessions =>
+      $$PracticeSessionsTableTableManager(_db, _db.practiceSessions);
 }

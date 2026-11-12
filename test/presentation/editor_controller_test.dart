@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/features/editor/domain/entities/grid_subdivision.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument_mix.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument_sample.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
@@ -75,6 +77,128 @@ void main() {
     controller.incrementTempo(1);
     expect(state().canRedo, isFalse);
     expect(state().pattern.tempo, 91);
+  });
+
+  test('kit rows are ordered project data and participate in undo/redo', () {
+    final List<String> originalKit = state().pattern.kitInstrumentIds;
+
+    controller.moveInstrument('snare', 'kick');
+    expect(state().pattern.kitInstrumentIds, state().visibleInstrumentIds);
+    expect(state().pattern.kitInstrumentIds.indexOf('kick'), 1);
+    expect(state().canUndo, isTrue);
+
+    controller.undo();
+    expect(state().pattern.kitInstrumentIds, originalKit);
+
+    controller.toggleInstrument('cowbell');
+    expect(state().pattern.kitInstrumentIds.last, 'cowbell');
+    controller.undo();
+    expect(state().pattern.kitInstrumentIds, originalKit);
+
+    controller.toggleInstrument('cowbell');
+    controller.deleteInstrument('cowbell');
+    expect(state().pattern.kitInstrumentIds, isNot(contains('cowbell')));
+    controller.undo();
+    expect(state().pattern.kitInstrumentIds, contains('cowbell'));
+  });
+
+  test(
+    'deleting an instrument removes its mix and sample and undo restores them',
+    () {
+      final InstrumentSample sample = InstrumentSample(
+        name: 'Kick.wav',
+        wavBase64: 'UklGRg==',
+      );
+      controller.setInstrumentMix(
+        'kick',
+        const InstrumentMixSettings(gain: .7, accentGain: 1.2),
+      );
+      controller.setInstrumentSample('kick', sample);
+      expect(state().pattern.instrumentMix, contains('kick'));
+      expect(state().pattern.instrumentSamples['kick'], sample);
+
+      controller.deleteInstrument('kick');
+      expect(state().pattern.instrumentMix, isNot(contains('kick')));
+      expect(state().pattern.instrumentSamples, isNot(contains('kick')));
+      expect(
+        state().pattern.measures.every(
+          (measure) =>
+              measure.notes.every((note) => note.instrumentId != 'kick'),
+        ),
+        isTrue,
+      );
+
+      controller.undo();
+      expect(state().pattern.instrumentMix['kick']?.gain, .7);
+      expect(state().pattern.instrumentSamples['kick'], sample);
+      expect(
+        state().pattern.measures.any(
+          (measure) => measure.notes.any((note) => note.instrumentId == 'kick'),
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'measure sections are undoable and flow to appended or duplicate bars',
+    () {
+      controller.setMeasureSection('measure-1', 'Verse');
+      expect(state().pattern.measures.first.sectionName, 'Verse');
+      controller.addMeasureAfter('measure-1');
+      expect(state().selectedMeasure.sectionName, 'Verse');
+
+      controller.duplicateMeasure();
+      expect(state().selectedMeasure.sectionName, 'Verse');
+      controller.undo();
+      expect(state().pattern.measures[1].sectionName, 'Verse');
+      controller.undo();
+      expect(state().pattern.measureCount, 2);
+      controller.undo();
+      expect(state().pattern.measures.first.sectionName, isNull);
+    },
+  );
+
+  test('context duplication targets the requested measure, not selection', () {
+    final String originalSelection = state().selectedMeasureId;
+    controller.duplicateMeasure('measure-2');
+
+    expect(state().pattern.measureCount, 3);
+    expect(
+      state().pattern.measures[2].timeSignature,
+      state().pattern.measures[1].timeSignature,
+    );
+    expect(state().selectedMeasureId, state().pattern.measures[2].id);
+    expect(state().selectedMeasureId, isNot(originalSelection));
+
+    controller.undo();
+    expect(state().pattern.measureCount, 2);
+    expect(state().selectedMeasureId, originalSelection);
+  });
+
+  test('duplicate section copies the full contiguous passage with new IDs', () {
+    controller.setMeasureSection('measure-1', 'Verse');
+    controller.setMeasureSection('measure-2', 'Verse');
+    controller.duplicateSection('measure-1');
+    final measures = state().pattern.measures;
+    expect(measures, hasLength(4));
+    expect(measures.map((measure) => measure.sectionName), [
+      'Verse',
+      'Verse',
+      'Verse Copy',
+      'Verse Copy',
+    ]);
+    expect(
+      measures[0].notes
+          .map((note) => note.id)
+          .toSet()
+          .intersection(measures[2].notes.map((note) => note.id).toSet()),
+      isEmpty,
+    );
+    controller.undo();
+    expect(state().pattern.measureCount, 2);
+    controller.redo();
+    expect(state().pattern.measureCount, 4);
   });
 
   test('undo and redo retain a multi-note selection for beam edits', () {

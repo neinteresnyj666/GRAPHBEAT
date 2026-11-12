@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_dialog.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/staff_voicing.dart';
 import '../painters/staff_glyphs.dart';
 
 import '../../domain/entities/pattern.dart';
+import '../../domain/entities/pattern_variation.dart';
 import '../controllers/editor_state.dart';
 import 'zoom_control.dart';
 import 'tempo_control.dart';
@@ -24,6 +27,10 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.state,
     required this.onTempoChanged,
     required this.onVoicingChanged,
+    required this.onVariationChanged,
+    required this.onVariationCreate,
+    required this.onVariationRename,
+    required this.onVariationDelete,
 
     required this.onZoomIn,
     required this.onZoomOut,
@@ -37,6 +44,10 @@ class EditorScoreHeader extends ConsumerWidget {
   final EditorState state;
   final ValueChanged<int> onTempoChanged;
   final ValueChanged<StaffVoicing> onVoicingChanged;
+  final ValueChanged<String> onVariationChanged;
+  final VoidCallback onVariationCreate;
+  final void Function(String id, String name) onVariationRename;
+  final ValueChanged<String> onVariationDelete;
 
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
@@ -96,6 +107,16 @@ class EditorScoreHeader extends ConsumerWidget {
                       palette: palette,
                       onChanged: onVoicingChanged,
                     ),
+                    const SizedBox(width: 6),
+                    _VariationSelector(
+                      variations: state.pattern.variations,
+                      activeVariationId: state.pattern.activeVariationId,
+                      palette: palette,
+                      onSelected: onVariationChanged,
+                      onCreate: onVariationCreate,
+                      onRename: onVariationRename,
+                      onDelete: onVariationDelete,
+                    ),
                     const SizedBox(width: 8),
                     settings,
                     AnimatedSwitcher(
@@ -139,6 +160,155 @@ class EditorScoreHeader extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _VariationSelector extends StatelessWidget {
+  const _VariationSelector({
+    required this.variations,
+    required this.activeVariationId,
+    required this.palette,
+    required this.onSelected,
+    required this.onCreate,
+    required this.onRename,
+    required this.onDelete,
+  });
+
+  final List<PatternVariation> variations;
+  final String? activeVariationId;
+  final StudioPalette palette;
+  final ValueChanged<String> onSelected;
+  final VoidCallback onCreate;
+  final void Function(String id, String name) onRename;
+  final ValueChanged<String> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    PatternVariation? active;
+    for (final PatternVariation variation in variations) {
+      if (variation.id == activeVariationId) active = variation;
+    }
+    return PopupMenuButton<String>(
+      tooltip: 'Pattern variations',
+      onSelected: (String action) async {
+        if (action == 'create') {
+          onCreate();
+        } else if (action.startsWith('select:')) {
+          onSelected(action.substring(7));
+        } else if (action == 'rename' && active != null) {
+          final PatternVariation current = active;
+          final TextEditingController input = TextEditingController(
+            text: current.name,
+          );
+          final String? name = await showDialog<String>(
+            context: context,
+            builder: (BuildContext dialogContext) => AppDialog(
+              eyebrow: 'Variation',
+              title: 'Rename variation',
+              content: TextField(
+                controller: input,
+                autofocus: true,
+                maxLength: 32,
+                onSubmitted: (String value) =>
+                    Navigator.of(dialogContext).pop(value),
+                decoration: const InputDecoration(labelText: 'Name'),
+              ),
+              actions: <Widget>[
+                AppButton(
+                  label: 'Cancel',
+                  variant: AppButtonVariant.ghost,
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+                AppButton(
+                  label: 'Save',
+                  variant: AppButtonVariant.primary,
+                  onPressed: () => Navigator.of(dialogContext).pop(input.text),
+                ),
+              ],
+            ),
+          );
+          input.dispose();
+          if (name != null && name.trim().isNotEmpty) {
+            onRename(current.id, name.trim());
+          }
+        } else if (action == 'delete' && active != null) {
+          final PatternVariation current = active;
+          final bool confirmed = await showAppConfirmation(
+            context: context,
+            title: 'Delete “${current.name}”?',
+            description: 'This removes the alternate note arrangement. The action can be undone.',
+            confirmLabel: 'Delete variation',
+            destructive: true,
+          );
+          if (confirmed) onDelete(current.id);
+        }
+      },
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+        if (variations.isNotEmpty)
+          for (final PatternVariation variation in variations)
+            CheckedPopupMenuItem<String>(
+              value: 'select:${variation.id}',
+              checked: variation.id == activeVariationId,
+              child: Text(variation.name),
+            ),
+        const PopupMenuDivider(),
+        PopupMenuItem<String>(
+          value: 'create',
+          enabled: variations.length < 16,
+          child: const Text('Create variation'),
+        ),
+        if (active != null) ...<PopupMenuEntry<String>>[
+          PopupMenuItem<String>(
+            value: 'rename',
+            child: const Text('Rename current'),
+          ),
+          PopupMenuItem<String>(
+            value: 'delete',
+            child: const Text('Delete current'),
+          ),
+        ],
+      ],
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        decoration: BoxDecoration(
+          color: palette.surface.withValues(alpha: .42),
+          border: Border.all(
+            color: palette.borderStrong.withValues(alpha: .72),
+          ),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              'VARIATION',
+              style: TextStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.w600,
+                letterSpacing: .7,
+                color: palette.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              active?.name ?? '—',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: palette.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 14,
+              color: palette.textSecondary,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

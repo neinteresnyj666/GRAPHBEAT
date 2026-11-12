@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
-import '../../editor/data/initial_pattern.dart';
 import '../../editor/presentation/painters/staff_painter.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
@@ -17,6 +16,7 @@ import '../../playback/domain/pattern_audio.dart';
 import '../../playback/data/drum_sample_bank.dart';
 import '../data/project_database.dart';
 import '../data/pattern_codec.dart';
+import '../data/project_templates.dart';
 import 'project_tab_scope.dart';
 import 'score_pdf_export.dart';
 
@@ -70,6 +70,52 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
     }
   }
 
+  Future<void> editProjectCollection(
+    Project project,
+    ProjectDatabase db,
+    ValueChanged<String?> onSaved,
+  ) async {
+    final input = TextEditingController(text: project.collection ?? '');
+    final String? next = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Project collection'),
+        content: TextField(
+          controller: input,
+          maxLength: 40,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'For example: Jazz'),
+          onSubmitted: (value) => Navigator.pop(context, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          if (project.collection != null)
+            TextButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: const Text('Clear'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, input.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    input.dispose();
+    if (next == null) return;
+    await db.setCollection(project.id, next);
+    onSaved(next.trim().isEmpty ? null : next.trim());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Collection saved. Reopen the library to refresh.'),
+      ),
+    );
+  }
+
   /// Разрешает смену проекта без диалога только при совпадении с последним сохранённым снимком.
   Future<bool> allowSwitch() async =>
       !dirty ||
@@ -119,6 +165,79 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
     return result;
   }
 
+  Future<({String name, ProjectTemplate template})?> newProjectDialog() async {
+    final input = TextEditingController(text: 'Untitled groove');
+    ProjectTemplate selectedTemplate = ProjectTemplate.blank;
+    final result = await showDialog<({String name, ProjectTemplate template})>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('New project'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: input,
+                  autofocus: true,
+                  maxLength: 120,
+                  decoration: const InputDecoration(labelText: 'Project name'),
+                  onSubmitted: (_) {
+                    if (input.text.trim().isNotEmpty) {
+                      Navigator.pop(context, (
+                        name: input.text.trim(),
+                        template: selectedTemplate,
+                      ));
+                    }
+                  },
+                ),
+                const SizedBox(height: AppSpacing.md),
+                DropdownButtonFormField<ProjectTemplate>(
+                  initialValue: selectedTemplate,
+                  decoration: const InputDecoration(labelText: 'Start from'),
+                  items: [
+                    for (final ProjectTemplate template
+                        in ProjectTemplate.values)
+                      DropdownMenuItem(
+                        value: template,
+                        child: Text(projectTemplateLabel(template)),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedTemplate = value);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () {
+                if (input.text.trim().isNotEmpty) {
+                  Navigator.pop(context, (
+                    name: input.text.trim(),
+                    template: selectedTemplate,
+                  ));
+                }
+              },
+              child: const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+    Future<void>.delayed(const Duration(seconds: 1), input.dispose);
+    return result;
+  }
+
   /// Запрашивает путь/скачивание через file_selector; отмена не считается ошибкой.
   Future<void> export(Uint8List bytes, String extension, String mime) async {
     final p = ref.read(editorControllerProvider).pattern;
@@ -143,9 +262,12 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         ref.read(savedPatternProvider.notifier).mark(pattern);
       case 'new':
         if (!mounted) return;
-        final name = await nameDialog('New project', 'Untitled groove');
-        if (name == null || !mounted) return;
-        final DrumPattern newProject = createEmptyPattern(name);
+        final creation = await newProjectDialog();
+        if (creation == null || !mounted) return;
+        final DrumPattern newProject = createProjectFromTemplate(
+          creation.name,
+          creation.template,
+        );
         final ProjectTabsScope? tabs = ProjectTabsScope.maybeOf(context);
         if (tabs != null) {
           tabs.openProject(newProject);
@@ -160,35 +282,160 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         final db = ref.read(projectDatabaseProvider);
         final items = await db.listProjects();
         if (!mounted) return;
+        var favoritesOnly = false;
+        String? collectionFilter;
+        final collections = <String, String?>{
+          for (final item in items) item.id: item.collection,
+        };
+        final favorites = items
+            .where((item) => item.favorite)
+            .map((item) => item.id)
+            .toSet();
         final id = await showDialog<String>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Project library'),
-            content: SizedBox(
-              width: 440,
-              height: 320,
-              child: items.isEmpty
-                  ? const Center(child: Text('No saved projects yet.'))
-                  : ListView(
-                      children: [
-                        for (final p in items)
-                          ListTile(
-                            title: Text(p.name),
-                            subtitle: Text(
-                              '${p.tempo} BPM · ${p.modified.toLocal().toString().substring(0, 16)}',
+          builder: (context) => StatefulBuilder(
+            builder: (context, setDialogState) {
+              return AlertDialog(
+                title: const Text('Project library'),
+                content: SizedBox(
+                  width: 440,
+                  height: 360,
+                  child: Column(
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            FilterChip(
+                              label: const Text('Favorites'),
+                              avatar: const Icon(Icons.star_rounded, size: 17),
+                              selected: favoritesOnly,
+                              onSelected: (value) =>
+                                  setDialogState(() => favoritesOnly = value),
                             ),
-                            leading: const Icon(Icons.music_note_outlined),
-                            onTap: () => Navigator.pop(context, p.id),
-                          ),
-                      ],
-                    ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-            ],
+                            DropdownButton<String>(
+                              value: collectionFilter ?? '',
+                              hint: const Text('All collections'),
+                              underline: const SizedBox.shrink(),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text('All collections'),
+                                ),
+                                for (final name
+                                    in collections.values
+                                        .whereType<String>()
+                                        .toSet()
+                                        .toList()
+                                      ..sort())
+                                  DropdownMenuItem(
+                                    value: name,
+                                    child: Text(name),
+                                  ),
+                              ],
+                              onChanged: (value) => setDialogState(
+                                () => collectionFilter =
+                                    value == null || value.isEmpty
+                                    ? null
+                                    : value,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: items.isEmpty
+                            ? const Center(
+                                child: Text('No saved projects yet.'),
+                              )
+                            : ListView(
+                                children: [
+                                  for (final item in items)
+                                    if ((!favoritesOnly ||
+                                            favorites.contains(item.id)) &&
+                                        (collectionFilter == null ||
+                                            collections[item.id] ==
+                                                collectionFilter))
+                                      ListTile(
+                                        title: Text(item.name),
+                                        subtitle: Text(
+                                          '${collections[item.id] == null ? '' : '${collections[item.id]} · '}${item.tempo} BPM · ${item.modified.toLocal().toString().substring(0, 16)}',
+                                        ),
+                                        leading: const Icon(
+                                          Icons.music_note_outlined,
+                                        ),
+                                        trailing: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              tooltip: 'Edit collection',
+                                              onPressed: () =>
+                                                  editProjectCollection(
+                                                    item,
+                                                    db,
+                                                    (name) => setDialogState(
+                                                      () =>
+                                                          collections[item.id] =
+                                                              name,
+                                                    ),
+                                                  ),
+                                              icon: const Icon(
+                                                Icons.folder_outlined,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip:
+                                                  favorites.contains(item.id)
+                                                  ? 'Remove from favorites'
+                                                  : 'Add to favorites',
+                                              onPressed: () async {
+                                                final next = !favorites
+                                                    .contains(item.id);
+                                                await db.setFavorite(
+                                                  item.id,
+                                                  next,
+                                                );
+                                                setDialogState(() {
+                                                  if (next) {
+                                                    favorites.add(item.id);
+                                                  } else {
+                                                    favorites.remove(item.id);
+                                                  }
+                                                });
+                                              },
+                                              icon: Icon(
+                                                favorites.contains(item.id)
+                                                    ? Icons.star_rounded
+                                                    : Icons
+                                                          .star_outline_rounded,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        onTap: () =>
+                                            Navigator.pop(context, item.id),
+                                      ),
+                                  if (favoritesOnly && favorites.isEmpty)
+                                    const Padding(
+                                      padding: EdgeInsets.all(24),
+                                      child: Text('No favorite projects yet.'),
+                                    ),
+                                ],
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              );
+            },
           ),
         );
         if (id == null) return;
@@ -201,11 +448,11 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
           controller.openPattern(loaded);
           ref.read(savedPatternProvider.notifier).mark(loaded);
         }
-      case 'json':
+      case 'project-file':
         await export(
           Uint8List.fromList(utf8.encode(PatternCodec.encode(pattern))),
-          'json',
-          'application/json',
+          'ost',
+          'application/vnd.ostinato.project+json',
         );
       case 'wav':
         final bank = await DrumSampleBank.load();
@@ -230,7 +477,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         );
         if (painter.width > 16000) {
           throw StateError(
-            'PNG export supports scores up to 16000 pixels wide. Export JSON for longer projects.',
+            'PNG export supports scores up to 16000 pixels wide. Export the project file for longer projects.',
           );
         }
         final recorder = ui.PictureRecorder();
@@ -279,16 +526,16 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         final file = await openFile(
           acceptedTypeGroups: [
             const XTypeGroup(
-              label: 'Ostinato JSON',
-              extensions: ['json'],
+              label: 'Ostinato project',
+              extensions: ['ost', 'json'],
               mimeTypes: ['application/json'],
               uniformTypeIdentifiers: ['public.json'],
             ),
           ],
         );
         if (file == null) return;
-        if (await file.length() > 5000000) {
-          throw const FormatException('File is too large (5 MB maximum).');
+        if (await file.length() > PatternCodec.maxProjectCharacters) {
+          throw const FormatException('Project file is too large.');
         }
         final loaded = PatternCodec.decode(await file.readAsString());
         if (mounted) controller.openPattern(loaded);
@@ -333,8 +580,8 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
               ('new', 'New project'),
               ('open', 'Open library'),
               ('rename', 'Rename'),
-              ('import', 'Import JSON'),
-              ('json', 'Export JSON'),
+              ('import', 'Import project file'),
+              ('project-file', 'Export project file (.ost)'),
               ('wav', 'Export WAV'),
               ('png', 'Export score PNG'),
               ('pdf', 'Export score PDF'),
@@ -343,7 +590,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                 value: item.$1,
                 enabled:
                     canExport ||
-                    !['json', 'wav', 'png', 'pdf'].contains(item.$1),
+                    !['project-file', 'wav', 'png', 'pdf'].contains(item.$1),
                 child: Text(item.$2),
               ),
           ],

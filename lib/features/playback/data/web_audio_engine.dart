@@ -8,6 +8,8 @@ import 'package:web/web.dart' as web;
 import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/note.dart';
 import '../../editor/domain/entities/pattern.dart';
+import '../../editor/domain/entities/instrument_mix.dart';
+import '../../editor/domain/entities/instrument_sample.dart';
 import '../domain/drum_samples.dart';
 import '../domain/pattern_audio.dart';
 
@@ -22,6 +24,7 @@ final class WebAudioEngine {
   static const int _lookAheadMilliseconds = 120;
   static const int _schedulerMilliseconds = 25;
   static const int _ticksPerQuarter = 960;
+  static const String projectSampleKeyPrefix = 'project-sample:';
 
   web.AudioContext? _context;
   web.GainNode? _drumGain;
@@ -45,6 +48,9 @@ final class WebAudioEngine {
   double _metronomeNormalGain = 1;
   double _metronomeAccentGain = 1;
   bool _metronomeSoundAccent = true;
+  Set<String> _mutedInstrumentIds = <String>{};
+  Map<String, InstrumentMixSettings> _instrumentMix =
+      const <String, InstrumentMixSettings>{};
   DrumPattern? _pattern;
   int _startTick = 0;
   int _endTick = 0;
@@ -67,7 +73,18 @@ final class WebAudioEngine {
   ) async {
     _ensureAudioGraph();
     _pattern = pattern;
+    _instrumentMix = pattern.instrumentMix;
+    _retainProjectSamples(pattern.instrumentSamples.keys.toSet());
     _loadSamples(samples);
+    for (final MapEntry<String, InstrumentSample> entry
+        in pattern.instrumentSamples.entries) {
+      _loadSamples(<String, Float32List>{
+        '$projectSampleKeyPrefix${entry.key}': DrumSamples.decode(
+          entry.value.wavBytes,
+          PatternAudio.sampleRate,
+        ),
+      }, replace: true);
+    }
 
     final events = <_PlaybackEvent>[];
     final closeHatTicks = <int>[];
@@ -84,7 +101,11 @@ final class WebAudioEngine {
     for (final measure in pattern.measures) {
       for (final note in measure.notes) {
         final tick = offset + note.tick;
-        final sampleKey = DrumSamples.keyFor(note);
+        final defaultSampleKey = DrumSamples.keyFor(note);
+        final String sampleKey =
+            pattern.instrumentSamples.containsKey(note.instrumentId)
+            ? '$projectSampleKeyPrefix${note.instrumentId}'
+            : defaultSampleKey;
         final instrument = DrumKit.requireById(note.instrumentId);
         final chokeTick = _isOpenHiHat(note)
             ? closeHatTicks.where((closeTick) => closeTick > tick).firstOrNull
@@ -94,7 +115,10 @@ final class WebAudioEngine {
             _PlaybackEvent(
               tick: tick,
               sampleKey: sampleKey,
+              defaultSampleKey: defaultSampleKey,
+              instrumentId: note.instrumentId,
               gain: note.velocity / 127 * .38,
+              accented: note.articulation == NoteArticulation.accent,
               chokeTick: chokeTick,
             ),
           );
@@ -107,7 +131,10 @@ final class WebAudioEngine {
               _PlaybackEvent(
                 tick: tick,
                 sampleKey: fallback,
+                defaultSampleKey: fallback,
+                instrumentId: note.instrumentId,
                 gain: note.velocity / 127 * .38,
+                accented: note.articulation == NoteArticulation.accent,
                 chokeTick: chokeTick,
               ),
             );
@@ -199,9 +226,9 @@ final class WebAudioEngine {
     source.start(context.currentTime);
   }
 
-  void _loadSamples(Map<String, Float32List> samples) {
+  void _loadSamples(Map<String, Float32List> samples, {bool replace = false}) {
     for (final entry in samples.entries) {
-      if (_buffers.containsKey(entry.key)) continue;
+      if (!replace && _buffers.containsKey(entry.key)) continue;
       final pcm = entry.value;
       final buffer = _context!.createBuffer(
         1,
@@ -211,6 +238,15 @@ final class WebAudioEngine {
       buffer.copyToChannel(pcm.toJS, 0);
       _buffers[entry.key] = buffer;
     }
+  }
+
+  void _retainProjectSamples(Set<String> instrumentIds) {
+    _buffers.removeWhere((String key, _) {
+      if (!key.startsWith(projectSampleKeyPrefix)) return false;
+      return !instrumentIds.contains(
+        key.substring(projectSampleKeyPrefix.length),
+      );
+    });
   }
 
   Future<void> play({
@@ -399,6 +435,59 @@ final class WebAudioEngine {
   void setClickOnly(bool enabled) {
     _clickOnly = enabled;
     _setDrumGain(enabled ? 0 : 1, _context?.currentTime ?? 0);
+  }
+
+  /// Mutes selected kit rows without restarting transport. Only future hits
+  /// are affected; already-scheduled samples keep their timing.
+  void setMutedInstruments(Set<String> instrumentIds) {
+    _mutedInstrumentIds = Set<String>.unmodifiable(instrumentIds);
+    if (!_playing || _context == null) return;
+    final now = _context!.currentTime;
+    _cancelFutureSounds(now);
+    _pump();
+  }
+
+  /// Applies saved track mix to future scheduled hits without restarting the
+  /// transport. Accent gain remains separate from the track fader.
+  void setInstrumentMix(Map<String, InstrumentMixSettings> settings) {
+    _instrumentMix = Map<String, InstrumentMixSettings>.unmodifiable(settings);
+    if (!_playing || _context == null) return;
+    final now = _context!.currentTime;
+    _cancelFutureSounds(now);
+    _pump();
+  }
+
+  /// Applies project sample overrides and mix to upcoming events without
+  /// restarting transport. Hits already sent to Web Audio keep their sound.
+  void setProjectAudioSettings({
+    required Map<String, InstrumentMixSettings> mix,
+    required Map<String, InstrumentSample> samples,
+  }) {
+    _instrumentMix = Map<String, InstrumentMixSettings>.unmodifiable(mix);
+    _retainProjectSamples(samples.keys.toSet());
+    for (final MapEntry<String, InstrumentSample> entry in samples.entries) {
+      _loadSamples(<String, Float32List>{
+        '$projectSampleKeyPrefix${entry.key}': DrumSamples.decode(
+          entry.value.wavBytes,
+          PatternAudio.sampleRate,
+        ),
+      }, replace: true);
+    }
+    _events = <_PlaybackEvent>[
+      for (final _PlaybackEvent event in _events)
+        if (event.metronome)
+          event
+        else
+          event.copyWith(
+            sampleKey: samples.containsKey(event.instrumentId)
+                ? '$projectSampleKeyPrefix${event.instrumentId}'
+                : event.defaultSampleKey ?? event.sampleKey,
+          ),
+    ];
+    if (!_playing || _context == null) return;
+    final double now = _context!.currentTime;
+    _cancelFutureSounds(now);
+    _pump();
   }
 
   void setMetronomeRate(int tickStep) {
@@ -593,6 +682,10 @@ final class WebAudioEngine {
       if (event.metronome && !_metronomeEnabled) {
         continue;
       }
+      if (!event.metronome &&
+          _mutedInstrumentIds.contains(event.instrumentId)) {
+        continue;
+      }
       if (_loop) {
         final pendingAt = _pendingLoopActivationTick;
         _scheduleLoopRegion(
@@ -710,6 +803,19 @@ final class WebAudioEngine {
   ) {
     final key = '$index:${occurrenceTick.round()}';
     if (!_scheduledKeys.add(key)) return;
+    if (!event.metronome) {
+      final InstrumentMixSettings mix =
+          _instrumentMix[event.instrumentId] ?? InstrumentMixSettings.defaults;
+      final bool anySolo = _instrumentMix.values.any(
+        (InstrumentMixSettings value) => value.solo,
+      );
+      if (mix.muted ||
+          (anySolo && !mix.solo) ||
+          _mutedInstrumentIds.contains(event.instrumentId)) {
+        _scheduledKeys.remove(key);
+        return;
+      }
+    }
     final buffer = _buffers[event.sampleKey];
     final master = event.metronome ? _metronomeGain : _drumGain;
     if (buffer == null || master == null) {
@@ -722,7 +828,10 @@ final class WebAudioEngine {
       source.connect(master);
     } else {
       final gain = _context!.createGain();
-      gain.gain.value = event.gain;
+      final InstrumentMixSettings mix =
+          _instrumentMix[event.instrumentId] ?? InstrumentMixSettings.defaults;
+      gain.gain.value =
+          event.gain * mix.gain * (event.accented ? mix.accentGain : 1);
       source.connect(gain);
       gain.connect(master);
     }
@@ -917,16 +1026,33 @@ final class _PlaybackEvent {
   const _PlaybackEvent({
     required this.tick,
     required this.sampleKey,
+    this.defaultSampleKey,
+    this.instrumentId = '',
     required this.gain,
+    this.accented = false,
     this.chokeTick,
     this.metronome = false,
   });
 
   final int tick;
   final String sampleKey;
+  final String? defaultSampleKey;
+  final String instrumentId;
   final double gain;
+  final bool accented;
   final int? chokeTick;
   final bool metronome;
+
+  _PlaybackEvent copyWith({String? sampleKey}) => _PlaybackEvent(
+    tick: tick,
+    sampleKey: sampleKey ?? this.sampleKey,
+    defaultSampleKey: defaultSampleKey,
+    instrumentId: instrumentId,
+    gain: gain,
+    accented: accented,
+    chokeTick: chokeTick,
+    metronome: metronome,
+  );
 }
 
 final class _TempoLoopRegion {

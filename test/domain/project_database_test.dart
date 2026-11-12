@@ -1,19 +1,96 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ostinato/features/editor/data/initial_pattern.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument_mix.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument_sample.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument.dart';
+import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
+import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
 import 'package:ostinato/features/projects/data/pattern_codec.dart';
 import 'package:ostinato/features/projects/data/project_database.dart';
 
 void main() {
+  test('alternate variations survive local database save and reopen', () async {
+    final container = ProviderContainer.test();
+    addTearDown(container.dispose);
+    final controller = container.read(editorControllerProvider.notifier);
+    controller.newPattern('Local variations');
+    final String measureId = container
+        .read(editorControllerProvider)
+        .selectedMeasureId;
+    controller.createVariation();
+    controller.addNote(measureId: measureId, instrument: DrumKit.kick, tick: 0);
+    final EditorState state = container.read(editorControllerProvider);
+    final pattern = state.pattern;
+    final dir = await Directory.systemTemp.createTemp('ostinato-variations-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/projects.sqlite');
+    var db = ProjectDatabase(NativeDatabase(file));
+    await db.save(pattern);
+    await db.close();
+    db = ProjectDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    final restored = await db.load(pattern.id);
+    expect(PatternCodec.encode(restored), PatternCodec.encode(pattern));
+  });
+
+  test(
+    'schema v11 migration adds variations without losing project data',
+    () async {
+      final Directory dir = await Directory.systemTemp.createTemp(
+        'ostinato-v11-migration-',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final File file = File('${dir.path}/projects.sqlite');
+      final pattern = createInitialPattern();
+      var db = ProjectDatabase(NativeDatabase(file));
+      await db.save(pattern);
+      await db.customStatement('ALTER TABLE projects DROP COLUMN variations');
+      await db.customStatement('PRAGMA user_version = 11');
+      await db.close();
+
+      db = ProjectDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      final restored = await db.load(pattern.id);
+      expect(restored.totalNotes, pattern.totalNotes);
+      expect(restored.variations, isEmpty);
+      expect(PatternCodec.encode(restored), PatternCodec.encode(pattern));
+    },
+  );
+
   test(
     'normalized SQLite survives closing and reopening, updates and cascades',
     () async {
       final dir = await Directory.systemTemp.createTemp('ostinato-test-');
       addTearDown(() => dir.delete(recursive: true));
       final file = File('${dir.path}/projects.sqlite');
-      final pattern = createInitialPattern();
+      final pattern = createInitialPattern().copyWith(
+        measures: [
+          createInitialPattern().measures.first.copyWith(sectionName: 'Verse'),
+          createInitialPattern().measures.last.copyWith(sectionName: 'Verse'),
+        ],
+        kitInstrumentIds: <String>[
+          'cowbell',
+          'kick',
+          'hi-hat',
+          'snare',
+          'high-tom',
+        ],
+        instrumentMix: const <String, InstrumentMixSettings>{
+          'kick': InstrumentMixSettings(gain: .85, muted: true),
+        },
+        instrumentSamples: <String, InstrumentSample>{
+          'kick': InstrumentSample(
+            name: 'portable-kick.wav',
+            wavBase64: base64Encode(_tinyPcmWav()),
+          ),
+        },
+      );
       var db = ProjectDatabase(NativeDatabase(file));
       await db.save(pattern);
       await db.close();
@@ -36,4 +113,178 @@ void main() {
       expect(await db.select(db.hits).get(), isEmpty);
     },
   );
+
+  test('favorite and collection metadata survive music saves', () async {
+    final db = ProjectDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final pattern = createInitialPattern();
+    await db.save(pattern);
+    await db.setFavorite(pattern.id, true);
+    await db.setCollection(pattern.id, 'Lessons');
+    await db.save(pattern.copyWith(name: 'Updated'));
+    final project = (await db.listProjects()).single;
+    expect(project.favorite, isTrue);
+    expect(project.collection, 'Lessons');
+    expect(await db.listProjects(favoritesOnly: true), hasLength(1));
+    await db.setFavorite(pattern.id, false);
+    expect(await db.listProjects(favoritesOnly: true), isEmpty);
+  });
+
+  test(
+    'dictation history is stored independently and listed newest first',
+    () async {
+      final db = ProjectDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final DateTime now = DateTime.utc(2026, 11, 12, 12);
+      DictationSessionRecord record(String id, DateTime completedAt) =>
+          DictationSessionRecord(
+            id: id,
+            completedAt: completedAt,
+            tempo: 92,
+            numerator: 4,
+            denominator: 4,
+            bars: 1,
+            repeats: 1,
+            scorePercent: 80,
+            correctHits: 4,
+            expectedHits: 5,
+            earlyCount: 1,
+            lateCount: 0,
+            missedCount: 1,
+            extraCount: 0,
+            toleranceMilliseconds: 80,
+            durations: const <String>['quarter', 'eighth'],
+            includeRests: true,
+            accentsAndSyncopation: false,
+            density: .5,
+            targetOnsets: const <int>[0, 960, 1920, 2880, 3840],
+            responseOnsets: const <double>[0, 975, 2880, 3840],
+          );
+      await db.saveDictationSession(record('older', now));
+      await db.saveDictationSession(
+        record('newer', now.add(const Duration(minutes: 1))),
+      );
+      final List<DictationSession> sessions = await db.listDictationSessions();
+      expect(sessions.map((session) => session.id), <String>['newer', 'older']);
+      expect(sessions.first.targetOnsets, '[0,960,1920,2880,3840]');
+      expect(sessions.first.responseOnsets, '[0.0,975.0,2880.0,3840.0]');
+      expect(sessions.first.scorePercent, 80);
+    },
+  );
+
+  test(
+    'practice sessions persist their range, tempo progress and mutes',
+    () async {
+      final db = ProjectDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final completed = DateTime.utc(2026, 11, 12, 13);
+      await db.savePracticeSession(
+        PracticeSessionRecord(
+          id: 'practice-one',
+          completedAt: completed,
+          projectName: 'Test groove',
+          firstMeasure: 2,
+          lastMeasure: 4,
+          startingTempo: 80,
+          endingTempo: 92,
+          cleanSets: 6,
+          repeatsPerSet: 4,
+          durationSeconds: 125,
+          mutedInstruments: const <String>['kick', 'snare'],
+          progressiveReveal: true,
+        ),
+      );
+      final List<PracticeSession> sessions = await db.listPracticeSessions();
+      expect(sessions, hasLength(1));
+      expect(sessions.single.projectName, 'Test groove');
+      expect(sessions.single.firstMeasure, 2);
+      expect(sessions.single.endingTempo, 92);
+      expect(sessions.single.mutedInstruments, '["kick","snare"]');
+      expect(sessions.single.progressiveReveal, isTrue);
+    },
+  );
+
+  test(
+    'schema v8 migration adds practice history without changing grooves',
+    () async {
+      final Directory dir = await Directory.systemTemp.createTemp(
+        'ostinato-v8-migration-',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final File file = File('${dir.path}/projects.sqlite');
+      final pattern = createInitialPattern();
+      var db = ProjectDatabase(NativeDatabase(file));
+      await db.save(pattern);
+      await db.customStatement('DROP TABLE practice_sessions');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN mix');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN samples');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN variations');
+      await db.customStatement('PRAGMA user_version = 8');
+      await db.close();
+
+      db = ProjectDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      expect((await db.load(pattern.id)).totalNotes, pattern.totalNotes);
+      expect(await db.listPracticeSessions(), isEmpty);
+    },
+  );
+
+  test(
+    'schema v4 migrates without discarding projects or their notes',
+    () async {
+      final Directory dir = await Directory.systemTemp.createTemp(
+        'ostinato-v4-migration-',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final File file = File('${dir.path}/projects.sqlite');
+      final pattern = createInitialPattern();
+      var db = ProjectDatabase(NativeDatabase(file));
+      await db.save(pattern);
+      // Re-create the exact v4 shape: preserve project data but remove the v5
+      // and v6 columns and reset SQLite's schema marker before reopening.
+      await db.customStatement('ALTER TABLE projects DROP COLUMN kit');
+      await db.customStatement('ALTER TABLE bars DROP COLUMN section_name');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN favorite');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN collection');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN mix');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN samples');
+      await db.customStatement('ALTER TABLE projects DROP COLUMN variations');
+      await db.customStatement('PRAGMA user_version = 4');
+      await db.close();
+
+      db = ProjectDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      final restored = await db.load(pattern.id);
+      expect(restored.totalNotes, pattern.totalNotes);
+      expect(restored.kitInstrumentIds, containsAll(pattern.kitInstrumentIds));
+      expect(PatternCodec.encode(restored), PatternCodec.encode(pattern));
+    },
+  );
+}
+
+Uint8List _tinyPcmWav() {
+  final Uint8List bytes = Uint8List(48);
+  final ByteData data = ByteData.sublistView(bytes);
+  void tag(int offset, String value) {
+    for (var i = 0; i < 4; i++) {
+      bytes[offset + i] = value.codeUnitAt(i);
+    }
+  }
+
+  tag(0, 'RIFF');
+  data.setUint32(4, 40, Endian.little);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  data.setUint32(16, 16, Endian.little);
+  data.setUint16(20, 1, Endian.little);
+  data.setUint16(22, 1, Endian.little);
+  data.setUint32(24, 48000, Endian.little);
+  data.setUint32(28, 96000, Endian.little);
+  data.setUint16(32, 2, Endian.little);
+  data.setUint16(34, 16, Endian.little);
+  tag(36, 'data');
+  data.setUint32(40, 4, Endian.little);
+  data.setInt16(44, 0, Endian.little);
+  data.setInt16(46, 0, Endian.little);
+  return bytes;
 }

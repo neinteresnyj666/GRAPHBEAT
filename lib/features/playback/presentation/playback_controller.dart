@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/note.dart';
+import '../../editor/domain/entities/instrument_mix.dart';
+import '../../editor/domain/entities/instrument_sample.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/domain/services/staff_rhythm.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
@@ -12,6 +15,7 @@ import '../../editor/presentation/controllers/editor_state.dart';
 import '../data/drum_sample_bank.dart';
 import '../data/web_audio_engine.dart';
 import '../domain/drum_samples.dart';
+import '../domain/pattern_audio.dart';
 
 final playbackProvider = NotifierProvider<PlaybackController, PlaybackState>(
   PlaybackController.new,
@@ -92,6 +96,26 @@ class PlaybackController extends Notifier<PlaybackState> {
           previous.pattern.grid == next.pattern.grid &&
           !_sameTempoSettings(previous.pattern, next.pattern) &&
           _sameMeasures(previous.pattern, next.pattern);
+      final audioSettingsOnlyChange =
+          previous != null &&
+          patternChanged &&
+          previous.pattern.name == next.pattern.name &&
+          previous.pattern.grid == next.pattern.grid &&
+          _sameTempoSettings(previous.pattern, next.pattern) &&
+          _sameMeasures(previous.pattern, next.pattern) &&
+          _sameStrings(
+            previous.pattern.effectiveKitInstrumentIds,
+            next.pattern.effectiveKitInstrumentIds,
+          ) &&
+          (_sameMix(
+                    previous.pattern.instrumentMix,
+                    next.pattern.instrumentMix,
+                  ) ==
+                  false ||
+              !_sameSamples(
+                previous.pattern.instrumentSamples,
+                next.pattern.instrumentSamples,
+              ));
       final loopRangeChanged = !_sameRange(previous?.loopRange, next.loopRange);
       final voicingChanged = previous?.voicing != next.voicing;
 
@@ -124,7 +148,12 @@ class PlaybackController extends Notifier<PlaybackState> {
         }
       }
 
-      if (patternChanged && tempoOnlyChange && state.playing) {
+      if (patternChanged && audioSettingsOnlyChange && state.playing) {
+        _engine?.setProjectAudioSettings(
+          mix: next.pattern.instrumentMix,
+          samples: next.pattern.instrumentSamples,
+        );
+      } else if (patternChanged && tempoOnlyChange && state.playing) {
         _engine?.setTempoMap(next.pattern);
       } else if (patternChanged) {
         unawaited(stop());
@@ -290,15 +319,30 @@ class PlaybackController extends Notifier<PlaybackState> {
       articulation: articulation,
       velocity: velocity.clamp(1, 127),
     );
-    final String key = DrumSamples.keyFor(note);
+    final DrumPattern currentPattern = ref
+        .read(editorControllerProvider)
+        .pattern;
+    final bool hasProjectSample = currentPattern.instrumentSamples.containsKey(
+      instrument.id,
+    );
+    final String key = hasProjectSample
+        ? '${WebAudioEngine.projectSampleKeyPrefix}${instrument.id}'
+        : DrumSamples.keyFor(note);
     final double gain = (velocity / 127 * .5).clamp(.15, .6).toDouble();
     try {
       if (engine.hasSample(key)) {
         await engine.audition(key, gain: gain);
         return;
       }
-      final samples = await DrumSampleBank.load();
+      final samples = Map<String, Float32List>.of(await DrumSampleBank.load());
       if (!ref.mounted) return;
+      final projectSample = currentPattern.instrumentSamples[instrument.id];
+      if (projectSample != null) {
+        samples[key] = DrumSamples.decode(
+          projectSample.wavBytes,
+          PatternAudio.sampleRate,
+        );
+      }
       await engine.audition(key, samples: samples, gain: gain);
     } catch (_) {
       // A missing or blocked sample is not an editing error.
@@ -424,6 +468,36 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
     for (var index = 0; index < a.tempoRegions.length; index++) {
       if (a.tempoRegions[index] != b.tempoRegions[index]) return false;
+    }
+    return true;
+  }
+
+  bool _sameStrings(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var index = 0; index < a.length; index++) {
+      if (a[index] != b[index]) return false;
+    }
+    return true;
+  }
+
+  bool _sameMix(
+    Map<String, InstrumentMixSettings> a,
+    Map<String, InstrumentMixSettings> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
+    }
+    return true;
+  }
+
+  bool _sameSamples(
+    Map<String, InstrumentSample> a,
+    Map<String, InstrumentSample> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final MapEntry<String, InstrumentSample> entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
     }
     return true;
   }

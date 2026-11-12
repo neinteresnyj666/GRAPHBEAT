@@ -6,9 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ostinato/features/editor/data/initial_pattern.dart';
 import 'package:ostinato/features/editor/domain/entities/grid_subdivision.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument_mix.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument_sample.dart';
+import 'package:ostinato/features/editor/domain/entities/measure.dart';
+import 'package:ostinato/features/editor/domain/entities/note.dart';
+import 'package:ostinato/features/editor/domain/entities/pattern.dart';
+import 'package:ostinato/features/editor/domain/entities/tempo_region.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/domain/services/staff_rhythm.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
+import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
 import 'package:ostinato/features/playback/domain/pattern_audio.dart';
 import 'package:ostinato/features/projects/data/pattern_codec.dart';
 
@@ -112,6 +119,250 @@ void main() {
     },
   );
 
+  test('alternate variations keep separate notes and round trip in .ost', () {
+    final container = ProviderContainer.test();
+    addTearDown(container.dispose);
+    final EditorController controller = container.read(
+      editorControllerProvider.notifier,
+    );
+    controller.newPattern('Variation test');
+    final EditorState initial = container.read(editorControllerProvider);
+    final String measureId = initial.selectedMeasureId;
+    controller.createVariation();
+    final EditorState created = container.read(editorControllerProvider);
+    expect(created.pattern.variations.map((v) => v.name), <String>[
+      'Main',
+      'Variation 2',
+    ]);
+    final String mainId = created.pattern.variations.first.id;
+    final String alternateId = created.pattern.activeVariationId!;
+    controller.addNote(measureId: measureId, instrument: DrumKit.kick, tick: 0);
+    expect(container.read(editorControllerProvider).pattern.totalNotes, 1);
+    controller.undo();
+    expect(container.read(editorControllerProvider).pattern.totalNotes, 0);
+    controller.redo();
+    expect(container.read(editorControllerProvider).pattern.totalNotes, 1);
+    controller.switchVariation(mainId);
+    expect(container.read(editorControllerProvider).pattern.totalNotes, 0);
+    controller.switchVariation(alternateId);
+    final DrumPattern exported = container
+        .read(editorControllerProvider)
+        .pattern;
+    expect(exported.totalNotes, 1);
+
+    final DrumPattern imported = PatternCodec.decode(
+      PatternCodec.encode(exported),
+    );
+    expect(imported.variations.map((v) => v.name), <String>[
+      'Main',
+      'Variation 2',
+    ]);
+    expect(imported.variations[1].notesByMeasureId.values.single, hasLength(1));
+    expect(imported.activeVariationId, imported.variations[1].id);
+    expect(imported.totalNotes, 1);
+
+    controller.renameVariation(mainId, 'Foundation');
+    expect(
+      container.read(editorControllerProvider).pattern.variations.first.name,
+      'Foundation',
+    );
+    controller.deleteVariation(alternateId);
+    final EditorState afterDelete = container.read(editorControllerProvider);
+    expect(afterDelete.pattern.variations, hasLength(1));
+    expect(afterDelete.pattern.activeVariationId, mainId);
+    expect(afterDelete.pattern.totalNotes, 0);
+    controller.undo();
+    expect(
+      container.read(editorControllerProvider).pattern.activeVariationId,
+      alternateId,
+    );
+    expect(container.read(editorControllerProvider).pattern.totalNotes, 1);
+  });
+
+  test(
+    'legacy v1 import infers the kit while v2 preserves empty rows/order',
+    () {
+      final DrumPattern original = createInitialPattern();
+      final Map<String, dynamic> legacy =
+          jsonDecode(PatternCodec.encode(original)) as Map<String, dynamic>
+            ..['version'] = 1
+            ..remove('kit');
+      final DrumPattern importedLegacy = PatternCodec.decode(
+        jsonEncode(legacy),
+      );
+      expect(
+        importedLegacy.kitInstrumentIds,
+        containsAll(DrumKit.initialRowIds),
+      );
+      expect(
+        importedLegacy.kitInstrumentIds.toSet(),
+        containsAll(
+          original.measures
+              .expand((m) => m.notes.map((n) => n.instrumentId))
+              .toSet(),
+        ),
+      );
+
+      final DrumPattern customized = original.copyWith(
+        kitInstrumentIds: <String>[
+          'cowbell',
+          'kick',
+          'hi-hat',
+          'snare',
+          'high-tom',
+        ],
+      );
+      final DrumPattern restored = PatternCodec.decode(
+        PatternCodec.encode(customized),
+      );
+      expect(restored.kitInstrumentIds, customized.kitInstrumentIds);
+      expect(restored.kitInstrumentIds, contains('cowbell'));
+      expect(
+        restored.measures.expand((m) => m.notes),
+        hasLength(original.totalNotes),
+      );
+    },
+  );
+
+  test('v3 kit must include every instrument referenced by a note', () {
+    final Map<String, dynamic> source = jsonDecode(
+      PatternCodec.encode(createInitialPattern()),
+    ) as Map<String, dynamic>;
+    source['kit'] = <String>['snare', 'kick'];
+    expect(
+      () => PatternCodec.decode(jsonEncode(source)),
+      throwsFormatException,
+    );
+  });
+
+  test('v3 round trip preserves measure section labels', () {
+    final DrumPattern original = createInitialPattern().copyWith(
+      measures: [
+        createInitialPattern().measures.first.copyWith(sectionName: ' Chorus '),
+        createInitialPattern().measures.last.copyWith(sectionName: 'Chorus'),
+      ],
+    );
+    final DrumPattern imported = PatternCodec.decode(
+      PatternCodec.encode(original),
+    );
+    expect(imported.measures.map((measure) => measure.sectionName), [
+      'Chorus',
+      'Chorus',
+    ]);
+  });
+
+  test('project JSON v4 round trip preserves instrument mix', () {
+    final DrumPattern pattern = createInitialPattern().copyWith(
+      instrumentMix: const <String, InstrumentMixSettings>{
+        'kick': InstrumentMixSettings(gain: .75, accentGain: 1.2, muted: true),
+        'snare': InstrumentMixSettings(solo: true),
+      },
+    );
+    final DrumPattern restored = PatternCodec.decode(
+      PatternCodec.encode(pattern),
+    );
+    expect(restored.instrumentMix, pattern.instrumentMix);
+  });
+
+  test('project JSON v5 embeds portable instrument WAV samples', () {
+    final DrumPattern pattern = createInitialPattern().copyWith(
+      instrumentSamples: <String, InstrumentSample>{
+        'kick': InstrumentSample(
+          name: 'kick.wav',
+          wavBase64: base64Encode(_tinyPcmWav()),
+        ),
+      },
+    );
+    final DrumPattern restored = PatternCodec.decode(
+      PatternCodec.encode(pattern),
+    );
+    expect(restored.instrumentSamples, pattern.instrumentSamples);
+  });
+
+  test('project JSON v5 rejects sample overrides outside the project kit', () {
+    final Map<String, dynamic> source = jsonDecode(
+      PatternCodec.encode(createInitialPattern()),
+    ) as Map<String, dynamic>;
+    source['samples'] = <String, Object>{
+      'cowbell': <String, Object>{
+        'name': 'cowbell.wav',
+        'wav': base64Encode(_tinyPcmWav()),
+      },
+    };
+    expect(
+      () => PatternCodec.decode(jsonEncode(source)),
+      throwsFormatException,
+    );
+  });
+
+  test('project JSON v4 rejects mix entries outside the project kit', () {
+    final Map<String, dynamic> source = jsonDecode(
+      PatternCodec.encode(createInitialPattern()),
+    ) as Map<String, dynamic>;
+    source['mix'] = <String, Object>{
+      'cowbell': const InstrumentMixSettings().toJson(),
+    };
+    expect(
+      () => PatternCodec.decode(jsonEncode(source)),
+      throwsFormatException,
+    );
+  });
+
+  test(
+    'project-file payload round trip retains editor and notation settings',
+    () {
+      final DrumPattern source = createInitialPattern();
+      final Measure firstMeasure = source.measures.first.copyWith(
+        notes: <DrumNote>[
+          for (final DrumNote note in source.measures.first.notes)
+            note.copyWith(
+              beamDirective:
+                  note.instrumentId == DrumKit.hiHat.id && note.tick == 480
+                  ? BeamDirective.connect
+                  : note.beamDirective,
+            ),
+        ],
+      );
+      final Measure secondMeasure = Measure(
+        id: 'measure-six-eight',
+        timeSignature: TimeSignature.sixEight,
+        notes: const <DrumNote>[
+          DrumNote(
+            id: 'ghost-triplet',
+            instrumentId: 'snare',
+            tick: 320,
+            durationTicks: 320,
+            articulation: NoteArticulation.ghost,
+            velocity: 42,
+            beamDirective: BeamDirective.breakSecondary,
+          ),
+        ],
+      );
+      final DrumPattern transferable = source.copyWith(
+        name: 'Project round trip',
+        grid: GridSubdivision.thirtySecondTriplet,
+        tempoRegions: <TempoRegion>[
+          TempoRegion(
+            startTick: firstMeasure.lengthTicks,
+            endTick: firstMeasure.lengthTicks + secondMeasure.lengthTicks,
+            bpm: 112,
+          ),
+        ],
+        measures: <Measure>[firstMeasure, secondMeasure],
+      );
+
+      final String fileContents = PatternCodec.encode(transferable);
+      final DrumPattern imported = PatternCodec.decode(fileContents);
+
+      expect(PatternCodec.encode(imported), fileContents);
+      expect(imported.id, isNot(transferable.id));
+      expect(imported.measures.last.id, isNot(secondMeasure.id));
+      expect(imported.measures.last.timeSignature, TimeSignature.sixEight);
+      expect(imported.tempoAtTick(firstMeasure.lengthTicks), 112);
+      expect(imported.grid, GridSubdivision.thirtySecondTriplet);
+    },
+  );
+
   test('untrusted JSON rejects out of range and malformed values', () {
     final data = jsonDecode(
       PatternCodec.encode(createInitialPattern()),
@@ -173,4 +424,31 @@ void main() {
     expect(PatternAudio.render(p, click: true), isNot(audio));
     expect(PatternAudio.sampleForTick(960, 120), 24000);
   });
+}
+
+Uint8List _tinyPcmWav() {
+  final Uint8List bytes = Uint8List(48);
+  final ByteData data = ByteData.sublistView(bytes);
+  void tag(int offset, String value) {
+    for (var i = 0; i < 4; i++) {
+      bytes[offset + i] = value.codeUnitAt(i);
+    }
+  }
+
+  tag(0, 'RIFF');
+  data.setUint32(4, 40, Endian.little);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  data.setUint32(16, 16, Endian.little);
+  data.setUint16(20, 1, Endian.little);
+  data.setUint16(22, 1, Endian.little);
+  data.setUint32(24, 48000, Endian.little);
+  data.setUint32(28, 96000, Endian.little);
+  data.setUint16(32, 2, Endian.little);
+  data.setUint16(34, 16, Endian.little);
+  tag(36, 'data');
+  data.setUint32(40, 4, Endian.little);
+  data.setInt16(44, 0, Endian.little);
+  data.setInt16(46, 0, Endian.little);
+  return bytes;
 }

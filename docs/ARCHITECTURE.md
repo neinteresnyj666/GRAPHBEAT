@@ -33,6 +33,9 @@ engine без остановки воспроизведения. Выделен�
 - Presentation projects: выбор файла, команды библиотеки, ошибки, экспорт PNG/PDF.
 - Domain playback: детерминированный синтез и WAV-кодирование.
 - Presentation playback: асинхронный запуск/остановка и позиция плеера.
+- Микшер хранится на `DrumPattern`; Web Audio применяет gain, accent gain и
+  mute/solo при планировании дорожек. Изменения микшера пересоздают только
+  будущие события и не останавливают транспорт.
 - App/core: маршрутизация, дизайн-токены, шрифты и общие компоненты.
 
 Сейчас controller вызывает чистый PatternEditing, а project UI обращается к
@@ -42,8 +45,9 @@ engine без остановки воспроизведения. Выделен�
 
 ## EditorState и история
 
-`pattern` содержит музыку, сохраняемую Grid subdivision и директиву рёбер на
-каждой ноте. `grid`, `zoomPercent`, `visibleInstrumentIds`, `selectedMeasureId`,
+`pattern` содержит музыку, сохраняемую Grid subdivision, упорядоченный
+`kitInstrumentIds` и директиву рёбер на каждой ноте. `visibleInstrumentIds`,
+`grid`, `zoomPercent`, `selectedMeasureId`,
 `selection`, `selectedNotes`, `selectionOrigin`, `selectionRange`, `loopRange`,
 `canUndo`, `canRedo` описывают редактор и его выбор.
 Коллекции музыкальных сущностей копируются в unmodifiable списки.
@@ -71,19 +75,42 @@ SQLite-библиотеку, но команды Save и Export читают с�
 
 | Таблица | Поля | Ключ / связь |
 | --- | --- | --- |
-| Projects | id, name, tempo, created, modified | PK id |
+| Projects | id, name, tempo, grid, tempoRegions, kit, mix, favorite, collection, created, modified | PK id |
 | Bars | id, projectId, position, numerator, denominator | PK id; projectId → Projects |
 | Hits | id, barId, instrument, tick, duration, velocity, articulation, beamDirective | PK id; barId → Bars |
+| DictationSessions | id, completedAt, tempo, meter, settings, score, timing counts, target/response onsets | PK id |
+| PracticeSessions | id, completedAt, project/range, starting/ending tempo, clean sets, duration, muted kit, reveal mode | PK id |
 
 Внешние ключи включаются PRAGMA foreign_keys=ON при открытии. Cascade удаляет
 зависимые строки. save сначала upsert метаданных проекта, затем заменяет его
 такты/ноты в одной транзакции. Другие проекты не затрагиваются. load читает
 проект и такты по position в одной транзакции; порядок нот не определяет ритм.
 
-Текущая версия схемы 3. Миграция v1→v2 добавила сохраняемое поле Grid;
-миграция v2→v3 добавила `Hits.beamDirective` со значением по умолчанию
-`automatic`, поэтому существующие ноты сохраняют прежнее автоматическое
-отображение рёбер.
+Текущая версия схемы 12. Миграция v1→v2 добавила сохраняемое поле Grid;
+v2→v3 добавила `Hits.beamDirective` со значением по умолчанию `automatic`;
+v3→v4 добавила `Projects.tempoRegions`; v4→v5 добавила `Projects.kit` с
+пустым JSON-массивом для старых баз; v5→v6 добавила nullable `Bars.sectionName`;
+v6→v7 добавила локальные метаданные избранного и коллекции; v7→v8 добавила
+`DictationSessions` для локальной истории выполненных упражнений; v8→v9 добавила
+`PracticeSessions` для занятий на сохранённых грувах; v9→v10 добавила `Projects.mix`
+для уровней дорожек и акцентов, mute и solo; v10→v11 добавила `Projects.samples`
+для встроенных пользовательских WAV-файлов; v11→v12 добавила `Projects.variations`
+для альтернативных нотных рисунков.
+При чтении старого пустого kit состав восстанавливается из стандартного набора
+и инструментов существующих нот. Секция хранится на такте и экспортируется в
+JSON v3+; микшер и portable WAV overrides входят в JSON v6. JSON v6 переносит
+варианты и активный выбор; варианты хранят отдельные ноты и ручную группировку,
+а структура тактов, размеры, секции, темп, кит и микшер остаются общими.
+В SQLite активный рисунок хранится в Bars/Hits, остальные снимки — в поле
+Projects.variations. Сэмплы хранятся как
+проверенные PCM WAV, а не как локальные файловые пути. Одинаковые соседние метки образуют один раздел. Избранное и коллекция
+относятся к библиотеке браузера, остаются вне музыкальной модели и `.ost`;
+upsert музыкального проекта не сбрасывает эти поля.
+История диктанта независима от проектов и хранит условия задания и числовые
+результаты вместе с исходными/введёнными onset ticks; обычное сохранение или
+удаление проекта её не меняет.
+Новый формат сохраняет порядок всех настроенных дорожек, в том числе пустых;
+скрытие дорожки остаётся только состоянием отображения.
 Будущие изменения требуют увеличить schemaVersion и добавить onUpgrade вместе
 с проверкой перехода существующей базы. Нельзя решать обновление удалением
 пользовательской базы. `project_database.g.dart` генерируется

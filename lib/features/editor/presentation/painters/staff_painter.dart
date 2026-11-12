@@ -669,6 +669,21 @@ class StaffPainter extends CustomPainter {
       final start = left + 42;
       final usable = w - 60;
       double x(num tick) => start + tick / m.lengthTicks * usable;
+      final String? sectionName = m.sectionName;
+      final bool startsSection =
+          sectionName != null &&
+          (index == 0 ||
+              pattern.measures[index - 1].sectionName != sectionName);
+      if (startsSection) {
+        text(
+          canvas,
+          sectionName.toUpperCase(),
+          left + 12,
+          58,
+          size: 9,
+          color: palette.textSecondary,
+        );
+      }
       text(canvas, '${index + 1}', left - 5, 76, color: palette.textSecondary);
       final bool showTimeSignature =
           index == 0 ||
