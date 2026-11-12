@@ -1,8 +1,11 @@
 import 'dart:math' as math;
+import 'dart:js_interop';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:web/web.dart' as web;
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -24,6 +27,7 @@ class NotationSheetView extends ConsumerStatefulWidget {
     required this.onMeasureSelected,
     required this.onEditMeasure,
     required this.onMeasureContext,
+    required this.onZoomStep,
   });
 
   final DrumPattern pattern;
@@ -33,13 +37,72 @@ class NotationSheetView extends ConsumerStatefulWidget {
   final ValueChanged<String> onEditMeasure;
   final void Function(String measureId, Offset globalPosition) onMeasureContext;
 
+  /// Positive values zoom in; negative values zoom out by one UI step.
+  final ValueChanged<int> onZoomStep;
+
   @override
   ConsumerState<NotationSheetView> createState() => _NotationSheetViewState();
 }
 
 class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
+  final GlobalKey _sheetKey = GlobalKey();
   String? _hoveredMeasureId;
   String? _doubleTapMeasureId;
+  JSFunction? _wheelListener;
+  double _wheelRemainder = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) {
+      _wheelListener = ((web.Event event) => _handleDomWheel(event)).toJS;
+      web.window.addEventListener(
+        'wheel',
+        _wheelListener,
+        web.AddEventListenerOptions(capture: true, passive: false),
+      );
+    }
+  }
+
+  void _handleDomWheel(web.Event event) {
+    if (!event.isA<web.WheelEvent>()) return;
+    final web.WheelEvent wheel = event as web.WheelEvent;
+    if (!wheel.altKey) return;
+    final RenderObject? object = _sheetKey.currentContext?.findRenderObject();
+    if (object is! RenderBox) return;
+    final Offset local = object.globalToLocal(
+      Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
+    );
+    if (!(Offset.zero & object.size).contains(local)) return;
+
+    double delta = wheel.deltaY != 0 ? wheel.deltaY : wheel.deltaX;
+    if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_LINE) {
+      delta *= 16;
+    } else if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_PAGE) {
+      delta *= object.size.height;
+    }
+    if (delta == 0) return;
+
+    wheel.preventDefault();
+    wheel.stopImmediatePropagation();
+    _wheelRemainder += delta;
+    const double deltaPerStep = 80;
+    final int steps = (_wheelRemainder / deltaPerStep).truncate();
+    if (steps == 0) return;
+    _wheelRemainder -= steps * deltaPerStep;
+    // Keep high-resolution trackpads smooth while preventing one event from
+    // jumping across the complete zoom range.
+    widget.onZoomStep(-steps.clamp(-4, 4));
+  }
+
+  @override
+  void dispose() {
+    final JSFunction? listener = _wheelListener;
+    if (listener != null) {
+      web.window.removeEventListener('wheel', listener);
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -67,6 +130,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
         );
 
         return Container(
+          key: _sheetKey,
           margin: EdgeInsets.fromLTRB(
             horizontalPadding,
             compact ? 8 : 14,

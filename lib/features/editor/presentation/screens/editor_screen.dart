@@ -433,6 +433,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     child: _ScoreAndGrid(
                       pattern: state.scorePattern,
                       zoom: state.zoom,
+                      onZoomStep: (int steps) => controller.setZoomPercent(
+                        ref.read(editorControllerProvider).zoomPercent +
+                            steps * 10,
+                      ),
                       selectedMeasureId: state.selectedMeasureId,
                       sheetView: _sheetView,
                       onMeasureSelected: (String measureId) {
@@ -508,6 +512,7 @@ class _ScoreAndGrid extends StatefulWidget {
   const _ScoreAndGrid({
     required this.pattern,
     required this.zoom,
+    required this.onZoomStep,
     required this.selectedMeasureId,
     required this.sheetView,
     required this.onMeasureSelected,
@@ -520,6 +525,7 @@ class _ScoreAndGrid extends StatefulWidget {
   });
   final DrumPattern pattern;
   final double zoom;
+  final ValueChanged<int> onZoomStep;
   final String selectedMeasureId;
   final bool sheetView;
   final ValueChanged<String> onMeasureSelected;
@@ -582,6 +588,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
             child: NotationSheetView(
               pattern: widget.pattern,
               zoom: widget.zoom,
+              onZoomStep: widget.onZoomStep,
               selectedMeasureId: widget.selectedMeasureId,
               onMeasureSelected: widget.onMeasureSelected,
               onEditMeasure: widget.onEditMeasure,
