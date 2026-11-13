@@ -8,6 +8,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
+import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/time_signature.dart';
@@ -179,9 +180,13 @@ class StaffPainter extends CustomPainter {
   /// rests and the final note's duration must not stretch the whole measure.
   double barWidth(int i) {
     final bar = pattern.measures[i];
-    final onsetTicks = bar.notes.map((note) => note.tick).toSet().toList()
-      ..sort();
-    var minimumOnsetGap = bar.lengthTicks;
+    final onsetTicks =
+        bar.notes
+            .map((note) => note.musicalPosition.approximateTicks)
+            .toSet()
+            .toList()
+          ..sort();
+    var minimumOnsetGap = bar.lengthTicks.toDouble();
     for (var index = 1; index < onsetTicks.length; index++) {
       minimumOnsetGap = math.min(
         minimumOnsetGap,
@@ -219,7 +224,7 @@ class StaffPainter extends CustomPainter {
         final List<DrumNote> chord = m.notes
             .where(
               (candidate) =>
-                  candidate.tick == n.tick &&
+                  candidate.musicalPosition == n.musicalPosition &&
                   voicing.voiceOf(
                         DrumKit.requireById(candidate.instrumentId),
                       ) ==
@@ -229,7 +234,10 @@ class StaffPainter extends CustomPainter {
         final double headXOffset =
             _headOffsets(chord, stemsUp: voice == 0)[n.id] ?? 0;
         final center = Offset(
-          left + 42 + n.tick / m.lengthTicks * (w - 60) + headXOffset,
+          left +
+              42 +
+              n.musicalPosition.approximateTicks / m.lengthTicks * (w - 60) +
+              headXOffset,
           88 + StaffRhythm.position(n.instrumentId) * 5.0,
         );
         final distance = (point - center).distance;
@@ -275,7 +283,10 @@ class StaffPainter extends CustomPainter {
         continue;
       }
       final Offset center = Offset(
-        start + note.tick / measure.lengthTicks * usable,
+        start +
+            note.musicalPosition.approximateTicks /
+                measure.lengthTicks *
+                usable,
         88 + StaffRhythm.position(instrument.id) * 5.0,
       );
       final double distance = (center - point).distance;
@@ -293,7 +304,10 @@ class StaffPainter extends CustomPainter {
         instrument: hoveredInstrument,
         tick: hoveredNote.tick,
         center: Offset(
-          start + hoveredNote.tick / measure.lengthTicks * usable,
+          start +
+              hoveredNote.musicalPosition.approximateTicks /
+                  measure.lengthTicks *
+                  usable,
           88 + StaffRhythm.position(hoveredInstrument.id) * 5.0,
         ),
         existingNoteId: hoveredNote.id,
@@ -350,7 +364,12 @@ class StaffPainter extends CustomPainter {
       final double width = barWidth(i);
       for (final note in m.notes) {
         final double x =
-            (left + 42 + note.tick / m.lengthTicks * (width - 60)) * scale;
+            (left +
+                42 +
+                note.musicalPosition.approximateTicks /
+                    m.lengthTicks *
+                    (width - 60)) *
+            scale;
         final double distance = (x - screenX).abs();
         if (distance < nearestDistance) {
           nearestX = x;
@@ -433,11 +452,14 @@ class StaffPainter extends CustomPainter {
       final double start = left + 42;
       final double usable = bar - 60;
       for (final note in m.notes) {
-        final double noteX = start + note.tick / m.lengthTicks * usable;
+        final double noteX =
+            start +
+            note.musicalPosition.approximateTicks / m.lengthTicks * usable;
         final double distance = (x - noteX).abs();
         if (distance < nearestDistance) {
           nearestDistance = distance;
-          nearestTick = measureStartTick + note.tick;
+          nearestTick =
+              measureStartTick + note.musicalPosition.approximateTicks;
         }
       }
       final double projectedX = x.clamp(start, left + bar - 18).toDouble();
@@ -526,7 +548,7 @@ class StaffPainter extends CustomPainter {
         final List<DrumNote> chord = m.notes
             .where(
               (candidate) =>
-                  candidate.tick == n.tick &&
+                  candidate.musicalPosition == n.musicalPosition &&
                   voicing.voiceOf(
                         DrumKit.requireById(candidate.instrumentId),
                       ) ==
@@ -536,7 +558,10 @@ class StaffPainter extends CustomPainter {
         final double headOffset =
             _headOffsets(chord, stemsUp: voice == 0)[n.id] ?? 0;
         final Offset center = Offset(
-          left + 42 + n.tick / m.lengthTicks * (w - 60) + headOffset,
+          left +
+              42 +
+              n.musicalPosition.approximateTicks / m.lengthTicks * (w - 60) +
+              headOffset,
           88 + StaffRhythm.position(n.instrumentId) * 5.0,
         );
         if (rect.contains(center)) {
@@ -852,12 +877,17 @@ class StaffPainter extends CustomPainter {
           continue;
         }
         final tokens = StaffRhythm.engraved(m, voicing, voice, grid);
+        final beamLinks = StaffRhythm.beamPlan(tokens, m.timeSignature, grid);
         for (var ti = 0; ti < tokens.length; ti++) {
           final t = tokens[ti];
-          if (!t.isRest && t.notes.every((note) => note.tick < t.tick)) {
+          if (!t.isRest &&
+              t.notes.every(
+                (note) =>
+                    note.musicalPosition.approximateTicks < t.positionTicks,
+              )) {
             continue;
           }
-          final xx = x(t.tick);
+          final xx = x(t.positionTicks);
           if (t.isRest) {
             final glyph = switch (t.baseDuration) {
               >= 3840 => '\uE4E3',
@@ -907,14 +937,69 @@ class StaffPainter extends CustomPainter {
                 Offset(headX, yy),
                 instrument,
                 math.min(t.baseDuration, 960),
-                n.tick == t.tick && articulation != NoteArticulation.accent
+                n.musicalPosition.approximateTicks == t.positionTicks &&
+                        articulation != NoteArticulation.accent
                     ? articulation
                     : NoteArticulation.normal,
                 palette.textPrimary,
+                technique: n.technique,
                 selected:
                     _isNoteSelected(m.id, n.id) ||
                     notePreview?.existingNoteId == n.id,
               );
+              if (n.sticking case final StickingHand sticking) {
+                text(
+                  canvas,
+                  sticking == StickingHand.right ? 'R' : 'L',
+                  headX,
+                  yy + (up ? -21 : 21),
+                  size: 9,
+                  color: palette.textSecondary,
+                );
+              }
+              final GraceGroup? graceGroup = n.graceGroup;
+              if (graceGroup != null) {
+                for (
+                  var graceIndex = 0;
+                  graceIndex < graceGroup.hits.length;
+                  graceIndex++
+                ) {
+                  final GraceHit grace = graceGroup.hits[graceIndex];
+                  final DrumInstrument graceInstrument = DrumKit.requireById(
+                    grace.instrumentId,
+                  );
+                  final double graceX = headX - 15 - graceIndex * 13;
+                  final double graceY =
+                      top + StaffRhythm.position(grace.instrumentId) * 5;
+                  StaffGlyphs.head(
+                    canvas,
+                    Offset(graceX, graceY),
+                    graceInstrument,
+                    240,
+                    NoteArticulation.normal,
+                    palette.textPrimary,
+                    technique: grace.technique,
+                    size: 24,
+                  );
+                  final double graceStemX = graceX + (up ? 3.2 : -3.2);
+                  final double graceStemEnd = graceY + (up ? -19 : 19);
+                  canvas.drawLine(
+                    Offset(graceStemX, graceY),
+                    Offset(graceStemX, graceStemEnd),
+                    Paint()
+                      ..color = palette.textPrimary
+                      ..strokeWidth = 1.1,
+                  );
+                  canvas.drawLine(
+                    Offset(graceStemX - 3, graceStemEnd + (up ? 4 : -4)),
+                    Offset(graceStemX + 5, graceStemEnd - (up ? 4 : -4)),
+                    Paint()
+                      ..color = palette.textPrimary
+                      ..strokeWidth = 1.5
+                      ..strokeCap = StrokeCap.round,
+                  );
+                }
+              }
               if (n.teacherComment != null) {
                 canvas.drawCircle(
                   Offset(headX + 10, yy - 7),
@@ -931,47 +1016,29 @@ class StaffPainter extends CustomPainter {
                 ink,
               );
             }
-            final next = ti + 1 < tokens.length ? tokens[ti + 1] : null;
-            final previous = ti > 0 ? tokens[ti - 1] : null;
-            int connectionCount(StaffToken source, StaffToken? target) {
-              if (target == null ||
-                  source.isRest ||
-                  target.isRest ||
-                  source.beams == 0 ||
-                  target.beams == 0) {
-                return 0;
+            final DrumNote? rolledNote = t.notes
+                .where((DrumNote note) => note.roll != null)
+                .firstOrNull;
+            if (rolledNote?.roll case final RollSpec roll) {
+              final int slashCount = roll.notationSlashCount;
+              for (var slash = 0; slash < slashCount; slash++) {
+                final double slashY = stemEnd + (up ? 8 : -8) + slash * 4;
+                canvas.drawLine(
+                  Offset(stemX - 3, slashY + 3),
+                  Offset(stemX + 4, slashY - 3),
+                  ink,
+                );
               }
-              final directives = source.notes
-                  .map((note) => note.beamDirective)
-                  .toSet();
-              if (directives.contains(BeamDirective.breakBeam)) return 0;
-              final bool forced = directives.contains(BeamDirective.connect);
-              final bool automaticallyGrouped = source.triplet
-                  ? target.triplet &&
-                        target.tick ~/ (grid.tripletEquivalent.tickStep * 3) ==
-                            source.tick ~/ (grid.tripletEquivalent.tickStep * 3)
-                  : m.timeSignature.beamGroupIndexAt(target.tick) ==
-                        m.timeSignature.beamGroupIndexAt(source.tick);
-              if (!forced &&
-                  (!automaticallyGrouped || source.triplet != target.triplet)) {
-                return 0;
-              }
-              final int count = math.min(source.beams, target.beams);
-              return directives.contains(BeamDirective.breakSecondary)
-                  ? math.min(1, count)
-                  : count;
             }
-
-            final int forwardBeams = connectionCount(t, next);
-            final int backwardBeams = previous == null
-                ? 0
-                : connectionCount(previous, t);
+            final next = ti + 1 < tokens.length ? tokens[ti + 1] : null;
+            final int forwardBeams = beamLinks[ti].forward;
+            final int backwardBeams = beamLinks[ti].backward;
             for (var b = 0; b < t.beams; b++) {
               final yy = stemEnd + (up ? 1 : -1) * b * 5;
               if (b < forwardBeams) {
                 canvas.drawLine(
                   Offset(stemX, yy),
-                  Offset(x(next!.tick) + (up ? 5.4 : -5.4), yy),
+                  Offset(x(next!.positionTicks) + (up ? 5.4 : -5.4), yy),
                   Paint()
                     ..color = palette.textPrimary
                     ..strokeWidth = 3,
@@ -1019,6 +1086,29 @@ class StaffPainter extends CustomPainter {
           }
         }
         {
+          final Set<String> explicitMemberIds = <String>{
+            for (final group in m.tuplets) ...group.memberNoteIds,
+          };
+          for (final group in m.tuplets) {
+            final members = m.notes
+                .where((note) => group.memberNoteIds.contains(note.id))
+                .toList(growable: false);
+            if (members.isEmpty ||
+                voicing.voiceOf(
+                      DrumKit.requireById(members.first.instrumentId),
+                    ) !=
+                    voice) {
+              continue;
+            }
+            _drawTupletBracket(
+              canvas,
+              x(group.start.approximateTicks),
+              x(group.end.approximateTicks),
+              group.actualCount,
+              up,
+              palette,
+            );
+          }
           final int unit = grid.tripletEquivalent.tickStep;
           final int groupSpan = unit * 3;
           final int binaryStep = groupSpan ~/ 2;
@@ -1030,62 +1120,48 @@ class StaffPainter extends CustomPainter {
             final int groupEnd = groupStart + groupSpan;
             final groupNotes = m.notes.where(
               (note) =>
+                  !explicitMemberIds.contains(note.id) &&
                   voicing.voiceOf(DrumKit.requireById(note.instrumentId)) ==
                       voice &&
-                  note.tick >= groupStart &&
-                  note.tick < groupEnd,
+                  note.musicalPosition.approximateTicks >= groupStart &&
+                  note.musicalPosition.approximateTicks < groupEnd,
             );
-            if (!groupNotes.any((note) => note.tick % binaryStep != 0)) {
+            if (!groupNotes.any(
+              (note) => note.musicalPosition.approximateTicks % binaryStep != 0,
+            )) {
               continue;
             }
             // Keep the bracket over this tuplet only; a small overhang avoids
             // touching rests in the following rhythmic group.
-            const bracketInset = 7.0;
-            final double x1 = x(groupStart) - bracketInset;
-            final double x2 = x(groupStart + unit * 2) + bracketInset;
             // Center between the outer note positions, independent of beam
             // state and bracket padding.
             final double middle =
                 (x(groupStart) + x(groupStart + unit * 2)) / 2;
-            final y = up ? 22.0 : 182.0;
-            final bracket = Paint()
-              ..color = palette.textPrimary
-              ..strokeWidth = 1.25;
-            canvas.drawLine(
-              Offset(x1, y + (up ? 4 : -4)),
-              Offset(x1, y),
-              bracket,
-            );
-            canvas.drawLine(Offset(x1, y), Offset(middle - 16, y), bracket);
-            canvas.drawLine(Offset(middle + 16, y), Offset(x2, y), bracket);
-            canvas.drawLine(
-              Offset(x2, y),
-              Offset(x2, y + (up ? 4 : -4)),
-              bracket,
-            );
-            StaffGlyphs.drawCentered(
+            _drawTupletBracket(
               canvas,
-              String.fromCharCode(0xE883),
-              Offset(middle, y + (up ? 4 : 12)),
-              palette.textPrimary,
-              size: 40,
+              x(groupStart),
+              x(groupStart + unit * 2),
+              3,
+              up,
+              palette,
+              centerX: middle,
             );
           }
         }
       }
-      final accentsByTick = <int, List<DrumNote>>{};
+      final accentsByTick = <MusicalPosition, List<DrumNote>>{};
       for (final note in m.notes) {
         final instrument = DrumKit.requireById(note.instrumentId);
         if (note.articulation == NoteArticulation.accent &&
             instrument.supportsAccent) {
-          accentsByTick.putIfAbsent(note.tick, () => []).add(note);
+          accentsByTick.putIfAbsent(note.musicalPosition, () => []).add(note);
         }
       }
       for (final entry in accentsByTick.entries) {
         // One shared accent lane above the staff, regardless of which kit
         // pieces in the simultaneous chord are accented.
         final double accentY = top - 53;
-        final double accentX = x(entry.key);
+        final double accentX = x(entry.key.approximateTicks);
         canvas.drawPath(
           Path()
             ..moveTo(accentX - 5, accentY - 3)
@@ -1141,6 +1217,48 @@ class StaffPainter extends CustomPainter {
       );
     }
     canvas.restore();
+  }
+
+  void _drawTupletBracket(
+    Canvas canvas,
+    double startX,
+    double endX,
+    int count,
+    bool stemsUp,
+    StudioPalette palette, {
+    double? centerX,
+  }) {
+    const double inset = 7;
+    final double left = startX - inset;
+    final double right = endX + inset;
+    final double middle = centerX ?? (startX + endX) / 2;
+    final double y = stemsUp ? 22 : 182;
+    final double hook = stemsUp ? 4 : -4;
+    final Paint bracket = Paint()
+      ..color = palette.textPrimary
+      ..strokeWidth = 1.25;
+    canvas.drawLine(Offset(left, y + hook), Offset(left, y), bracket);
+    canvas.drawLine(Offset(left, y), Offset(middle - 16, y), bracket);
+    canvas.drawLine(Offset(middle + 16, y), Offset(right, y), bracket);
+    canvas.drawLine(Offset(right, y), Offset(right, y + hook), bracket);
+    if (count <= 9) {
+      StaffGlyphs.drawCentered(
+        canvas,
+        String.fromCharCode(0xE880 + count),
+        Offset(middle, y + (stemsUp ? 4 : 12)),
+        palette.textPrimary,
+        size: 40,
+      );
+    } else {
+      text(
+        canvas,
+        '$count',
+        middle,
+        y + (stemsUp ? 7 : 14),
+        size: 15,
+        color: palette.textPrimary,
+      );
+    }
   }
 
   bool _isNoteSelected(String measureId, String noteId) {

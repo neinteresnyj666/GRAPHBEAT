@@ -1,3 +1,5 @@
+import 'musical_position.dart';
+
 /// The expressive variants a drummer can apply to a hit.
 ///
 /// Velocity is stored on the note as well, so changing articulation updates
@@ -20,6 +22,164 @@ enum NoteArticulation {
   final int defaultVelocity;
 }
 
+/// A playing technique is orthogonal to a note's dynamic articulation.
+///
+/// For example, a rimshot can be accented, and a half-open hi-hat can be a
+/// ghost note. Keeping these dimensions separate avoids an enum containing
+/// every possible combination.
+enum DrumTechnique {
+  standard(label: 'Standard'),
+  sideStick(label: 'Side-stick'),
+  rimshot(label: 'Rimshot'),
+  deadStroke(label: 'Dead stroke'),
+  halfOpen(label: 'Half-open'),
+  choked(label: 'Choked');
+
+  const DrumTechnique({required this.label});
+
+  final String label;
+}
+
+/// A linked note played shortly before its principal hit (flam/drag/ruff).
+/// Its timing is relative to the principal onset, so moving the main hit also
+/// moves the grace group without creating orphaned editor events.
+final class GraceHit {
+  const GraceHit({
+    required this.id,
+    required this.instrumentId,
+    required this.delayTicksBefore,
+    this.velocity = 64,
+    this.articulation = NoteArticulation.normal,
+    this.technique = DrumTechnique.standard,
+  }) : assert(delayTicksBefore > 0),
+       assert(velocity >= 1 && velocity <= 127);
+
+  final String id;
+  final String instrumentId;
+  final int delayTicksBefore;
+  final int velocity;
+  final NoteArticulation articulation;
+  final DrumTechnique technique;
+
+  GraceHit copyWith({
+    String? instrumentId,
+    int? delayTicksBefore,
+    int? velocity,
+    NoteArticulation? articulation,
+    DrumTechnique? technique,
+  }) => GraceHit(
+    id: id,
+    instrumentId: instrumentId ?? this.instrumentId,
+    delayTicksBefore: delayTicksBefore ?? this.delayTicksBefore,
+    velocity: velocity ?? this.velocity,
+    articulation: articulation ?? this.articulation,
+    technique: technique ?? this.technique,
+  );
+}
+
+enum GraceGroupKind { flam, drag, ruff }
+
+/// Ordered grace strokes owned by one principal note.
+final class GraceGroup {
+  GraceGroup({required this.kind, required List<GraceHit> hits})
+    : hits = List<GraceHit>.unmodifiable(hits) {
+    if (this.hits.isEmpty ||
+        this.hits.length > 8 ||
+        this.hits.map((GraceHit hit) => hit.id).toSet().length !=
+            this.hits.length ||
+        this.hits.any((GraceHit hit) => hit.delayTicksBefore <= 0) ||
+        this.hits.map((GraceHit hit) => hit.delayTicksBefore).toSet().length !=
+            this.hits.length) {
+      throw ArgumentError('Invalid grace group.');
+    }
+    for (var index = 1; index < this.hits.length; index++) {
+      if (this.hits[index - 1].delayTicksBefore >=
+          this.hits[index].delayTicksBefore) {
+        throw ArgumentError(
+          'Grace hits must be ordered nearest-first in time.',
+        );
+      }
+    }
+  }
+
+  final GraceGroupKind kind;
+
+  /// Nearest-to-principal first; playback reverses this list in time.
+  final List<GraceHit> hits;
+}
+
+enum RollKind { singleStroke, doubleStroke, tripleStroke, buzz }
+
+enum StickingLead { right, left }
+
+/// Optional written sticking for an individual hit. It is editorial metadata;
+/// it does not alter the instrument sample or the hit's timing.
+enum StickingHand { right, left }
+
+/// A measured roll occupies the note's existing duration and expands into an
+/// exact number of repeated strokes during playback/export.
+final class RollSpec {
+  const RollSpec({
+    required this.kind,
+    required this.strokeCount,
+    this.lead = StickingLead.right,
+    this.measured = true,
+    this.strokesPerQuarter = 8,
+  }) : assert(strokeCount >= 2 && strokeCount <= 128),
+       assert(strokesPerQuarter >= 2 && strokesPerQuarter <= 64);
+
+  final RollKind kind;
+
+  /// Number of attacks for measured rolls. Kept required for compatibility
+  /// with projects written before free-density rolls existed.
+  final int strokeCount;
+  final StickingLead lead;
+  final bool measured;
+
+  /// Playback density for an unmeasured roll, expressed as strokes per
+  /// quarter note. The range covers 16th through 128th-note rates.
+  final int strokesPerQuarter;
+
+  int get notationSlashCount {
+    if (kind == RollKind.buzz) return 3;
+    if (measured) {
+      return switch (kind) {
+        RollKind.singleStroke => 1,
+        RollKind.doubleStroke => 2,
+        RollKind.tripleStroke => 3,
+        RollKind.buzz => 3,
+      };
+    }
+    return switch (strokesPerQuarter) {
+      <= 4 => 2,
+      <= 8 => 3,
+      <= 16 => 4,
+      _ => 5,
+    };
+  }
+
+  /// Exact onset offsets relative to the note, in PPQ ticks. Measured strokes
+  /// divide the full duration evenly; unmeasured strokes use a fixed rate and
+  /// never create a hit at the exclusive end of the note.
+  List<double> strokeOffsets(MusicalPosition duration) {
+    final double durationTicks = duration.approximateTicks;
+    if (measured) {
+      return List<double>.generate(
+        strokeCount,
+        (int index) => durationTicks * index / strokeCount,
+        growable: false,
+      );
+    }
+    final double interval = 960 / strokesPerQuarter;
+    final int count = (durationTicks / interval).ceil().clamp(1, 4096);
+    return List<double>.generate(
+      count,
+      (int index) => index * interval,
+      growable: false,
+    ).where((double offset) => offset < durationTicks).toList(growable: false);
+  }
+}
+
 /// Manual, notation-only rule for the beam after this note. It never changes
 /// the hit's tick, duration, articulation, or playback.
 enum BeamDirective { automatic, connect, breakBeam, breakSecondary }
@@ -33,9 +193,15 @@ final class DrumNote {
     required this.tick,
     required this.durationTicks,
     this.articulation = NoteArticulation.normal,
+    this.technique = DrumTechnique.standard,
+    this.graceGroup,
+    this.roll,
+    this.sticking,
     this.velocity = 96,
     this.beamDirective = BeamDirective.automatic,
     this.teacherComment,
+    this.exactPosition,
+    this.exactDuration,
   }) : assert(tick >= 0, 'Note ticks cannot be negative.'),
        assert(durationTicks > 0, 'A note must have a positive duration.'),
        assert(
@@ -48,9 +214,30 @@ final class DrumNote {
   final int tick;
   final int durationTicks;
   final NoteArticulation articulation;
+  final DrumTechnique technique;
+  final GraceGroup? graceGroup;
+  final RollSpec? roll;
+  final StickingHand? sticking;
   final int velocity;
   final BeamDirective beamDirective;
   final String? teacherComment;
+
+  /// Lossless PPQ-tick position for rhythmic values between integer ticks.
+  /// [tick] remains the nearest-tick compatibility projection while existing
+  /// renderers and playback are migrated to exact-time consumers.
+  final MusicalPosition? exactPosition;
+
+  /// Lossless PPQ-tick duration. [durationTicks] remains the legacy
+  /// compatibility projection during migration.
+  final MusicalPosition? exactDuration;
+
+  MusicalPosition get musicalPosition =>
+      exactPosition ?? MusicalPosition.fromTicks(tick);
+
+  MusicalPosition get musicalDuration =>
+      exactDuration ?? MusicalPosition.fromTicks(durationTicks);
+
+  MusicalPosition get musicalEnd => musicalPosition + musicalDuration;
 
   int get endTick => tick + durationTicks;
 
@@ -60,10 +247,19 @@ final class DrumNote {
     int? tick,
     int? durationTicks,
     NoteArticulation? articulation,
+    DrumTechnique? technique,
+    GraceGroup? graceGroup,
+    bool clearGraceGroup = false,
+    RollSpec? roll,
+    bool clearRoll = false,
+    StickingHand? sticking,
+    bool clearSticking = false,
     int? velocity,
     BeamDirective? beamDirective,
     String? teacherComment,
     bool clearTeacherComment = false,
+    MusicalPosition? exactPosition,
+    MusicalPosition? exactDuration,
   }) {
     return DrumNote(
       id: id,
@@ -71,11 +267,21 @@ final class DrumNote {
       tick: tick ?? this.tick,
       durationTicks: durationTicks ?? this.durationTicks,
       articulation: articulation ?? this.articulation,
+      technique: technique ?? this.technique,
+      graceGroup: clearGraceGroup ? null : graceGroup ?? this.graceGroup,
+      roll: clearRoll ? null : roll ?? this.roll,
+      sticking: clearSticking ? null : sticking ?? this.sticking,
       velocity: velocity ?? this.velocity,
       beamDirective: beamDirective ?? this.beamDirective,
       teacherComment: clearTeacherComment
           ? null
           : teacherComment ?? this.teacherComment,
+      exactPosition: tick != null
+          ? exactPosition
+          : exactPosition ?? this.exactPosition,
+      exactDuration: durationTicks != null
+          ? exactDuration
+          : exactDuration ?? this.exactDuration,
     );
   }
 

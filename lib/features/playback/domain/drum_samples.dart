@@ -22,14 +22,58 @@ abstract final class DrumSamples {
     'cowbell': 'cowbell.wav',
     'splash': 'splash.wav',
     'stack': 'stack.wav',
+    // Temporary, replaceable takes for the new drum techniques.
+    'snare-side-stick': 'snare_side_stick_temp.wav',
+    'snare-rimshot': 'snare_rimshot_temp.wav',
+    'snare-dead-stroke': 'snare_dead_stroke_temp.wav',
+    'tom-dead-stroke': 'tom_dead_stroke_temp.wav',
+    'hi-hat-half-open': 'hi-hat_half_open_temp.wav',
+    'crash-choked': 'cymbal_choked_temp.wav',
+    'ride-choked': 'ride_choked_temp.wav',
+    'ride-bell-choked': 'ride_choked_temp.wav',
+    'china-choked': 'china_choked_temp.wav',
+    'splash-choked': 'splash_choked_temp.wav',
+    'stack-choked': 'stack_choked_temp.wav',
+    'snare-buzz-roll': 'snare_buzz_roll_temp.wav',
+    'tom-buzz-roll': 'tom_buzz_roll_temp.wav',
   };
 
   static String keyFor(DrumNote note) {
+    if (note.roll?.kind == RollKind.buzz) {
+      return note.instrumentId == 'snare'
+          ? 'snare-buzz-roll'
+          : note.instrumentId.endsWith('tom')
+          ? 'tom-buzz-roll'
+          : note.instrumentId;
+    }
+    if (note.technique == DrumTechnique.sideStick &&
+        note.instrumentId == 'snare') {
+      return 'snare-side-stick';
+    }
+    if (note.technique == DrumTechnique.rimshot &&
+        note.instrumentId == 'snare') {
+      return 'snare-rimshot';
+    }
+    if (note.technique == DrumTechnique.deadStroke) {
+      return note.instrumentId == 'snare'
+          ? 'snare-dead-stroke'
+          : note.instrumentId.endsWith('tom')
+          ? 'tom-dead-stroke'
+          : note.instrumentId;
+    }
+    if (note.technique == DrumTechnique.choked &&
+        files.containsKey('${note.instrumentId}-choked')) {
+      return '${note.instrumentId}-choked';
+    }
+    if (note.technique == DrumTechnique.halfOpen) {
+      return 'hi-hat-half-open';
+    }
     var key = note.instrumentId == 'hi-hat'
         ? 'closed-hi-hat'
         : note.instrumentId;
     if ((key == 'closed-hi-hat' || key == 'pedal-hi-hat') &&
-        note.articulation == NoteArticulation.open) {
+        (note.articulation == NoteArticulation.open ||
+            note.technique == DrumTechnique.halfOpen)) {
       key = 'open-hi-hat';
     }
     if (note.articulation == NoteArticulation.accent &&

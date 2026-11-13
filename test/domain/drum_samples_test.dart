@@ -11,6 +11,7 @@ import 'package:ostinato/features/editor/domain/entities/note.dart';
 DrumNote hit(
   String instrument, {
   NoteArticulation articulation = NoteArticulation.normal,
+  DrumTechnique technique = DrumTechnique.standard,
   int tick = 0,
 }) => DrumNote(
   id: '$instrument-$tick',
@@ -19,6 +20,7 @@ DrumNote hit(
   durationTicks: 120,
   velocity: 127,
   articulation: articulation,
+  technique: technique,
 );
 
 void main() {
@@ -31,8 +33,8 @@ void main() {
       );
     }
   });
-  test('all 18 drum recordings decode to valid normalized samples', () {
-    expect(bank.length, 18);
+  test('bundled drum and temporary technique recordings decode cleanly', () {
+    expect(bank.length, 31);
     for (final sample in bank.values) {
       expect(sample, isNotEmpty);
       expect(sample.every((v) => v.isFinite && v.abs() <= 1), isTrue);
@@ -70,6 +72,34 @@ void main() {
     expect(
       DrumSamples.keyFor(hit('kick', articulation: NoteArticulation.accent)),
       'kick',
+    );
+  });
+  test('techniques use replaceable temporary articulation recordings', () {
+    expect(
+      DrumSamples.keyFor(hit('snare', technique: DrumTechnique.sideStick)),
+      'snare-side-stick',
+    );
+    expect(
+      DrumSamples.keyFor(hit('snare', technique: DrumTechnique.rimshot)),
+      'snare-rimshot',
+    );
+    expect(
+      DrumSamples.keyFor(hit('snare', technique: DrumTechnique.deadStroke)),
+      'snare-dead-stroke',
+    );
+    expect(
+      DrumSamples.keyFor(hit('mid-tom', technique: DrumTechnique.deadStroke)),
+      'tom-dead-stroke',
+    );
+    expect(
+      DrumSamples.keyFor(
+        hit('closed-hi-hat', technique: DrumTechnique.halfOpen),
+      ),
+      'hi-hat-half-open',
+    );
+    expect(
+      DrumSamples.keyFor(hit('crash', technique: DrumTechnique.choked)),
+      'crash-choked',
     );
   });
   test(

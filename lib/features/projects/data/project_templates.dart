@@ -127,6 +127,7 @@ DrumPattern createProjectFromTemplate(
                 tick: note.tick,
                 durationTicks: note.durationTicks,
                 articulation: note.articulation,
+                technique: note.technique,
                 velocity: note.velocity,
                 beamDirective: note.beamDirective,
                 teacherComment: note.teacherComment,

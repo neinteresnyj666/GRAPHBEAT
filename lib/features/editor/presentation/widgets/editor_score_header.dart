@@ -18,6 +18,7 @@ import '../controllers/editor_state.dart';
 import 'zoom_control.dart';
 import 'tempo_control.dart';
 import 'notation_grouping_palette.dart';
+import 'tuplet_dialog.dart';
 import '../../../playback/presentation/playback_controller.dart';
 
 /// Secondary header for the score workspace: measure context and view controls.
@@ -40,6 +41,7 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.groupingPaletteKey,
     required this.selectedCount,
     required this.onGroupingDirective,
+    required this.onCreateTuplet,
     required this.sheetView,
     required this.onSheetViewChanged,
     required this.onEditSelectedMeasure,
@@ -61,6 +63,7 @@ class EditorScoreHeader extends ConsumerWidget {
   final GlobalKey groupingPaletteKey;
   final int selectedCount;
   final ValueChanged<BeamDirective> onGroupingDirective;
+  final ValueChanged<TupletSettings> onCreateTuplet;
   final bool sheetView;
   final ValueChanged<bool> onSheetViewChanged;
   final VoidCallback onEditSelectedMeasure;
@@ -153,6 +156,7 @@ class EditorScoreHeader extends ConsumerWidget {
                                 visible: true,
                                 selectedCount: selectedCount,
                                 onApply: onGroupingDirective,
+                                onCreateTuplet: onCreateTuplet,
                               ),
                             )
                           : const SizedBox.shrink(

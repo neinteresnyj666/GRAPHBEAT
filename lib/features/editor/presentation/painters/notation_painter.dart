@@ -292,7 +292,9 @@ class NotationNotesPainter extends CustomPainter {
       for (final note in layout.measure.notes) {
         final row = geometry.rowIndexById[note.instrumentId];
         if (row == null) continue;
-        final double x = layout.centerXForTick(note.tick);
+        final double x = layout.centerXForTick(
+          note.musicalPosition.approximateTicks,
+        );
         final double y =
             geometry.gridTop +
             row * geometry.rowHeight +
@@ -303,6 +305,9 @@ class NotationNotesPainter extends CustomPainter {
           diameter: NotationMetrics.gridMarkerDiameter,
           instrument: DrumKit.requireById(note.instrumentId),
           articulation: note.articulation,
+          technique: note.technique,
+          graceGroup: note.graceGroup,
+          roll: note.roll,
           palette: palette,
           selected: selectedNotes.contains(
             NoteSelection(measureId: layout.measure.id, noteId: note.id),

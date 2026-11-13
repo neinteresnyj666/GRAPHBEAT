@@ -10,6 +10,7 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../playback/presentation/playback_controller.dart';
 import '../../domain/entities/instrument.dart';
+import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/grid_subdivision.dart';
@@ -515,7 +516,8 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     var measureStartTick = 0;
     for (final measure in painter.pattern.measures) {
       for (final note in measure.notes) {
-        final double absoluteTick = (measureStartTick + note.tick).toDouble();
+        final double absoluteTick =
+            measureStartTick + note.musicalPosition.approximateTicks;
         if (absoluteTick < startTick || absoluteTick > endTick) continue;
         final NoteSelection selection = NoteSelection(
           measureId: measure.id,
@@ -558,7 +560,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
           continue;
         }
         final double noteX = painter.xForTimelineTick(
-          (measureStartTick + note.tick).toDouble(),
+          measureStartTick + note.musicalPosition.approximateTicks,
         );
         final bool isOutside = leftSide ? noteX < edgeX : noteX > edgeX;
         if (isOutside) {
@@ -591,7 +593,8 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         )) {
           continue;
         }
-        final double absoluteTick = (measureStartTick + note.tick).toDouble();
+        final double absoluteTick =
+            measureStartTick + note.musicalPosition.approximateTicks;
         firstTick = firstTick == null
             ? absoluteTick
             : math.min(firstTick, absoluteTick);
@@ -619,25 +622,28 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         )) {
           continue;
         }
-        final double absoluteTick = (measureStartTick + note.tick).toDouble();
+        final double absoluteTick =
+            measureStartTick + note.musicalPosition.approximateTicks;
         firstTick = firstTick == null
             ? absoluteTick
             : math.min(firstTick, absoluteTick);
       }
-      final Map<String, int> engravedEnds = StaffRhythm.engravedNoteEndTicks(
-        measure,
-        state.voicing,
-        state.grid,
-      );
+      final Map<String, MusicalPosition> engravedEnds =
+          StaffRhythm.engravedNoteEndPositions(
+            measure,
+            state.voicing,
+            state.grid,
+          );
       for (final note in measure.notes) {
         if (!selectedNotes.contains(
           NoteSelection(measureId: measure.id, noteId: note.id),
         )) {
           continue;
         }
-        final int? noteEnd = engravedEnds[note.id];
+        final MusicalPosition? noteEnd = engravedEnds[note.id];
         if (noteEnd == null) continue;
-        final double engravedEndTick = (measureStartTick + noteEnd).toDouble();
+        final double engravedEndTick =
+            measureStartTick + noteEnd.approximateTicks;
         lastEndTick = lastEndTick == null
             ? engravedEndTick
             : math.max(lastEndTick, engravedEndTick);

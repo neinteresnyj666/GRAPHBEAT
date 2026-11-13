@@ -15,6 +15,9 @@ abstract final class GridHitPainter {
     required double diameter,
     required DrumInstrument instrument,
     required NoteArticulation articulation,
+    DrumTechnique technique = DrumTechnique.standard,
+    GraceGroup? graceGroup,
+    RollSpec? roll,
     required StudioPalette palette,
     bool selected = false,
     bool preview = false,
@@ -23,6 +26,10 @@ abstract final class GridHitPainter {
     final effectiveArticulation = instrument.supportsArticulation(articulation)
         ? articulation
         : NoteArticulation.normal;
+    final DrumTechnique effectiveTechnique =
+        instrument.supportsTechnique(technique)
+        ? technique
+        : DrumTechnique.standard;
     Path diamond(double radius) => Path()
       ..moveTo(center.dx, center.dy - radius)
       ..lineTo(center.dx + radius, center.dy)
@@ -51,10 +58,42 @@ abstract final class GridHitPainter {
       canvas,
       instrument.id,
       effectiveArticulation,
+      effectiveTechnique,
       center,
       diameter,
       palette,
     );
+    if (!preview && roll != null) {
+      final int slashes = roll.notationSlashCount;
+      final Paint rollInk = Paint()
+        ..color = palette.background
+        ..strokeWidth = (diameter * .06).clamp(.8, 1.5)
+        ..strokeCap = StrokeCap.round;
+      for (var index = 0; index < slashes; index++) {
+        final double x = center.dx + r * .25 + index * r * .18;
+        final double y = center.dy - r * .88;
+        canvas.drawLine(
+          Offset(x, y + r * .28),
+          Offset(x + r * .25, y),
+          rollInk,
+        );
+      }
+    }
+    if (!preview && graceGroup != null) {
+      final int slashCount = graceGroup.hits.length.clamp(1, 3);
+      final Paint graceInk = Paint()
+        ..color = palette.background
+        ..strokeWidth = (diameter * .055).clamp(.8, 1.4)
+        ..strokeCap = StrokeCap.round;
+      for (var index = 0; index < slashCount; index++) {
+        final double x = center.dx - r * .82 + index * 2.5;
+        canvas.drawLine(
+          Offset(x, center.dy - r * .72),
+          Offset(x + r * .34, center.dy - r * .38),
+          graceInk,
+        );
+      }
+    }
     if (!preview &&
         effectiveArticulation == NoteArticulation.accent &&
         !_usesAccentChevron(instrument.family)) {
@@ -65,6 +104,56 @@ abstract final class GridHitPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = (diameter * .03).clamp(.7, 1.2),
       );
+    }
+    if (!preview && effectiveTechnique != DrumTechnique.standard) {
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.scale(diameter / 40);
+      final Paint techniqueInk = Paint()
+        ..color = palette.background
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      switch (effectiveTechnique) {
+        case DrumTechnique.standard:
+          break;
+        case DrumTechnique.sideStick:
+          canvas.drawLine(
+            const Offset(-3, -3),
+            const Offset(3, 3),
+            techniqueInk,
+          );
+          canvas.drawLine(
+            const Offset(3, -3),
+            const Offset(-3, 3),
+            techniqueInk,
+          );
+        case DrumTechnique.rimshot:
+          canvas.drawPath(
+            Path()
+              ..moveTo(0, -4)
+              ..lineTo(4, 0)
+              ..lineTo(0, 4)
+              ..lineTo(-4, 0)
+              ..close(),
+            techniqueInk,
+          );
+        case DrumTechnique.deadStroke:
+          canvas.drawCircle(
+            Offset.zero,
+            2.2,
+            Paint()..color = palette.background,
+          );
+        case DrumTechnique.halfOpen:
+          canvas.drawCircle(Offset.zero, 7, techniqueInk);
+        case DrumTechnique.choked:
+          canvas.drawCircle(
+            const Offset(0, -12),
+            1.8,
+            Paint()..color = palette.background,
+          );
+      }
+      canvas.restore();
     }
     if (preview ||
         _instrumentOwnsItsSymbol(instrument.id) ||
@@ -140,6 +229,7 @@ abstract final class GridHitPainter {
     Canvas canvas,
     String id,
     NoteArticulation articulation,
+    DrumTechnique technique,
     Offset center,
     double diameter,
     StudioPalette palette,
@@ -161,7 +251,9 @@ abstract final class GridHitPainter {
       case 'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' || 'pedal-hi-hat':
         canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), ink);
         canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), ink);
-        if (id == 'open-hi-hat' || articulation == NoteArticulation.open) {
+        if (id == 'open-hi-hat' ||
+            articulation == NoteArticulation.open ||
+            technique == DrumTechnique.halfOpen) {
           canvas.drawCircle(Offset.zero, 9, ink);
         }
       case 'ride':

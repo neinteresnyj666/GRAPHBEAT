@@ -176,9 +176,12 @@ clearSelection отдельно, поскольку null сам по себе о
 | API | Контракт |
 | --- | --- |
 | ProjectDatabase(executor?) | Подставляемый executor для тестов; рабочее браузерное хранилище использует SQLite WASM и локальные worker/WASM assets |
-| schemaVersion / migration | v15; v1→v2 Grid, v2→v3 Hits.beamDirective, v3→v4 Projects.tempoRegions, v4→v5 Projects.kit, v5→v6 Bars.sectionName, v6→v7 Projects.favorite/collection, v7→v8 DictationSessions, v8→v9 PracticeSessions, v9→v10 Projects.mix, v10→v11 Projects.samples, v11→v12 Projects.variations, v12→v13 Projects.style/difficulty, v13→v14 Bars.teacherNote, v14→v15 Hits.teacherComment; foreign keys включены |
+| schemaVersion / migration | v21; v20→v21 добавляет Bars.tuplets с default `[]`; v19→v20 добавляет nullable Hits.exactTime; более ранние миграции см. `docs/ARCHITECTURE.md`; foreign keys включены |
 | Measure.teacherNote / EditorController.setMeasureTeacherNote | Заметка к одному такту до 1000 символов; trim/очистка, Undo/Redo, локальное хранение и перенос через `.ost` |
-| DrumNote.teacherComment / EditorController.setNoteTeacherComment | Заметка к одной ноте до 1000 символов; контекстное редактирование, Undo/Redo, SQLite и `.ost` JSON v8 |
+| DrumNote.teacherComment / EditorController.setNoteTeacherComment | Заметка к одной ноте до 1000 символов; контекстное редактирование, Undo/Redo, SQLite и `.ost` JSON v8+ |
+| DrumNote.technique / EditorController.setTechnique | Игровая техника, независимая от dynamics articulation; проверка поддержки инструментом, групповое редактирование выбранных нот, Undo/Redo, SQLite и `.ost` JSON v9+ |
+| DrumNote.graceGroup / EditorController.setGraceGroup | Связанный flam/drag/ruff перед основной нотой; использует существующий sample инструмента, сохраняется в JSON v10+ и SQLite |
+| DrumNote.roll / EditorController.setRollSpec | Single/double/triple/buzz measured roll с количеством и lead hand; диалог настройки и групповое применение; графика стана/сетки, WebAudio и WAV; JSON v11+, SQLite |
 | listProjects(favoritesOnly) | Метаданные по modified descending; опционально только избранное |
 | listProjectMeters | Размеры тактов по проектам без загрузки нот и аудиосэмплов |
 | setFavorite / setCollection / setLibraryMetadata | Обновляют локальные метаданные библиотеки независимо от музыкального snapshot; классификация хранит стиль и уровень 1–5 |
@@ -187,8 +190,8 @@ clearSelection отдельно, поскольку null сам по себе о
 | save(pattern) | Транзакционный upsert + полная замена дочерних строк этого проекта |
 | load(id) | Транзакционный согласованный снимок; неизвестный ID — ошибка |
 | remove(id) | Каскадное удаление; API существует, команды в UI нет |
-| PatternCodec.encode | JSON v8, включает kit, секции, заметки тактов/нот, mix, portable WAV overrides и варианты; без локальных ID и view state |
-| PatternCodec.decode | Принимает v1–v8; проверяет kit, mix, лимиты, WAV, варианты и заметки, создаёт новые ID |
+| PatternCodec.encode | JSON v15, включает kit, секции, точное rational timing и tuplets с portable event indexes, заметки тактов/нот, техники, форшлаги, measured rolls, R/L sticking, mix, portable WAV overrides и варианты; без локальных note IDs и view state |
+| PatternCodec.decode | Принимает v1–v15; версии до v15 не содержат tuplets, до v14 — exact-time; проверяет совместимость с инструментом, проекции времени и tuplet links, создаёт новые ID |
 | PracticeAssignment.encode/decode | Проверяемый `.osttask` с полным проектом, инструкциями и включительным диапазоном тактов |
 | ProjectRepository / LocalProjectRepository | Граница хранения, используемая проектными и учебными экранами; текущий адаптер — локальная SQLite |
 | adaptRhythmDifficulty(settings, score) | Ограниченно увеличивает/уменьшает плотность и доступные длительности при включённой адаптации |

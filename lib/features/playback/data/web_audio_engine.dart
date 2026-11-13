@@ -56,12 +56,12 @@ final class WebAudioEngine {
   int _endTick = 0;
   int _loopStartTick = 0;
   int _loopEndTick = 0;
-  int? _loopEventCutoffTick;
+  double? _loopEventCutoffTick;
   int _regionTicks = 0;
   double _loopActivationTick = 0;
   int? _pendingLoopStartTick;
   int? _pendingLoopEndTick;
-  int? _pendingLoopEventCutoffTick;
+  double? _pendingLoopEventCutoffTick;
   double? _pendingLoopActivationTick;
   double _stopAtTransportTick = double.infinity;
   double _anchorTransportTick = 0;
@@ -87,11 +87,13 @@ final class WebAudioEngine {
     }
 
     final events = <_PlaybackEvent>[];
-    final closeHatTicks = <int>[];
+    final closeHatTicks = <double>[];
     var offset = 0;
     for (final measure in pattern.measures) {
       for (final note in measure.notes) {
-        if (_closesHiHat(note)) closeHatTicks.add(offset + note.tick);
+        if (_closesHiHat(note)) {
+          closeHatTicks.add(offset + note.musicalPosition.approximateTicks);
+        }
       }
       offset += measure.lengthTicks;
     }
@@ -100,44 +102,104 @@ final class WebAudioEngine {
     offset = 0;
     for (final measure in pattern.measures) {
       for (final note in measure.notes) {
-        final tick = offset + note.tick;
+        final double tick = offset + note.musicalPosition.approximateTicks;
         final defaultSampleKey = DrumSamples.keyFor(note);
         final String sampleKey =
             pattern.instrumentSamples.containsKey(note.instrumentId)
             ? '$projectSampleKeyPrefix${note.instrumentId}'
             : defaultSampleKey;
         final instrument = DrumKit.requireById(note.instrumentId);
-        final chokeTick = _isOpenHiHat(note)
+        final chokeTick = note.technique == DrumTechnique.choked
+            ? tick + 120
+            : _isOpenHiHat(note)
             ? closeHatTicks.where((closeTick) => closeTick > tick).firstOrNull
             : null;
+        final GraceGroup? graceGroup = note.graceGroup;
+        if (graceGroup != null) {
+          for (final GraceHit grace in graceGroup.hits) {
+            final DrumNote graceNote = DrumNote(
+              id: grace.id,
+              instrumentId: grace.instrumentId,
+              tick: 0,
+              durationTicks: 40,
+              velocity: grace.velocity,
+              articulation: grace.articulation,
+              technique: grace.technique,
+            );
+            final DrumInstrument graceInstrument = DrumKit.requireById(
+              grace.instrumentId,
+            );
+            final String graceDefaultKey = DrumSamples.keyFor(graceNote);
+            final String graceProjectKey =
+                pattern.instrumentSamples.containsKey(grace.instrumentId)
+                ? '$projectSampleKeyPrefix${grace.instrumentId}'
+                : graceDefaultKey;
+            final String graceSampleKey = _buffers.containsKey(graceProjectKey)
+                ? graceProjectKey
+                : _buffers.containsKey(graceDefaultKey)
+                ? graceDefaultKey
+                : _defaultSampleFor(graceInstrument);
+            if (_buffers.containsKey(graceSampleKey)) {
+              events.add(
+                _PlaybackEvent(
+                  tick: tick - grace.delayTicksBefore,
+                  anchorTick: tick,
+                  sampleKey: graceSampleKey,
+                  defaultSampleKey: graceDefaultKey,
+                  instrumentId: grace.instrumentId,
+                  gain: grace.velocity / 127 * .3,
+                  chokeTick: grace.technique == DrumTechnique.choked
+                      ? tick - grace.delayTicksBefore + 120
+                      : null,
+                ),
+              );
+            }
+          }
+        }
         if (_buffers.containsKey(sampleKey)) {
-          events.add(
-            _PlaybackEvent(
-              tick: tick,
-              sampleKey: sampleKey,
-              defaultSampleKey: defaultSampleKey,
-              instrumentId: note.instrumentId,
-              gain: note.velocity / 127 * .38,
-              accented: note.articulation == NoteArticulation.accent,
-              chokeTick: chokeTick,
-            ),
-          );
+          final List<double> strokeOffsets =
+              note.roll?.strokeOffsets(note.musicalDuration) ??
+              const <double>[0];
+          for (final double strokeOffset in strokeOffsets) {
+            final double strokeTick = tick + strokeOffset;
+            events.add(
+              _PlaybackEvent(
+                tick: strokeTick,
+                sampleKey: sampleKey,
+                defaultSampleKey: defaultSampleKey,
+                instrumentId: note.instrumentId,
+                gain: note.velocity / 127 * .38,
+                accented: note.articulation == NoteArticulation.accent,
+                chokeTick: chokeTick == null
+                    ? null
+                    : chokeTick + (strokeTick - tick),
+              ),
+            );
+          }
         } else {
           // A missing recording is uncommon, but retain the intended hit by
           // selecting the instrument's standard sample when available.
           final fallback = _defaultSampleFor(instrument);
           if (_buffers.containsKey(fallback)) {
-            events.add(
-              _PlaybackEvent(
-                tick: tick,
-                sampleKey: fallback,
-                defaultSampleKey: fallback,
-                instrumentId: note.instrumentId,
-                gain: note.velocity / 127 * .38,
-                accented: note.articulation == NoteArticulation.accent,
-                chokeTick: chokeTick,
-              ),
-            );
+            final List<double> strokeOffsets =
+                note.roll?.strokeOffsets(note.musicalDuration) ??
+                const <double>[0];
+            for (final double strokeOffset in strokeOffsets) {
+              final double strokeTick = tick + strokeOffset;
+              events.add(
+                _PlaybackEvent(
+                  tick: strokeTick,
+                  sampleKey: fallback,
+                  defaultSampleKey: fallback,
+                  instrumentId: note.instrumentId,
+                  gain: note.velocity / 127 * .38,
+                  accented: note.articulation == NoteArticulation.accent,
+                  chokeTick: chokeTick == null
+                      ? null
+                      : chokeTick + (strokeTick - tick),
+                ),
+              );
+            }
           }
         }
       }
@@ -254,7 +316,7 @@ final class WebAudioEngine {
     required int endTick,
     int loopStartTick = 0,
     int? loopEndTick,
-    int? loopEventCutoffTick,
+    double? loopEventCutoffTick,
     required bool loop,
     required bool metronome,
     required bool clickOnly,
@@ -281,7 +343,25 @@ final class WebAudioEngine {
     _metronomeEnabled = metronome;
     final now = _context!.currentTime;
     _anchorTransportTick = startTick.toDouble();
-    _anchorAudioTime = now + .04;
+    final double graceLeadInTicks = _events
+        .where(
+          (event) => event.anchorTick == startTick && event.tick < startTick,
+        )
+        .fold<double>(
+          0,
+          (double current, _PlaybackEvent event) =>
+              math.max(current, startTick - event.tick),
+        );
+    // Reserve the grace-note pickup before the principal onset. Without this
+    // short lead-in the browser clamps negative event times to "now", collapsing
+    // a flam/drag placed on the first beat into a simultaneous chord.
+    _anchorAudioTime =
+        now +
+        .04 +
+        _secondsBetweenTicks(
+          startTick - graceLeadInTicks,
+          startTick.toDouble(),
+        );
     _setDrumGain(clickOnly ? 0 : 1, now);
     _setMetronomeGain(metronome ? _metronomeVolume : 0, now);
     _playing = true;
@@ -346,7 +426,7 @@ final class WebAudioEngine {
     bool enabled, {
     int? loopStartTick,
     int? loopEndTick,
-    int? loopEventCutoffTick,
+    double? loopEventCutoffTick,
   }) {
     final now = _context?.currentTime ?? 0;
     var currentTick = _playing ? _transportTickAt(now) : 0.0;
@@ -604,7 +684,7 @@ final class WebAudioEngine {
             isBeat && _metronomeAccentBeats.contains(beatIndex);
         events.add(
           _PlaybackEvent(
-            tick: absoluteTick,
+            tick: absoluteTick.toDouble(),
             sampleKey: accented && _metronomeSoundAccent
                 ? _metronomeAccentSampleKey
                 : _metronomeSampleKey,
@@ -720,8 +800,8 @@ final class WebAudioEngine {
           );
         }
       } else {
-        if (event.tick < _startTick) continue;
-        final occurrenceTick = event.tick.toDouble();
+        if ((event.anchorTick ?? event.tick) < _startTick) continue;
+        final occurrenceTick = event.tick;
         if (_timeAtTick(occurrenceTick) < now ||
             occurrenceTick > _stopAtTransportTick ||
             _timeAtTick(occurrenceTick) > horizon) {
@@ -743,38 +823,42 @@ final class WebAudioEngine {
     required int period,
     required double activationTick,
     required int firstPassStartTick,
-    int? eventCutoffTick,
+    double? eventCutoffTick,
     double? cutoffTick,
     bool pendingRegion = false,
   }) {
-    if (event.tick < startTick || event.tick >= endTick || period <= 0) return;
+    final double anchorTick = event.anchorTick ?? event.tick;
+    if (anchorTick < startTick || anchorTick >= endTick || period <= 0) return;
     if (!event.metronome &&
         eventCutoffTick != null &&
-        event.tick > eventCutoffTick) {
+        anchorTick >= eventCutoffTick) {
       return;
     }
 
-    if (!pendingRegion && event.tick >= firstPassStartTick) {
-      final initialTick = event.tick.toDouble();
-      if ((cutoffTick == null || initialTick < cutoffTick) &&
+    if (!pendingRegion && anchorTick >= firstPassStartTick) {
+      final initialTick = event.tick;
+      final initialAnchorTick = anchorTick;
+      if ((cutoffTick == null || initialAnchorTick < cutoffTick) &&
           _timeAtTick(initialTick) >= now &&
-          _timeAtTick(initialTick) <= horizon) {
+          _timeAtTick(initialAnchorTick) <= horizon) {
         _schedule(index, event, initialTick, now);
       }
     }
 
-    final firstLoopTick = activationTick + (event.tick - startTick).toDouble();
+    final firstLoopAnchorTick = activationTick + (anchorTick - startTick);
+    final firstLoopTick = firstLoopAnchorTick + (event.tick - anchorTick);
     var iteration = math.max(
       0,
-      ((transportTick - firstLoopTick) / period).floor(),
+      ((transportTick - firstLoopAnchorTick) / period).floor(),
     );
     var occurrenceTick = firstLoopTick + iteration * period;
-    while (_timeAtTick(occurrenceTick) < now) {
+    while (_timeAtTick(occurrenceTick - (event.tick - anchorTick)) < now) {
       iteration++;
       occurrenceTick += period;
     }
-    while (_timeAtTick(occurrenceTick) <= horizon &&
-        (cutoffTick == null || occurrenceTick < cutoffTick)) {
+    while (_timeAtTick(occurrenceTick - (event.tick - anchorTick)) <= horizon &&
+        (cutoffTick == null ||
+            occurrenceTick - (event.tick - anchorTick) < cutoffTick)) {
       _schedule(index, event, occurrenceTick, now);
       iteration++;
       occurrenceTick += period;
@@ -801,7 +885,9 @@ final class WebAudioEngine {
     double occurrenceTick,
     double now,
   ) {
-    final key = '$index:${occurrenceTick.round()}';
+    // Tuplet onsets can share the same nearest integer tick. Keep their
+    // scheduler identities distinct until Web Audio's sample boundary.
+    final key = '$index:${occurrenceTick.toStringAsPrecision(15)}';
     if (!_scheduledKeys.add(key)) return;
     if (!event.metronome) {
       final InstrumentMixSettings mix =
@@ -998,7 +1084,8 @@ final class WebAudioEngine {
       ((note.instrumentId == 'hi-hat' ||
               note.instrumentId == 'closed-hi-hat' ||
               note.instrumentId == 'pedal-hi-hat') &&
-          note.articulation == NoteArticulation.open);
+          (note.articulation == NoteArticulation.open ||
+              note.technique == DrumTechnique.halfOpen));
 
   static bool _closesHiHat(DrumNote note) =>
       const <String>{
@@ -1006,7 +1093,8 @@ final class WebAudioEngine {
         'closed-hi-hat',
         'pedal-hi-hat',
       }.contains(note.instrumentId) &&
-      note.articulation != NoteArticulation.open;
+      note.articulation != NoteArticulation.open &&
+      note.technique != DrumTechnique.halfOpen;
 
   static String _defaultSampleFor(DrumInstrument instrument) =>
       switch (instrument.family) {
@@ -1028,19 +1116,21 @@ final class _PlaybackEvent {
     required this.sampleKey,
     this.defaultSampleKey,
     this.instrumentId = '',
+    this.anchorTick,
     required this.gain,
     this.accented = false,
     this.chokeTick,
     this.metronome = false,
   });
 
-  final int tick;
+  final double tick;
   final String sampleKey;
   final String? defaultSampleKey;
   final String instrumentId;
+  final double? anchorTick;
   final double gain;
   final bool accented;
-  final int? chokeTick;
+  final double? chokeTick;
   final bool metronome;
 
   _PlaybackEvent copyWith({String? sampleKey}) => _PlaybackEvent(
@@ -1048,6 +1138,7 @@ final class _PlaybackEvent {
     sampleKey: sampleKey ?? this.sampleKey,
     defaultSampleKey: defaultSampleKey,
     instrumentId: instrumentId,
+    anchorTick: anchorTick,
     gain: gain,
     accented: accented,
     chokeTick: chokeTick,

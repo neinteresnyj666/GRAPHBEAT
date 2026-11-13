@@ -6,6 +6,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/domain/entities/measure.dart';
 import '../../editor/domain/entities/note.dart';
+import '../../editor/domain/entities/musical_position.dart';
 import '../../editor/domain/entities/time_signature.dart';
 import '../../editor/domain/entities/grid_subdivision.dart';
 import '../../editor/domain/entities/tempo_region.dart';
@@ -13,6 +14,7 @@ import '../../editor/domain/entities/instrument_mix.dart';
 import '../../editor/domain/entities/instrument_sample.dart';
 import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/pattern_variation.dart';
+import '../../editor/domain/entities/tuplet_group.dart';
 
 part 'project_database.g.dart';
 
@@ -47,6 +49,7 @@ class Bars extends Table {
   IntColumn get denominator => integer()();
   TextColumn get sectionName => text().nullable()();
   TextColumn get teacherNote => text().nullable()();
+  TextColumn get tuplets => text().withDefault(const Constant('[]'))();
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -61,9 +64,14 @@ class Hits extends Table {
   IntColumn get duration => integer()();
   IntColumn get velocity => integer()();
   TextColumn get articulation => text()();
+  TextColumn get technique => text().withDefault(const Constant('standard'))();
+  TextColumn get graceGroup => text().nullable()();
+  TextColumn get rollSpec => text().nullable()();
+  TextColumn get sticking => text().nullable()();
   TextColumn get beamDirective =>
       text().withDefault(const Constant('automatic'))();
   TextColumn get teacherComment => text().nullable()();
+  TextColumn get exactTime => text().nullable()();
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -218,7 +226,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 21;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -244,6 +252,22 @@ class ProjectDatabase extends _$ProjectDatabase {
       }
       if (from < 14) await m.addColumn(bars, bars.teacherNote);
       if (from < 15) await m.addColumn(hits, hits.teacherComment);
+      if (from < 16) await m.addColumn(hits, hits.technique);
+      if (from < 17 && !await _hasColumn('hits', 'grace_group')) {
+        await m.addColumn(hits, hits.graceGroup);
+      }
+      if (from < 18 && !await _hasColumn('hits', 'roll_spec')) {
+        await m.addColumn(hits, hits.rollSpec);
+      }
+      if (from < 19 && !await _hasColumn('hits', 'sticking')) {
+        await m.addColumn(hits, hits.sticking);
+      }
+      if (from < 20 && !await _hasColumn('hits', 'exact_time')) {
+        await m.addColumn(hits, hits.exactTime);
+      }
+      if (from < 21 && !await _hasColumn('bars', 'tuplets')) {
+        await m.addColumn(bars, bars.tuplets);
+      }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -415,12 +439,30 @@ class ProjectDatabase extends _$ProjectDatabase {
                             'instrument': note.instrumentId,
                             'tick': note.tick,
                             'duration': note.durationTicks,
+                            if (_encodeExactTimeMap(note)
+                                case final Map<String, Object> exactTime)
+                              'exactTime': exactTime,
                             'velocity': note.velocity,
                             'articulation': note.articulation.name,
+                            'technique': note.technique.name,
+                            if (note.sticking != null)
+                              'sticking': note.sticking!.name,
+                            if (note.graceGroup != null)
+                              'graceGroup': _encodeGraceGroup(note.graceGroup!),
+                            if (note.roll != null)
+                              'roll': _encodeRollSpec(note.roll!),
                             'beamDirective': note.beamDirective.name,
                             if (note.teacherComment != null)
                               'teacherComment': note.teacherComment,
                           },
+                      ],
+                  },
+                  'tupletsByMeasure': <String, Object>{
+                    for (final MapEntry<String, List<TupletGroup>> entry
+                        in variation.tupletsByMeasureId.entries)
+                      entry.key: [
+                        for (final TupletGroup group in entry.value)
+                          group.toJson(),
                       ],
                   },
                 },
@@ -443,6 +485,11 @@ class ProjectDatabase extends _$ProjectDatabase {
           denominator: bar.timeSignature.denominator,
           sectionName: Value(bar.sectionName),
           teacherNote: Value(bar.teacherNote),
+          tuplets: Value(
+            jsonEncode([
+              for (final TupletGroup group in bar.tuplets) group.toJson(),
+            ]),
+          ),
         ),
       );
       await batch(
@@ -454,8 +501,19 @@ class ProjectDatabase extends _$ProjectDatabase {
               instrument: n.instrumentId,
               tick: n.tick,
               duration: n.durationTicks,
+              exactTime: Value(_encodeExactNoteTime(n)),
               velocity: n.velocity,
               articulation: n.articulation.name,
+              technique: Value(n.technique.name),
+              graceGroup: Value(
+                n.graceGroup == null
+                    ? null
+                    : jsonEncode(_encodeGraceGroup(n.graceGroup!)),
+              ),
+              rollSpec: Value(
+                n.roll == null ? null : jsonEncode(_encodeRollSpec(n.roll!)),
+              ),
+              sticking: Value(n.sticking?.name),
               beamDirective: Value(n.beamDirective.name),
               teacherComment: Value(n.teacherComment),
             ),
@@ -487,6 +545,10 @@ class ProjectDatabase extends _$ProjectDatabase {
     final measures = <Measure>[];
     for (final b in rows) {
       final List<Hit> notes = hitsByBar[b.id] ?? const <Hit>[];
+      final dynamic decodedTuplets = jsonDecode(b.tuplets);
+      if (decodedTuplets is! List) {
+        throw const FormatException('Invalid stored tuplet groups.');
+      }
       measures.add(
         Measure(
           id: b.id,
@@ -500,11 +562,23 @@ class ProjectDatabase extends _$ProjectDatabase {
                 instrumentId: n.instrument,
                 tick: n.tick,
                 durationTicks: n.duration,
+                exactPosition: _decodeExactNoteTime(n.exactTime)?.$1,
+                exactDuration: _decodeExactNoteTime(n.exactTime)?.$2,
                 velocity: n.velocity,
                 articulation: NoteArticulation.values.byName(n.articulation),
+                technique: DrumTechnique.values.byName(n.technique),
+                graceGroup: _decodeStoredGraceGroup(n.graceGroup),
+                roll: _decodeStoredRollSpec(n.rollSpec),
+                sticking: n.sticking == null
+                    ? null
+                    : StickingHand.values.byName(n.sticking!),
                 beamDirective: BeamDirective.values.byName(n.beamDirective),
                 teacherComment: n.teacherComment,
               ),
+          ],
+          tuplets: <TupletGroup>[
+            for (final dynamic rawGroup in decodedTuplets)
+              TupletGroup.fromJson(rawGroup),
           ],
         ),
       );
@@ -580,6 +654,8 @@ class ProjectDatabase extends _$ProjectDatabase {
       }
       final Map<String, List<DrumNote>> notesByMeasure =
           <String, List<DrumNote>>{};
+      final Map<String, List<TupletGroup>> tupletsByMeasure =
+          <String, List<TupletGroup>>{};
       for (final MapEntry<dynamic, dynamic> entry
           in (rawVariation['notesByMeasure'] as Map).entries) {
         if (entry.key is! String || entry.value is! List) {
@@ -600,10 +676,22 @@ class ProjectDatabase extends _$ProjectDatabase {
                 instrumentId: rawNote['instrument'] as String,
                 tick: rawNote['tick'] as int,
                 durationTicks: rawNote['duration'] as int,
+                exactPosition: _decodeExactTimeMap(rawNote['exactTime'])?.$1,
+                exactDuration: _decodeExactTimeMap(rawNote['exactTime'])?.$2,
                 velocity: rawNote['velocity'] as int,
                 articulation: NoteArticulation.values.byName(
                   rawNote['articulation'] as String,
                 ),
+                technique: rawNote['technique'] is String
+                    ? DrumTechnique.values.byName(
+                        rawNote['technique'] as String,
+                      )
+                    : DrumTechnique.standard,
+                graceGroup: _decodeStoredGraceGroup(rawNote['graceGroup']),
+                roll: _decodeStoredRollSpec(rawNote['roll']),
+                sticking: rawNote['sticking'] is String
+                    ? StickingHand.values.byName(rawNote['sticking'] as String)
+                    : null,
                 beamDirective: BeamDirective.values.byName(
                   rawNote['beamDirective'] as String,
                 ),
@@ -613,11 +701,28 @@ class ProjectDatabase extends _$ProjectDatabase {
               (throw const FormatException('Invalid stored variation note.')),
         ];
       }
+      final dynamic rawTupletsByMeasure = rawVariation['tupletsByMeasure'];
+      if (rawTupletsByMeasure != null && rawTupletsByMeasure is! Map) {
+        throw const FormatException('Invalid stored variation tuplets.');
+      }
+      if (rawTupletsByMeasure is Map) {
+        for (final MapEntry<dynamic, dynamic> entry
+            in rawTupletsByMeasure.entries) {
+          if (entry.key is! String || entry.value is! List) {
+            throw const FormatException('Invalid stored variation tuplets.');
+          }
+          tupletsByMeasure[entry.key as String] = <TupletGroup>[
+            for (final dynamic rawGroup in entry.value as List)
+              TupletGroup.fromJson(rawGroup),
+          ];
+        }
+      }
       variations.add(
         PatternVariation(
           id: rawVariation['id'] as String,
           name: rawVariation['name'] as String,
           notesByMeasureId: notesByMeasure,
+          tupletsByMeasureId: tupletsByMeasure,
         ),
       );
     }
@@ -645,4 +750,135 @@ class ProjectDatabase extends _$ProjectDatabase {
   Future<void> remove(String id) async {
     await (delete(projects)..where((p) => p.id.equals(id))).go();
   }
+
+  Future<bool> _hasColumn(String table, String column) async {
+    final rows = await customSelect('PRAGMA table_info($table)').get();
+    return rows.any((row) => row.read<String>('name') == column);
+  }
+}
+
+String? _encodeExactNoteTime(DrumNote note) {
+  final Map<String, Object>? value = _encodeExactTimeMap(note);
+  return value == null ? null : jsonEncode(value);
+}
+
+Map<String, Object>? _encodeExactTimeMap(DrumNote note) {
+  if (note.musicalPosition.isWholeTick && note.musicalDuration.isWholeTick) {
+    return null;
+  }
+  return <String, Object>{
+    'position': note.musicalPosition.toJson(),
+    'duration': note.musicalDuration.toJson(),
+  };
+}
+
+(MusicalPosition, MusicalPosition)? _decodeExactNoteTime(String? encoded) {
+  if (encoded == null || encoded.isEmpty) return null;
+  return _decodeExactTimeMap(jsonDecode(encoded));
+}
+
+(MusicalPosition, MusicalPosition)? _decodeExactTimeMap(Object? encoded) {
+  if (encoded == null) return null;
+  if (encoded is String) return _decodeExactNoteTime(encoded);
+  if (encoded is! Map ||
+      encoded['position'] == null ||
+      encoded['duration'] == null) {
+    throw const FormatException('Invalid stored exact note time.');
+  }
+  final MusicalPosition position = MusicalPosition.fromJson(
+    encoded['position'],
+  );
+  final MusicalPosition duration = MusicalPosition.fromJson(
+    encoded['duration'],
+  );
+  if (position.numerator < 0 || duration.numerator <= 0) {
+    throw const FormatException('Invalid stored exact note time.');
+  }
+  return (position, duration);
+}
+
+Object _encodeGraceGroup(GraceGroup group) => <String, Object>{
+  'kind': group.kind.name,
+  'hits': <Object>[
+    for (final GraceHit hit in group.hits)
+      <String, Object>{
+        'id': hit.id,
+        'instrument': hit.instrumentId,
+        'delay': hit.delayTicksBefore,
+        'velocity': hit.velocity,
+        'articulation': hit.articulation.name,
+        'technique': hit.technique.name,
+      },
+  ],
+};
+
+Object _encodeRollSpec(RollSpec roll) => <String, Object>{
+  'kind': roll.kind.name,
+  'strokeCount': roll.strokeCount,
+  'lead': roll.lead.name,
+  'measured': roll.measured,
+  'strokesPerQuarter': roll.strokesPerQuarter,
+};
+
+RollSpec? _decodeStoredRollSpec(Object? encoded) {
+  if (encoded == null || encoded == '') return null;
+  final dynamic raw = encoded is String ? jsonDecode(encoded) : encoded;
+  if (raw is! Map ||
+      raw['kind'] is! String ||
+      raw['strokeCount'] is! int ||
+      raw['lead'] is! String ||
+      (raw['measured'] != null && raw['measured'] is! bool) ||
+      (raw['strokesPerQuarter'] != null && raw['strokesPerQuarter'] is! int)) {
+    throw const FormatException('Invalid stored roll specification.');
+  }
+  final int count = raw['strokeCount'] as int;
+  final int density = raw['strokesPerQuarter'] as int? ?? 8;
+  if (count < 2 || count > 128) {
+    throw const FormatException('Invalid stored roll stroke count.');
+  }
+  if (density < 2 || density > 64) {
+    throw const FormatException('Invalid stored roll density.');
+  }
+  return RollSpec(
+    kind: RollKind.values.byName(raw['kind'] as String),
+    strokeCount: count,
+    lead: StickingLead.values.byName(raw['lead'] as String),
+    measured: raw['measured'] as bool? ?? true,
+    strokesPerQuarter: density,
+  );
+}
+
+GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
+  if (encoded == null || encoded == '') return null;
+  final dynamic raw = encoded is String ? jsonDecode(encoded) : encoded;
+  if (raw is! Map || raw['kind'] is! String || raw['hits'] is! List) {
+    throw const FormatException('Invalid stored grace group.');
+  }
+  final List<GraceHit> hits = <GraceHit>[
+    for (final dynamic item in raw['hits'] as List<dynamic>)
+      if (item is Map &&
+          item['instrument'] is String &&
+          item['delay'] is int &&
+          item['velocity'] is int)
+        GraceHit(
+          id:
+              item['id'] as String? ??
+              'grace-${item['instrument']}-${item['delay']}',
+          instrumentId: item['instrument'] as String,
+          delayTicksBefore: item['delay'] as int,
+          velocity: item['velocity'] as int,
+          articulation: NoteArticulation.values.byName(
+            item['articulation'] as String? ?? 'normal',
+          ),
+          technique: DrumTechnique.values.byName(
+            item['technique'] as String? ?? 'standard',
+          ),
+        )
+      else
+        (throw const FormatException('Invalid stored grace hit.')),
+  ];
+  return GraceGroup(
+    kind: GraceGroupKind.values.byName(raw['kind'] as String),
+    hits: hits,
+  );
 }

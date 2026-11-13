@@ -88,7 +88,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   bool _beginNoteDrag(Offset position) {
     final NotationCell? cell = _cellFor(position);
     if (cell == null) return false;
-    final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
+    final DrumNote? note = cell.existingNote;
     if (note == null) return false;
     final NoteSelection target = NoteSelection(
       measureId: cell.measure.id,
@@ -162,7 +162,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
           if (widget.geometry.rowIndexById.containsKey(note.instrumentId))
             if (rect.contains(
               Offset(
-                layout.centerXForTick(note.tick),
+                layout.centerXForTick(note.musicalPosition.approximateTicks),
                 widget.geometry.gridTop +
                     widget.geometry.rowIndexById[note.instrumentId]! *
                         widget.geometry.rowHeight +
@@ -180,7 +180,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     var measureStartTick = 0;
     for (final measure in widget.pattern.measures) {
       for (final note in measure.notes) {
-        final double absoluteTick = (measureStartTick + note.tick).toDouble();
+        final double absoluteTick =
+            measureStartTick + note.musicalPosition.approximateTicks;
         if (absoluteTick >= startTick && absoluteTick <= endTick) {
           notes.add(NoteSelection(measureId: measure.id, noteId: note.id));
         }
@@ -373,7 +374,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     for (final n in cell.measure.notes.where(
       (n) => n.instrumentId == cell.instrument.id,
     )) {
-      final d = (layout.centerXForTick(n.tick) - position.dx).abs();
+      final d =
+          (layout.centerXForTick(n.musicalPosition.approximateTicks) -
+                  position.dx)
+              .abs();
       final width = widget.geometry
           .cellRectFor(
             measureIndex: cell.measureIndex,
@@ -395,6 +399,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       rowIndex: cell.rowIndex,
       tick: closest.tick,
       cellRect: cell.cellRect,
+      existingNoteId: closest.id,
     );
   }
 
@@ -525,7 +530,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (cell != null && cell.measure.id != widget.selectedMeasureId) {
       widget.onMeasureTap(cell.measure.id);
     }
-    final DrumNote? note = cell?.measure.noteAt(cell.instrument.id, cell.tick);
+    final DrumNote? note = cell?.existingNote;
     if (cell != null &&
         note != null &&
         HardwareKeyboard.instance.isControlPressed) {
@@ -574,7 +579,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _handleSecondaryTap(TapUpDetails details) {
     final NotationCell? cell = _cellFor(details.localPosition);
-    final DrumNote? note = cell?.measure.noteAt(cell.instrument.id, cell.tick);
+    final DrumNote? note = cell?.existingNote;
     final bool preserveRangeSelection =
         note != null &&
         cell != null &&
@@ -603,7 +608,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   void _handleMiddleTap(TapUpDetails details) {
     final NotationCell? cell = _cellFor(details.localPosition);
     if (cell == null) return;
-    final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
+    final DrumNote? note = cell.existingNote;
     if (note == null) return;
     ref
         .read(editorControllerProvider.notifier)
@@ -623,7 +628,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       }
       return;
     }
-    final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
+    final DrumNote? note = cell.existingNote;
     if (note != null) {
       _beginNoteDrag(details.localPosition);
       return;
@@ -666,7 +671,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   bool _hasNoteAt(Offset position) {
     final NotationCell? cell = _cellFor(position);
-    return cell?.measure.noteAt(cell.instrument.id, cell.tick) != null;
+    return cell?.existingNote != null;
   }
 
   @override

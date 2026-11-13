@@ -78,7 +78,10 @@ final class DrumPattern {
         throw ArgumentError('A variation must cover every project measure.');
       }
       for (final Measure measure in this.measures) {
-        measure.copyWith(notes: variation.notesFor(measure));
+        measure.copyWith(
+          notes: variation.notesFor(measure),
+          tuplets: variation.tupletsFor(measure),
+        );
       }
     }
     if (this.variations.isEmpty && activeVariationId != null) {
@@ -122,12 +125,20 @@ final class DrumPattern {
     for (final Measure measure in measures) {
       for (final DrumNote note in measure.notes) {
         if (!ids.contains(note.instrumentId)) ids.add(note.instrumentId);
+        for (final GraceHit grace
+            in note.graceGroup?.hits ?? const <GraceHit>[]) {
+          if (!ids.contains(grace.instrumentId)) ids.add(grace.instrumentId);
+        }
       }
     }
     for (final PatternVariation variation in variations) {
       for (final List<DrumNote> notes in variation.notesByMeasureId.values) {
         for (final DrumNote note in notes) {
           if (!ids.contains(note.instrumentId)) ids.add(note.instrumentId);
+          for (final GraceHit grace
+              in note.graceGroup?.hits ?? const <GraceHit>[]) {
+            if (!ids.contains(grace.instrumentId)) ids.add(grace.instrumentId);
+          }
         }
       }
     }
@@ -244,6 +255,12 @@ List<String> _resolveKit(
         if (!resolved.contains(note.instrumentId)) {
           resolved.add(note.instrumentId);
         }
+        for (final GraceHit grace
+            in note.graceGroup?.hits ?? const <GraceHit>[]) {
+          if (!resolved.contains(grace.instrumentId)) {
+            resolved.add(grace.instrumentId);
+          }
+        }
       }
     }
     for (final PatternVariation variation in variations) {
@@ -251,6 +268,12 @@ List<String> _resolveKit(
         for (final DrumNote note in notes) {
           if (!resolved.contains(note.instrumentId)) {
             resolved.add(note.instrumentId);
+          }
+          for (final GraceHit grace
+              in note.graceGroup?.hits ?? const <GraceHit>[]) {
+            if (!resolved.contains(grace.instrumentId)) {
+              resolved.add(grace.instrumentId);
+            }
           }
         }
       }
@@ -264,6 +287,24 @@ List<String> _resolveKit(
   for (final String id in resolved) {
     if (DrumKit.byId(id) == null) {
       throw ArgumentError.value(id, 'kitInstrumentIds', 'Unknown instrument');
+    }
+  }
+  final Set<String> configured = resolved.toSet();
+  final Iterable<DrumNote> allNotes = <DrumNote>[
+    for (final Measure measure in measures) ...measure.notes,
+    for (final PatternVariation variation in variations)
+      for (final List<DrumNote> notes in variation.notesByMeasureId.values)
+        ...notes,
+  ];
+  for (final DrumNote note in allNotes) {
+    for (final GraceHit grace in note.graceGroup?.hits ?? const <GraceHit>[]) {
+      if (!configured.contains(grace.instrumentId)) {
+        throw ArgumentError.value(
+          grace.instrumentId,
+          'kitInstrumentIds',
+          'The kit must include every grace-note instrument.',
+        );
+      }
     }
   }
   return resolved;

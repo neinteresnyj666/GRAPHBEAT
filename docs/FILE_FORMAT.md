@@ -3,10 +3,10 @@
 ## Файл проекта Ostinato (.ost)
 
 Это пользовательский формат для переноса и обмена партией. Файл содержит
-UTF-8 JSON текущей версии проекта (JSON v8 ниже) с расширением `.ost`:
+UTF-8 JSON текущей версии проекта (JSON v15 ниже) с расширением `.ost`:
 сохраняются название, BPM, темповые участки, размер каждого такта, сетка,
 состав и порядок инструментальных дорожек (включая пустые), позиции и
-длительности нот, артикуляции, группировка рёбер, названия секций, заметки
+длительности нот, артикуляции и игровые техники, группировка рёбер, названия секций, заметки
 преподавателя к тактам и отдельным нотам, настройки
 микшера инструментов и вложенные WAV-сэмплы дорожек.
 Импорт `.ost` создаёт отдельный проект; локальные ID и состояние интерфейса
@@ -15,13 +15,13 @@ UTF-8 JSON текущей версии проекта (JSON v8 ниже) с ра
 Встроенные сэмплы доступны в приложении. Выбранные пользователем WAV-файлы
 вкладываются в проект и переносятся вместе с ним; локальные пути не сохраняются.
 
-## JSON v8
+## JSON v15
 
 Импорт/экспорт реализован в `PatternCodec`. UTF-8, объект верхнего уровня:
 
 ```json
 {
-  "version": 8,
+  "version": 15,
   "ppq": 960,
   "name": "Example",
   "tempo": 90,
@@ -43,8 +43,8 @@ UTF-8 JSON текущей версии проекта (JSON v8 ниже) с ра
       "sectionName": "Verse",
       "teacherNote": "Keep the hi-hat relaxed.",
       "notes": [
-        {"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "beamDirective": "automatic", "teacherComment": "Relax the bass drum here."},
-        {"instrument": "snare", "tick": 960, "duration": 240, "velocity": 42, "articulation": "ghost", "beamDirective": "automatic"}
+        {"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "technique": "standard", "beamDirective": "automatic", "teacherComment": "Relax the bass drum here."},
+        {"instrument": "snare", "tick": 960, "duration": 240, "velocity": 42, "articulation": "ghost", "technique": "standard", "beamDirective": "automatic"}
       ]
     }
   ],
@@ -53,15 +53,15 @@ UTF-8 JSON текущей версии проекта (JSON v8 ниже) с ра
     {
       "name": "Main",
       "measures": [
-        {"notes": [{"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "beamDirective": "automatic"}]}
+        {"notes": [{"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "technique": "standard", "beamDirective": "automatic"}]}
       ]
     },
     {
       "name": "Variation 2",
       "measures": [
         {"notes": [
-          {"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "beamDirective": "automatic", "teacherComment": "Relax the bass drum here."},
-          {"instrument": "snare", "tick": 960, "duration": 240, "velocity": 42, "articulation": "ghost", "beamDirective": "automatic"}
+          {"instrument": "kick", "tick": 0, "duration": 480, "velocity": 96, "articulation": "normal", "technique": "standard", "beamDirective": "automatic", "teacherComment": "Relax the bass drum here."},
+          {"instrument": "snare", "tick": 960, "duration": 240, "velocity": 42, "articulation": "ghost", "technique": "standard", "beamDirective": "automatic"}
         ]}
       ]
     }
@@ -92,6 +92,13 @@ there are no variations. Names are unique, trimmed, and 1–32 characters.
 (до 1000 символов). Пустая заметка считается отсутствующей; комментарий не
 меняет звук или нотную запись.
 
+Необязательное `technique` задаёт игровой приём отдельно от `articulation`:
+`standard`, `sideStick`, `rimshot`, `deadStroke`, `halfOpen`, `choked`.
+Отсутствующее поле (в том числе во всех старых версиях) означает `standard`.
+Импорт отклоняет сочетание приёма и инструмента, если инструмент его не
+поддерживает. Динамика (`normal`, `accent`, `ghost`) остаётся независимой и
+сочетается с техникой. Для note events в вариациях действует то же правило.
+
 Необязательный `mix` задаёт настройки дорожек. Дорожка без записи настройки
 использует значения по умолчанию: gain 1, accentGain 1, muted false, solo false.
 Оба коэффициента принимаются в диапазоне 0–1.5. Mute и solo влияют только на
@@ -115,29 +122,38 @@ there are no variations. Names are unique, trimmed, and 1–32 characters.
 | Поле / предел | Правило |
 | --- | --- |
 | Размер файла | UI проверяет ≤12 000 000 bytes перед чтением; codec ограничивает длину строки |
-| version | Integer 1 (legacy), 2 (kit-aware), 3 (sections), 4 (mixer), 5 (samples), 6 (variations), 7 (measure notes) или 8 (current, note comments) |
+| version | Integer 1–14 (legacy/current timing) или 15 (explicit tuplet groups; exact rational timing was added in v14) |
 | ppq | Ровно integer 960; автоматического пересчёта другого PPQ нет |
 | name | String, trim, 1–120 символов |
 | tempo | Integer 30–300 |
 | grid | Необязательный enum `GridSubdivision`; если поля нет, используется `sixteenth` |
-| kit | Для v2–v8 обязателен: непустой упорядоченный список уникальных ID `DrumKit`; должен включать инструмент каждой ноты. В v1 отсутствует и восстанавливается из стандартного набора плюс использованные в нотах инструменты |
-| sectionName | Для v3–v8 необязательная строка до 32 символов; в v1/v2 отсутствует |
-| teacherNote | Для v7–v8 необязательная строка до 1000 символов; в v1–v6 отсутствует |
-| teacherComment | Для v8 необязательная строка до 1000 символов в событии ноты; в v1–v7 отсутствует |
-| mix | Для v4–v8 необязательная карта по ID `DrumKit`; коэффициенты gain/accentGain 0–1.5, muted/solo boolean |
-| samples | Для v5–v8 необязательная карта ID `DrumKit` → имя и base64 WAV; файл должен декодироваться как PCM RIFF/WAVE |
-| variations | Для v6–v8 обязателен список до 16 уникально названных вариантов; у каждого массив measures той же длины, что основной, со списком notes каждого такта |
-| activeVariationIndex | Для v6–v8 null без вариантов или целый индекс варианта; его ноты должны совпадать с основными `measures` |
+| kit | Для v2–v15 обязателен: непустой упорядоченный список уникальных ID `DrumKit`; должен включать инструменты главных и grace-нот. В v1 отсутствует и восстанавливается |
+| sectionName | Для v3+ необязательная строка до 32 символов; в v1/v2 отсутствует |
+| teacherNote | Для v7+ необязательная строка до 1000 символов; в v1–v6 отсутствует |
+| teacherComment | Для v8+ необязательная строка до 1000 символов в событии ноты; в v1–v7 отсутствует |
+| technique | Для v9+ необязательная игровая техника; отсутствие означает `standard`; всегда проверяется по инструменту |
+| graceGroup | Для v10+ необязательная связь grace hits с principal: `kind` flam/drag/ruff и упорядоченный список инструментов, задержек в тиках, velocity, articulation и technique |
+| roll | Для v11+ необязательная измеренная дробь `{kind, strokeCount, lead}`; v11: singleStroke/doubleStroke/buzz, v12 добавляет tripleStroke; 2–128 ударов, lead right/left; допустима для малого барабана и томов |
+| sticking | Для v13+ необязательная нотационная аппликатура `right`/`left`; не влияет на playback; старые версии читаются как без маркировки |
+| exactPosition / exactDuration | Для v14+ необязательные сокращённые дроби `{numerator, denominator}` в PPQ ticks; записываются только когда позиция или длительность не целая. `tick`/`duration` остаются ближайшими integer projections для совместимости; importer проверяет их согласованность. Для v1–v13 отсутствуют |
+| tuplets | Для v15 необязательный список явных tuplet-групп такта: exact start, отношение `actual:normal`, базовая единица `unitTicks`, политика рёбер, `durationPolicy` (`slotValues` по умолчанию или `preserveMemberValues`) и индексы событий-участников в массиве `notes`. Участники должны ссылаться на точные слоты; группы внутри такта не пересекаются, пустые слоты являются паузами. Если у старой tuplet-группы нет `durationPolicy`, применяется `slotValues`; для v1–v14 поле отсутствует |
+| mix | Для v4+ необязательная карта по ID `DrumKit`; коэффициенты gain/accentGain 0–1.5, muted/solo boolean |
+| samples | Для v5+ необязательная карта ID `DrumKit` → имя и base64 WAV; файл должен декодироваться как PCM RIFF/WAVE |
+| variations | Для v6+ обязателен список до 16 уникально названных вариантов; у каждого массив measures той же длины, что основной, со списком notes каждого такта |
+| activeVariationIndex | Для v6+ null без вариантов или целый индекс варианта; его ноты должны совпадать с основными `measures` |
 | tempoRegions | Необязательный список `{startTick, endTick, bpm}`; абсолютные тики, упорядоченные участки внутри проекта, BPM 30–300 |
 | measures | Непустой список, не больше 256 |
 | numerator | Integer 1–32 |
 | denominator | 1, 2, 4, 8, 16, 32 |
 | notes | Список, до 4096 событий на такт |
 | instrument | Известный DrumKit ID |
-| tick | Integer ≥0, кратен 40, меньше длины такта |
-| duration | Integer >0, кратен 40, tick+duration не выходит за такт |
+| tick | Integer ≥0, меньше длины такта; для v1–v13 кратен 40. В v14+ при наличии `exactPosition` это ближайший целый projection |
+| duration | Integer >0; для v1–v13 кратен 40. В v14+ при наличии `exactDuration` это ближайший целый projection; точный end не выходит за такт |
 | velocity | Integer 1–127 |
 | articulation | normal, accent, ghost, open; дополнительно допустима для инструмента |
+| technique | v9+: standard, sideStick, rimshot, deadStroke, halfOpen, choked; дополнительно допустима для инструмента |
+| graceGroup | v10+: 1–8 grace hits с уникальными ID, положительными уникальными delay ticks и поддерживаемой инструментом техникой/articulation; события принадлежат principal и не создают самостоятельных обычных нот |
+| roll | v11+: roll разрешён для snare/tom; не более одного штриха на 40 ticks длительности ноты |
 | beamDirective | Необязательный enum: automatic, connect, breakBeam, breakSecondary; отсутствие означает automatic |
 | Совпадение onset | Нельзя два события одного инструмента в один tick |
 | Перекрытие | Следующий onset одного инструмента не может быть раньше предыдущего endTick |
@@ -161,8 +177,10 @@ selection, zoom или visible rows. Настройка сетки ввода с
 
 Необязательные additive-поля должны иметь безопасное значение по умолчанию для
 старых файлов. Несовместимые изменения формата требуют увеличить `version` и
-добавить явную миграцию decode. Экспорт создаёт JSON v8; импорт поддерживает
-v1–v8. Старый v1 без `kit` восстанавливает стандартные дорожки и добавляет
+добавить явную миграцию decode. Экспорт создаёт JSON v15; импорт поддерживает
+v1–v15. В версиях до v15 нет tuplet metadata; в версиях до v14 нет exact-time полей.
+Старые версии без `technique`, `graceGroup`, `roll` и `sticking` получают безопасные значения по умолчанию.
+Старый v1 без `kit` восстанавливает стандартные дорожки и добавляет
 любые инструменты из нот. JSON v1 при экспорте включал `beamDirective`; импорт
 v1 без этого поля восстанавливает automatic.
 Не интерпретируйте незнакомую версию как v1. PPQ — часть контракта, не cosmetic

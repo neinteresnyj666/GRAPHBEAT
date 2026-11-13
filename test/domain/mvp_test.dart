@@ -9,6 +9,7 @@ import 'package:ostinato/features/editor/domain/entities/instrument.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument_mix.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument_sample.dart';
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
+import 'package:ostinato/features/editor/domain/entities/musical_position.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern_variation.dart';
@@ -44,6 +45,377 @@ void main() {
       );
     },
   );
+  test('technique metadata round-trips and validates per instrument', () {
+    final Map<String, dynamic> source = jsonDecode(
+      PatternCodec.encode(createInitialPattern()),
+    ) as Map<String, dynamic>;
+    final List<dynamic> notes = source['measures'][0]['notes'] as List<dynamic>;
+    final Map<String, dynamic> snare = notes.firstWhere(
+      (dynamic note) => note['instrument'] == 'snare',
+    ) as Map<String, dynamic>;
+    snare['technique'] = DrumTechnique.sideStick.name;
+    final restored = PatternCodec.decode(jsonEncode(source));
+    expect(
+      restored.measures.first.notes
+          .firstWhere((DrumNote note) => note.instrumentId == 'snare')
+          .technique,
+      DrumTechnique.sideStick,
+    );
+
+    snare['instrument'] = 'kick';
+    expect(
+      () => PatternCodec.decode(jsonEncode(source)),
+      throwsFormatException,
+    );
+  });
+  test(
+    'linked flam grace survives JSON and plays before its principal hit',
+    () {
+      final DrumPattern source = createInitialPattern();
+      final DrumNote principal = source.measures.first
+          .noteAt('snare', 960)!
+          .copyWith(
+            graceGroup: GraceGroup(
+              kind: GraceGroupKind.flam,
+              hits: <GraceHit>[
+                const GraceHit(
+                  id: 'grace-a',
+                  instrumentId: 'snare',
+                  delayTicksBefore: 120,
+                  velocity: 60,
+                ),
+              ],
+            ),
+          );
+      final DrumPattern withGrace = source.copyWith(
+        measures: <Measure>[
+          source.measures.first.copyWith(
+            notes: <DrumNote>[
+              for (final DrumNote note in source.measures.first.notes)
+                if (note.id == principal.id) principal else note,
+            ],
+          ),
+          ...source.measures.skip(1),
+        ],
+      );
+      final DrumPattern restored = PatternCodec.decode(
+        PatternCodec.encode(withGrace),
+      );
+      final DrumNote restoredPrincipal = restored.measures.first.noteAt(
+        'snare',
+        principal.tick,
+      )!;
+      expect(restoredPrincipal.graceGroup?.kind, GraceGroupKind.flam);
+      expect(restoredPrincipal.graceGroup?.hits.single.delayTicksBefore, 120);
+      expect(restoredPrincipal.graceGroup?.hits.single.id, isNot('grace-a'));
+    },
+  );
+  test('measured rolls survive project JSON and render each stroke', () {
+    final DrumPattern source = createInitialPattern();
+    final DrumNote principal = source.measures.first
+        .noteAt('snare', 960)!
+        .copyWith(
+          roll: const RollSpec(
+            kind: RollKind.doubleStroke,
+            strokeCount: 4,
+            lead: StickingLead.left,
+          ),
+          sticking: StickingHand.left,
+        );
+    final DrumPattern withRoll = source.copyWith(
+      measures: <Measure>[
+        source.measures.first.copyWith(
+          notes: <DrumNote>[
+            for (final DrumNote note in source.measures.first.notes)
+              if (note.id == principal.id) principal else note,
+          ],
+        ),
+        ...source.measures.skip(1),
+      ],
+    );
+    final String encoded = PatternCodec.encode(withRoll);
+    expect(jsonDecode(encoded)['version'], 15);
+    final DrumPattern restored = PatternCodec.decode(encoded);
+    final DrumNote restoredSnare = restored.measures.first.noteAt(
+      'snare',
+      principal.tick,
+    )!;
+    expect(restoredSnare.roll?.kind, RollKind.doubleStroke);
+    expect(restoredSnare.roll?.strokeCount, 4);
+    expect(restoredSnare.roll?.lead, StickingLead.left);
+    expect(restoredSnare.sticking, StickingHand.left);
+
+    final Float32List snareSample = Float32List(64)..fillRange(0, 64, .5);
+    final Uint8List wav = PatternAudio.render(
+      restored,
+      bank: <String, Float32List>{'snare': snareSample},
+    );
+    final ByteData data = ByteData.sublistView(wav);
+    for (var stroke = 0; stroke < 4; stroke++) {
+      final int tick = principal.tick + principal.durationTicks * stroke ~/ 4;
+      final int sample = PatternAudio.sampleForPatternTick(restored, tick) + 8;
+      expect(data.getInt16(44 + sample * 2, Endian.little), greaterThan(0));
+    }
+  });
+  test(
+    'free-density rolls survive project JSON and render fixed-rate strokes',
+    () {
+      final DrumPattern source = createInitialPattern();
+      final DrumNote principal = source.measures.first
+          .noteAt('snare', 960)!
+          .copyWith(
+            roll: const RollSpec(
+              kind: RollKind.singleStroke,
+              strokeCount: 4,
+              measured: false,
+              strokesPerQuarter: 8,
+            ),
+          );
+      final DrumPattern withRoll = source.copyWith(
+        measures: <Measure>[
+          source.measures.first.copyWith(
+            notes: <DrumNote>[
+              for (final DrumNote note in source.measures.first.notes)
+                if (note.id == principal.id) principal else note,
+            ],
+          ),
+          ...source.measures.skip(1),
+        ],
+      );
+      final DrumNote restored = PatternCodec.decode(
+        PatternCodec.encode(withRoll),
+      ).measures.first.noteAt('snare', principal.tick)!;
+      expect(restored.roll?.measured, isFalse);
+      expect(restored.roll?.strokesPerQuarter, 8);
+      expect(restored.roll!.strokeOffsets(restored.musicalDuration), <double>[
+        0,
+        120,
+        240,
+        360,
+      ]);
+    },
+  );
+  test('triple-stroke roll uses the v12 codec name', () {
+    final DrumPattern source = createInitialPattern();
+    final Measure first = source.measures.first;
+    final DrumNote original = first.noteAt('snare', 960)!;
+    final DrumPattern pattern = source.copyWith(
+      measures: <Measure>[
+        first.copyWith(
+          notes: <DrumNote>[
+            for (final DrumNote note in first.notes)
+              if (note.id == original.id)
+                note.copyWith(
+                  roll: const RollSpec(
+                    kind: RollKind.tripleStroke,
+                    strokeCount: 6,
+                    lead: StickingLead.left,
+                  ),
+                )
+              else
+                note,
+          ],
+        ),
+        ...source.measures.skip(1),
+      ],
+    );
+
+    final String encoded = PatternCodec.encode(pattern);
+    expect(jsonDecode(encoded)['version'], 15);
+    final DrumNote restored = PatternCodec.decode(encoded).measures.first
+        .noteAt('snare', original.tick)!;
+    expect(restored.roll?.kind, RollKind.tripleStroke);
+    expect(restored.roll?.strokeCount, 6);
+    expect(restored.roll?.lead, StickingLead.left);
+
+    final Map<String, dynamic> incompatible =
+        jsonDecode(encoded) as Map<String, dynamic>;
+    incompatible['version'] = 11;
+    expect(
+      () => PatternCodec.decode(jsonEncode(incompatible)),
+      throwsFormatException,
+    );
+  });
+  test('fractional PPQ note times round-trip in JSON v15', () {
+    final DrumPattern original = createInitialPattern();
+    final Measure first = original.measures.first;
+    final DrumNote kick = first.notes.firstWhere(
+      (DrumNote note) => note.instrumentId == 'kick',
+    );
+    final DrumNote exact = kick.copyWith(
+      tick: 334,
+      durationTicks: 320,
+      exactPosition: MusicalPosition(1001, 3),
+      exactDuration: MusicalPosition(961, 3),
+    );
+    final DrumPattern withExactTime = original.copyWith(
+      measures: <Measure>[
+        first.copyWith(
+          notes: <DrumNote>[
+            for (final DrumNote note in first.notes)
+              if (note.id == kick.id) exact else note,
+          ],
+        ),
+        ...original.measures.skip(1),
+      ],
+    );
+
+    final String encoded = PatternCodec.encode(withExactTime);
+    expect(jsonDecode(encoded)['version'], 15);
+    final DrumPattern restored = PatternCodec.decode(encoded);
+    final DrumNote restoredKick = restored.measures.first.notes.firstWhere(
+      (DrumNote note) =>
+          note.instrumentId == kick.instrumentId && note.tick == 334,
+    );
+    expect(restoredKick.tick, 334);
+    expect(restoredKick.durationTicks, 320);
+    expect(restoredKick.musicalPosition, MusicalPosition(1001, 3));
+    expect(restoredKick.musicalDuration, MusicalPosition(961, 3));
+    expect(PatternCodec.encode(restored), encoded);
+  });
+  test('WAV places a fractional-tick onset at its exact sample boundary', () {
+    final DrumPattern original = createInitialPattern();
+    final Measure first = original.measures.first;
+    final DrumNote kick = first.notes.firstWhere(
+      (DrumNote note) => note.instrumentId == 'kick',
+    );
+    final DrumNote exact = kick.copyWith(
+      tick: 334,
+      durationTicks: 320,
+      exactPosition: MusicalPosition(1001, 3),
+      exactDuration: MusicalPosition(961, 3),
+    );
+    final DrumPattern pattern = original.copyWith(
+      measures: <Measure>[
+        first.copyWith(notes: <DrumNote>[exact]),
+        ...original.measures
+            .skip(1)
+            .map(
+              (Measure measure) => measure.copyWith(notes: const <DrumNote>[]),
+            ),
+      ],
+    );
+    final Float32List impulse = Float32List.fromList(<double>[1]);
+    final Uint8List wav = PatternAudio.render(
+      pattern,
+      bank: <String, Float32List>{'kick': impulse},
+    );
+    final int onset = PatternAudio.sampleForPatternPosition(pattern, 1001 / 3);
+    final ByteData pcm = ByteData.sublistView(wav);
+    expect(pcm.getInt16(44 + onset * 2, Endian.little), greaterThan(0));
+    expect(pcm.getInt16(44 + (onset - 1) * 2, Endian.little), 0);
+  });
+  test(
+    'measure rejects unsupported roll targets and impossible roll density',
+    () {
+      expect(
+        () => Measure(
+          id: 'invalid-roll-target',
+          timeSignature: const TimeSignature(4, 4),
+          notes: <DrumNote>[
+            DrumNote(
+              id: 'kick-roll',
+              instrumentId: 'kick',
+              tick: 0,
+              durationTicks: 120,
+              roll: const RollSpec(kind: RollKind.singleStroke, strokeCount: 2),
+            ),
+          ],
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => Measure(
+          id: 'impossible-roll-density',
+          timeSignature: const TimeSignature(4, 4),
+          notes: <DrumNote>[
+            DrumNote(
+              id: 'snare-roll',
+              instrumentId: 'snare',
+              tick: 0,
+              durationTicks: 1,
+              roll: const RollSpec(kind: RollKind.doubleStroke, strokeCount: 2),
+            ),
+          ],
+        ),
+        throwsArgumentError,
+      );
+    },
+  );
+  test('a grace group on the opening beat receives a WAV pickup', () {
+    final DrumPattern source = createInitialPattern();
+    final DrumNote original = source.measures.first.noteAt('snare', 960)!;
+    final DrumNote principal = original.copyWith(
+      tick: 0,
+      durationTicks: 240,
+      graceGroup: GraceGroup(
+        kind: GraceGroupKind.flam,
+        hits: const <GraceHit>[
+          GraceHit(
+            id: 'opening-grace',
+            instrumentId: 'snare',
+            delayTicksBefore: 120,
+            velocity: 64,
+          ),
+        ],
+      ),
+    );
+    final DrumPattern withPickup = source.copyWith(
+      measures: <Measure>[
+        source.measures.first.copyWith(
+          notes: <DrumNote>[
+            for (final DrumNote note in source.measures.first.notes)
+              if (note.id == original.id) principal else note,
+          ],
+        ),
+        ...source.measures.skip(1),
+      ],
+    );
+    final Uint8List wav = PatternAudio.render(
+      withPickup,
+      bank: <String, Float32List>{
+        'snare': Float32List(64)..fillRange(0, 64, .5),
+      },
+    );
+    final int baseLength = PatternAudio.sampleForPatternTick(
+      withPickup,
+      withPickup.totalTicks,
+    );
+    expect(wav.length, greaterThan(44 + baseLength * 2));
+  });
+  test('grace edits are undoable and measure duplication keeps the group', () {
+    final ProviderContainer container = ProviderContainer.test();
+    addTearDown(container.dispose);
+    final EditorController controller = container.read(
+      editorControllerProvider.notifier,
+    );
+    controller.newPattern('Grace editing');
+    final String measureId = container
+        .read(editorControllerProvider)
+        .selectedMeasureId;
+    controller.addNote(
+      measureId: measureId,
+      instrument: DrumKit.snare,
+      tick: 960,
+    );
+    controller.setGraceGroup(GraceGroupKind.drag);
+    expect(
+      container.read(editorControllerProvider).selectedNote?.graceGroup?.hits,
+      hasLength(2),
+    );
+    controller.duplicateMeasure();
+    final List<Measure> measures = container
+        .read(editorControllerProvider)
+        .pattern
+        .measures;
+    final DrumNote duplicated = measures.last.noteAt('snare', 960)!;
+    expect(duplicated.graceGroup?.kind, GraceGroupKind.drag);
+    expect(duplicated.graceGroup?.hits, hasLength(2));
+    expect(
+      duplicated.graceGroup!.hits.first.id,
+      isNot(measures.first.noteAt('snare', 960)!.graceGroup!.hits.first.id),
+    );
+  });
   test(
     'all meters and subdivisions accept the last cell without overrunning',
     () {
@@ -328,7 +700,7 @@ void main() {
   });
 
   test(
-    'v8 round trip preserves teacher notes and older files default empty',
+    'v15 round trip preserves teacher notes and older files default empty',
     () {
       final DrumPattern original = createInitialPattern().copyWith(
         measures: [
@@ -339,7 +711,7 @@ void main() {
         ],
       );
       final String encoded = PatternCodec.encode(original);
-      expect(jsonDecode(encoded)['version'], 8);
+      expect(jsonDecode(encoded)['version'], 15);
       final DrumPattern imported = PatternCodec.decode(encoded);
       expect(imported.measures.first.teacherNote, 'Keep the hi-hat relaxed.');
       expect(imported.measures.last.teacherNote, isNull);
@@ -360,7 +732,7 @@ void main() {
     },
   );
 
-  test('v8 round trip preserves note-level teacher comments', () {
+  test('v9 round trip preserves note-level teacher comments', () {
     final DrumPattern base = createInitialPattern();
     final Measure first = base.measures.first;
     final DrumNote originalNote = first.notes.first;
@@ -378,7 +750,10 @@ void main() {
     final DrumPattern restored = PatternCodec.decode(
       PatternCodec.encode(annotated),
     );
-    expect(restored.measures.first.notes.first.teacherComment, 'Play this softly.');
+    expect(
+      restored.measures.first.notes.first.teacherComment,
+      'Play this softly.',
+    );
     expect(restored.measures.first.notes.last.teacherComment, isNull);
   });
 

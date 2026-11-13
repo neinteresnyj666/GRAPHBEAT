@@ -22,6 +22,7 @@ import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/time_signature.dart';
+import '../../domain/entities/tuplet_group.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
@@ -32,9 +33,11 @@ import '../widgets/editor_status_bar.dart';
 import '../widgets/editor_workspace.dart';
 import '../widgets/help_dialog.dart';
 import '../widgets/note_context_menu.dart';
+import '../widgets/roll_settings_dialog.dart';
 import '../widgets/measure_time_menu.dart';
 import '../widgets/project_name_dialog.dart';
 import '../widgets/instrument_mixer_dialog.dart';
+import '../widgets/tuplet_dialog.dart';
 import '../../data/initial_pattern.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
 
@@ -126,12 +129,21 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       if (!noteIsSelected) {
         controller.selectNote(measureId: cell.measure.id, noteId: note.id);
       }
+      final bool createGraceFromSelection =
+          noteIsSelected && currentState.selectedNotes.length > 1;
+      final TupletGroup? tupletGroup = controller.tupletGroupForNote(
+        measureId: cell.measure.id,
+        noteId: note.id,
+      );
       final NoteMenuAction? action = await showNoteContextMenu(
         context: context,
         globalPosition: globalPosition,
         note: note,
         instrument: instrument,
         hasTeacherComment: note.teacherComment != null,
+        createGraceFromSelection: createGraceFromSelection,
+        hasRoll: note.roll != null,
+        tupletGroup: tupletGroup,
       );
       if (action == null) return;
       if (!context.mounted) return;
@@ -144,6 +156,132 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           controller.setArticulation(NoteArticulation.ghost);
         case NoteMenuAction.open:
           controller.setArticulation(NoteArticulation.open);
+        case NoteMenuAction.clearTechnique:
+          controller.setTechnique(DrumTechnique.standard);
+        case NoteMenuAction.sideStick:
+          controller.setTechnique(DrumTechnique.sideStick);
+        case NoteMenuAction.rimshot:
+          controller.setTechnique(DrumTechnique.rimshot);
+        case NoteMenuAction.deadStroke:
+          controller.setTechnique(DrumTechnique.deadStroke);
+        case NoteMenuAction.halfOpen:
+          controller.setTechnique(DrumTechnique.halfOpen);
+        case NoteMenuAction.choked:
+          controller.setTechnique(DrumTechnique.choked);
+        case NoteMenuAction.singleRoll:
+          controller.setRollSpec(
+            RollSpec(
+              kind: RollKind.singleStroke,
+              strokeCount: _rollStrokeCount(note.durationTicks, 120),
+            ),
+          );
+        case NoteMenuAction.doubleRoll:
+          controller.setRollSpec(
+            RollSpec(
+              kind: RollKind.doubleStroke,
+              strokeCount: _rollStrokeCount(note.durationTicks, 120),
+            ),
+          );
+        case NoteMenuAction.tripleRoll:
+          controller.setRollSpec(
+            RollSpec(
+              kind: RollKind.tripleStroke,
+              strokeCount: _rollStrokeCount(note.durationTicks, 120),
+            ),
+          );
+        case NoteMenuAction.configureRoll:
+          final Set<NoteSelection> refs = noteIsSelected
+              ? <NoteSelection>{
+                  ...currentState.selectedNotes,
+                  if (currentState.selection != null) currentState.selection!,
+                }
+              : <NoteSelection>{target};
+          final List<DrumNote> eligibleNotes = <DrumNote>[
+            for (final NoteSelection ref in refs)
+              if (currentState.pattern
+                      .measureById(ref.measureId)
+                      ?.noteById(ref.noteId)
+                  case final DrumNote selectedNote)
+                if (<InstrumentFamily>{
+                  InstrumentFamily.snare,
+                  InstrumentFamily.tom,
+                }.contains(
+                  DrumKit.requireById(selectedNote.instrumentId).family,
+                ))
+                  selectedNote,
+          ];
+          final int shortestDuration = eligibleNotes.isEmpty
+              ? note.durationTicks
+              : eligibleNotes
+                    .map((DrumNote selectedNote) => selectedNote.durationTicks)
+                    .reduce((int a, int b) => a < b ? a : b);
+          final RollSpec? roll = await showRollSettingsDialog(
+            context: context,
+            maxDurationTicks: shortestDuration,
+            initial: note.roll,
+          );
+          if (roll != null && context.mounted) controller.setRollSpec(roll);
+        case NoteMenuAction.buzzRoll:
+          controller.setRollSpec(
+            RollSpec(
+              kind: RollKind.buzz,
+              strokeCount: _rollStrokeCount(note.durationTicks, 60, minimum: 4),
+            ),
+          );
+        case NoteMenuAction.clearRoll:
+          controller.setRollSpec(null);
+        case NoteMenuAction.flam:
+          if (createGraceFromSelection) {
+            controller.createGraceFromSelection(GraceGroupKind.flam);
+          } else {
+            controller.setGraceGroup(GraceGroupKind.flam);
+          }
+        case NoteMenuAction.drag:
+          if (createGraceFromSelection) {
+            controller.createGraceFromSelection(GraceGroupKind.drag);
+          } else {
+            controller.setGraceGroup(GraceGroupKind.drag);
+          }
+        case NoteMenuAction.ruff:
+          if (createGraceFromSelection) {
+            controller.createGraceFromSelection(GraceGroupKind.ruff);
+          } else {
+            controller.setGraceGroup(GraceGroupKind.ruff);
+          }
+        case NoteMenuAction.clearGraceGroup:
+          controller.setGraceGroup(null);
+        case NoteMenuAction.stickingRight:
+          controller.setSticking(StickingHand.right);
+        case NoteMenuAction.stickingLeft:
+          controller.setSticking(StickingHand.left);
+        case NoteMenuAction.clearSticking:
+          controller.setSticking(null);
+        case NoteMenuAction.editTuplet:
+          if (tupletGroup == null) break;
+          final TupletSettings? settings = await showTupletDialog(
+            context: context,
+            initial: TupletSettings.fromGroup(tupletGroup),
+          );
+          if (settings != null && context.mounted) {
+            final bool updated = controller.updateTupletGroupForSelection(
+              actualCount: settings.actualCount,
+              normalCount: settings.normalCount,
+              normalUnitTicks: settings.unitTicks,
+              preserveDurations: settings.preserveDurations,
+              beamPolicy: settings.beamPolicy,
+            );
+            if (!updated) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'The tuplet cannot fit here or would overlap another event.',
+                  ),
+                ),
+              );
+            }
+          }
+        case NoteMenuAction.removeTuplet:
+          controller.removeTupletGroupForSelection();
         case NoteMenuAction.delete:
           controller.removeNote(measureId: cell.measure.id, noteId: note.id);
         case NoteMenuAction.teacherComment:
@@ -423,6 +561,25 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         if (state.selection != null) state.selection!,
                       }.length,
                       onGroupingDirective: controller.setBeamDirective,
+                      onCreateTuplet: (TupletSettings settings) {
+                        final bool created = controller
+                            .createTupletFromSelection(
+                              actualCount: settings.actualCount,
+                              normalCount: settings.normalCount,
+                              normalUnitTicks: settings.unitTicks,
+                              preserveDurations: settings.preserveDurations,
+                              beamPolicy: settings.beamPolicy,
+                            );
+                        if (!created && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'These notes cannot fit in that tuplet. Adjust the selection or ratio.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
 
                       onZoomIn: controller.zoomIn,
                       onZoomOut: controller.zoomOut,
@@ -730,4 +887,10 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => _bothPanels(constraints.maxHeight),
   );
+}
+
+int _rollStrokeCount(int durationTicks, int spacingTicks, {int minimum = 2}) {
+  final int maximum = (durationTicks ~/ 40).clamp(2, 128).toInt();
+  final int boundedMinimum = minimum.clamp(2, maximum).toInt();
+  return (durationTicks ~/ spacingTicks).clamp(boundedMinimum, maximum).toInt();
 }

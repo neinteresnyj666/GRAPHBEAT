@@ -33,6 +33,11 @@ engine без остановки воспроизведения. Выделен�
 - Presentation projects: выбор файла, команды библиотеки, ошибки, экспорт PNG/PDF.
 - Domain playback: детерминированный синтез и WAV-кодирование.
 - Presentation playback: асинхронный запуск/остановка и позиция плеера.
+- `DrumNote.articulation` хранит динамику (normal/accent/ghost/open), а отдельное
+  `DrumNote.technique` — способ звукоизвлечения (standard/sideStick/rimshot/
+  deadStroke/halfOpen/choked). Инструмент сообщает допустимые техники; модель
+  проверяется на импорте и в контроллере. Это разделение не создаёт комбинаторный
+  enum динамика×техника.
 - Микшер хранится на `DrumPattern`; Web Audio применяет gain, accent gain и
   mute/solo при планировании дорожек. Изменения микшера пересоздают только
   будущие события и не останавливают транспорт.
@@ -77,7 +82,7 @@ SQLite-библиотеку, но команды Save и Export читают с�
 | --- | --- | --- |
 | Projects | id, name, tempo, grid, tempoRegions, kit, mix, samples, variations, favorite, collection, style, difficulty, created, modified | PK id |
 | Bars | id, projectId, position, numerator, denominator, sectionName, teacherNote | PK id; projectId → Projects |
-| Hits | id, barId, instrument, tick, duration, velocity, articulation, beamDirective, teacherComment | PK id; barId → Bars |
+| Hits | id, barId, instrument, tick, duration, velocity, articulation, technique, beamDirective, teacherComment | PK id; barId → Bars |
 | DictationSessions | id, completedAt, tempo, meter, settings, score, timing counts, target/response onsets | PK id |
 | PracticeSessions | id, completedAt, project/range, starting/ending tempo, clean sets, duration, muted kit, reveal mode | PK id |
 
@@ -86,7 +91,7 @@ SQLite-библиотеку, но команды Save и Export читают с�
 такты/ноты в одной транзакции. Другие проекты не затрагиваются. load читает
 проект и такты по position в одной транзакции; порядок нот не определяет ритм.
 
-Текущая версия схемы 15. Миграция v1→v2 добавила сохраняемое поле Grid;
+Текущая версия схемы 21. Миграция v1→v2 добавила сохраняемое поле Grid;
 v2→v3 добавила `Hits.beamDirective` со значением по умолчанию `automatic`;
 v3→v4 добавила `Projects.tempoRegions`; v4→v5 добавила `Projects.kit` с
 пустым JSON-массивом для старых баз; v5→v6 добавила nullable `Bars.sectionName`;
@@ -98,13 +103,30 @@ v6→v7 добавила локальные метаданные избранн�
 для альтернативных нотных рисунков; v12→v13 добавила локальные `Projects.style`
 и `Projects.difficulty` для классификации грувов в библиотеке; v13→v14 добавила
 nullable `Bars.teacherNote` для заметок к отдельным тактам; v14→v15 добавила
-nullable `Hits.teacherComment` для заметок к отдельным нотам. Обе аннотации входят
-в Undo/Redo и `.ost`, но не меняют музыкальное звучание.
+nullable `Hits.teacherComment` для заметок к отдельным нотам; v15→v16 добавила
+`Hits.technique` со значением `standard` для существующих записей; v16→v17 добавила
+`Hits.graceGroup`, v17→v18 — `Hits.rollSpec`, v18→v19 — nullable
+`Hits.sticking` для индивидуальной аппликатуры R/L; v19→v20 добавила nullable
+`Hits.exactTime` для рациональных onset/duration дробей; v20→v21 добавила
+`Bars.tuplets` с пустым JSON-массивом для существующих тактов. Заметки входят в Undo/Redo и `.ost`.
+Техника остаётся отдельной от динамики. Связанные форшлаги и измеренные rolls
+сохраняются в основном рисунке и вариациях; старые JSON без этих полей читаются
+с `null`.
 При чтении старого пустого kit состав восстанавливается из стандартного набора
 и инструментов существующих нот. Секция хранится на такте и экспортируется в
 JSON v3+; микшер и portable WAV overrides входят в JSON v6. JSON v6 переносит
 варианты и активный выбор; JSON v7 переносит заметки преподавателя к тактам,
-JSON v8 — комментарии к нотам. Варианты хранят отдельные ноты и ручную группировку,
+JSON v8 — комментарии к нотам, JSON v9 — техники, JSON v10 — grace groups,
+JSON v11 — measured rolls, JSON v12 — triple-stroke roll kind, JSON v13 —
+per-note sticking, JSON v14 — точные рациональные note positions/durations,
+JSON v15 — явные flat `TupletGroup` с точным ratio, слотами, beam policy и event links.
+`DrumNote` хранит дроби наряду с integer compatibility projections; JSON и
+SQLite сохраняют их без потерь, а WebAudio/WAV конвертируют в точное время и
+округляют только до sample index. Контроллер создаёт, перенастраивает и снимает
+flat `TupletGroup` как одну операцию Undo/Redo; экранная гравировка и PDF
+отображают скобку и число из группы. Слоты используют точные дробные позиции;
+в обычный notation glyph превращается нормальная длительность группы.
+Варианты хранят собственные notes и tuplet links, а
 а структура тактов, размеры, секции, темп, кит и микшер остаются общими.
 В SQLite активный рисунок хранится в Bars/Hits, остальные снимки — в поле
 Projects.variations. Сэмплы хранятся как

@@ -924,6 +924,18 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _tupletsMeta = const VerificationMeta(
+    'tuplets',
+  );
+  @override
+  late final GeneratedColumn<String> tuplets = GeneratedColumn<String>(
+    'tuplets',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -933,6 +945,7 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
     denominator,
     sectionName,
     teacherNote,
+    tuplets,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1004,6 +1017,12 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
         ),
       );
     }
+    if (data.containsKey('tuplets')) {
+      context.handle(
+        _tupletsMeta,
+        tuplets.isAcceptableOrUnknown(data['tuplets']!, _tupletsMeta),
+      );
+    }
     return context;
   }
 
@@ -1041,6 +1060,10 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
         DriftSqlType.string,
         data['${effectivePrefix}teacher_note'],
       ),
+      tuplets: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tuplets'],
+      )!,
     );
   }
 
@@ -1058,6 +1081,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   final int denominator;
   final String? sectionName;
   final String? teacherNote;
+  final String tuplets;
   const Bar({
     required this.id,
     required this.projectId,
@@ -1066,6 +1090,7 @@ class Bar extends DataClass implements Insertable<Bar> {
     required this.denominator,
     this.sectionName,
     this.teacherNote,
+    required this.tuplets,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1081,6 +1106,7 @@ class Bar extends DataClass implements Insertable<Bar> {
     if (!nullToAbsent || teacherNote != null) {
       map['teacher_note'] = Variable<String>(teacherNote);
     }
+    map['tuplets'] = Variable<String>(tuplets);
     return map;
   }
 
@@ -1097,6 +1123,7 @@ class Bar extends DataClass implements Insertable<Bar> {
       teacherNote: teacherNote == null && nullToAbsent
           ? const Value.absent()
           : Value(teacherNote),
+      tuplets: Value(tuplets),
     );
   }
 
@@ -1113,6 +1140,7 @@ class Bar extends DataClass implements Insertable<Bar> {
       denominator: serializer.fromJson<int>(json['denominator']),
       sectionName: serializer.fromJson<String?>(json['sectionName']),
       teacherNote: serializer.fromJson<String?>(json['teacherNote']),
+      tuplets: serializer.fromJson<String>(json['tuplets']),
     );
   }
   @override
@@ -1126,6 +1154,7 @@ class Bar extends DataClass implements Insertable<Bar> {
       'denominator': serializer.toJson<int>(denominator),
       'sectionName': serializer.toJson<String?>(sectionName),
       'teacherNote': serializer.toJson<String?>(teacherNote),
+      'tuplets': serializer.toJson<String>(tuplets),
     };
   }
 
@@ -1137,6 +1166,7 @@ class Bar extends DataClass implements Insertable<Bar> {
     int? denominator,
     Value<String?> sectionName = const Value.absent(),
     Value<String?> teacherNote = const Value.absent(),
+    String? tuplets,
   }) => Bar(
     id: id ?? this.id,
     projectId: projectId ?? this.projectId,
@@ -1145,6 +1175,7 @@ class Bar extends DataClass implements Insertable<Bar> {
     denominator: denominator ?? this.denominator,
     sectionName: sectionName.present ? sectionName.value : this.sectionName,
     teacherNote: teacherNote.present ? teacherNote.value : this.teacherNote,
+    tuplets: tuplets ?? this.tuplets,
   );
   Bar copyWithCompanion(BarsCompanion data) {
     return Bar(
@@ -1161,6 +1192,7 @@ class Bar extends DataClass implements Insertable<Bar> {
       teacherNote: data.teacherNote.present
           ? data.teacherNote.value
           : this.teacherNote,
+      tuplets: data.tuplets.present ? data.tuplets.value : this.tuplets,
     );
   }
 
@@ -1173,7 +1205,8 @@ class Bar extends DataClass implements Insertable<Bar> {
           ..write('numerator: $numerator, ')
           ..write('denominator: $denominator, ')
           ..write('sectionName: $sectionName, ')
-          ..write('teacherNote: $teacherNote')
+          ..write('teacherNote: $teacherNote, ')
+          ..write('tuplets: $tuplets')
           ..write(')'))
         .toString();
   }
@@ -1187,6 +1220,7 @@ class Bar extends DataClass implements Insertable<Bar> {
     denominator,
     sectionName,
     teacherNote,
+    tuplets,
   );
   @override
   bool operator ==(Object other) =>
@@ -1198,7 +1232,8 @@ class Bar extends DataClass implements Insertable<Bar> {
           other.numerator == this.numerator &&
           other.denominator == this.denominator &&
           other.sectionName == this.sectionName &&
-          other.teacherNote == this.teacherNote);
+          other.teacherNote == this.teacherNote &&
+          other.tuplets == this.tuplets);
 }
 
 class BarsCompanion extends UpdateCompanion<Bar> {
@@ -1209,6 +1244,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
   final Value<int> denominator;
   final Value<String?> sectionName;
   final Value<String?> teacherNote;
+  final Value<String> tuplets;
   final Value<int> rowid;
   const BarsCompanion({
     this.id = const Value.absent(),
@@ -1218,6 +1254,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     this.denominator = const Value.absent(),
     this.sectionName = const Value.absent(),
     this.teacherNote = const Value.absent(),
+    this.tuplets = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BarsCompanion.insert({
@@ -1228,6 +1265,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     required int denominator,
     this.sectionName = const Value.absent(),
     this.teacherNote = const Value.absent(),
+    this.tuplets = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        projectId = Value(projectId),
@@ -1242,6 +1280,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Expression<int>? denominator,
     Expression<String>? sectionName,
     Expression<String>? teacherNote,
+    Expression<String>? tuplets,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1252,6 +1291,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
       if (denominator != null) 'denominator': denominator,
       if (sectionName != null) 'section_name': sectionName,
       if (teacherNote != null) 'teacher_note': teacherNote,
+      if (tuplets != null) 'tuplets': tuplets,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1264,6 +1304,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Value<int>? denominator,
     Value<String?>? sectionName,
     Value<String?>? teacherNote,
+    Value<String>? tuplets,
     Value<int>? rowid,
   }) {
     return BarsCompanion(
@@ -1274,6 +1315,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
       denominator: denominator ?? this.denominator,
       sectionName: sectionName ?? this.sectionName,
       teacherNote: teacherNote ?? this.teacherNote,
+      tuplets: tuplets ?? this.tuplets,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1302,6 +1344,9 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     if (teacherNote.present) {
       map['teacher_note'] = Variable<String>(teacherNote.value);
     }
+    if (tuplets.present) {
+      map['tuplets'] = Variable<String>(tuplets.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1318,6 +1363,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
           ..write('denominator: $denominator, ')
           ..write('sectionName: $sectionName, ')
           ..write('teacherNote: $teacherNote, ')
+          ..write('tuplets: $tuplets, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1403,6 +1449,51 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _techniqueMeta = const VerificationMeta(
+    'technique',
+  );
+  @override
+  late final GeneratedColumn<String> technique = GeneratedColumn<String>(
+    'technique',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('standard'),
+  );
+  static const VerificationMeta _graceGroupMeta = const VerificationMeta(
+    'graceGroup',
+  );
+  @override
+  late final GeneratedColumn<String> graceGroup = GeneratedColumn<String>(
+    'grace_group',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _rollSpecMeta = const VerificationMeta(
+    'rollSpec',
+  );
+  @override
+  late final GeneratedColumn<String> rollSpec = GeneratedColumn<String>(
+    'roll_spec',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _stickingMeta = const VerificationMeta(
+    'sticking',
+  );
+  @override
+  late final GeneratedColumn<String> sticking = GeneratedColumn<String>(
+    'sticking',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _beamDirectiveMeta = const VerificationMeta(
     'beamDirective',
   );
@@ -1426,6 +1517,17 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _exactTimeMeta = const VerificationMeta(
+    'exactTime',
+  );
+  @override
+  late final GeneratedColumn<String> exactTime = GeneratedColumn<String>(
+    'exact_time',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1435,8 +1537,13 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     duration,
     velocity,
     articulation,
+    technique,
+    graceGroup,
+    rollSpec,
+    sticking,
     beamDirective,
     teacherComment,
+    exactTime,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1506,6 +1613,30 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     } else if (isInserting) {
       context.missing(_articulationMeta);
     }
+    if (data.containsKey('technique')) {
+      context.handle(
+        _techniqueMeta,
+        technique.isAcceptableOrUnknown(data['technique']!, _techniqueMeta),
+      );
+    }
+    if (data.containsKey('grace_group')) {
+      context.handle(
+        _graceGroupMeta,
+        graceGroup.isAcceptableOrUnknown(data['grace_group']!, _graceGroupMeta),
+      );
+    }
+    if (data.containsKey('roll_spec')) {
+      context.handle(
+        _rollSpecMeta,
+        rollSpec.isAcceptableOrUnknown(data['roll_spec']!, _rollSpecMeta),
+      );
+    }
+    if (data.containsKey('sticking')) {
+      context.handle(
+        _stickingMeta,
+        sticking.isAcceptableOrUnknown(data['sticking']!, _stickingMeta),
+      );
+    }
     if (data.containsKey('beam_directive')) {
       context.handle(
         _beamDirectiveMeta,
@@ -1522,6 +1653,12 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
           data['teacher_comment']!,
           _teacherCommentMeta,
         ),
+      );
+    }
+    if (data.containsKey('exact_time')) {
+      context.handle(
+        _exactTimeMeta,
+        exactTime.isAcceptableOrUnknown(data['exact_time']!, _exactTimeMeta),
       );
     }
     return context;
@@ -1561,6 +1698,22 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         DriftSqlType.string,
         data['${effectivePrefix}articulation'],
       )!,
+      technique: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}technique'],
+      )!,
+      graceGroup: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}grace_group'],
+      ),
+      rollSpec: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}roll_spec'],
+      ),
+      sticking: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sticking'],
+      ),
       beamDirective: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}beam_directive'],
@@ -1568,6 +1721,10 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
       teacherComment: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}teacher_comment'],
+      ),
+      exactTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}exact_time'],
       ),
     );
   }
@@ -1586,8 +1743,13 @@ class Hit extends DataClass implements Insertable<Hit> {
   final int duration;
   final int velocity;
   final String articulation;
+  final String technique;
+  final String? graceGroup;
+  final String? rollSpec;
+  final String? sticking;
   final String beamDirective;
   final String? teacherComment;
+  final String? exactTime;
   const Hit({
     required this.id,
     required this.barId,
@@ -1596,8 +1758,13 @@ class Hit extends DataClass implements Insertable<Hit> {
     required this.duration,
     required this.velocity,
     required this.articulation,
+    required this.technique,
+    this.graceGroup,
+    this.rollSpec,
+    this.sticking,
     required this.beamDirective,
     this.teacherComment,
+    this.exactTime,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1609,9 +1776,22 @@ class Hit extends DataClass implements Insertable<Hit> {
     map['duration'] = Variable<int>(duration);
     map['velocity'] = Variable<int>(velocity);
     map['articulation'] = Variable<String>(articulation);
+    map['technique'] = Variable<String>(technique);
+    if (!nullToAbsent || graceGroup != null) {
+      map['grace_group'] = Variable<String>(graceGroup);
+    }
+    if (!nullToAbsent || rollSpec != null) {
+      map['roll_spec'] = Variable<String>(rollSpec);
+    }
+    if (!nullToAbsent || sticking != null) {
+      map['sticking'] = Variable<String>(sticking);
+    }
     map['beam_directive'] = Variable<String>(beamDirective);
     if (!nullToAbsent || teacherComment != null) {
       map['teacher_comment'] = Variable<String>(teacherComment);
+    }
+    if (!nullToAbsent || exactTime != null) {
+      map['exact_time'] = Variable<String>(exactTime);
     }
     return map;
   }
@@ -1625,10 +1805,23 @@ class Hit extends DataClass implements Insertable<Hit> {
       duration: Value(duration),
       velocity: Value(velocity),
       articulation: Value(articulation),
+      technique: Value(technique),
+      graceGroup: graceGroup == null && nullToAbsent
+          ? const Value.absent()
+          : Value(graceGroup),
+      rollSpec: rollSpec == null && nullToAbsent
+          ? const Value.absent()
+          : Value(rollSpec),
+      sticking: sticking == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sticking),
       beamDirective: Value(beamDirective),
       teacherComment: teacherComment == null && nullToAbsent
           ? const Value.absent()
           : Value(teacherComment),
+      exactTime: exactTime == null && nullToAbsent
+          ? const Value.absent()
+          : Value(exactTime),
     );
   }
 
@@ -1645,8 +1838,13 @@ class Hit extends DataClass implements Insertable<Hit> {
       duration: serializer.fromJson<int>(json['duration']),
       velocity: serializer.fromJson<int>(json['velocity']),
       articulation: serializer.fromJson<String>(json['articulation']),
+      technique: serializer.fromJson<String>(json['technique']),
+      graceGroup: serializer.fromJson<String?>(json['graceGroup']),
+      rollSpec: serializer.fromJson<String?>(json['rollSpec']),
+      sticking: serializer.fromJson<String?>(json['sticking']),
       beamDirective: serializer.fromJson<String>(json['beamDirective']),
       teacherComment: serializer.fromJson<String?>(json['teacherComment']),
+      exactTime: serializer.fromJson<String?>(json['exactTime']),
     );
   }
   @override
@@ -1660,8 +1858,13 @@ class Hit extends DataClass implements Insertable<Hit> {
       'duration': serializer.toJson<int>(duration),
       'velocity': serializer.toJson<int>(velocity),
       'articulation': serializer.toJson<String>(articulation),
+      'technique': serializer.toJson<String>(technique),
+      'graceGroup': serializer.toJson<String?>(graceGroup),
+      'rollSpec': serializer.toJson<String?>(rollSpec),
+      'sticking': serializer.toJson<String?>(sticking),
       'beamDirective': serializer.toJson<String>(beamDirective),
       'teacherComment': serializer.toJson<String?>(teacherComment),
+      'exactTime': serializer.toJson<String?>(exactTime),
     };
   }
 
@@ -1673,8 +1876,13 @@ class Hit extends DataClass implements Insertable<Hit> {
     int? duration,
     int? velocity,
     String? articulation,
+    String? technique,
+    Value<String?> graceGroup = const Value.absent(),
+    Value<String?> rollSpec = const Value.absent(),
+    Value<String?> sticking = const Value.absent(),
     String? beamDirective,
     Value<String?> teacherComment = const Value.absent(),
+    Value<String?> exactTime = const Value.absent(),
   }) => Hit(
     id: id ?? this.id,
     barId: barId ?? this.barId,
@@ -1683,10 +1891,15 @@ class Hit extends DataClass implements Insertable<Hit> {
     duration: duration ?? this.duration,
     velocity: velocity ?? this.velocity,
     articulation: articulation ?? this.articulation,
+    technique: technique ?? this.technique,
+    graceGroup: graceGroup.present ? graceGroup.value : this.graceGroup,
+    rollSpec: rollSpec.present ? rollSpec.value : this.rollSpec,
+    sticking: sticking.present ? sticking.value : this.sticking,
     beamDirective: beamDirective ?? this.beamDirective,
     teacherComment: teacherComment.present
         ? teacherComment.value
         : this.teacherComment,
+    exactTime: exactTime.present ? exactTime.value : this.exactTime,
   );
   Hit copyWithCompanion(HitsCompanion data) {
     return Hit(
@@ -1701,12 +1914,19 @@ class Hit extends DataClass implements Insertable<Hit> {
       articulation: data.articulation.present
           ? data.articulation.value
           : this.articulation,
+      technique: data.technique.present ? data.technique.value : this.technique,
+      graceGroup: data.graceGroup.present
+          ? data.graceGroup.value
+          : this.graceGroup,
+      rollSpec: data.rollSpec.present ? data.rollSpec.value : this.rollSpec,
+      sticking: data.sticking.present ? data.sticking.value : this.sticking,
       beamDirective: data.beamDirective.present
           ? data.beamDirective.value
           : this.beamDirective,
       teacherComment: data.teacherComment.present
           ? data.teacherComment.value
           : this.teacherComment,
+      exactTime: data.exactTime.present ? data.exactTime.value : this.exactTime,
     );
   }
 
@@ -1720,8 +1940,13 @@ class Hit extends DataClass implements Insertable<Hit> {
           ..write('duration: $duration, ')
           ..write('velocity: $velocity, ')
           ..write('articulation: $articulation, ')
+          ..write('technique: $technique, ')
+          ..write('graceGroup: $graceGroup, ')
+          ..write('rollSpec: $rollSpec, ')
+          ..write('sticking: $sticking, ')
           ..write('beamDirective: $beamDirective, ')
-          ..write('teacherComment: $teacherComment')
+          ..write('teacherComment: $teacherComment, ')
+          ..write('exactTime: $exactTime')
           ..write(')'))
         .toString();
   }
@@ -1735,8 +1960,13 @@ class Hit extends DataClass implements Insertable<Hit> {
     duration,
     velocity,
     articulation,
+    technique,
+    graceGroup,
+    rollSpec,
+    sticking,
     beamDirective,
     teacherComment,
+    exactTime,
   );
   @override
   bool operator ==(Object other) =>
@@ -1749,8 +1979,13 @@ class Hit extends DataClass implements Insertable<Hit> {
           other.duration == this.duration &&
           other.velocity == this.velocity &&
           other.articulation == this.articulation &&
+          other.technique == this.technique &&
+          other.graceGroup == this.graceGroup &&
+          other.rollSpec == this.rollSpec &&
+          other.sticking == this.sticking &&
           other.beamDirective == this.beamDirective &&
-          other.teacherComment == this.teacherComment);
+          other.teacherComment == this.teacherComment &&
+          other.exactTime == this.exactTime);
 }
 
 class HitsCompanion extends UpdateCompanion<Hit> {
@@ -1761,8 +1996,13 @@ class HitsCompanion extends UpdateCompanion<Hit> {
   final Value<int> duration;
   final Value<int> velocity;
   final Value<String> articulation;
+  final Value<String> technique;
+  final Value<String?> graceGroup;
+  final Value<String?> rollSpec;
+  final Value<String?> sticking;
   final Value<String> beamDirective;
   final Value<String?> teacherComment;
+  final Value<String?> exactTime;
   final Value<int> rowid;
   const HitsCompanion({
     this.id = const Value.absent(),
@@ -1772,8 +2012,13 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.duration = const Value.absent(),
     this.velocity = const Value.absent(),
     this.articulation = const Value.absent(),
+    this.technique = const Value.absent(),
+    this.graceGroup = const Value.absent(),
+    this.rollSpec = const Value.absent(),
+    this.sticking = const Value.absent(),
     this.beamDirective = const Value.absent(),
     this.teacherComment = const Value.absent(),
+    this.exactTime = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   HitsCompanion.insert({
@@ -1784,8 +2029,13 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     required int duration,
     required int velocity,
     required String articulation,
+    this.technique = const Value.absent(),
+    this.graceGroup = const Value.absent(),
+    this.rollSpec = const Value.absent(),
+    this.sticking = const Value.absent(),
     this.beamDirective = const Value.absent(),
     this.teacherComment = const Value.absent(),
+    this.exactTime = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        barId = Value(barId),
@@ -1802,8 +2052,13 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Expression<int>? duration,
     Expression<int>? velocity,
     Expression<String>? articulation,
+    Expression<String>? technique,
+    Expression<String>? graceGroup,
+    Expression<String>? rollSpec,
+    Expression<String>? sticking,
     Expression<String>? beamDirective,
     Expression<String>? teacherComment,
+    Expression<String>? exactTime,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1814,8 +2069,13 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       if (duration != null) 'duration': duration,
       if (velocity != null) 'velocity': velocity,
       if (articulation != null) 'articulation': articulation,
+      if (technique != null) 'technique': technique,
+      if (graceGroup != null) 'grace_group': graceGroup,
+      if (rollSpec != null) 'roll_spec': rollSpec,
+      if (sticking != null) 'sticking': sticking,
       if (beamDirective != null) 'beam_directive': beamDirective,
       if (teacherComment != null) 'teacher_comment': teacherComment,
+      if (exactTime != null) 'exact_time': exactTime,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1828,8 +2088,13 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Value<int>? duration,
     Value<int>? velocity,
     Value<String>? articulation,
+    Value<String>? technique,
+    Value<String?>? graceGroup,
+    Value<String?>? rollSpec,
+    Value<String?>? sticking,
     Value<String>? beamDirective,
     Value<String?>? teacherComment,
+    Value<String?>? exactTime,
     Value<int>? rowid,
   }) {
     return HitsCompanion(
@@ -1840,8 +2105,13 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       duration: duration ?? this.duration,
       velocity: velocity ?? this.velocity,
       articulation: articulation ?? this.articulation,
+      technique: technique ?? this.technique,
+      graceGroup: graceGroup ?? this.graceGroup,
+      rollSpec: rollSpec ?? this.rollSpec,
+      sticking: sticking ?? this.sticking,
       beamDirective: beamDirective ?? this.beamDirective,
       teacherComment: teacherComment ?? this.teacherComment,
+      exactTime: exactTime ?? this.exactTime,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1870,11 +2140,26 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     if (articulation.present) {
       map['articulation'] = Variable<String>(articulation.value);
     }
+    if (technique.present) {
+      map['technique'] = Variable<String>(technique.value);
+    }
+    if (graceGroup.present) {
+      map['grace_group'] = Variable<String>(graceGroup.value);
+    }
+    if (rollSpec.present) {
+      map['roll_spec'] = Variable<String>(rollSpec.value);
+    }
+    if (sticking.present) {
+      map['sticking'] = Variable<String>(sticking.value);
+    }
     if (beamDirective.present) {
       map['beam_directive'] = Variable<String>(beamDirective.value);
     }
     if (teacherComment.present) {
       map['teacher_comment'] = Variable<String>(teacherComment.value);
+    }
+    if (exactTime.present) {
+      map['exact_time'] = Variable<String>(exactTime.value);
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -1892,8 +2177,13 @@ class HitsCompanion extends UpdateCompanion<Hit> {
           ..write('duration: $duration, ')
           ..write('velocity: $velocity, ')
           ..write('articulation: $articulation, ')
+          ..write('technique: $technique, ')
+          ..write('graceGroup: $graceGroup, ')
+          ..write('rollSpec: $rollSpec, ')
+          ..write('sticking: $sticking, ')
           ..write('beamDirective: $beamDirective, ')
           ..write('teacherComment: $teacherComment, ')
+          ..write('exactTime: $exactTime, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4412,6 +4702,7 @@ typedef $$BarsTableCreateCompanionBuilder = BarsCompanion Function({
   required int denominator,
   Value<String?> sectionName,
   Value<String?> teacherNote,
+  Value<String> tuplets,
   Value<int> rowid,
 });
 typedef $$BarsTableUpdateCompanionBuilder = BarsCompanion Function({
@@ -4422,6 +4713,7 @@ typedef $$BarsTableUpdateCompanionBuilder = BarsCompanion Function({
   Value<int> denominator,
   Value<String?> sectionName,
   Value<String?> teacherNote,
+  Value<String> tuplets,
   Value<int> rowid,
 });
 
@@ -4502,6 +4794,11 @@ class $$BarsTableFilterComposer
 
   ColumnFilters<String> get teacherNote => $composableBuilder(
     column: $table.teacherNote,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tuplets => $composableBuilder(
+    column: $table.tuplets,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4593,6 +4890,11 @@ class $$BarsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get tuplets => $composableBuilder(
+    column: $table.tuplets,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$ProjectsTableOrderingComposer get projectId {
     final $$ProjectsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -4649,6 +4951,9 @@ class $$BarsTableAnnotationComposer
     column: $table.teacherNote,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get tuplets =>
+      $composableBuilder(column: $table.tuplets, builder: (column) => column);
 
   $$ProjectsTableAnnotationComposer get projectId {
     final $$ProjectsTableAnnotationComposer composer = $composerBuilder(
@@ -4734,6 +5039,7 @@ class $$BarsTableTableManager
                 Value<int> denominator = const Value.absent(),
                 Value<String?> sectionName = const Value.absent(),
                 Value<String?> teacherNote = const Value.absent(),
+                Value<String> tuplets = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion(
                 id: id,
@@ -4743,6 +5049,7 @@ class $$BarsTableTableManager
                 denominator: denominator,
                 sectionName: sectionName,
                 teacherNote: teacherNote,
+                tuplets: tuplets,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4754,6 +5061,7 @@ class $$BarsTableTableManager
                 required int denominator,
                 Value<String?> sectionName = const Value.absent(),
                 Value<String?> teacherNote = const Value.absent(),
+                Value<String> tuplets = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion.insert(
                 id: id,
@@ -4763,6 +5071,7 @@ class $$BarsTableTableManager
                 denominator: denominator,
                 sectionName: sectionName,
                 teacherNote: teacherNote,
+                tuplets: tuplets,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -4855,8 +5164,13 @@ typedef $$HitsTableCreateCompanionBuilder = HitsCompanion Function({
   required int duration,
   required int velocity,
   required String articulation,
+  Value<String> technique,
+  Value<String?> graceGroup,
+  Value<String?> rollSpec,
+  Value<String?> sticking,
   Value<String> beamDirective,
   Value<String?> teacherComment,
+  Value<String?> exactTime,
   Value<int> rowid,
 });
 typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
@@ -4867,8 +5181,13 @@ typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
   Value<int> duration,
   Value<int> velocity,
   Value<String> articulation,
+  Value<String> technique,
+  Value<String?> graceGroup,
+  Value<String?> rollSpec,
+  Value<String?> sticking,
   Value<String> beamDirective,
   Value<String?> teacherComment,
+  Value<String?> exactTime,
   Value<int> rowid,
 });
 
@@ -4933,6 +5252,26 @@ class $$HitsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get technique => $composableBuilder(
+    column: $table.technique,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get graceGroup => $composableBuilder(
+    column: $table.graceGroup,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get rollSpec => $composableBuilder(
+    column: $table.rollSpec,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sticking => $composableBuilder(
+    column: $table.sticking,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get beamDirective => $composableBuilder(
     column: $table.beamDirective,
     builder: (column) => ColumnFilters(column),
@@ -4940,6 +5279,11 @@ class $$HitsTableFilterComposer
 
   ColumnFilters<String> get teacherComment => $composableBuilder(
     column: $table.teacherComment,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get exactTime => $composableBuilder(
+    column: $table.exactTime,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5006,6 +5350,26 @@ class $$HitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get technique => $composableBuilder(
+    column: $table.technique,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get graceGroup => $composableBuilder(
+    column: $table.graceGroup,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get rollSpec => $composableBuilder(
+    column: $table.rollSpec,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sticking => $composableBuilder(
+    column: $table.sticking,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get beamDirective => $composableBuilder(
     column: $table.beamDirective,
     builder: (column) => ColumnOrderings(column),
@@ -5013,6 +5377,11 @@ class $$HitsTableOrderingComposer
 
   ColumnOrderings<String> get teacherComment => $composableBuilder(
     column: $table.teacherComment,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get exactTime => $composableBuilder(
+    column: $table.exactTime,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -5071,6 +5440,20 @@ class $$HitsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get technique =>
+      $composableBuilder(column: $table.technique, builder: (column) => column);
+
+  GeneratedColumn<String> get graceGroup => $composableBuilder(
+    column: $table.graceGroup,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get rollSpec =>
+      $composableBuilder(column: $table.rollSpec, builder: (column) => column);
+
+  GeneratedColumn<String> get sticking =>
+      $composableBuilder(column: $table.sticking, builder: (column) => column);
+
   GeneratedColumn<String> get beamDirective => $composableBuilder(
     column: $table.beamDirective,
     builder: (column) => column,
@@ -5080,6 +5463,9 @@ class $$HitsTableAnnotationComposer
     column: $table.teacherComment,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get exactTime =>
+      $composableBuilder(column: $table.exactTime, builder: (column) => column);
 
   $$BarsTableAnnotationComposer get barId {
     final $$BarsTableAnnotationComposer composer = $composerBuilder(
@@ -5140,8 +5526,13 @@ class $$HitsTableTableManager
                 Value<int> duration = const Value.absent(),
                 Value<int> velocity = const Value.absent(),
                 Value<String> articulation = const Value.absent(),
+                Value<String> technique = const Value.absent(),
+                Value<String?> graceGroup = const Value.absent(),
+                Value<String?> rollSpec = const Value.absent(),
+                Value<String?> sticking = const Value.absent(),
                 Value<String> beamDirective = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
+                Value<String?> exactTime = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => HitsCompanion(
                 id: id,
@@ -5151,8 +5542,13 @@ class $$HitsTableTableManager
                 duration: duration,
                 velocity: velocity,
                 articulation: articulation,
+                technique: technique,
+                graceGroup: graceGroup,
+                rollSpec: rollSpec,
+                sticking: sticking,
                 beamDirective: beamDirective,
                 teacherComment: teacherComment,
+                exactTime: exactTime,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5164,8 +5560,13 @@ class $$HitsTableTableManager
                 required int duration,
                 required int velocity,
                 required String articulation,
+                Value<String> technique = const Value.absent(),
+                Value<String?> graceGroup = const Value.absent(),
+                Value<String?> rollSpec = const Value.absent(),
+                Value<String?> sticking = const Value.absent(),
                 Value<String> beamDirective = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
+                Value<String?> exactTime = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => HitsCompanion.insert(
                 id: id,
@@ -5175,8 +5576,13 @@ class $$HitsTableTableManager
                 duration: duration,
                 velocity: velocity,
                 articulation: articulation,
+                technique: technique,
+                graceGroup: graceGroup,
+                rollSpec: rollSpec,
+                sticking: sticking,
                 beamDirective: beamDirective,
                 teacherComment: teacherComment,
+                exactTime: exactTime,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

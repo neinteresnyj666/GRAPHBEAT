@@ -1,4 +1,5 @@
 import '../entities/measure.dart';
+import '../entities/musical_position.dart';
 import '../entities/note.dart';
 import '../entities/pattern.dart';
 import '../entities/time_signature.dart';
@@ -24,7 +25,7 @@ abstract final class PatternEditing {
             ...measure.notes.where(
               (DrumNote existing) =>
                   !(existing.instrumentId == note.instrumentId &&
-                      existing.tick == note.tick),
+                      existing.musicalPosition == note.musicalPosition),
             ),
             note,
           ];
@@ -224,10 +225,12 @@ abstract final class PatternEditing {
         .map((Measure measure) {
           if (measure.id != measureId) return measure;
           final int nextLength = timeSignature.measureTicks;
+          final MusicalPosition end = MusicalPosition.fromTicks(nextLength);
           final List<DrumNote> fitting = measure.notes
               .where(
                 (DrumNote note) =>
-                    note.tick < nextLength && note.endTick <= nextLength,
+                    note.musicalPosition.compareTo(end) < 0 &&
+                    note.musicalEnd.compareTo(end) <= 0,
               )
               .toList(growable: false);
           return Measure(
@@ -268,23 +271,38 @@ abstract final class PatternEditing {
 
   /// A new attack ends the preceding notated hit of the same instrument.
   static List<DrumNote> _trimOverlaps(List<DrumNote> notes) => [
-    for (final n in notes)
-      n.copyWith(
-        durationTicks: notes
-            .where(
-              (other) =>
-                  other.instrumentId == n.instrumentId &&
-                  other.tick > n.tick &&
-                  other.tick < n.endTick,
-            )
-            .fold<int>(
-              n.durationTicks,
-              (duration, other) => other.tick - n.tick < duration
-                  ? other.tick - n.tick
-                  : duration,
-            ),
-      ),
+    for (final DrumNote note in notes) _trimDurationAtNextOnset(note, notes),
   ];
+
+  static DrumNote _trimDurationAtNextOnset(
+    DrumNote note,
+    List<DrumNote> notes,
+  ) {
+    DrumNote? next;
+    for (final DrumNote other in notes) {
+      if (other.instrumentId != note.instrumentId ||
+          other.musicalPosition.compareTo(note.musicalPosition) <= 0 ||
+          other.musicalPosition.compareTo(note.musicalEnd) >= 0) {
+        continue;
+      }
+      if (next == null ||
+          other.musicalPosition.compareTo(next.musicalPosition) < 0) {
+        next = other;
+      }
+    }
+    if (next == null) return note;
+    final MusicalPosition exactDuration =
+        next.musicalPosition - note.musicalPosition;
+    final int durationTicks = exactDuration.approximateTicks.round().clamp(
+      1,
+      0x7fffffff,
+    );
+    if (exactDuration == note.musicalDuration) return note;
+    return note.copyWith(
+      durationTicks: durationTicks,
+      exactDuration: exactDuration,
+    );
+  }
 
   static void _ensureMeasureExists(DrumPattern pattern, String measureId) {
     if (pattern.measureById(measureId) == null) {

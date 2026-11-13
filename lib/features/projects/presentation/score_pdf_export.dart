@@ -289,10 +289,14 @@ class _ScoreSvgPainter {
     return offsets;
   }
 
-  int _headCode(DrumInstrument instrument, int duration) {
+  int _headCode(
+    DrumInstrument instrument,
+    int duration,
+    DrumTechnique technique,
+  ) {
     final whole = duration >= 3840;
     final half = duration >= 1920;
-    return switch (instrument.glyph) {
+    return switch (instrument.noteheadFor(technique)) {
       NoteheadGlyph.solid =>
         whole
             ? 0xE0A2
@@ -326,29 +330,34 @@ class _ScoreSvgPainter {
     _drawGlyph('bravura', code, x, y, 31);
   }
 
-  void _drawNotehead(DrumInstrument instrument, Offset center, int duration) =>
-      _drawGlyph(
-        'bravura',
-        _headCode(instrument, duration),
-        center.dx,
-        center.dy,
-        40,
-      );
+  void _drawNotehead(
+    DrumInstrument instrument,
+    Offset center,
+    int duration,
+    DrumTechnique technique,
+  ) => _drawGlyph(
+    'bravura',
+    _headCode(instrument, duration, technique),
+    center.dx,
+    center.dy,
+    40,
+  );
 
-  void _drawVoice(Measure measure, int voice, double Function(int tick) x) {
+  void _drawVoice(Measure measure, int voice, double Function(num tick) x) {
     final bool up = voice == 0;
     final double stemEnd = up ? 47 : 169;
     final tokens = StaffRhythm.engraved(measure, voicing, voice, grid);
-    final Map<int, double> xByTick = <int, double>{
-      for (final token in tokens) token.tick: x(token.tick),
-    };
+    final beamLinks = StaffRhythm.beamPlan(tokens, measure.timeSignature, grid);
     for (var index = 0; index < tokens.length; index++) {
       final token = tokens[index];
       if (!token.isRest &&
-          token.notes.every((note) => note.tick < token.tick)) {
+          token.notes.every(
+            (note) =>
+                note.musicalPosition.approximateTicks < token.positionTicks,
+          )) {
         continue;
       }
-      final double xx = x(token.tick);
+      final double xx = x(token.positionTicks);
       if (token.isRest) {
         _rest(xx, up ? 77 : 143, token.baseDuration);
       } else {
@@ -373,7 +382,16 @@ class _ScoreSvgPainter {
             instrument,
             Offset(headX, yy),
             math.min(token.baseDuration, 960),
+            note.technique,
           );
+          if (note.sticking case final StickingHand sticking) {
+            _drawInterText(
+              sticking == StickingHand.right ? 'R' : 'L',
+              headX,
+              yy + (up ? -18 : 18),
+              8,
+            );
+          }
           final bool articulationAtAttack = note.tick == token.tick;
           final articulation =
               instrument.supportsArticulation(note.articulation)
@@ -382,9 +400,48 @@ class _ScoreSvgPainter {
           if (articulationAtAttack && articulation == NoteArticulation.open) {
             _circle(headX, yy - 14, 2.6, filled: false, width: 1);
           }
+          if (articulationAtAttack && note.technique == DrumTechnique.choked) {
+            _circle(headX, yy - 14, 2.2, filled: true);
+          }
           if (articulationAtAttack && articulation == NoteArticulation.ghost) {
             // Same paired parentheses used by StaffGlyphs.head in the editor.
             _drawInterText('(   )', headX, yy, 14);
+          }
+          if (articulationAtAttack) {
+            if (note.graceGroup case final GraceGroup group) {
+              for (
+                var graceIndex = 0;
+                graceIndex < group.hits.length;
+                graceIndex++
+              ) {
+                final GraceHit grace = group.hits[graceIndex];
+                final DrumInstrument graceInstrument = DrumKit.requireById(
+                  grace.instrumentId,
+                );
+                final double graceX = headX - 15 - graceIndex * 13;
+                final double graceY =
+                    _top + StaffRhythm.position(grace.instrumentId) * 5;
+                _drawGlyph(
+                  'bravura',
+                  _headCode(graceInstrument, 240, grace.technique),
+                  graceX,
+                  graceY,
+                  29,
+                );
+                final double graceStemX = graceX + (up ? 2.5 : -2.5);
+                final double graceStemEnd = graceY + (up ? -13 : 13);
+                _line(graceStemX, graceY, graceStemX, graceStemEnd, .85);
+                // A diagonal slash distinguishes the grace stroke from a normal
+                // small note while retaining the same Bravura notehead mapping.
+                _line(
+                  graceStemX - 2,
+                  graceStemEnd + (up ? 2 : -2),
+                  graceStemX + 2,
+                  graceStemEnd - (up ? 2 : -2),
+                  1,
+                );
+              }
+            }
           }
         }
         final double stemX = xx + (up ? 5.4 : -5.4);
@@ -395,45 +452,29 @@ class _ScoreSvgPainter {
           stemEnd,
           1.1,
         );
-        final next = index + 1 < tokens.length ? tokens[index + 1] : null;
-        final previous = index > 0 ? tokens[index - 1] : null;
-        int connectionCount(StaffToken source, StaffToken? target) {
-          if (target == null ||
-              source.isRest ||
-              target.isRest ||
-              source.beams == 0 ||
-              target.beams == 0) {
-            return 0;
+        final DrumNote? rolledNote = token.notes
+            .where((DrumNote note) => note.roll != null)
+            .firstOrNull;
+        if (rolledNote?.roll case final RollSpec roll) {
+          final int slashCount = roll.notationSlashCount;
+          for (var slash = 0; slash < slashCount; slash++) {
+            final double slashY = stemEnd + (up ? 1 : -1) * slash * 4;
+            _line(
+              stemX - 4,
+              slashY + (up ? 3 : -3),
+              stemX + 4,
+              slashY - (up ? 3 : -3),
+              1.15,
+            );
           }
-          final directives = source.notes
-              .map((note) => note.beamDirective)
-              .toSet();
-          if (directives.contains(BeamDirective.breakBeam)) return 0;
-          final bool forced = directives.contains(BeamDirective.connect);
-          final bool automaticallyGrouped = source.triplet
-              ? target.triplet &&
-                    target.tick ~/ (grid.tripletEquivalent.tickStep * 3) ==
-                        source.tick ~/ (grid.tripletEquivalent.tickStep * 3)
-              : measure.timeSignature.beamGroupIndexAt(target.tick) ==
-                    measure.timeSignature.beamGroupIndexAt(source.tick);
-          if (!forced &&
-              (!automaticallyGrouped || source.triplet != target.triplet)) {
-            return 0;
-          }
-          final int count = math.min(source.beams, target.beams);
-          return directives.contains(BeamDirective.breakSecondary)
-              ? math.min(1, count)
-              : count;
         }
-
-        final int forwardBeams = connectionCount(token, next);
-        final int backwardBeams = previous == null
-            ? 0
-            : connectionCount(previous, token);
+        final next = index + 1 < tokens.length ? tokens[index + 1] : null;
+        final int forwardBeams = beamLinks[index].forward;
+        final int backwardBeams = beamLinks[index].backward;
         for (var beam = 0; beam < token.beams; beam++) {
           final double yy = stemEnd + (up ? 1 : -1) * beam * 5;
           if (beam < forwardBeams) {
-            _line(stemX, yy, xByTick[next!.tick]! + (up ? 5.4 : -5.4), yy, 3);
+            _line(stemX, yy, x(next!.positionTicks) + (up ? 5.4 : -5.4), yy, 3);
           } else if (beam >= backwardBeams) {
             if (forwardBeams > 0 || backwardBeams > 0) {
               _line(stemX, yy, stemX + (forwardBeams > 0 ? 9 : -9), yy, 3);
@@ -460,37 +501,54 @@ class _ScoreSvgPainter {
     _drawTuplets(measure, voice, x);
   }
 
-  void _drawTuplets(Measure measure, int voice, double Function(int tick) x) {
+  void _drawTuplets(Measure measure, int voice, double Function(num tick) x) {
+    final Set<String> explicitMemberIds = <String>{
+      for (final group in measure.tuplets) ...group.memberNoteIds,
+    };
+    for (final group in measure.tuplets) {
+      final members = measure.notes
+          .where((note) => group.memberNoteIds.contains(note.id))
+          .toList(growable: false);
+      if (members.isEmpty ||
+          voicing.voiceOf(DrumKit.requireById(members.first.instrumentId)) !=
+              voice) {
+        continue;
+      }
+      _drawTupletBracket(
+        x(group.start.approximateTicks),
+        x(group.end.approximateTicks),
+        group.actualCount,
+        voice,
+      );
+    }
     final int unit = grid.tripletEquivalent.tickStep;
     final int span = unit * 3;
     final int binaryStep = span ~/ 2;
     for (var start = 0; start + span <= measure.lengthTicks; start += span) {
       final notes = measure.notes.where(
         (note) =>
+            !explicitMemberIds.contains(note.id) &&
             voicing.voiceOf(DrumKit.requireById(note.instrumentId)) == voice &&
             note.tick >= start &&
             note.tick < start + span,
       );
       if (!notes.any((note) => note.tick % binaryStep != 0)) continue;
-      const double inset = 7;
-      final double left = x(start) - inset;
-      final double right = x(start + unit * 2) + inset;
-      final double middle = (x(start) + x(start + unit * 2)) / 2;
-      final double y = voice == 0 ? 22 : 182;
-      final double hook = voice == 0 ? 4 : -4;
-      _line(left, y + hook, left, y, 1.25);
-      _line(left, y, middle - 10, y, 1.25);
-      _line(middle + 10, y, right, y, 1.25);
-      _line(right, y, right, y + hook, 1.25);
-      _drawGlyph(
-        'bravura',
-        0xE883,
-        middle,
-        y + (voice == 0 ? 4 : 12),
-        40,
-        centerVertically: true,
-      );
+      _drawTupletBracket(x(start), x(start + unit * 2), 3, voice);
     }
+  }
+
+  void _drawTupletBracket(double startX, double endX, int count, int voice) {
+    const double inset = 7;
+    final double left = startX - inset;
+    final double right = endX + inset;
+    final double middle = (startX + endX) / 2;
+    final double y = voice == 0 ? 22 : 182;
+    final double hook = voice == 0 ? 4 : -4;
+    _line(left, y + hook, left, y, 1.25);
+    _line(left, y, middle - 10, y, 1.25);
+    _line(middle + 10, y, right, y, 1.25);
+    _line(right, y, right, y + hook, 1.25);
+    _drawInterText('$count', middle, y + (voice == 0 ? 6 : 14), 15);
   }
 
   String render() {
@@ -509,7 +567,7 @@ class _ScoreSvgPainter {
       final double width = barWidth(index);
       final double start = left + 42;
       final double usable = width - 60;
-      double x(int tick) => start + tick / measure.lengthTicks * usable;
+      double x(num tick) => start + tick / measure.lengthTicks * usable;
       _drawInterText('${index + 1}', left + 12, 24, 12);
       final bool showMeter =
           index == 0 ||

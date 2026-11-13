@@ -1,26 +1,52 @@
 import '../entities/measure.dart';
+import '../entities/musical_position.dart';
 import '../entities/note.dart';
 import '../entities/instrument.dart';
 import '../entities/staff_voicing.dart';
 import '../entities/grid_subdivision.dart';
 import '../entities/time_signature.dart';
+import '../entities/tuplet_group.dart';
 
 /// One notated event or rest, measured in ticks from the start of a bar.
 /// Notes are attached only to their exact attack tick; later tokens in the
 /// same rhythmic gap are rests rather than hidden note continuations.
 class StaffToken {
-  const StaffToken(this.tick, this.duration, this.notes);
+  const StaffToken(
+    this.tick,
+    this.duration,
+    this.notes, {
+    this.exactPosition,
+    this.exactDuration,
+    this.tupletGroupId,
+    this.tupletNormalUnitTicks,
+    this.useTupletNormalValue = true,
+    this.tupletBeamPolicy,
+  });
   final int tick;
   final int duration;
   final List<DrumNote> notes;
+  final MusicalPosition? exactPosition;
+  final MusicalPosition? exactDuration;
+  final String? tupletGroupId;
+  final int? tupletNormalUnitTicks;
+  final bool useTupletNormalValue;
+  final TupletBeamPolicy? tupletBeamPolicy;
+  double get positionTicks =>
+      exactPosition?.approximateTicks ?? tick.toDouble();
   bool get isRest => notes.isEmpty;
-  bool get triplet => [640, 320, 160, 80, 40].contains(duration);
+  bool get triplet =>
+      tupletGroupId != null || [640, 320, 160, 80, 40].contains(duration);
   bool get dotted => [2880, 1440, 720, 360, 180, 90].contains(duration);
-  int get baseDuration => triplet
-      ? duration * 3 ~/ 2
-      : dotted
-      ? duration * 2 ~/ 3
-      : duration;
+  int get baseDuration {
+    if (!useTupletNormalValue) return duration;
+    return tupletNormalUnitTicks ??
+        (triplet
+            ? duration * 3 ~/ 2
+            : dotted
+            ? duration * 2 ~/ 3
+            : duration);
+  }
+
   int get beams => switch (baseDuration) {
     >= 960 => 0,
     >= 480 => 1,
@@ -28,6 +54,16 @@ class StaffToken {
     >= 120 => 3,
     _ => 4,
   };
+}
+
+/// Pure beam relationships for an already engraved token stream.
+/// Geometry/renderers consume this plan so the score and PDF cannot disagree
+/// about which notes connect or where a partial beam is required.
+class StaffBeamLink {
+  const StaffBeamLink({required this.forward, required this.backward});
+
+  final int forward;
+  final int backward;
 }
 
 /// Rhythm engraving for the editor's selectable drum voices.
@@ -68,10 +104,14 @@ abstract final class StaffRhythm {
   ]) {
     final cache = _engravingCache[bar] ??= {};
     return cache.putIfAbsent((mode, voice, grid), () {
-      final attacks = <int, List<DrumNote>>{};
+      final attacks = <MusicalPosition, List<DrumNote>>{};
+      final Map<String, TupletGroup> tupletByNoteId = <String, TupletGroup>{
+        for (final TupletGroup group in bar.tuplets)
+          for (final String noteId in group.memberNoteIds) noteId: group,
+      };
       for (final note in bar.notes) {
         if (mode.voiceOf(DrumKit.requireById(note.instrumentId)) == voice) {
-          attacks.putIfAbsent(note.tick, () => []).add(note);
+          attacks.putIfAbsent(note.musicalPosition, () => []).add(note);
         }
       }
       final result = <StaffToken>[];
@@ -81,34 +121,66 @@ abstract final class StaffRhythm {
         result.addAll(_rests(0, bar.lengthTicks, bar, grid));
       } else {
         for (var index = 0; index < ticks.length; index++) {
-          final int tick = ticks[index];
-          final int nextTick = index + 1 < ticks.length
-              ? ticks[index + 1]
+          final MusicalPosition position = ticks[index];
+          int tick = position.approximateTicks.round();
+          int nextTick = index + 1 < ticks.length
+              ? ticks[index + 1].approximateTicks.round()
               : bar.lengthTicks;
+          if (tick < cursor) tick = cursor;
+          if (nextTick <= tick) nextTick = tick + 1;
+          if (nextTick > bar.lengthTicks) nextTick = bar.lengthTicks;
           if (tick > cursor) {
             result.addAll(_rests(cursor, tick, bar, grid));
           }
           if (nextTick <= tick) continue;
           final int tupletUnit = grid.tripletEquivalent.tickStep;
           final int tupletSpan = tupletUnit * 3;
-          final int tupletStart = tick ~/ tupletSpan * tupletSpan;
+          final double tupletStart =
+              ((position.approximateTicks / tupletSpan).floor() * tupletSpan)
+                  .toDouble();
           final int binaryStep = tupletSpan ~/ 2;
-          final bool belongsToTuplet = ticks.any(
-            (attackTick) =>
-                attackTick >= tupletStart &&
+          final bool belongsToTuplet = ticks.any((attackPosition) {
+            final double attackTick = attackPosition.approximateTicks;
+            return attackTick >= tupletStart &&
                 attackTick < tupletStart + tupletSpan &&
-                attackTick % binaryStep != 0,
-          );
+                attackTick % binaryStep != 0;
+          });
+          final TupletGroup? explicitTuplet = attacks[position]!
+              .map((DrumNote note) => tupletByNoteId[note.id])
+              .whereType<TupletGroup>()
+              .firstOrNull;
           result.addAll(
             _attackAndRests(
               tick,
               nextTick,
-              List<DrumNote>.unmodifiable(attacks[tick]!),
+              List<DrumNote>.unmodifiable(attacks[position]!),
               bar,
               grid,
-              noteDuration: belongsToTuplet && tick % tupletUnit == 0
+              exactPosition: position,
+              noteDuration: explicitTuplet != null
+                  ? explicitTuplet.durationPolicy ==
+                            TupletDurationPolicy.preserveMemberValues
+                        ? attacks[position]!
+                              .first
+                              .musicalDuration
+                              .approximateTicks
+                              .round()
+                        : explicitTuplet.slotDuration.approximateTicks.round()
+                  : belongsToTuplet && tick % tupletUnit == 0
                   ? tupletUnit
                   : null,
+              exactDuration: explicitTuplet == null
+                  ? null
+                  : explicitTuplet.durationPolicy ==
+                        TupletDurationPolicy.preserveMemberValues
+                  ? attacks[position]!.first.musicalDuration
+                  : explicitTuplet.slotDuration,
+              tupletGroupId: explicitTuplet?.id,
+              tupletNormalUnitTicks: explicitTuplet?.normalUnitTicks,
+              useTupletNormalValue:
+                  explicitTuplet?.durationPolicy !=
+                  TupletDurationPolicy.preserveMemberValues,
+              tupletBeamPolicy: explicitTuplet?.beamPolicy,
             ),
           );
           cursor = nextTick;
@@ -125,17 +197,99 @@ abstract final class StaffRhythm {
     Measure bar,
     StaffVoicing mode, [
     GridSubdivision grid = GridSubdivision.sixteenth,
+  ]) => <String, int>{
+    for (final MapEntry<String, MusicalPosition> entry
+        in engravedNoteEndPositions(bar, mode, grid).entries)
+      entry.key: entry.value.approximateTicks.round(),
+  };
+
+  /// Exact exclusive note ends for loop calculation. The legacy tick API above
+  /// remains available as an integer projection for older callers.
+  static Map<String, MusicalPosition> engravedNoteEndPositions(
+    Measure bar,
+    StaffVoicing mode, [
+    GridSubdivision grid = GridSubdivision.sixteenth,
   ]) {
-    final Map<String, int> endTicks = <String, int>{};
+    final Map<String, MusicalPosition> endPositions =
+        <String, MusicalPosition>{};
     for (var voice = 0; voice < mode.voiceCount; voice++) {
       for (final StaffToken token in engraved(bar, mode, voice, grid)) {
-        final int endTick = token.tick + token.duration;
+        final MusicalPosition start =
+            token.exactPosition ?? MusicalPosition.fromTicks(token.tick);
+        final MusicalPosition duration =
+            token.exactDuration ?? MusicalPosition.fromTicks(token.duration);
         for (final DrumNote note in token.notes) {
-          endTicks[note.id] = endTick;
+          endPositions[note.id] = start + duration;
         }
       }
     }
-    return Map<String, int>.unmodifiable(endTicks);
+    return Map<String, MusicalPosition>.unmodifiable(endPositions);
+  }
+
+  /// Plans primary/secondary beam connections for one engraved voice.
+  static List<StaffBeamLink> beamPlan(
+    List<StaffToken> tokens,
+    TimeSignature meter,
+    GridSubdivision grid,
+  ) {
+    int connectionCount(StaffToken source, StaffToken? target) {
+      if (target == null ||
+          source.isRest ||
+          target.isRest ||
+          source.beams == 0 ||
+          target.beams == 0) {
+        return 0;
+      }
+      final Set<BeamDirective> directives = source.notes
+          .map((DrumNote note) => note.beamDirective)
+          .toSet();
+      if (directives.contains(BeamDirective.breakBeam)) return 0;
+      final bool forced = directives.contains(BeamDirective.connect);
+      if (!forced &&
+          source.tupletGroupId != null &&
+          source.tupletGroupId == target.tupletGroupId &&
+          source.tupletBeamPolicy == TupletBeamPolicy.separate) {
+        return 0;
+      }
+      final bool sameExplicitTuplet =
+          source.tupletGroupId != null &&
+          source.tupletGroupId == target.tupletGroupId;
+      final bool automaticallyGrouped = sameExplicitTuplet
+          ? source.tupletBeamPolicy == TupletBeamPolicy.join ||
+                meter.beamGroupIndexAt(target.tick) ==
+                    meter.beamGroupIndexAt(source.tick)
+          : source.triplet
+          ? target.triplet &&
+                target.positionTicks ~/ (grid.tripletEquivalent.tickStep * 3) ==
+                    source.positionTicks ~/
+                        (grid.tripletEquivalent.tickStep * 3)
+          : meter.beamGroupIndexAt(target.tick) ==
+                meter.beamGroupIndexAt(source.tick);
+      if (!forced &&
+          (!automaticallyGrouped || source.triplet != target.triplet)) {
+        return 0;
+      }
+      final int count = source.beams < target.beams
+          ? source.beams
+          : target.beams;
+      return directives.contains(BeamDirective.breakSecondary)
+          ? (count < 1 ? count : 1)
+          : count;
+    }
+
+    return List<StaffBeamLink>.unmodifiable(
+      List<StaffBeamLink>.generate(tokens.length, (int index) {
+        final StaffToken current = tokens[index];
+        final StaffToken? previous = index > 0 ? tokens[index - 1] : null;
+        final StaffToken? next = index + 1 < tokens.length
+            ? tokens[index + 1]
+            : null;
+        return StaffBeamLink(
+          forward: connectionCount(current, next),
+          backward: previous == null ? 0 : connectionCount(previous, current),
+        );
+      }),
+    );
   }
 
   static List<StaffToken> _rests(
@@ -167,7 +321,13 @@ abstract final class StaffRhythm {
     List<DrumNote> notes,
     Measure bar,
     GridSubdivision grid, {
+    MusicalPosition? exactPosition,
+    MusicalPosition? exactDuration,
     int? noteDuration,
+    String? tupletGroupId,
+    int? tupletNormalUnitTicks,
+    bool useTupletNormalValue = true,
+    TupletBeamPolicy? tupletBeamPolicy,
   }) {
     if (end <= start) return const <StaffToken>[];
     if (noteDuration != null) {
@@ -175,7 +335,19 @@ abstract final class StaffRhythm {
           ? end - start
           : noteDuration;
       return <StaffToken>[
-        StaffToken(start, duration, notes),
+        StaffToken(
+          start,
+          duration,
+          notes,
+          exactPosition: exactPosition,
+          exactDuration: duration == noteDuration
+              ? exactDuration ?? MusicalPosition.fromTicks(duration)
+              : MusicalPosition.fromTicks(duration),
+          tupletGroupId: tupletGroupId,
+          tupletNormalUnitTicks: tupletNormalUnitTicks,
+          useTupletNormalValue: useTupletNormalValue,
+          tupletBeamPolicy: tupletBeamPolicy,
+        ),
         ..._rests(start + duration, end, bar, grid),
       ];
     }
@@ -191,7 +363,15 @@ abstract final class StaffRhythm {
     for (var index = 0; index < spelling.durations.length; index++) {
       final int duration = spelling.durations[index];
       result.add(
-        StaffToken(tick, duration, index == 0 ? notes : const <DrumNote>[]),
+        StaffToken(
+          tick,
+          duration,
+          index == 0 ? notes : const <DrumNote>[],
+          exactPosition: index == 0 ? exactPosition : null,
+          exactDuration: index == 0
+              ? MusicalPosition.fromTicks(duration)
+              : null,
+        ),
       );
       tick += duration;
     }

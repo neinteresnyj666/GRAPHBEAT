@@ -38,6 +38,41 @@ final class DrumInstrument {
 
   bool get isHiHat => family == InstrumentFamily.hiHat;
 
+  /// Techniques supported by this instrument. This stays separate from
+  /// [supportedArticulations] because technique and dynamics may combine.
+  List<DrumTechnique> get supportedTechniques => <DrumTechnique>[
+    DrumTechnique.standard,
+    if (id == 'snare') ...<DrumTechnique>[
+      DrumTechnique.sideStick,
+      DrumTechnique.rimshot,
+      DrumTechnique.deadStroke,
+    ],
+    if (family == InstrumentFamily.tom) DrumTechnique.deadStroke,
+    if (family == InstrumentFamily.hiHat && id != 'pedal-hi-hat')
+      DrumTechnique.halfOpen,
+    if (family == InstrumentFamily.cymbal) DrumTechnique.choked,
+  ];
+
+  bool supportsTechnique(DrumTechnique technique) =>
+      supportedTechniques.contains(technique);
+
+  /// Returns the Drum Key head for the selected technique while preserving
+  /// the instrument's normal glyph for all other techniques.
+  NoteheadGlyph noteheadFor(DrumTechnique technique) => switch (technique) {
+    DrumTechnique.sideStick => NoteheadGlyph.cross,
+    DrumTechnique.halfOpen => NoteheadGlyph.circleCross,
+    _ => glyph,
+  };
+
+  /// GM percussion pitch when the technique has a clear standard mapping.
+  /// Rimshot and dead stroke keep the instrument pitch because GM does not
+  /// define portable dedicated drum-key notes for those techniques.
+  int midiNoteFor(DrumTechnique technique) => switch ((id, technique)) {
+    ('snare', DrumTechnique.sideStick) => 37,
+    ('hi-hat' || 'closed-hi-hat', DrumTechnique.halfOpen) => 46,
+    _ => midiNote,
+  };
+
   /// Articulations offered by the editor for this instrument. Open hats are
   /// meaningful for the hat family, while accents and ghost notes are useful
   /// across the kit.

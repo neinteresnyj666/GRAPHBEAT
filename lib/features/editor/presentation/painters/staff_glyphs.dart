@@ -92,11 +92,13 @@ abstract final class StaffGlyphs {
     int baseDuration,
     NoteArticulation articulation,
     Color color, {
+    DrumTechnique technique = DrumTechnique.standard,
     bool selected = false,
+    double size = 40,
   }) {
     final whole = baseDuration >= 3840;
     final half = baseDuration >= 1920;
-    final code = switch (instrument.glyph) {
+    final code = switch (instrument.noteheadFor(technique)) {
       NoteheadGlyph.solid =>
         whole
             ? 0xE0A2
@@ -118,6 +120,7 @@ abstract final class StaffGlyphs {
       String.fromCharCode(code),
       center,
       color,
+      size: size,
       glow: selected,
       glowStrength: selected ? 4 : 1,
     );
@@ -138,6 +141,9 @@ abstract final class StaffGlyphs {
     }
     if (articulation == NoteArticulation.open) {
       canvas.drawCircle(center.translate(0, -14), 2.6, stroke);
+    }
+    if (technique == DrumTechnique.choked) {
+      canvas.drawCircle(center.translate(0, -14), 2.2, Paint()..color = color);
     }
   }
 

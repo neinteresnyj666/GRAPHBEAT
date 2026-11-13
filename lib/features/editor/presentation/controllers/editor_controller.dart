@@ -8,12 +8,14 @@ import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/instrument_mix.dart';
 import '../../domain/entities/instrument_sample.dart';
 import '../../domain/entities/pattern_variation.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/time_signature.dart';
 import '../../domain/entities/staff_voicing.dart';
+import '../../domain/entities/tuplet_group.dart';
 import '../../domain/services/pattern_editing.dart';
 import '../../domain/services/rhythm_calculator.dart';
 import '../../domain/services/staff_rhythm.dart';
@@ -35,6 +37,7 @@ final class EditorController extends Notifier<EditorState> {
   int _clipboardSourceStartTick = 0;
   int _clipboardLengthTicks = 0;
   String? _clipboardSourceMeasureId;
+  List<_ClipboardTuplet> _tupletClipboard = <_ClipboardTuplet>[];
 
   DateTime get _now => DateTime.now();
   bool _groupedEditGesture = false;
@@ -43,11 +46,32 @@ final class EditorController extends Notifier<EditorState> {
   String? _keyboardMoveGeneratedNoteId;
   List<_NoteMoveOrigin>? _noteMoveOrigins;
   DrumPattern? _noteMoveInitialPattern;
+  bool _noteMoveIncludesTuplet = false;
 
   void beginNoteMoveGesture() {
     _beginGroupedEditGesture();
     _noteMoveInitialPattern = state.pattern;
+    _noteMoveIncludesTuplet = false;
     final Set<NoteSelection> selected = _selectedNoteRefs();
+    final Set<String> tupletMemberIds = <String>{};
+    for (final Measure measure in state.pattern.measures) {
+      for (final TupletGroup group in measure.tuplets) {
+        final bool touched = group.memberNoteIds.any(
+          (String noteId) => selected.contains(
+            NoteSelection(measureId: measure.id, noteId: noteId),
+          ),
+        );
+        if (!touched) continue;
+        _noteMoveIncludesTuplet = true;
+        tupletMemberIds.addAll(group.memberNoteIds);
+      }
+    }
+    selected.addAll(<NoteSelection>{
+      for (final Measure measure in state.pattern.measures)
+        for (final String noteId in tupletMemberIds)
+          if (measure.noteById(noteId) != null)
+            NoteSelection(measureId: measure.id, noteId: noteId),
+    });
     _noteMoveOrigins = <_NoteMoveOrigin>[];
     var measureStartTick = 0;
     for (final Measure measure in state.pattern.measures) {
@@ -60,7 +84,9 @@ final class EditorController extends Notifier<EditorState> {
           _noteMoveOrigins!.add(
             _NoteMoveOrigin(
               note: note,
-              absoluteTick: measureStartTick + note.tick,
+              absolutePosition:
+                  MusicalPosition.fromTicks(measureStartTick) +
+                  note.musicalPosition,
             ),
           );
         }
@@ -73,6 +99,7 @@ final class EditorController extends Notifier<EditorState> {
     _endGroupedEditGesture();
     _noteMoveOrigins = null;
     _noteMoveInitialPattern = null;
+    _noteMoveIncludesTuplet = false;
   }
 
   void _beginGroupedEditGesture() {
@@ -572,7 +599,8 @@ final class EditorController extends Notifier<EditorState> {
     required String instrumentId,
     required int tick,
   }) {
-    if (_noteMoveOrigins != null && _noteMoveOrigins!.length > 1) {
+    if (_noteMoveOrigins != null &&
+        (_noteMoveOrigins!.length > 1 || _noteMoveIncludesTuplet)) {
       _moveNoteGroup(
         noteId: noteId,
         destinationMeasureId: destinationMeasureId,
@@ -655,7 +683,7 @@ final class EditorController extends Notifier<EditorState> {
     required int tick,
   }) {
     final List<_NoteMoveOrigin>? origins = _noteMoveOrigins;
-    if (origins == null || origins.length < 2) return;
+    if (origins == null || origins.isEmpty) return;
     _NoteMoveOrigin? anchor;
     for (final _NoteMoveOrigin origin in origins) {
       if (origin.note.id == noteId) {
@@ -680,9 +708,14 @@ final class EditorController extends Notifier<EditorState> {
       grid: state.grid,
       timeSignature: targetMeasure.timeSignature,
     );
-    final int targetAbsoluteTick =
-        _measureStartTick(measures, targetMeasureIndex) + snappedTick;
-    final int tickDelta = targetAbsoluteTick - anchor.absoluteTick;
+    final MusicalPosition targetAbsolutePosition = MusicalPosition.fromTicks(
+      _measureStartTick(measures, targetMeasureIndex) + snappedTick,
+    );
+    // Tuplet events can sit between legacy PPQ ticks. Anchor the gesture to
+    // the exact musical onset so moving the group preserves its internal
+    // spacing and keeps its bracket aligned with the notes.
+    final MusicalPosition positionDelta =
+        targetAbsolutePosition - anchor.absolutePosition;
 
     final int anchorRow = state.visibleInstrumentIds.indexOf(
       anchor.note.instrumentId,
@@ -693,6 +726,16 @@ final class EditorController extends Notifier<EditorState> {
     final Set<String> movingIds = <String>{
       for (final _NoteMoveOrigin origin in origins) origin.note.id,
     };
+    final Map<String, String> tupletMeasureIds = <String, String>{};
+    final Map<String, TupletGroup> movedTuplets = <String, TupletGroup>{};
+    for (final Measure measure in measures) {
+      for (final TupletGroup group in measure.tuplets) {
+        if (!group.memberNoteIds.any(movingIds.contains)) continue;
+        if (!group.memberNoteIds.every(movingIds.contains)) return;
+        tupletMeasureIds[group.id] = measure.id;
+        movedTuplets[group.id] = group;
+      }
+    }
     final Map<String, List<DrumNote>> additions = <String, List<DrumNote>>{};
     final Set<String> destinationCells = <String>{};
     final Set<NoteSelection> movedSelections = <NoteSelection>{};
@@ -708,36 +751,63 @@ final class EditorController extends Notifier<EditorState> {
       }
       final String destinationInstrumentId =
           state.visibleInstrumentIds[destinationRow];
-      final int absoluteTick = origin.absoluteTick + tickDelta;
-      if (absoluteTick < 0 || absoluteTick >= initialPattern.totalTicks) return;
+      final MusicalPosition absolutePosition =
+          origin.absolutePosition + positionDelta;
+      if (absolutePosition.compareTo(MusicalPosition.fromTicks(0)) < 0 ||
+          absolutePosition.compareTo(
+                MusicalPosition.fromTicks(initialPattern.totalTicks),
+              ) >=
+              0) {
+        return;
+      }
 
       int measureStart = 0;
       Measure? destinationMeasure;
-      var localTick = 0;
+      var localPosition = MusicalPosition.fromTicks(0);
       for (final Measure measure in measures) {
+        final MusicalPosition measureStartPosition = MusicalPosition.fromTicks(
+          measureStart,
+        );
         final int measureEnd = measureStart + measure.lengthTicks;
-        if (absoluteTick >= measureStart && absoluteTick < measureEnd) {
+        if (absolutePosition.compareTo(measureStartPosition) >= 0 &&
+            absolutePosition.compareTo(MusicalPosition.fromTicks(measureEnd)) <
+                0) {
           destinationMeasure = measure;
-          localTick = absoluteTick - measureStart;
+          localPosition = absolutePosition - measureStartPosition;
           break;
         }
         measureStart = measureEnd;
       }
       if (destinationMeasure == null ||
-          localTick + origin.note.durationTicks >
-              destinationMeasure.lengthTicks) {
+          (localPosition + origin.note.musicalDuration).compareTo(
+                MusicalPosition.fromTicks(destinationMeasure.lengthTicks),
+              ) >
+              0) {
+        return;
+      }
+      final String? sourceTupletId = movedTuplets.values
+          .where(
+            (TupletGroup group) => group.memberNoteIds.contains(origin.note.id),
+          )
+          .map((TupletGroup group) => group.id)
+          .firstOrNull;
+      if (sourceTupletId != null &&
+          tupletMeasureIds[sourceTupletId] != destinationMeasure.id) {
         return;
       }
 
       final String cellKey =
-          '${destinationMeasure.id}|$destinationInstrumentId|$localTick';
+          '${destinationMeasure.id}|$destinationInstrumentId|'
+          '${localPosition.numerator}/${localPosition.denominator}';
       if (!destinationCells.add(cellKey)) return;
+      final MusicalPosition localEnd =
+          localPosition + origin.note.musicalDuration;
       final bool occupiedByUnselected = destinationMeasure.notes.any(
         (DrumNote note) =>
             !movingIds.contains(note.id) &&
             note.instrumentId == destinationInstrumentId &&
-            localTick < note.endTick &&
-            note.tick < localTick + origin.note.durationTicks,
+            localPosition.compareTo(note.musicalEnd) < 0 &&
+            note.musicalPosition.compareTo(localEnd) < 0,
       );
       if (occupiedByUnselected) return;
 
@@ -748,9 +818,11 @@ final class EditorController extends Notifier<EditorState> {
       final bool keepsArticulation = targetInstrument.supportsArticulation(
         origin.note.articulation,
       );
+      final int localTick = localPosition.approximateTicks.round();
       final DrumNote moved = origin.note.copyWith(
         instrumentId: destinationInstrumentId,
         tick: localTick,
+        exactPosition: localPosition,
         articulation: keepsArticulation
             ? origin.note.articulation
             : NoteArticulation.normal,
@@ -770,20 +842,31 @@ final class EditorController extends Notifier<EditorState> {
     }
 
     if (movedSelections.length != origins.length || movedAnchor == null) return;
-    final DrumPattern next = initialPattern.copyWith(
-      measures: <Measure>[
-        for (final Measure measure in measures)
-          measure.copyWith(
-            notes: <DrumNote>[
-              ...measure.notes.where(
-                (DrumNote note) => !movingIds.contains(note.id),
-              ),
-              ...?additions[measure.id],
-            ],
-          ),
-      ],
-      modifiedAt: _now,
-    );
+    late final DrumPattern next;
+    try {
+      next = initialPattern.copyWith(
+        measures: <Measure>[
+          for (final Measure measure in measures)
+            measure.copyWith(
+              notes: <DrumNote>[
+                ...measure.notes.where(
+                  (DrumNote note) => !movingIds.contains(note.id),
+                ),
+                ...?additions[measure.id],
+              ],
+              tuplets: <TupletGroup>[
+                for (final TupletGroup group in measure.tuplets)
+                  movedTuplets.containsKey(group.id)
+                      ? group.copyWith(start: group.start + positionDelta)
+                      : group,
+              ],
+            ),
+        ],
+        modifiedAt: _now,
+      );
+    } on ArgumentError {
+      return;
+    }
     final Map<String, DrumNote> nextNotesById = <String, DrumNote>{
       for (final Measure measure in next.measures)
         for (final DrumNote note in measure.notes) note.id: note,
@@ -798,6 +881,7 @@ final class EditorController extends Notifier<EditorState> {
       return a != null &&
           b != null &&
           a.tick == b.tick &&
+          a.musicalPosition == b.musicalPosition &&
           a.instrumentId == b.instrumentId &&
           a.articulation == b.articulation &&
           a.velocity == b.velocity &&
@@ -855,11 +939,31 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   bool copySelectedNotes() {
-    final selected = _selectedNoteRefs();
+    final Set<NoteSelection> selected = _selectedNoteRefs();
+    final Set<String> selectedTupletIds = <String>{};
+    for (final Measure measure in state.pattern.measures) {
+      for (final TupletGroup group in measure.tuplets) {
+        if (!group.memberNoteIds.any(
+          (String id) => selected.contains(
+            NoteSelection(measureId: measure.id, noteId: id),
+          ),
+        )) {
+          continue;
+        }
+        selectedTupletIds.add(group.id);
+        selected.addAll(<NoteSelection>{
+          for (final String id in group.memberNoteIds)
+            NoteSelection(measureId: measure.id, noteId: id),
+        });
+      }
+    }
     final copied = <_ClipboardNote>[];
+    final copiedTuplets = <_ClipboardTuplet>[];
     var measureOffset = 0;
     var minTick = state.pattern.totalTicks;
     var maxEndTick = 0;
+    MusicalPosition? minimumPosition;
+    MusicalPosition? maximumEndPosition;
     var firstMeasureId = state.selectedMeasureId;
     for (final measure in state.pattern.measures) {
       for (final note in measure.notes) {
@@ -868,22 +972,52 @@ final class EditorController extends Notifier<EditorState> {
         )) {
           continue;
         }
-        final absoluteTick = measureOffset + note.tick;
+        final MusicalPosition absolutePosition =
+            MusicalPosition.fromTicks(measureOffset) + note.musicalPosition;
+        final int absoluteTick = absolutePosition.approximateTicks.round();
         if (absoluteTick < minTick) {
           minTick = absoluteTick;
           firstMeasureId = measure.id;
         }
-        maxEndTick = maxEndTick > absoluteTick + note.durationTicks
-            ? maxEndTick
-            : absoluteTick + note.durationTicks;
+        if (minimumPosition == null ||
+            absolutePosition.compareTo(minimumPosition) < 0) {
+          minimumPosition = absolutePosition;
+        }
+        final MusicalPosition absoluteEnd =
+            absolutePosition + note.musicalDuration;
+        if (maximumEndPosition == null ||
+            absoluteEnd.compareTo(maximumEndPosition) > 0) {
+          maximumEndPosition = absoluteEnd;
+        }
+        maxEndTick = math.max(maxEndTick, absoluteEnd.approximateTicks.ceil());
         copied.add(
           _ClipboardNote(
-            relativeTick: absoluteTick,
+            sourceNoteId: note.id,
+            relativePosition: absolutePosition,
             instrumentId: note.instrumentId,
-            durationTicks: note.durationTicks,
+            duration: note.musicalDuration,
             articulation: note.articulation,
+            technique: note.technique,
+            sticking: note.sticking,
             velocity: note.velocity,
             beamDirective: note.beamDirective,
+            graceGroup: note.graceGroup,
+          ),
+        );
+      }
+      for (final TupletGroup group in measure.tuplets) {
+        if (!selectedTupletIds.contains(group.id)) continue;
+        copiedTuplets.add(
+          _ClipboardTuplet(
+            sourceGroupId: group.id,
+            relativeStart:
+                MusicalPosition.fromTicks(measureOffset) + group.start,
+            actualCount: group.actualCount,
+            normalCount: group.normalCount,
+            normalUnitTicks: group.normalUnitTicks,
+            memberNoteIds: group.memberNoteIds,
+            beamPolicy: group.beamPolicy,
+            durationPolicy: group.durationPolicy,
           ),
         );
       }
@@ -900,21 +1034,38 @@ final class EditorController extends Notifier<EditorState> {
         ? maxEndTick
         : (range.startTick > range.endTick ? range.startTick : range.endTick)
               .round();
-    _noteClipboard = copied
-        .map(
-          (note) => note.copyWith(relativeTick: note.relativeTick - rangeStart),
-        )
-        .toList(growable: false);
+    final MusicalPosition originPosition = range == null
+        ? minimumPosition ?? MusicalPosition.fromTicks(minTick)
+        : MusicalPosition.fromTicks(rangeStart);
+    _noteClipboard = <_ClipboardNote>[
+      for (final _ClipboardNote note in copied)
+        note.copyWith(relativePosition: note.relativePosition - originPosition),
+    ];
+    _tupletClipboard = <_ClipboardTuplet>[
+      for (final _ClipboardTuplet group in copiedTuplets)
+        group.copyWith(relativeStart: group.relativeStart - originPosition),
+    ];
     _clipboardSourceStartTick = rangeStart;
-    _clipboardLengthTicks = (rangeEnd - rangeStart)
-        .clamp(1, state.pattern.totalTicks)
-        .toInt();
+    _clipboardLengthTicks =
+        (range == null
+                ? (maximumEndPosition?.approximateTicks.ceil() ?? maxEndTick) -
+                      originPosition.approximateTicks.floor()
+                : rangeEnd - rangeStart)
+            .clamp(1, state.pattern.totalTicks)
+            .toInt();
     _clipboardSourceMeasureId = firstMeasureId;
     return true;
   }
 
   bool cutSelectedNotes() {
     if (!copySelectedNotes()) return false;
+    final Set<NoteSelection> cutSelection = <NoteSelection>{
+      for (final _ClipboardNote item in _noteClipboard)
+        for (final Measure measure in state.pattern.measures)
+          if (measure.noteById(item.sourceNoteId) != null)
+            NoteSelection(measureId: measure.id, noteId: item.sourceNoteId),
+    };
+    selectNotes(cutSelection, origin: SelectionOrigin.objects, range: null);
     return removeSelectedNote();
   }
 
@@ -948,42 +1099,189 @@ final class EditorController extends Notifier<EditorState> {
       destinationTick = _clipboardSourceStartTick + _clipboardLengthTicks;
     }
 
-    var next = state.pattern;
-    final pasted = <NoteSelection>{};
+    final DrumPattern current = state.pattern;
+    final Map<String, _PastedNotePlacement> placements =
+        <String, _PastedNotePlacement>{};
+    final Set<String> clipboardCells = <String>{};
     for (final item in _noteClipboard) {
-      final absoluteTick = destinationTick + item.relativeTick;
-      if (absoluteTick < 0 || absoluteTick >= next.totalTicks) continue;
+      final MusicalPosition absolutePosition =
+          MusicalPosition.fromTicks(destinationTick) + item.relativePosition;
+      if (absolutePosition.compareTo(MusicalPosition.fromTicks(0)) < 0 ||
+          absolutePosition.compareTo(
+                MusicalPosition.fromTicks(current.totalTicks),
+              ) >=
+              0) {
+        continue;
+      }
       var offset = 0;
       Measure? destinationMeasure;
-      for (final measure in next.measures) {
-        if (absoluteTick < offset + measure.lengthTicks) {
+      for (final measure in current.measures) {
+        if (absolutePosition.compareTo(MusicalPosition.fromTicks(offset)) >=
+                0 &&
+            absolutePosition.compareTo(
+                  MusicalPosition.fromTicks(offset + measure.lengthTicks),
+                ) <
+                0) {
           destinationMeasure = measure;
           break;
         }
         offset += measure.lengthTicks;
       }
       if (destinationMeasure == null) continue;
-      final localTick = absoluteTick - offset;
-      final note = DrumNote(
-        id: IdFactory.next('note'),
+      final MusicalPosition localPosition =
+          absolutePosition - MusicalPosition.fromTicks(offset);
+      if ((localPosition + item.duration).compareTo(
+            MusicalPosition.fromTicks(destinationMeasure.lengthTicks),
+          ) >
+          0) {
+        continue;
+      }
+      final String cell =
+          '${destinationMeasure.id}|${item.instrumentId}|'
+          '${localPosition.numerator}/${localPosition.denominator}';
+      if (!clipboardCells.add(cell) ||
+          destinationMeasure.notes.any(
+            (DrumNote note) =>
+                note.instrumentId == item.instrumentId &&
+                localPosition.compareTo(note.musicalEnd) < 0 &&
+                note.musicalPosition.compareTo(localPosition + item.duration) <
+                    0,
+          ) ||
+          placements.values.any(
+            (_PastedNotePlacement other) =>
+                other.measureId == destinationMeasure!.id &&
+                other.source.instrumentId == item.instrumentId &&
+                localPosition.compareTo(
+                      other.localPosition + other.source.duration,
+                    ) <
+                    0 &&
+                other.localPosition.compareTo(localPosition + item.duration) <
+                    0,
+          )) {
+        continue;
+      }
+      placements[item.sourceNoteId] = _PastedNotePlacement(
+        source: item,
+        measureId: destinationMeasure.id,
+        localPosition: localPosition,
+      );
+    }
+
+    final Set<String> rejectedTuplets = <String>{};
+    final Map<String, String> groupForSourceNote = <String, String>{
+      for (final _ClipboardTuplet group in _tupletClipboard)
+        for (final String id in group.memberNoteIds) id: group.sourceGroupId,
+    };
+    for (final _ClipboardTuplet group in _tupletClipboard) {
+      final List<_PastedNotePlacement?> members = <_PastedNotePlacement?>[
+        for (final String id in group.memberNoteIds) placements[id],
+      ];
+      if (members.any((_PastedNotePlacement? item) => item == null)) {
+        rejectedTuplets.add(group.sourceGroupId);
+        continue;
+      }
+      final String measureId = members.first!.measureId;
+      final Measure? measure = current.measureById(measureId);
+      final int measureStart = _absoluteTickFor(measureId, 0);
+      final MusicalPosition localGroupStart =
+          MusicalPosition.fromTicks(destinationTick) +
+          group.relativeStart -
+          MusicalPosition.fromTicks(measureStart);
+      if (measure == null ||
+          members.any(
+            (_PastedNotePlacement? item) => item!.measureId != measureId,
+          ) ||
+          (localGroupStart + group.duration).compareTo(
+                MusicalPosition.fromTicks(measure.lengthTicks),
+              ) >
+              0) {
+        rejectedTuplets.add(group.sourceGroupId);
+      }
+    }
+    placements.removeWhere(
+      (String noteId, _PastedNotePlacement placement) =>
+          rejectedTuplets.contains(groupForSourceNote[noteId]),
+    );
+    if (placements.isEmpty) return false;
+
+    final Map<String, String> pastedIds = <String, String>{
+      for (final String sourceId in placements.keys)
+        sourceId: IdFactory.next('note'),
+    };
+    final Map<String, List<DrumNote>> additions = <String, List<DrumNote>>{};
+    final Set<NoteSelection> pasted = <NoteSelection>{};
+    for (final MapEntry<String, _PastedNotePlacement> entry
+        in placements.entries) {
+      final _ClipboardNote item = entry.value.source;
+      final MusicalPosition position = entry.value.localPosition;
+      final DrumNote note = DrumNote(
+        id: pastedIds[entry.key]!,
         instrumentId: item.instrumentId,
-        tick: localTick,
-        durationTicks: item.durationTicks
-            .clamp(1, destinationMeasure.lengthTicks - localTick)
-            .toInt(),
+        tick: position.approximateTicks.round(),
+        durationTicks: item.duration.approximateTicks.round().clamp(1, 1 << 30),
+        exactPosition: position,
+        exactDuration: item.duration,
         articulation: item.articulation,
+        technique: item.technique,
+        sticking: item.sticking,
         velocity: item.velocity,
         beamDirective: item.beamDirective,
+        graceGroup: _cloneGraceGroup(item.graceGroup),
       );
-      next = PatternEditing.addNote(
-        pattern: next,
-        measureId: destinationMeasure.id,
-        note: note,
-        now: _now,
-      );
+      additions
+          .putIfAbsent(entry.value.measureId, () => <DrumNote>[])
+          .add(note);
       pasted.add(
-        NoteSelection(measureId: destinationMeasure.id, noteId: note.id),
+        NoteSelection(measureId: entry.value.measureId, noteId: note.id),
       );
+    }
+    final Map<String, List<TupletGroup>> tupletAdditions =
+        <String, List<TupletGroup>>{};
+    for (final _ClipboardTuplet group in _tupletClipboard) {
+      if (rejectedTuplets.contains(group.sourceGroupId) ||
+          !group.memberNoteIds.every(pastedIds.containsKey)) {
+        continue;
+      }
+      final String measureId = placements[group.memberNoteIds.first]!.measureId;
+      final int measureStart = _absoluteTickFor(measureId, 0);
+      final MusicalPosition localStart =
+          MusicalPosition.fromTicks(destinationTick) +
+          group.relativeStart -
+          MusicalPosition.fromTicks(measureStart);
+      tupletAdditions
+          .putIfAbsent(measureId, () => <TupletGroup>[])
+          .add(
+            TupletGroup(
+              id: IdFactory.next('tuplet'),
+              start: localStart,
+              actualCount: group.actualCount,
+              normalCount: group.normalCount,
+              normalUnitTicks: group.normalUnitTicks,
+              memberNoteIds: <String>[
+                for (final String id in group.memberNoteIds) pastedIds[id]!,
+              ],
+              beamPolicy: group.beamPolicy,
+              durationPolicy: group.durationPolicy,
+            ),
+          );
+    }
+    late final DrumPattern next;
+    try {
+      next = current.copyWith(
+        measures: <Measure>[
+          for (final Measure measure in current.measures)
+            measure.copyWith(
+              notes: <DrumNote>[...measure.notes, ...?additions[measure.id]],
+              tuplets: <TupletGroup>[
+                ...measure.tuplets,
+                ...?tupletAdditions[measure.id],
+              ],
+            ),
+        ],
+        modifiedAt: _now,
+      );
+    } on ArgumentError {
+      return false;
     }
     final validPasted = <NoteSelection>{
       for (final selection in pasted)
@@ -1071,6 +1369,293 @@ final class EditorController extends Notifier<EditorState> {
       selectedMeasureId: state.selectedMeasureId,
       selection: state.selection,
       selectedNotes: selections,
+    );
+  }
+
+  /// Applies an instrument-specific playing technique to the current note
+  /// selection without changing dynamics or the underlying hit identity.
+  void setTechnique(DrumTechnique technique) {
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+    final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
+    for (final NoteSelection selected in selections) {
+      selectedByMeasure
+          .putIfAbsent(selected.measureId, () => <String>{})
+          .add(selected.noteId);
+    }
+    final bool changed = selections.any((NoteSelection selected) {
+      final DrumNote? note = state.pattern
+          .measureById(selected.measureId)
+          ?.noteById(selected.noteId);
+      return note != null &&
+          note.technique != technique &&
+          DrumKit.byId(note.instrumentId)?.supportsTechnique(technique) == true;
+    });
+    if (!changed) return;
+
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!selectedByMeasure.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!selectedByMeasure[measure.id]!.contains(note.id) ||
+                      !DrumKit.requireById(note.instrumentId)
+                          .supportsTechnique(technique) ||
+                      note.technique == technique)
+                    note
+                  else
+                    note.copyWith(technique: technique),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
+  /// Creates a linked grace-note group before every selected principal hit.
+  /// The grace strokes use the principal instrument and its bundled sample;
+  /// moving, copying, or deleting the principal keeps the group together.
+  void setGraceGroup(GraceGroupKind? kind) {
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+    final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
+    for (final NoteSelection selected in selections) {
+      selectedByMeasure
+          .putIfAbsent(selected.measureId, () => <String>{})
+          .add(selected.noteId);
+    }
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!selectedByMeasure.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!selectedByMeasure[measure.id]!.contains(note.id))
+                    note
+                  else if (kind == null)
+                    note.copyWith(clearGraceGroup: true)
+                  else
+                    note.copyWith(graceGroup: _graceGroupFor(note, kind)),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
+  /// Applies or clears a measured roll on all selected snare/tom hits.
+  void setRollSpec(RollSpec? roll) {
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+    final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
+    for (final NoteSelection selection in selections) {
+      selectedByMeasure
+          .putIfAbsent(selection.measureId, () => <String>{})
+          .add(selection.noteId);
+    }
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!selectedByMeasure.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!selectedByMeasure[measure.id]!.contains(note.id) ||
+                      !<InstrumentFamily>{
+                        InstrumentFamily.snare,
+                        InstrumentFamily.tom,
+                      }.contains(
+                        DrumKit.requireById(note.instrumentId).family,
+                      ) ||
+                      (roll != null &&
+                          roll.measured &&
+                          roll.strokeCount > note.durationTicks ~/ 40))
+                    note
+                  else
+                    note.copyWith(roll: roll, clearRoll: roll == null),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
+  /// Applies editorial R/L sticking to the current note selection.
+  void setSticking(StickingHand? hand) {
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+    final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
+    for (final NoteSelection selection in selections) {
+      selectedByMeasure
+          .putIfAbsent(selection.measureId, () => <String>{})
+          .add(selection.noteId);
+    }
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!selectedByMeasure.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!selectedByMeasure[measure.id]!.contains(note.id))
+                    note
+                  else
+                    note.copyWith(sticking: hand, clearSticking: hand == null),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
+  /// Converts the selected earlier hits into grace strokes attached to the
+  /// latest selected hit. This preserves cross-instrument grace choices while
+  /// preventing the source hits from also sounding as ordinary notes.
+  void createGraceFromSelection(GraceGroupKind kind) {
+    final Set<NoteSelection> refs = _selectedNoteRefs();
+    if (refs.length < 2 || refs.length > 9) return;
+    final Map<String, int> measureOffsets = <String, int>{};
+    var timelineOffset = 0;
+    for (final Measure measure in state.pattern.measures) {
+      measureOffsets[measure.id] = timelineOffset;
+      timelineOffset += measure.lengthTicks;
+    }
+    final List<({NoteSelection ref, DrumNote note, int absoluteTick})> ordered =
+        <({NoteSelection ref, DrumNote note, int absoluteTick})>[];
+    for (final NoteSelection ref in refs) {
+      final Measure? measure = state.pattern.measureById(ref.measureId);
+      final DrumNote? note = measure?.noteById(ref.noteId);
+      final int? offset = measureOffsets[ref.measureId];
+      if (note == null || offset == null) return;
+      ordered.add((ref: ref, note: note, absoluteTick: offset + note.tick));
+    }
+    ordered.sort((a, b) {
+      final int byTime = a.absoluteTick.compareTo(b.absoluteTick);
+      if (byTime != 0) return byTime;
+      final int byMeasure = state.pattern
+          .indexOfMeasure(a.ref.measureId)
+          .compareTo(state.pattern.indexOfMeasure(b.ref.measureId));
+      return byMeasure != 0 ? byMeasure : a.note.id.compareTo(b.note.id);
+    });
+    final ({NoteSelection ref, DrumNote note, int absoluteTick}) principal =
+        ordered.last;
+    if (principal.note.graceGroup != null) return;
+    final int minimumGap = 40;
+    final List<GraceHit> graceHits = <GraceHit>[];
+    var previousDelay = 0;
+    for (var index = ordered.length - 2; index >= 0; index--) {
+      final ({NoteSelection ref, DrumNote note, int absoluteTick}) source =
+          ordered[index];
+      final int positionalDelay = principal.absoluteTick - source.absoluteTick;
+      final int delay = math.max(positionalDelay, previousDelay + minimumGap);
+      previousDelay = delay;
+      graceHits.add(
+        GraceHit(
+          id: IdFactory.next('grace'),
+          instrumentId: source.note.instrumentId,
+          delayTicksBefore: delay,
+          velocity: source.note.velocity,
+          articulation: source.note.articulation,
+          technique: source.note.technique,
+        ),
+      );
+    }
+    // Sort by distance from the principal, nearest first as required by the
+    // GraceGroup model, without losing the selected source instruments.
+    graceHits.sort(
+      (GraceHit a, GraceHit b) =>
+          a.delayTicksBefore.compareTo(b.delayTicksBefore),
+    );
+    final Set<String> consumedIds = <String>{
+      for (final item in ordered.take(ordered.length - 1)) item.note.id,
+    };
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          measure.copyWith(
+            notes: <DrumNote>[
+              for (final DrumNote note in measure.notes)
+                if (!consumedIds.contains(note.id))
+                  if (note.id == principal.note.id)
+                    note.copyWith(
+                      graceGroup: GraceGroup(kind: kind, hits: graceHits),
+                    )
+                  else
+                    note,
+            ],
+          ),
+      ],
+      modifiedAt: _now,
+    );
+    final NoteSelection principalRef = principal.ref;
+    _commit(
+      next,
+      selectedMeasureId: principalRef.measureId,
+      selection: principalRef,
+      selectedNotes: <NoteSelection>{principalRef},
+    );
+  }
+
+  GraceGroup _graceGroupFor(DrumNote principal, GraceGroupKind kind) {
+    final int count = switch (kind) {
+      GraceGroupKind.flam => 1,
+      GraceGroupKind.drag => 2,
+      GraceGroupKind.ruff => 3,
+    };
+    final int interval = (principal.durationTicks ~/ (count + 1))
+        .clamp(40, 160)
+        .toInt();
+    return GraceGroup(
+      kind: kind,
+      hits: <GraceHit>[
+        for (var index = 1; index <= count; index++)
+          GraceHit(
+            id: '${principal.id}-grace-$index',
+            instrumentId: principal.instrumentId,
+            delayTicksBefore: interval * index,
+            velocity:
+                (principal.velocity * (kind == GraceGroupKind.flam ? .7 : .62))
+                    .round()
+                    .clamp(1, 127),
+            articulation: principal.articulation,
+            technique: principal.technique,
+          ),
+      ],
     );
   }
 
@@ -1223,6 +1808,341 @@ final class EditorController extends Notifier<EditorState> {
       selection: state.selection,
       selectedNotes: selections,
     );
+  }
+
+  /// Converts selected events from one measure into exact tuplet slots.
+  /// Existing notes are all-or-nothing: if the selection cannot fit the ratio,
+  /// collides with another event, or crosses a group boundary, no edit is made.
+  bool createTupletFromSelection({
+    required int actualCount,
+    required int normalCount,
+    required int normalUnitTicks,
+    bool preserveDurations = false,
+    TupletBeamPolicy beamPolicy = TupletBeamPolicy.automatic,
+  }) {
+    final Set<NoteSelection> selected = _selectedNoteRefs();
+    if (selected.isEmpty ||
+        selected.map((ref) => ref.measureId).toSet().length != 1) {
+      return false;
+    }
+    final String measureId = selected.first.measureId;
+    final Measure? measure = state.pattern.measureById(measureId);
+    if (measure == null) return false;
+    final Set<String> selectedIds = selected.map((ref) => ref.noteId).toSet();
+    final List<DrumNote> members =
+        <DrumNote>[
+          for (final DrumNote note in measure.notes)
+            if (selectedIds.contains(note.id)) note,
+        ]..sort(
+          (DrumNote a, DrumNote b) =>
+              a.musicalPosition.compareTo(b.musicalPosition),
+        );
+    if (members.length != selectedIds.length) return false;
+    final Set<String> alreadyGrouped = <String>{
+      for (final TupletGroup group in measure.tuplets) ...group.memberNoteIds,
+    };
+    if (members.any((DrumNote note) => alreadyGrouped.contains(note.id))) {
+      return false;
+    }
+
+    try {
+      if (actualCount < 2 ||
+          actualCount > 64 ||
+          normalCount < 1 ||
+          normalCount > 64 ||
+          normalUnitTicks < 1 ||
+          normalUnitTicks > 15360) {
+        return false;
+      }
+      final MusicalPosition start = members.first.musicalPosition;
+      final MusicalPosition duration = MusicalPosition.fromTicks(
+        normalCount * normalUnitTicks,
+      );
+      final MusicalPosition groupEnd = start + duration;
+      final MusicalPosition slot = duration.dividedBy(actualCount);
+      final Set<MusicalPosition> sourceOnsets = members
+          .map((DrumNote note) => note.musicalPosition)
+          .toSet();
+      if (sourceOnsets.length > actualCount ||
+          members.any(
+            (DrumNote note) => note.musicalPosition.compareTo(groupEnd) >= 0,
+          )) {
+        return false;
+      }
+
+      final Map<MusicalPosition, int> slotByOnset = <MusicalPosition, int>{};
+      final Set<int> occupiedSlots = <int>{};
+      int slotFor(DrumNote note) {
+        final int? existing = slotByOnset[note.musicalPosition];
+        if (existing != null) return existing;
+        final MusicalPosition offset = note.musicalPosition - start;
+        final BigInt numerator =
+            BigInt.from(offset.numerator) * BigInt.from(actualCount);
+        final BigInt denominator =
+            BigInt.from(offset.denominator) * BigInt.from(duration.numerator);
+        final BigInt two = BigInt.from(2);
+        final BigInt rounded =
+            (numerator * two + denominator) ~/ (denominator * two);
+        if (rounded < BigInt.zero || rounded >= BigInt.from(actualCount)) {
+          throw const FormatException('Event is outside tuplet slots.');
+        }
+        final int index = rounded.toInt();
+        if (!occupiedSlots.add(index)) {
+          throw const FormatException('Events collapse into the same slot.');
+        }
+        slotByOnset[note.musicalPosition] = index;
+        return index;
+      }
+
+      final Map<String, DrumNote> shifted = <String, DrumNote>{};
+      for (final DrumNote note in members) {
+        final int slotIndex = slotFor(note);
+        final MusicalPosition exactPosition = start + slot * slotIndex;
+        final MusicalPosition exactDuration = preserveDurations
+            ? note.musicalDuration
+            : slot;
+        if ((exactPosition + exactDuration).compareTo(groupEnd) > 0) {
+          return false;
+        }
+        shifted[note.id] = note.copyWith(
+          tick: exactPosition.approximateTicks.round(),
+          durationTicks: exactDuration.approximateTicks.round().clamp(
+            1,
+            1 << 30,
+          ),
+          exactPosition: exactPosition,
+          exactDuration: exactDuration,
+        );
+      }
+      final TupletGroup group = TupletGroup(
+        id: IdFactory.next('tuplet'),
+        start: start,
+        actualCount: actualCount,
+        normalCount: normalCount,
+        normalUnitTicks: normalUnitTicks,
+        memberNoteIds: members.map((DrumNote note) => note.id).toList(),
+        beamPolicy: beamPolicy,
+        durationPolicy: preserveDurations
+            ? TupletDurationPolicy.preserveMemberValues
+            : TupletDurationPolicy.slotValues,
+      );
+      final List<DrumNote> nextNotes = <DrumNote>[
+        for (final DrumNote note in measure.notes) shifted[note.id] ?? note,
+      ];
+      final Measure nextMeasure = measure.copyWith(
+        notes: nextNotes,
+        tuplets: <TupletGroup>[...measure.tuplets, group],
+      );
+      final DrumPattern next = state.pattern.copyWith(
+        measures: <Measure>[
+          for (final Measure current in state.pattern.measures)
+            current.id == measureId ? nextMeasure : current,
+        ],
+        modifiedAt: _now,
+      );
+      _commit(
+        next,
+        selectedMeasureId: measureId,
+        selection: state.selection,
+        selectedNotes: selected,
+      );
+      return true;
+    } on ArgumentError {
+      return false;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// Finds the explicit rhythmic group containing [noteId] in [measureId].
+  TupletGroup? tupletGroupForNote({
+    required String measureId,
+    required String noteId,
+  }) {
+    final Measure? measure = state.pattern.measureById(measureId);
+    if (measure == null) return null;
+    for (final TupletGroup group in measure.tuplets) {
+      if (group.memberNoteIds.contains(noteId)) return group;
+    }
+    return null;
+  }
+
+  /// Re-spaces an existing flat tuplet as one atomic edit. All members are
+  /// moved together; the model rejects overlaps or a group that no longer fits.
+  bool updateTupletGroupForSelection({
+    required int actualCount,
+    required int normalCount,
+    required int normalUnitTicks,
+    bool preserveDurations = false,
+    TupletBeamPolicy? beamPolicy,
+  }) {
+    final Set<NoteSelection> selected = _selectedNoteRefs();
+    if (selected.isEmpty ||
+        selected.map((ref) => ref.measureId).toSet().length != 1) {
+      return false;
+    }
+    final String measureId = selected.first.measureId;
+    final Measure? measure = state.pattern.measureById(measureId);
+    if (measure == null) return false;
+    TupletGroup? group;
+    for (final NoteSelection ref in selected) {
+      final TupletGroup? candidate = tupletGroupForNote(
+        measureId: measureId,
+        noteId: ref.noteId,
+      );
+      if (candidate == null || (group != null && candidate.id != group.id)) {
+        return false;
+      }
+      group = candidate;
+    }
+    if (group == null) return false;
+    try {
+      if (actualCount < 2 ||
+          actualCount > 64 ||
+          normalCount < 1 ||
+          normalCount > 64 ||
+          normalUnitTicks < 1 ||
+          normalUnitTicks > 15360) {
+        return false;
+      }
+      final MusicalPosition duration = MusicalPosition.fromTicks(
+        normalCount * normalUnitTicks,
+      );
+      final MusicalPosition end = group.start + duration;
+      final MusicalPosition slot = duration.dividedBy(actualCount);
+      final List<DrumNote> members = <DrumNote>[
+        for (final String id in group.memberNoteIds)
+          if (measure.noteById(id) case final DrumNote note) note,
+      ];
+      if (members.length != group.memberNoteIds.length ||
+          members.map((note) => note.musicalPosition).toSet().length >
+              actualCount ||
+          members.any((note) => note.musicalPosition.compareTo(end) >= 0)) {
+        return false;
+      }
+
+      final Map<MusicalPosition, int> slotByOnset = <MusicalPosition, int>{};
+      final Set<int> occupiedSlots = <int>{};
+      int slotFor(DrumNote note) {
+        final MusicalPosition source = note.musicalPosition;
+        final int? existing = slotByOnset[source];
+        if (existing != null) return existing;
+        final MusicalPosition offset = source - group!.start;
+        final BigInt numerator =
+            BigInt.from(offset.numerator) *
+            BigInt.from(actualCount) *
+            BigInt.from(duration.denominator);
+        final BigInt denominator =
+            BigInt.from(offset.denominator) * BigInt.from(duration.numerator);
+        final BigInt two = BigInt.from(2);
+        final BigInt rounded =
+            (numerator * two + denominator) ~/ (denominator * two);
+        if (rounded < BigInt.zero || rounded >= BigInt.from(actualCount)) {
+          throw const FormatException('Event is outside tuplet slots.');
+        }
+        final int index = rounded.toInt();
+        if (!occupiedSlots.add(index)) {
+          throw const FormatException('Events collapse into the same slot.');
+        }
+        slotByOnset[source] = index;
+        return index;
+      }
+
+      final Map<String, DrumNote> shifted = <String, DrumNote>{};
+      for (final DrumNote note in members) {
+        final MusicalPosition position = group.start + slot * slotFor(note);
+        final MusicalPosition noteDuration = preserveDurations
+            ? note.musicalDuration
+            : slot;
+        if ((position + noteDuration).compareTo(end) > 0) return false;
+        shifted[note.id] = note.copyWith(
+          tick: position.approximateTicks.round(),
+          durationTicks: noteDuration.approximateTicks.round().clamp(
+            1,
+            1 << 30,
+          ),
+          exactPosition: position,
+          exactDuration: noteDuration,
+        );
+      }
+      final TupletGroup updated = TupletGroup(
+        id: group.id,
+        start: group.start,
+        actualCount: actualCount,
+        normalCount: normalCount,
+        normalUnitTicks: normalUnitTicks,
+        memberNoteIds: group.memberNoteIds,
+        beamPolicy: beamPolicy ?? group.beamPolicy,
+        durationPolicy: preserveDurations
+            ? TupletDurationPolicy.preserveMemberValues
+            : TupletDurationPolicy.slotValues,
+      );
+      final Measure nextMeasure = measure.copyWith(
+        notes: <DrumNote>[
+          for (final DrumNote note in measure.notes) shifted[note.id] ?? note,
+        ],
+        tuplets: <TupletGroup>[
+          for (final TupletGroup existing in measure.tuplets)
+            existing.id == group.id ? updated : existing,
+        ],
+      );
+      _commit(
+        state.pattern.copyWith(
+          measures: <Measure>[
+            for (final Measure current in state.pattern.measures)
+              current.id == measureId ? nextMeasure : current,
+          ],
+          modifiedAt: _now,
+        ),
+        selectedMeasureId: measureId,
+        selection: state.selection,
+        selectedNotes: selected,
+      );
+      return true;
+    } on ArgumentError {
+      return false;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// Removes rhythmic grouping metadata while preserving every event's exact
+  /// onset and duration. The next engraving pass chooses ordinary notation.
+  bool removeTupletGroupForSelection() {
+    final Set<NoteSelection> selected = _selectedNoteRefs();
+    if (selected.isEmpty ||
+        selected.map((ref) => ref.measureId).toSet().length != 1) {
+      return false;
+    }
+    final String measureId = selected.first.measureId;
+    final Measure? measure = state.pattern.measureById(measureId);
+    if (measure == null) return false;
+    final Set<String> groupIds = <String>{
+      for (final NoteSelection ref in selected)
+        if (tupletGroupForNote(measureId: measureId, noteId: ref.noteId)
+            case final TupletGroup group)
+          group.id,
+    };
+    if (groupIds.isEmpty) return false;
+    final Measure nextMeasure = measure.copyWith(
+      tuplets: <TupletGroup>[
+        for (final TupletGroup group in measure.tuplets)
+          if (!groupIds.contains(group.id)) group,
+      ],
+    );
+    _commit(
+      state.pattern.copyWith(
+        measures: <Measure>[
+          for (final Measure current in state.pattern.measures)
+            current.id == measureId ? nextMeasure : current,
+        ],
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: measureId,
+      selection: state.selection,
+      selectedNotes: selected,
+    );
+    return true;
   }
 
   /// Starts one grouped slider gesture in the project undo history.
@@ -1514,8 +2434,11 @@ final class EditorController extends Notifier<EditorState> {
             tick: n.tick,
             durationTicks: n.durationTicks,
             articulation: n.articulation,
+            technique: n.technique,
+            sticking: n.sticking,
             velocity: n.velocity,
             beamDirective: n.beamDirective,
+            graceGroup: _cloneGraceGroup(n.graceGroup),
           ),
       ],
     );
@@ -1580,8 +2503,11 @@ final class EditorController extends Notifier<EditorState> {
                 tick: note.tick,
                 durationTicks: note.durationTicks,
                 articulation: note.articulation,
+                technique: note.technique,
+                sticking: note.sticking,
                 velocity: note.velocity,
                 beamDirective: note.beamDirective,
+                graceGroup: _cloneGraceGroup(note.graceGroup),
               ),
           ],
         ),
@@ -1975,6 +2901,11 @@ final class EditorController extends Notifier<EditorState> {
     final Map<String, List<DrumNote>> current = <String, List<DrumNote>>{
       for (final Measure measure in pattern.measures) measure.id: measure.notes,
     };
+    final Map<String, List<TupletGroup>> currentTuplets =
+        <String, List<TupletGroup>>{
+          for (final Measure measure in pattern.measures)
+            measure.id: measure.tuplets,
+        };
     final List<PatternVariation> variations = <PatternVariation>[
       ...pattern.variations,
     ];
@@ -1984,6 +2915,7 @@ final class EditorController extends Notifier<EditorState> {
           id: IdFactory.next('variation'),
           name: 'Main',
           notesByMeasureId: current,
+          tupletsByMeasureId: currentTuplets,
         ),
       );
     }
@@ -1999,6 +2931,7 @@ final class EditorController extends Notifier<EditorState> {
       id: IdFactory.next('variation'),
       name: name,
       notesByMeasureId: current,
+      tupletsByMeasureId: currentTuplets,
     );
     variations.add(added);
     _commit(
@@ -2093,12 +3026,25 @@ final class EditorController extends Notifier<EditorState> {
     final Map<String, List<DrumNote>> originalNotes = <String, List<DrumNote>>{
       for (final Measure measure in pattern.measures) measure.id: measure.notes,
     };
+    final Map<String, List<TupletGroup>> originalTuplets =
+        <String, List<TupletGroup>>{
+          for (final Measure measure in pattern.measures)
+            measure.id: measure.tuplets,
+        };
+    final Map<String, List<TupletGroup>> movedTuplets =
+        <String, List<TupletGroup>>{
+          for (final Measure measure in pattern.measures)
+            measure.id: measure
+                .copyWith(notes: notesByMeasure[measure.id])
+                .tuplets,
+        };
     if (variations.isEmpty) {
       variations.add(
         PatternVariation(
           id: IdFactory.next('variation'),
           name: 'Main',
           notesByMeasureId: originalNotes,
+          tupletsByMeasureId: originalTuplets,
         ),
       );
     }
@@ -2114,13 +3060,17 @@ final class EditorController extends Notifier<EditorState> {
       id: IdFactory.next('variation'),
       name: name,
       notesByMeasureId: notesByMeasure,
+      tupletsByMeasureId: movedTuplets,
     );
     variations.add(added);
     _commit(
       pattern.copyWith(
         measures: <Measure>[
           for (final Measure measure in pattern.measures)
-            measure.copyWith(notes: notesByMeasure[measure.id]),
+            measure.copyWith(
+              notes: notesByMeasure[measure.id],
+              tuplets: movedTuplets[measure.id],
+            ),
         ],
         variations: variations,
         activeVariationId: added.id,
@@ -2142,7 +3092,10 @@ final class EditorController extends Notifier<EditorState> {
     if (target == null) return;
     final List<Measure> measures = <Measure>[
       for (final Measure measure in pattern.measures)
-        measure.copyWith(notes: target.notesFor(measure)),
+        measure.copyWith(
+          notes: target.notesFor(measure),
+          tuplets: target.tupletsFor(measure),
+        ),
     ];
     _commit(
       pattern.copyWith(
@@ -2203,7 +3156,10 @@ final class EditorController extends Notifier<EditorState> {
       activeId = next.id;
       measures = <Measure>[
         for (final Measure measure in pattern.measures)
-          measure.copyWith(notes: next.notesFor(measure)),
+          measure.copyWith(
+            notes: next.notesFor(measure),
+            tuplets: next.tupletsFor(measure),
+          ),
       ];
     }
     _commit(
@@ -2303,9 +3259,12 @@ final class EditorController extends Notifier<EditorState> {
     for (final PatternVariation variation in next.variations) {
       final PatternVariation? old = previousById[variation.id];
       final Map<String, List<DrumNote>> notes = <String, List<DrumNote>>{};
+      final Map<String, List<TupletGroup>> tuplets =
+          <String, List<TupletGroup>>{};
       for (final Measure measure in next.measures) {
         if (variation.id == next.activeVariationId) {
           notes[measure.id] = measure.notes;
+          tuplets[measure.id] = measure.tuplets;
           continue;
         }
         final List<DrumNote>? saved =
@@ -2313,17 +3272,33 @@ final class EditorController extends Notifier<EditorState> {
             old?.notesByMeasureId[measure.id];
         if (saved == null) {
           notes[measure.id] = measure.notes;
+          tuplets[measure.id] = measure.tuplets;
         } else {
-          notes[measure.id] = <DrumNote>[
+          final List<DrumNote> retainedNotes = <DrumNote>[
             for (final DrumNote note in saved)
               if (note.tick < measure.lengthTicks &&
                   note.endTick <= measure.lengthTicks &&
                   next.kitInstrumentIds.contains(note.instrumentId))
                 note,
           ];
+          notes[measure.id] = retainedNotes;
+          final List<TupletGroup> savedGroups =
+              variation.tupletsByMeasureId[measure.id] ??
+              old?.tupletsByMeasureId[measure.id] ??
+              const <TupletGroup>[];
+          tuplets[measure.id] = _retainValidTuplets(
+            measure,
+            retainedNotes,
+            savedGroups,
+          );
         }
       }
-      synchronized.add(variation.copyWith(notesByMeasureId: notes));
+      synchronized.add(
+        variation.copyWith(
+          notesByMeasureId: notes,
+          tupletsByMeasureId: tuplets,
+        ),
+      );
     }
     return next.copyWith(variations: synchronized);
   }
@@ -2348,8 +3323,46 @@ final class EditorController extends Notifier<EditorState> {
   }
 }
 
+List<TupletGroup> _retainValidTuplets(
+  Measure measure,
+  List<DrumNote> notes,
+  List<TupletGroup> groups,
+) {
+  final List<TupletGroup> retained = <TupletGroup>[];
+  for (final TupletGroup group in groups) {
+    try {
+      measure.copyWith(
+        notes: notes,
+        tuplets: <TupletGroup>[...retained, group],
+      );
+      retained.add(group);
+    } on ArgumentError {
+      // A removed, moved, or out-of-range member invalidates only its group.
+    }
+  }
+  return List<TupletGroup>.unmodifiable(retained);
+}
+
 bool _isLoopSelectionOrigin(SelectionOrigin? origin) =>
     origin == SelectionOrigin.grid || origin == SelectionOrigin.score;
+
+GraceGroup? _cloneGraceGroup(GraceGroup? group) {
+  if (group == null) return null;
+  return GraceGroup(
+    kind: group.kind,
+    hits: <GraceHit>[
+      for (final GraceHit hit in group.hits)
+        GraceHit(
+          id: IdFactory.next('grace'),
+          instrumentId: hit.instrumentId,
+          delayTicksBefore: hit.delayTicksBefore,
+          velocity: hit.velocity,
+          articulation: hit.articulation,
+          technique: hit.technique,
+        ),
+    ],
+  );
+}
 
 final class _HistorySnapshot {
   const _HistorySnapshot({
@@ -2369,34 +3382,96 @@ final class _HistorySnapshot {
 
 final class _ClipboardNote {
   const _ClipboardNote({
-    required this.relativeTick,
+    required this.sourceNoteId,
+    required this.relativePosition,
     required this.instrumentId,
-    required this.durationTicks,
+    required this.duration,
     required this.articulation,
+    required this.technique,
+    this.sticking,
     required this.velocity,
     required this.beamDirective,
+    this.graceGroup,
   });
 
-  final int relativeTick;
+  final String sourceNoteId;
+  final MusicalPosition relativePosition;
   final String instrumentId;
-  final int durationTicks;
+  final MusicalPosition duration;
   final NoteArticulation articulation;
+  final DrumTechnique technique;
+  final StickingHand? sticking;
   final int velocity;
   final BeamDirective beamDirective;
+  final GraceGroup? graceGroup;
 
-  _ClipboardNote copyWith({int? relativeTick}) => _ClipboardNote(
-    relativeTick: relativeTick ?? this.relativeTick,
-    instrumentId: instrumentId,
-    durationTicks: durationTicks,
-    articulation: articulation,
-    velocity: velocity,
-    beamDirective: beamDirective,
-  );
+  _ClipboardNote copyWith({MusicalPosition? relativePosition}) =>
+      _ClipboardNote(
+        sourceNoteId: sourceNoteId,
+        relativePosition: relativePosition ?? this.relativePosition,
+        instrumentId: instrumentId,
+        duration: duration,
+        articulation: articulation,
+        technique: technique,
+        sticking: sticking,
+        velocity: velocity,
+        beamDirective: beamDirective,
+        graceGroup: graceGroup,
+      );
+}
+
+final class _ClipboardTuplet {
+  const _ClipboardTuplet({
+    required this.sourceGroupId,
+    required this.relativeStart,
+    required this.actualCount,
+    required this.normalCount,
+    required this.normalUnitTicks,
+    required this.memberNoteIds,
+    required this.beamPolicy,
+    required this.durationPolicy,
+  });
+
+  final String sourceGroupId;
+  final MusicalPosition relativeStart;
+  final int actualCount;
+  final int normalCount;
+  final int normalUnitTicks;
+  final List<String> memberNoteIds;
+  final TupletBeamPolicy beamPolicy;
+  final TupletDurationPolicy durationPolicy;
+
+  MusicalPosition get duration =>
+      MusicalPosition.fromTicks(normalCount * normalUnitTicks);
+
+  _ClipboardTuplet copyWith({MusicalPosition? relativeStart}) =>
+      _ClipboardTuplet(
+        sourceGroupId: sourceGroupId,
+        relativeStart: relativeStart ?? this.relativeStart,
+        actualCount: actualCount,
+        normalCount: normalCount,
+        normalUnitTicks: normalUnitTicks,
+        memberNoteIds: memberNoteIds,
+        beamPolicy: beamPolicy,
+        durationPolicy: durationPolicy,
+      );
+}
+
+final class _PastedNotePlacement {
+  const _PastedNotePlacement({
+    required this.source,
+    required this.measureId,
+    required this.localPosition,
+  });
+
+  final _ClipboardNote source;
+  final String measureId;
+  final MusicalPosition localPosition;
 }
 
 final class _NoteMoveOrigin {
-  const _NoteMoveOrigin({required this.note, required this.absoluteTick});
+  const _NoteMoveOrigin({required this.note, required this.absolutePosition});
 
   final DrumNote note;
-  final int absoluteTick;
+  final MusicalPosition absolutePosition;
 }

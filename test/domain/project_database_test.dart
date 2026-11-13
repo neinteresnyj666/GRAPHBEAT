@@ -10,6 +10,7 @@ import 'package:ostinato/features/editor/domain/entities/instrument_mix.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument_sample.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument.dart';
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
+import 'package:ostinato/features/editor/domain/entities/musical_position.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
@@ -19,6 +20,102 @@ import 'package:ostinato/features/projects/data/pattern_codec.dart';
 import 'package:ostinato/features/projects/data/project_database.dart';
 
 void main() {
+  test('schema v19 migration adds nullable exact-time metadata', () async {
+    final Directory dir = await Directory.systemTemp.createTemp(
+      'ostinato-v19-migration-',
+    );
+    addTearDown(() => dir.delete(recursive: true));
+    final File file = File('${dir.path}/projects.sqlite');
+    final DrumPattern pattern = createInitialPattern();
+    var db = ProjectDatabase(NativeDatabase(file));
+    await db.save(pattern);
+    await db.customStatement('ALTER TABLE hits DROP COLUMN exact_time');
+    await db.customStatement('PRAGMA user_version = 19');
+    await db.close();
+
+    db = ProjectDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    final DrumPattern restored = await db.load(pattern.id);
+    expect(
+      restored.measures.first.notes.length,
+      pattern.measures.first.notes.length,
+    );
+    expect(
+      restored.measures.first.notes.first.musicalPosition,
+      MusicalPosition.fromTicks(restored.measures.first.notes.first.tick),
+    );
+  });
+
+  test('exact note time survives SQLite save and reopen', () async {
+    final DrumPattern original = createInitialPattern();
+    final Measure first = original.measures.first;
+    final DrumNote kick = first.notes.firstWhere(
+      (DrumNote note) => note.instrumentId == 'kick',
+    );
+    final DrumNote exact = kick.copyWith(
+      tick: 334,
+      durationTicks: 320,
+      exactPosition: MusicalPosition(1001, 3),
+      exactDuration: MusicalPosition(961, 3),
+    );
+    final DrumPattern pattern = original.copyWith(
+      measures: <Measure>[
+        first.copyWith(
+          notes: <DrumNote>[
+            for (final DrumNote note in first.notes)
+              if (note.id == kick.id) exact else note,
+          ],
+        ),
+        ...original.measures.skip(1),
+      ],
+    );
+    final ProjectDatabase db = ProjectDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.save(pattern);
+
+    final DrumNote restored = (await db.load(pattern.id)).measures.first
+        .noteById(kick.id)!;
+    expect(restored.musicalPosition, MusicalPosition(1001, 3));
+    expect(restored.musicalDuration, MusicalPosition(961, 3));
+  });
+
+  test('schema v18 migration adds sticking metadata safely', () async {
+    final Directory dir = await Directory.systemTemp.createTemp(
+      'ostinato-v18-migration-',
+    );
+    addTearDown(() => dir.delete(recursive: true));
+    final File file = File('${dir.path}/projects.sqlite');
+    final DrumPattern pattern = createInitialPattern();
+    var db = ProjectDatabase(NativeDatabase(file));
+    await db.save(pattern);
+    await db.customStatement('ALTER TABLE hits DROP COLUMN sticking');
+    await db.customStatement('PRAGMA user_version = 18');
+    await db.close();
+
+    db = ProjectDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    final DrumPattern restored = await db.load(pattern.id);
+    final DrumNote snare = restored.measures.first.noteAt('snare', 960)!;
+    final DrumPattern updated = restored.copyWith(
+      measures: [
+        restored.measures.first.copyWith(
+          notes: [
+            for (final DrumNote note in restored.measures.first.notes)
+              note.id == snare.id
+                  ? note.copyWith(sticking: StickingHand.right)
+                  : note,
+          ],
+        ),
+        ...restored.measures.skip(1),
+      ],
+    );
+    await db.save(updated);
+    expect(
+      (await db.load(pattern.id)).measures.first.noteAt('snare', 960)!.sticking,
+      StickingHand.right,
+    );
+  });
+
   test('library meter metadata covers mixed-time projects', () async {
     final original = createInitialPattern();
     final pattern = original.copyWith(
@@ -79,6 +176,7 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
       await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
       await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+      await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
       await db.customStatement('PRAGMA user_version = 11');
       await db.close();
 
@@ -102,6 +200,7 @@ void main() {
     await db.save(pattern);
     await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
     await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+    await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
     await db.customStatement('PRAGMA user_version = 13');
     await db.close();
 
@@ -126,6 +225,34 @@ void main() {
           createInitialPattern().measures.first.copyWith(
             sectionName: 'Verse',
             teacherNote: 'Play the snare softer here.',
+            notes: [
+              for (final DrumNote note
+                  in createInitialPattern().measures.first.notes)
+                note.instrumentId == 'snare'
+                    ? note.copyWith(
+                        technique: DrumTechnique.sideStick,
+                        graceGroup: GraceGroup(
+                          kind: GraceGroupKind.flam,
+                          hits: <GraceHit>[
+                            const GraceHit(
+                              id: 'database-grace',
+                              instrumentId: 'snare',
+                              delayTicksBefore: 120,
+                              velocity: 62,
+                            ),
+                          ],
+                        ),
+                        roll: const RollSpec(
+                          kind: RollKind.buzz,
+                          strokeCount: 8,
+                          lead: StickingLead.left,
+                          measured: false,
+                          strokesPerQuarter: 12,
+                        ),
+                        sticking: StickingHand.right,
+                      )
+                    : note,
+            ],
           ),
           createInitialPattern().measures.last.copyWith(sectionName: 'Verse'),
         ],
@@ -203,6 +330,7 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
       await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
       await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+      await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
       await db.customStatement('PRAGMA user_version = 12');
       await db.close();
 
@@ -333,6 +461,7 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
       await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
       await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+      await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
       await db.customStatement('PRAGMA user_version = 8');
       await db.close();
 
@@ -367,6 +496,7 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
       await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
       await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+      await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
       await db.customStatement('PRAGMA user_version = 4');
       await db.close();
 

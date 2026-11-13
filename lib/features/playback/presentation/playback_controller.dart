@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../editor/domain/entities/instrument.dart';
+import '../../editor/domain/entities/musical_position.dart';
 import '../../editor/domain/entities/note.dart';
 import '../../editor/domain/entities/instrument_mix.dart';
 import '../../editor/domain/entities/instrument_sample.dart';
@@ -507,8 +508,8 @@ class PlaybackController extends Notifier<PlaybackState> {
     final range = editor.loopRange;
     if (range == null || totalTicks <= 0) return (0, totalTicks);
 
-    final start = math.min(range.startTick, range.endTick).round();
-    final end = math.max(range.startTick, range.endTick).round();
+    final start = math.min(range.startTick, range.endTick).floor();
+    final end = math.max(range.startTick, range.endTick).ceil();
     final loopStart = start.clamp(0, totalTicks - 1).toInt();
     // A staff selection's loopRange is already exclusive at the selected
     // notes' engraved end. A ruler selection instead identifies grid-cell
@@ -518,7 +519,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     final int endPadding = editor.selectionOrigin == SelectionOrigin.score
         ? 0
         : editor.grid.tickStep;
-    var lastSelectedNoteEnd = 0;
+    var lastSelectedNoteEnd = 0.0;
     if (editor.selectionOrigin == SelectionOrigin.grid ||
         editor.selectionOrigin == SelectionOrigin.score) {
       final Set<NoteSelection> selectedNotes = <NoteSelection>{
@@ -531,32 +532,33 @@ class PlaybackController extends Notifier<PlaybackState> {
           : editor.pattern;
       var measureStart = 0;
       for (final measure in rhythmPattern.measures) {
-        final Map<String, int> engravedEnds = StaffRhythm.engravedNoteEndTicks(
-          measure,
-          editor.voicing,
-          editor.grid,
-        );
+        final Map<String, MusicalPosition> engravedEnds =
+            StaffRhythm.engravedNoteEndPositions(
+              measure,
+              editor.voicing,
+              editor.grid,
+            );
         for (final note in measure.notes) {
           if (!selectedNotes.contains(
             NoteSelection(measureId: measure.id, noteId: note.id),
           )) {
             continue;
           }
-          final int? noteEnd = engravedEnds[note.id];
+          final MusicalPosition? noteEnd = engravedEnds[note.id];
           if (noteEnd == null) continue;
           lastSelectedNoteEnd = math.max(
             lastSelectedNoteEnd,
-            measureStart + noteEnd,
+            measureStart + noteEnd.approximateTicks,
           );
         }
         measureStart += measure.lengthTicks;
       }
     }
-    final int exclusiveEnd =
+    final double exclusiveEnd =
         editor.selectionOrigin == SelectionOrigin.score &&
             lastSelectedNoteEnd > 0
         ? lastSelectedNoteEnd
-        : math.max(end + endPadding, lastSelectedNoteEnd);
+        : math.max(end + endPadding, lastSelectedNoteEnd).toDouble();
     var cappedEnd = exclusiveEnd;
     if (editor.selectionOrigin == SelectionOrigin.grid) {
       final Set<NoteSelection> selectedNotes = <NoteSelection>{
@@ -571,22 +573,24 @@ class PlaybackController extends Notifier<PlaybackState> {
           if (!selectedNotes.contains(
             NoteSelection(measureId: measure.id, noteId: note.id),
           )) {
-            cappedEnd = noteTick;
+            cappedEnd = noteTick.toDouble();
           }
         }
         measureStart += measure.lengthTicks;
       }
     }
-    final loopEnd = cappedEnd.clamp(loopStart + 1, totalTicks).toInt();
+    // Loop boundaries are exclusive. Round outward so a fractional tuplet end
+    // cannot be cut short by the integer transport API.
+    final loopEnd = cappedEnd.ceil().clamp(loopStart + 1, totalTicks).toInt();
     return (loopStart, loopEnd);
   }
 
-  int? _loopEventCutoffTick(EditorState editor) {
+  double? _loopEventCutoffTick(EditorState editor) {
     if (editor.selectionOrigin != SelectionOrigin.score ||
         editor.loopRange == null) {
       return null;
     }
-    return editor.selectionRange?.endTick.round();
+    return editor.selectionRange?.endTick;
   }
 
   bool _sameRange(TimelineRangeSelection? a, TimelineRangeSelection? b) =>

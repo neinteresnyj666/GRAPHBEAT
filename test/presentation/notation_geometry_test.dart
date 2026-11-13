@@ -78,6 +78,20 @@ void main() {
     expect(layout.measures.single.xForTick(240), closeTo(26, 0.01));
   });
 
+  test(
+    'maps fractional tuplet onsets without snapping the display position',
+    () {
+      final NotationGeometry layout = geometry();
+      final MeasureLayout bar = layout.measures.single;
+      final double exactX = bar.centerXForTimelineTick(960 / 5);
+      expect(exactX, closeTo(bar.centerXForTick(192), .001));
+      expect(
+        bar.cellIndexForTimelineTick(960 / 5, GridSubdivision.sixteenth),
+        1,
+      );
+    },
+  );
+
   test('row labels and canvas use the compact metrics together', () {
     final NotationGeometry compact = NotationGeometry(
       measures: <Measure>[

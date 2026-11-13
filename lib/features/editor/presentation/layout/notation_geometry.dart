@@ -5,6 +5,7 @@ import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/musical_time.dart';
+import '../../domain/entities/note.dart';
 
 /// Fixed visual constants for the notation surface.
 abstract final class NotationMetrics {
@@ -34,6 +35,7 @@ final class NotationCell {
     required this.rowIndex,
     required this.tick,
     required this.cellRect,
+    this.existingNoteId,
   });
 
   final Measure measure;
@@ -42,8 +44,12 @@ final class NotationCell {
   final int rowIndex;
   final int tick;
   final Rect cellRect;
+  final String? existingNoteId;
 
   Offset get center => cellRect.center;
+  DrumNote? get existingNote => existingNoteId == null
+      ? measure.noteAt(instrument.id, tick)
+      : measure.noteById(existingNoteId!);
 
   @override
   String toString() =>
@@ -79,13 +85,13 @@ final class MeasureLayout {
 
   double get right => left + width;
 
-  double xForTick(int tick) {
+  double xForTick(num tick) {
     return left + (tick / measure.lengthTicks) * width;
   }
 
   /// Stable visual position for the onset at [tick]. Beat starts use a fixed
   /// anchor; subdivisions are distributed between adjacent beat anchors.
-  double centerXForTick(int tick) {
+  double centerXForTick(num tick) {
     return centerXForTimelineTick(tick.toDouble());
   }
 
@@ -128,6 +134,29 @@ final class MeasureLayout {
     final double current = centerXForTick(low * grid.tickStep);
     final double previous = centerXForTick((low - 1) * grid.tickStep);
     return (x - previous) <= (current - x) ? low - 1 : low;
+  }
+
+  /// Maps an exact event onset to its nearest visible cell without changing
+  /// the event's stored timing or snapping it to the entry grid.
+  int? cellIndexForTimelineTick(double tick, GridSubdivision grid) {
+    if (tick < 0 || tick >= measure.lengthTicks) return null;
+    var low = 0;
+    var high = stepCount - 1;
+    final double targetX = centerXForTimelineTick(tick);
+    while (low < high) {
+      final int middle = (low + high) ~/ 2;
+      if (centerXForTick(middle * grid.tickStep) < targetX) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    if (low == 0) return 0;
+    final double current = centerXForTick(low * grid.tickStep);
+    final double previous = centerXForTick((low - 1) * grid.tickStep);
+    return (targetX - previous).abs() <= (current - targetX).abs()
+        ? low - 1
+        : low;
   }
 
   Rect cellRectFor(int index, GridSubdivision grid, double top, double height) {
