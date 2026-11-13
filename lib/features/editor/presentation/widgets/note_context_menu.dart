@@ -5,7 +5,6 @@ import '../../../../core/utilities/platform_shortcuts.dart';
 import '../../../../core/widgets/app_context_menu.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
-import '../../domain/entities/tuplet_group.dart';
 import 'studio_menu.dart';
 
 enum NoteMenuAction {
@@ -32,8 +31,6 @@ enum NoteMenuAction {
   stickingRight,
   stickingLeft,
   clearSticking,
-  editTuplet,
-  removeTuplet,
   teacherComment,
   delete,
 }
@@ -48,7 +45,6 @@ Future<NoteMenuAction?> showNoteContextMenu({
   bool hasTeacherComment = false,
   bool createGraceFromSelection = false,
   bool hasRoll = false,
-  TupletGroup? tupletGroup,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
   final bool supportsRoll =
@@ -190,23 +186,6 @@ Future<NoteMenuAction?> showNoteContextMenu({
           ),
       ],
     ),
-    if (tupletGroup != null)
-      AppMenuItem<NoteMenuAction>(
-        label: 'Tuplet · ${tupletGroup.actualCount}:${tupletGroup.normalCount}',
-        icon: Icons.more_time_rounded,
-        children: const <AppMenuItem<NoteMenuAction>>[
-          AppMenuItem<NoteMenuAction>(
-            value: NoteMenuAction.editTuplet,
-            label: 'Edit group…',
-            icon: Icons.tune_rounded,
-          ),
-          AppMenuItem<NoteMenuAction>(
-            value: NoteMenuAction.removeTuplet,
-            label: 'Remove grouping',
-            icon: Icons.link_off_rounded,
-          ),
-        ],
-      ),
     AppMenuItem<NoteMenuAction>(
       value: NoteMenuAction.teacherComment,
       label: hasTeacherComment ? 'Edit teacher note' : 'Add teacher note',

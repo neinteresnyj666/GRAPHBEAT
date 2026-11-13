@@ -6,7 +6,7 @@ abstract final class RhythmCalculator {
   /// Rounds [tick] to the nearest grid line, then clamps it to a valid onset.
   ///
   /// The final onset is the last grid multiple strictly before the barline.
-  /// A partial final cell is allowed when a tuplet grid does not divide a bar.
+  /// A partial final cell is allowed when a triplet grid does not divide a bar.
   static int snapTick({
     required int tick,
     required GridSubdivision grid,

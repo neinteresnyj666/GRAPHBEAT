@@ -7,7 +7,7 @@ import 'package:ostinato/features/editor/domain/entities/grid_subdivision.dart';
 import 'package:ostinato/features/editor/domain/services/staff_rhythm.dart';
 
 void main() {
-  test('engraving every supported meter/grid conserves time, including partial tuplets', () {
+  test('engraving every supported meter/grid conserves time, including partial triplet-grid cells', () {
     for (final meter in TimeSignature.presets) {
       for (final grid in GridSubdivision.values) {
         final notes = <DrumNote>[];

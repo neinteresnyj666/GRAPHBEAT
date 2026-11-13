@@ -22,7 +22,6 @@ import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/time_signature.dart';
-import '../../domain/entities/tuplet_group.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
@@ -37,7 +36,6 @@ import '../widgets/roll_settings_dialog.dart';
 import '../widgets/measure_time_menu.dart';
 import '../widgets/project_name_dialog.dart';
 import '../widgets/instrument_mixer_dialog.dart';
-import '../widgets/tuplet_dialog.dart';
 import '../../data/initial_pattern.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
 
@@ -131,10 +129,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       }
       final bool createGraceFromSelection =
           noteIsSelected && currentState.selectedNotes.length > 1;
-      final TupletGroup? tupletGroup = controller.tupletGroupForNote(
-        measureId: cell.measure.id,
-        noteId: note.id,
-      );
       final NoteMenuAction? action = await showNoteContextMenu(
         context: context,
         globalPosition: globalPosition,
@@ -143,7 +137,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         hasTeacherComment: note.teacherComment != null,
         createGraceFromSelection: createGraceFromSelection,
         hasRoll: note.roll != null,
-        tupletGroup: tupletGroup,
       );
       if (action == null) return;
       if (!context.mounted) return;
@@ -256,32 +249,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           controller.setSticking(StickingHand.left);
         case NoteMenuAction.clearSticking:
           controller.setSticking(null);
-        case NoteMenuAction.editTuplet:
-          if (tupletGroup == null) break;
-          final TupletSettings? settings = await showTupletDialog(
-            context: context,
-            initial: TupletSettings.fromGroup(tupletGroup),
-          );
-          if (settings != null && context.mounted) {
-            final bool updated = controller.updateTupletGroupForSelection(
-              actualCount: settings.actualCount,
-              normalCount: settings.normalCount,
-              normalUnitTicks: settings.unitTicks,
-              preserveDurations: settings.preserveDurations,
-              beamPolicy: settings.beamPolicy,
-            );
-            if (!updated) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'The tuplet cannot fit here or would overlap another event.',
-                  ),
-                ),
-              );
-            }
-          }
-        case NoteMenuAction.removeTuplet:
-          controller.removeTupletGroupForSelection();
         case NoteMenuAction.delete:
           controller.removeNote(measureId: cell.measure.id, noteId: note.id);
         case NoteMenuAction.teacherComment:
@@ -561,25 +528,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         if (state.selection != null) state.selection!,
                       }.length,
                       onGroupingDirective: controller.setBeamDirective,
-                      onCreateTuplet: (TupletSettings settings) {
-                        final bool created = controller
-                            .createTupletFromSelection(
-                              actualCount: settings.actualCount,
-                              normalCount: settings.normalCount,
-                              normalUnitTicks: settings.unitTicks,
-                              preserveDurations: settings.preserveDurations,
-                              beamPolicy: settings.beamPolicy,
-                            );
-                        if (!created && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'These notes cannot fit in that tuplet. Adjust the selection or ratio.',
-                              ),
-                            ),
-                          );
-                        }
-                      },
 
                       onZoomIn: controller.zoomIn,
                       onZoomOut: controller.zoomOut,

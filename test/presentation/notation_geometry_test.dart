@@ -79,7 +79,7 @@ void main() {
   });
 
   test(
-    'maps fractional tuplet onsets without snapping the display position',
+    'maps fractional musical positions without snapping the display position',
     () {
       final NotationGeometry layout = geometry();
       final MeasureLayout bar = layout.measures.single;

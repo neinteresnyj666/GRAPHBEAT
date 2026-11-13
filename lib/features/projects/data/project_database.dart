@@ -14,7 +14,6 @@ import '../../editor/domain/entities/instrument_mix.dart';
 import '../../editor/domain/entities/instrument_sample.dart';
 import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/pattern_variation.dart';
-import '../../editor/domain/entities/tuplet_group.dart';
 
 part 'project_database.g.dart';
 
@@ -49,7 +48,6 @@ class Bars extends Table {
   IntColumn get denominator => integer()();
   TextColumn get sectionName => text().nullable()();
   TextColumn get teacherNote => text().nullable()();
-  TextColumn get tuplets => text().withDefault(const Constant('[]'))();
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -226,7 +224,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 21;
+  int get schemaVersion => 22;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -265,8 +263,10 @@ class ProjectDatabase extends _$ProjectDatabase {
       if (from < 20 && !await _hasColumn('hits', 'exact_time')) {
         await m.addColumn(hits, hits.exactTime);
       }
-      if (from < 21 && !await _hasColumn('bars', 'tuplets')) {
-        await m.addColumn(bars, bars.tuplets);
+      // Remove the unused column left by an earlier experimental build while
+      // preserving the user's existing bars and notes.
+      if (from < 22 && await _hasColumn('bars', 'tuplets')) {
+        await customStatement('ALTER TABLE bars DROP COLUMN tuplets');
       }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -457,14 +457,6 @@ class ProjectDatabase extends _$ProjectDatabase {
                           },
                       ],
                   },
-                  'tupletsByMeasure': <String, Object>{
-                    for (final MapEntry<String, List<TupletGroup>> entry
-                        in variation.tupletsByMeasureId.entries)
-                      entry.key: [
-                        for (final TupletGroup group in entry.value)
-                          group.toJson(),
-                      ],
-                  },
                 },
             ],
           }),
@@ -485,11 +477,6 @@ class ProjectDatabase extends _$ProjectDatabase {
           denominator: bar.timeSignature.denominator,
           sectionName: Value(bar.sectionName),
           teacherNote: Value(bar.teacherNote),
-          tuplets: Value(
-            jsonEncode([
-              for (final TupletGroup group in bar.tuplets) group.toJson(),
-            ]),
-          ),
         ),
       );
       await batch(
@@ -545,10 +532,6 @@ class ProjectDatabase extends _$ProjectDatabase {
     final measures = <Measure>[];
     for (final b in rows) {
       final List<Hit> notes = hitsByBar[b.id] ?? const <Hit>[];
-      final dynamic decodedTuplets = jsonDecode(b.tuplets);
-      if (decodedTuplets is! List) {
-        throw const FormatException('Invalid stored tuplet groups.');
-      }
       measures.add(
         Measure(
           id: b.id,
@@ -575,10 +558,6 @@ class ProjectDatabase extends _$ProjectDatabase {
                 beamDirective: BeamDirective.values.byName(n.beamDirective),
                 teacherComment: n.teacherComment,
               ),
-          ],
-          tuplets: <TupletGroup>[
-            for (final dynamic rawGroup in decodedTuplets)
-              TupletGroup.fromJson(rawGroup),
           ],
         ),
       );
@@ -654,8 +633,6 @@ class ProjectDatabase extends _$ProjectDatabase {
       }
       final Map<String, List<DrumNote>> notesByMeasure =
           <String, List<DrumNote>>{};
-      final Map<String, List<TupletGroup>> tupletsByMeasure =
-          <String, List<TupletGroup>>{};
       for (final MapEntry<dynamic, dynamic> entry
           in (rawVariation['notesByMeasure'] as Map).entries) {
         if (entry.key is! String || entry.value is! List) {
@@ -701,28 +678,11 @@ class ProjectDatabase extends _$ProjectDatabase {
               (throw const FormatException('Invalid stored variation note.')),
         ];
       }
-      final dynamic rawTupletsByMeasure = rawVariation['tupletsByMeasure'];
-      if (rawTupletsByMeasure != null && rawTupletsByMeasure is! Map) {
-        throw const FormatException('Invalid stored variation tuplets.');
-      }
-      if (rawTupletsByMeasure is Map) {
-        for (final MapEntry<dynamic, dynamic> entry
-            in rawTupletsByMeasure.entries) {
-          if (entry.key is! String || entry.value is! List) {
-            throw const FormatException('Invalid stored variation tuplets.');
-          }
-          tupletsByMeasure[entry.key as String] = <TupletGroup>[
-            for (final dynamic rawGroup in entry.value as List)
-              TupletGroup.fromJson(rawGroup),
-          ];
-        }
-      }
       variations.add(
         PatternVariation(
           id: rawVariation['id'] as String,
           name: rawVariation['name'] as String,
           notesByMeasureId: notesByMeasure,
-          tupletsByMeasureId: tupletsByMeasure,
         ),
       );
     }

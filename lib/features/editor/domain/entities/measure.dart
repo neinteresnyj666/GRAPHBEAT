@@ -2,7 +2,6 @@ import 'instrument.dart';
 import 'musical_position.dart';
 import 'note.dart';
 import 'time_signature.dart';
-import 'tuplet_group.dart';
 
 /// A bar of music. Measure order is the order of [DrumPattern.measures]; a
 /// duplicated `order` field would create two sources of truth.
@@ -13,11 +12,9 @@ final class Measure {
     String? sectionName,
     String? teacherNote,
     List<DrumNote> notes = const <DrumNote>[],
-    List<TupletGroup> tuplets = const <TupletGroup>[],
   }) : sectionName = _normalizeSectionName(sectionName),
        teacherNote = _normalizeTeacherNote(teacherNote),
-       notes = List<DrumNote>.unmodifiable(notes),
-       tuplets = List<TupletGroup>.unmodifiable(tuplets) {
+       notes = List<DrumNote>.unmodifiable(notes) {
     _validate();
   }
 
@@ -28,7 +25,6 @@ final class Measure {
   /// A short teaching/comment annotation attached to this measure.
   final String? teacherNote;
   final List<DrumNote> notes;
-  final List<TupletGroup> tuplets;
 
   int get lengthTicks => timeSignature.measureTicks;
 
@@ -118,36 +114,6 @@ final class Measure {
         throw ArgumentError('Duplicate note at $position in measure $id.');
       }
     }
-    final Set<String> tupletIds = <String>{};
-    final Set<String> groupedNoteIds = <String>{};
-    final List<TupletGroup> orderedTuplets = List<TupletGroup>.of(tuplets)
-      ..sort((TupletGroup a, TupletGroup b) => a.start.compareTo(b.start));
-    MusicalPosition? priorTupletEnd;
-    for (final TupletGroup group in orderedTuplets) {
-      if (!tupletIds.add(group.id) ||
-          group.end.compareTo(measureEnd) > 0 ||
-          (priorTupletEnd != null &&
-              group.start.compareTo(priorTupletEnd) < 0)) {
-        throw ArgumentError('Invalid or overlapping tuplet in measure $id.');
-      }
-      priorTupletEnd = group.end;
-      for (final String noteId in group.memberNoteIds) {
-        final DrumNote? member = noteById(noteId);
-        if (!noteIds.contains(noteId) ||
-            !groupedNoteIds.add(noteId) ||
-            member!.musicalPosition.compareTo(group.start) < 0 ||
-            member.musicalPosition.compareTo(group.end) >= 0 ||
-            member.musicalEnd.compareTo(group.end) > 0 ||
-            !_isTupletSlot(
-              member.musicalPosition - group.start,
-              group.slotDuration,
-            )) {
-          throw ArgumentError(
-            'Tuplet ${group.id} has a missing, duplicate or out-of-range member.',
-          );
-        }
-      }
-    }
   }
 
   /// Ищет точный onset конкретного инструмента, без привязки к текущей сетке ввода.
@@ -196,61 +162,20 @@ final class Measure {
     String? teacherNote,
     bool clearTeacherNote = false,
     List<DrumNote>? notes,
-    List<TupletGroup>? tuplets,
   }) {
     final List<DrumNote> nextNotes = notes ?? this.notes;
-    final Set<String> nextNoteIds = nextNotes
-        .map((DrumNote note) => note.id)
-        .toSet();
-    final Map<String, DrumNote> nextNotesById = <String, DrumNote>{
-      for (final DrumNote note in nextNotes) note.id: note,
-    };
-    final MusicalPosition nextMeasureEnd = MusicalPosition.fromTicks(
-      (timeSignature ?? this.timeSignature).measureTicks,
-    );
-    // Removing or moving a member invalidates that explicit group as a whole;
-    // never leave a dangling tuplet reference in undoable editor state.
-    final List<TupletGroup> nextTuplets =
-        tuplets ??
-        <TupletGroup>[
-          for (final TupletGroup group in this.tuplets)
-            if (group.end.compareTo(nextMeasureEnd) <= 0 &&
-                group.memberNoteIds.every((String id) {
-                  if (!nextNoteIds.contains(id)) return false;
-                  final DrumNote? note = nextNotesById[id];
-                  return note != null &&
-                      note.musicalPosition.compareTo(group.start) >= 0 &&
-                      note.musicalPosition.compareTo(group.end) < 0 &&
-                      note.musicalEnd.compareTo(group.end) <= 0 &&
-                      _isTupletSlot(
-                        note.musicalPosition - group.start,
-                        group.slotDuration,
-                      );
-                }))
-              group,
-        ];
     return Measure(
       id: id,
       timeSignature: timeSignature ?? this.timeSignature,
       sectionName: clearSectionName ? null : sectionName ?? this.sectionName,
       teacherNote: clearTeacherNote ? null : teacherNote ?? this.teacherNote,
       notes: nextNotes,
-      tuplets: nextTuplets,
     );
   }
 
   @override
   String toString() =>
       'Measure($id, ${timeSignature.label}, ${notes.length} notes)';
-}
-
-bool _isTupletSlot(MusicalPosition offset, MusicalPosition slot) {
-  final BigInt numerator =
-      BigInt.from(offset.numerator) * BigInt.from(slot.denominator);
-  final BigInt denominator =
-      BigInt.from(offset.denominator) * BigInt.from(slot.numerator);
-  return denominator != BigInt.zero &&
-      numerator.remainder(denominator) == BigInt.zero;
 }
 
 String? _normalizeTeacherNote(String? value) {

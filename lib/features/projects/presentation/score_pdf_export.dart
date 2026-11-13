@@ -498,46 +498,30 @@ class _ScoreSvgPainter {
         }
       }
     }
-    _drawTuplets(measure, voice, x);
+    _drawTripletBrackets(measure, voice, x);
   }
 
-  void _drawTuplets(Measure measure, int voice, double Function(num tick) x) {
-    final Set<String> explicitMemberIds = <String>{
-      for (final group in measure.tuplets) ...group.memberNoteIds,
-    };
-    for (final group in measure.tuplets) {
-      final members = measure.notes
-          .where((note) => group.memberNoteIds.contains(note.id))
-          .toList(growable: false);
-      if (members.isEmpty ||
-          voicing.voiceOf(DrumKit.requireById(members.first.instrumentId)) !=
-              voice) {
-        continue;
-      }
-      _drawTupletBracket(
-        x(group.start.approximateTicks),
-        x(group.end.approximateTicks),
-        group.actualCount,
-        voice,
-      );
-    }
+  void _drawTripletBrackets(
+    Measure measure,
+    int voice,
+    double Function(num tick) x,
+  ) {
     final int unit = grid.tripletEquivalent.tickStep;
     final int span = unit * 3;
     final int binaryStep = span ~/ 2;
     for (var start = 0; start + span <= measure.lengthTicks; start += span) {
       final notes = measure.notes.where(
         (note) =>
-            !explicitMemberIds.contains(note.id) &&
             voicing.voiceOf(DrumKit.requireById(note.instrumentId)) == voice &&
             note.tick >= start &&
             note.tick < start + span,
       );
       if (!notes.any((note) => note.tick % binaryStep != 0)) continue;
-      _drawTupletBracket(x(start), x(start + unit * 2), 3, voice);
+      _drawTripletBracket(x(start), x(start + unit * 2), 3, voice);
     }
   }
 
-  void _drawTupletBracket(double startX, double endX, int count, int voice) {
+  void _drawTripletBracket(double startX, double endX, int count, int voice) {
     const double inset = 7;
     final double left = startX - inset;
     final double right = endX + inset;

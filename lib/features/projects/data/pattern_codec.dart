@@ -12,7 +12,6 @@ import '../../editor/domain/entities/tempo_region.dart';
 import '../../editor/domain/entities/instrument_mix.dart';
 import '../../editor/domain/entities/instrument_sample.dart';
 import '../../editor/domain/entities/pattern_variation.dart';
-import '../../editor/domain/entities/tuplet_group.dart';
 import '../../playback/domain/drum_samples.dart';
 import '../../playback/domain/pattern_audio.dart';
 
@@ -24,10 +23,10 @@ abstract final class PatternCodec {
   static const int maxInstrumentSampleBytes = 2 * 1024 * 1024;
   static const int maxProjectSampleBytes = 8 * 1024 * 1024;
 
-  /// Serializes project data as portable JSON v15 without local note IDs.
+  /// Serializes project data as portable JSON v14 without local note IDs.
   static String encode(DrumPattern p) =>
       const JsonEncoder.withIndent('  ').convert({
-        'version': 15,
+        'version': 14,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -79,8 +78,6 @@ abstract final class PatternCodec {
                       'teacherComment': n.teacherComment,
                   },
               ],
-              if (m.tuplets.isNotEmpty)
-                'tuplets': _encodeTupletGroups(m.tuplets, m.notes),
             },
         ],
         'activeVariationIndex': p.activeVariationId == null
@@ -120,11 +117,6 @@ abstract final class PatternCodec {
                             'teacherComment': note.teacherComment,
                         },
                     ],
-                    if (variation.tupletsFor(measure).isNotEmpty)
-                      'tuplets': _encodeTupletGroups(
-                        variation.tupletsFor(measure),
-                        variation.notesFor(measure),
-                      ),
                   },
               ],
             },
@@ -152,8 +144,7 @@ abstract final class PatternCodec {
               version != 11 &&
               version != 12 &&
               version != 13 &&
-              version != 14 &&
-              version != 15) ||
+              version != 14) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -368,9 +359,6 @@ abstract final class PatternCodec {
             }
           }
         }
-        final List<TupletGroup> tuplets = fileVersion >= 15
-            ? _decodeTupletGroups(b['tuplets'], notes)
-            : const <TupletGroup>[];
         measures.add(
           Measure(
             id: IdFactory.next('measure'),
@@ -378,7 +366,6 @@ abstract final class PatternCodec {
             sectionName: fileVersion >= 3 ? b['sectionName'] as String? : null,
             teacherNote: fileVersion >= 7 ? b['teacherNote'] as String? : null,
             notes: notes,
-            tuplets: tuplets,
           ),
         );
       }
@@ -434,8 +421,6 @@ abstract final class PatternCodec {
           }
           final Map<String, List<DrumNote>> notesByMeasure =
               <String, List<DrumNote>>{};
-          final Map<String, List<TupletGroup>> tupletsByMeasure =
-              <String, List<TupletGroup>>{};
           final List<dynamic> variationMeasures =
               rawVariation['measures'] as List<dynamic>;
           for (
@@ -453,9 +438,6 @@ abstract final class PatternCodec {
               kitInstrumentIds!.toSet(),
               fileVersion,
             );
-            final List<TupletGroup> tuplets = fileVersion >= 15
-                ? _decodeTupletGroups(variationMeasure['tuplets'], notes)
-                : const <TupletGroup>[];
             if (activeIndex == variationIndex &&
                 !_sameMusicalNotes(notes, measures[measureIndex].notes)) {
               throw const FormatException(
@@ -466,22 +448,6 @@ abstract final class PatternCodec {
                 activeIndex == variationIndex
                 ? measures[measureIndex].notes
                 : notes;
-            if (activeIndex == variationIndex) {
-              if (!_sameTupletGroups(
-                tuplets,
-                notes,
-                measures[measureIndex].tuplets,
-                measures[measureIndex].notes,
-              )) {
-                throw const FormatException(
-                  'Active variation does not match the project tuplets.',
-                );
-              }
-              tupletsByMeasure[measures[measureIndex].id] =
-                  measures[measureIndex].tuplets;
-            } else {
-              tupletsByMeasure[measures[measureIndex].id] = tuplets;
-            }
           }
           final String id = IdFactory.next('variation');
           variations.add(
@@ -489,7 +455,6 @@ abstract final class PatternCodec {
               id: id,
               name: variationName,
               notesByMeasureId: notesByMeasure,
-              tupletsByMeasureId: tupletsByMeasure,
             ),
           );
           if (activeIndex == variationIndex) activeVariationId = id;
@@ -633,100 +598,6 @@ abstract final class PatternCodec {
       }
     }
     return validated.notes;
-  }
-
-  static List<Object> _encodeTupletGroups(
-    List<TupletGroup> groups,
-    List<DrumNote> notes,
-  ) {
-    final Map<String, int> noteIndexes = <String, int>{
-      for (var i = 0; i < notes.length; i++) notes[i].id: i,
-    };
-    return <Object>[
-      for (final TupletGroup group in groups)
-        <String, Object>{
-          'id': group.id,
-          'start': group.start.toJson(),
-          'actual': group.actualCount,
-          'normal': group.normalCount,
-          'unitTicks': group.normalUnitTicks,
-          'members': <int>[
-            for (final String id in group.memberNoteIds)
-              if (noteIndexes[id] case final int index) index,
-          ],
-          'beam': group.beamPolicy.name,
-          'durationPolicy': group.durationPolicy.name,
-        },
-    ];
-  }
-
-  static List<TupletGroup> _decodeTupletGroups(
-    Object? raw,
-    List<DrumNote> notes,
-  ) {
-    if (raw == null) return const <TupletGroup>[];
-    if (raw is! List || raw.length > 1024) {
-      throw const FormatException('Invalid tuplet groups.');
-    }
-    return <TupletGroup>[
-      for (final dynamic value in raw)
-        if (value is Map &&
-            value['members'] is List &&
-            (value['members'] as List).every((Object? i) => i is int))
-          TupletGroup(
-            id: value['id'] as String,
-            start: MusicalPosition.fromJson(value['start']),
-            actualCount: value['actual'] as int,
-            normalCount: value['normal'] as int,
-            normalUnitTicks: value['unitTicks'] as int,
-            memberNoteIds: <String>[
-              for (final int index in (value['members'] as List).cast<int>())
-                if (index >= 0 && index < notes.length)
-                  notes[index].id
-                else
-                  (throw const FormatException('Invalid tuplet member.')),
-            ],
-            beamPolicy: TupletBeamPolicy.values.byName(
-              value['beam'] as String? ?? TupletBeamPolicy.automatic.name,
-            ),
-            durationPolicy: TupletDurationPolicy.values.byName(
-              value['durationPolicy'] as String? ??
-                  TupletDurationPolicy.slotValues.name,
-            ),
-          )
-        else
-          (throw const FormatException('Invalid tuplet group.')),
-    ];
-  }
-
-  static bool _sameTupletGroups(
-    List<TupletGroup> a,
-    List<DrumNote> aNotes,
-    List<TupletGroup> b,
-    List<DrumNote> bNotes,
-  ) {
-    String signature(TupletGroup group, List<DrumNote> notes) {
-      final Map<String, int> indexes = <String, int>{
-        for (var i = 0; i < notes.length; i++) notes[i].id: i,
-      };
-      final List<int> members =
-          group.memberNoteIds.map((String id) => indexes[id] ?? -1).toList()
-            ..sort();
-      return '${group.start.numerator}/${group.start.denominator}:'
-          '${group.actualCount}:${group.normalCount}:'
-          '${group.normalUnitTicks}:${group.beamPolicy.name}:'
-          '${group.durationPolicy.name}:$members';
-    }
-
-    final List<String> left = a.map((g) => signature(g, aNotes)).toList()
-      ..sort();
-    final List<String> right = b.map((g) => signature(g, bNotes)).toList()
-      ..sort();
-    if (left.length != right.length) return false;
-    for (var i = 0; i < left.length; i++) {
-      if (left[i] != right[i]) return false;
-    }
-    return true;
   }
 
   static bool _sameMusicalNotes(List<DrumNote> a, List<DrumNote> b) {

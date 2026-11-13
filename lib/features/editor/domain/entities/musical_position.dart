@@ -1,7 +1,7 @@
 /// An exact position measured in legacy PPQ ticks.
 ///
 /// Existing events still use integer [MusicalTime.ppq] ticks. This value type
-/// is the lossless bridge for tuplets whose positions fall between those ticks.
+/// is the lossless bridge for grace-note timing and other exact event positions.
 /// Convert to an integer only at an explicitly chosen compatibility boundary.
 final class MusicalPosition implements Comparable<MusicalPosition> {
   factory MusicalPosition(int numerator, int denominator) {

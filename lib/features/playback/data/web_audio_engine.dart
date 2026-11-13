@@ -885,7 +885,7 @@ final class WebAudioEngine {
     double occurrenceTick,
     double now,
   ) {
-    // Tuplet onsets can share the same nearest integer tick. Keep their
+    // Exact-time onsets can share the same nearest integer tick. Keep their
     // scheduler identities distinct until Web Audio's sample boundary.
     final key = '$index:${occurrenceTick.toStringAsPrecision(15)}';
     if (!_scheduledKeys.add(key)) return;

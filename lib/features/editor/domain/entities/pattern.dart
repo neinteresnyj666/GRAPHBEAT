@@ -78,10 +78,7 @@ final class DrumPattern {
         throw ArgumentError('A variation must cover every project measure.');
       }
       for (final Measure measure in this.measures) {
-        measure.copyWith(
-          notes: variation.notesFor(measure),
-          tuplets: variation.tupletsFor(measure),
-        );
+        measure.copyWith(notes: variation.notesFor(measure));
       }
     }
     if (this.variations.isEmpty && activeVariationId != null) {

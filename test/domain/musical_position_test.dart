@@ -19,7 +19,7 @@ void main() {
     expect(MusicalPosition(10, 3).dividedBy(5), MusicalPosition(2, 3));
   });
 
-  test('legacy integer conversion refuses lossy tuplet positions', () {
+  test('legacy integer conversion refuses lossy fractional positions', () {
     expect(MusicalPosition.fromTicks(240).wholeTicks, 240);
     expect(() => MusicalPosition(960, 7).wholeTicks, throwsStateError);
   });

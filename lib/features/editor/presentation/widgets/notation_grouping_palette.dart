@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../domain/entities/note.dart';
-import 'tuplet_dialog.dart';
 
 /// Compact horizontal palette for manual beam grouping.
 class NotationGroupingPalette extends StatefulWidget {
@@ -11,13 +10,11 @@ class NotationGroupingPalette extends StatefulWidget {
     required this.visible,
     required this.selectedCount,
     required this.onApply,
-    required this.onCreateTuplet,
   });
 
   final bool visible;
   final int selectedCount;
   final ValueChanged<BeamDirective> onApply;
-  final ValueChanged<TupletSettings> onCreateTuplet;
 
   @override
   State<NotationGroupingPalette> createState() =>
@@ -113,13 +110,6 @@ class _NotationGroupingPaletteState extends State<NotationGroupingPalette> {
                           onPressed: () =>
                               widget.onApply(BeamDirective.breakSecondary),
                         ),
-                        _action(
-                          palette,
-                          icon: Icons.more_time_rounded,
-                          tooltip: 'Create a tuplet from selected notes',
-                          enabled: canGroup,
-                          onPressed: _createTuplet,
-                        ),
                       ],
                     )
                   : const SizedBox.shrink(),
@@ -128,12 +118,6 @@ class _NotationGroupingPaletteState extends State<NotationGroupingPalette> {
         ],
       ),
     );
-  }
-
-  Future<void> _createTuplet() async {
-    final TupletSettings? settings = await showTupletDialog(context: context);
-    if (!mounted || settings == null) return;
-    widget.onCreateTuplet(settings);
   }
 
   Widget _action(

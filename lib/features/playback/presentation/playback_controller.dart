@@ -579,8 +579,8 @@ class PlaybackController extends Notifier<PlaybackState> {
         measureStart += measure.lengthTicks;
       }
     }
-    // Loop boundaries are exclusive. Round outward so a fractional tuplet end
-    // cannot be cut short by the integer transport API.
+    // Loop boundaries are exclusive. Round outward so a fractional exact-time
+    // note end cannot be cut short by the integer transport API.
     final loopEnd = cappedEnd.ceil().clamp(loopStart + 1, totalTicks).toInt();
     return (loopStart, loopEnd);
   }

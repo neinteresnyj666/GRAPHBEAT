@@ -1,4 +1,4 @@
-﻿# Архитектура и сопровождение
+# Архитектура и сопровождение
 
 ## Поток данных
 
@@ -107,8 +107,8 @@ nullable `Hits.teacherComment` для заметок к отдельным но�
 `Hits.technique` со значением `standard` для существующих записей; v16→v17 добавила
 `Hits.graceGroup`, v17→v18 — `Hits.rollSpec`, v18→v19 — nullable
 `Hits.sticking` для индивидуальной аппликатуры R/L; v19→v20 добавила nullable
-`Hits.exactTime` для рациональных onset/duration дробей; v20→v21 добавила
-`Bars.tuplets` с пустым JSON-массивом для существующих тактов. Заметки входят в Undo/Redo и `.ost`.
+`Hits.exactTime` для рациональных onset/duration дробей. Заметки входят в
+Undo/Redo и `.ost`.
 Техника остаётся отдельной от динамики. Связанные форшлаги и измеренные rolls
 сохраняются в основном рисунке и вариациях; старые JSON без этих полей читаются
 с `null`.
@@ -118,15 +118,10 @@ JSON v3+; микшер и portable WAV overrides входят в JSON v6. JSON v
 варианты и активный выбор; JSON v7 переносит заметки преподавателя к тактам,
 JSON v8 — комментарии к нотам, JSON v9 — техники, JSON v10 — grace groups,
 JSON v11 — measured rolls, JSON v12 — triple-stroke roll kind, JSON v13 —
-per-note sticking, JSON v14 — точные рациональные note positions/durations,
-JSON v15 — явные flat `TupletGroup` с точным ratio, слотами, beam policy и event links.
-`DrumNote` хранит дроби наряду с integer compatibility projections; JSON и
-SQLite сохраняют их без потерь, а WebAudio/WAV конвертируют в точное время и
-округляют только до sample index. Контроллер создаёт, перенастраивает и снимает
-flat `TupletGroup` как одну операцию Undo/Redo; экранная гравировка и PDF
-отображают скобку и число из группы. Слоты используют точные дробные позиции;
-в обычный notation glyph превращается нормальная длительность группы.
-Варианты хранят собственные notes и tuplet links, а
+per-note sticking, JSON v14 — точные рациональные note positions/durations.
+Экспорт и импорт поддерживают JSON v1–v14. `DrumNote` хранит точные дроби рядом
+с integer compatibility projections; JSON и SQLite сохраняют их без потерь, WebAudio/WAV
+округляют только на границе sample index. Варианты хранят собственные notes,
 а структура тактов, размеры, секции, темп, кит и микшер остаются общими.
 В SQLite активный рисунок хранится в Bars/Hits, остальные снимки — в поле
 Projects.variations. Сэмплы хранятся как
@@ -192,9 +187,8 @@ JSON описан в FILE_FORMAT.md. WAV рендерится без click. PNG 
 
 1. Новый инструмент: добавить стабильный ID в DrumKit, MIDI metadata, семейство,
    голос, glyph, допустимые артикуляции и позицию StaffRhythm; проверить синтез/импорт.
-2. Новый размер: сначала тест длины и пульса, затем preset; произвольные tuplet-
-   группы потребуют модели групп, а не только нового label. `BeamDirective`
-   управляет только рёбрами соседних нот и не моделирует произвольные tuplets.
+2. Новый размер: сначала проверить длину такта и пульса, затем добавить preset.
+   `BeamDirective` управляет рёбрами соседних нот, но не меняет музыкальное время.
 3. Новая длительность: проверить целочисленный PPQ, snapping, StaffToken, renderer,
    импортный квант и аудио. Добавление только пункта меню недостаточно.
 4. Новый экспорт: отделить codec от UI и явно обработать отмену, ограничения

@@ -134,7 +134,7 @@ void main() {
       ],
     );
     final String encoded = PatternCodec.encode(withRoll);
-    expect(jsonDecode(encoded)['version'], 15);
+    expect(jsonDecode(encoded)['version'], 14);
     final DrumPattern restored = PatternCodec.decode(encoded);
     final DrumNote restoredSnare = restored.measures.first.noteAt(
       'snare',
@@ -221,7 +221,7 @@ void main() {
     );
 
     final String encoded = PatternCodec.encode(pattern);
-    expect(jsonDecode(encoded)['version'], 15);
+    expect(jsonDecode(encoded)['version'], 14);
     final DrumNote restored = PatternCodec.decode(encoded).measures.first
         .noteAt('snare', original.tick)!;
     expect(restored.roll?.kind, RollKind.tripleStroke);
@@ -236,7 +236,7 @@ void main() {
       throwsFormatException,
     );
   });
-  test('fractional PPQ note times round-trip in JSON v15', () {
+  test('fractional PPQ note times round-trip in JSON v14', () {
     final DrumPattern original = createInitialPattern();
     final Measure first = original.measures.first;
     final DrumNote kick = first.notes.firstWhere(
@@ -261,7 +261,7 @@ void main() {
     );
 
     final String encoded = PatternCodec.encode(withExactTime);
-    expect(jsonDecode(encoded)['version'], 15);
+    expect(jsonDecode(encoded)['version'], 14);
     final DrumPattern restored = PatternCodec.decode(encoded);
     final DrumNote restoredKick = restored.measures.first.notes.firstWhere(
       (DrumNote note) =>
@@ -700,7 +700,7 @@ void main() {
   });
 
   test(
-    'v15 round trip preserves teacher notes and older files default empty',
+    'v14 round trip preserves teacher notes and older files default empty',
     () {
       final DrumPattern original = createInitialPattern().copyWith(
         measures: [
@@ -711,7 +711,7 @@ void main() {
         ],
       );
       final String encoded = PatternCodec.encode(original);
-      expect(jsonDecode(encoded)['version'], 15);
+      expect(jsonDecode(encoded)['version'], 14);
       final DrumPattern imported = PatternCodec.decode(encoded);
       expect(imported.measures.first.teacherNote, 'Keep the hi-hat relaxed.');
       expect(imported.measures.last.teacherNote, isNull);

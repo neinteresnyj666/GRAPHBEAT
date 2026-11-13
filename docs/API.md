@@ -1,4 +1,4 @@
-﻿# Справочник функций и компонентов
+# Справочник функций и компонентов
 
 Пути ниже относительно корня проекта. Для точных типов параметров смотрите
 исходник и Dartdoc-комментарии. Методы Flutter build/paint/dispose описаны
@@ -152,7 +152,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | StaffPainter.barWidth / width | Размер системы с учётом плотности и zoom |
 | StaffPainter.noteAt | Выбор исходной головки в радиусе 12 px |
 | StaffPainter.text | Центрированный Inter/Bravura текст |
-| StaffPainter.paint | Линии, ключ, размер, голоса, символы, рёбра, лиги, tuplets, курсор |
+| StaffPainter.paint | Линии, ключ, размер, голоса, символы, рёбра, лиги, автоматические триоли, курсор |
 | StaffPainter.shouldRepaint | Изменения pattern/selection/zoom/palette/playTick |
 | NotationPainter.paint | Сетка: каждый такт, заголовок, доли, сетка, выделение, hover, ноты |
 | _paintMeasureHeader / _paintBeatLabels / _paintGrid | Немузыкальные ориентиры сетки по shared geometry |
@@ -162,7 +162,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | GridHitPainter.paint | Стабильный ромб ввода для инструмента; допустимые articulation glyphs и полупрозрачный hover preview |
 | _paintSolidHead / Cross / CircleCross / Diamond / Triangle | Головки инструментов |
 | _paintAccent / Open / GhostParentheses | Артикуляционные знаки |
-| NotationGroupingPalette | Вертикальная панель ручных директив для рёбер выбранных нот |
+| NotationGroupingPalette | Панель ручных директив для рёбер выбранных нот |
 | NotationCanvas._cellFor | Приоритет actual note hit над текущей сеткой |
 | _handleHover / _clearHover | Локальное transient-состояние pointer |
 | _handleTapUp | Шапка выбирает такт; пустая ячейка добавляет, ромб удаляет; Ctrl-click переключает object selection |
@@ -176,7 +176,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | API | Контракт |
 | --- | --- |
 | ProjectDatabase(executor?) | Подставляемый executor для тестов; рабочее браузерное хранилище использует SQLite WASM и локальные worker/WASM assets |
-| schemaVersion / migration | v21; v20→v21 добавляет Bars.tuplets с default `[]`; v19→v20 добавляет nullable Hits.exactTime; более ранние миграции см. `docs/ARCHITECTURE.md`; foreign keys включены |
+| schemaVersion / migration | v22; v21→v22 удаляет неиспользуемую колонку старой схемы; v19→v20 добавляет nullable Hits.exactTime; более ранние миграции см. `docs/ARCHITECTURE.md`; foreign keys включены |
 | Measure.teacherNote / EditorController.setMeasureTeacherNote | Заметка к одному такту до 1000 символов; trim/очистка, Undo/Redo, локальное хранение и перенос через `.ost` |
 | DrumNote.teacherComment / EditorController.setNoteTeacherComment | Заметка к одной ноте до 1000 символов; контекстное редактирование, Undo/Redo, SQLite и `.ost` JSON v8+ |
 | DrumNote.technique / EditorController.setTechnique | Игровая техника, независимая от dynamics articulation; проверка поддержки инструментом, групповое редактирование выбранных нот, Undo/Redo, SQLite и `.ost` JSON v9+ |
@@ -190,8 +190,8 @@ clearSelection отдельно, поскольку null сам по себе о
 | save(pattern) | Транзакционный upsert + полная замена дочерних строк этого проекта |
 | load(id) | Транзакционный согласованный снимок; неизвестный ID — ошибка |
 | remove(id) | Каскадное удаление; API существует, команды в UI нет |
-| PatternCodec.encode | JSON v15, включает kit, секции, точное rational timing и tuplets с portable event indexes, заметки тактов/нот, техники, форшлаги, measured rolls, R/L sticking, mix, portable WAV overrides и варианты; без локальных note IDs и view state |
-| PatternCodec.decode | Принимает v1–v15; версии до v15 не содержат tuplets, до v14 — exact-time; проверяет совместимость с инструментом, проекции времени и tuplet links, создаёт новые ID |
+| PatternCodec.encode | JSON v14, включает kit, секции, точное rational timing, заметки тактов/нот, техники, форшлаги, measured rolls, R/L sticking, mix, portable WAV overrides и варианты; без локальных note IDs и view state |
+| PatternCodec.decode | Принимает v1–v14; версии до v14 не содержат exact-time; проверяет совместимость с инструментом и проекции времени, создаёт новые ID |
 | PracticeAssignment.encode/decode | Проверяемый `.osttask` с полным проектом, инструкциями и включительным диапазоном тактов |
 | ProjectRepository / LocalProjectRepository | Граница хранения, используемая проектными и учебными экранами; текущий адаптер — локальная SQLite |
 | adaptRhythmDifficulty(settings, score) | Ограниченно увеличивает/уменьшает плотность и доступные длительности при включённой адаптации |
@@ -289,8 +289,7 @@ no-op/ошибки, историю изменений и побочные эфф
 | Ctrl+wheel / Ctrl+Shift+wheel / Alt+Shift+wheel над сеткой | Высота строк / subdivision / Straight-Triplet mode |
 
 InstrumentRail primary click открывает меню add/replace/delete; secondary click
-открывает fill/clear меню. `NotationGroupingPalette` изменяет только
-гравировку рёбер и использует общий выбор объектов. Score edit state и E-held
+открывает fill/clear меню. Score edit state и E-held
 modifier локальны для ScoreView, общие действия/clipboard подключены в EditorScreen. DOM wheel
 обработчик в EditorWorkspace подавляет browser default только для описанных
 модификаторных сочетаний.

@@ -924,18 +924,6 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _tupletsMeta = const VerificationMeta(
-    'tuplets',
-  );
-  @override
-  late final GeneratedColumn<String> tuplets = GeneratedColumn<String>(
-    'tuplets',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('[]'),
-  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -945,7 +933,6 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
     denominator,
     sectionName,
     teacherNote,
-    tuplets,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1017,12 +1004,6 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
         ),
       );
     }
-    if (data.containsKey('tuplets')) {
-      context.handle(
-        _tupletsMeta,
-        tuplets.isAcceptableOrUnknown(data['tuplets']!, _tupletsMeta),
-      );
-    }
     return context;
   }
 
@@ -1060,10 +1041,6 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
         DriftSqlType.string,
         data['${effectivePrefix}teacher_note'],
       ),
-      tuplets: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}tuplets'],
-      )!,
     );
   }
 
@@ -1081,7 +1058,6 @@ class Bar extends DataClass implements Insertable<Bar> {
   final int denominator;
   final String? sectionName;
   final String? teacherNote;
-  final String tuplets;
   const Bar({
     required this.id,
     required this.projectId,
@@ -1090,7 +1066,6 @@ class Bar extends DataClass implements Insertable<Bar> {
     required this.denominator,
     this.sectionName,
     this.teacherNote,
-    required this.tuplets,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1106,7 +1081,6 @@ class Bar extends DataClass implements Insertable<Bar> {
     if (!nullToAbsent || teacherNote != null) {
       map['teacher_note'] = Variable<String>(teacherNote);
     }
-    map['tuplets'] = Variable<String>(tuplets);
     return map;
   }
 
@@ -1123,7 +1097,6 @@ class Bar extends DataClass implements Insertable<Bar> {
       teacherNote: teacherNote == null && nullToAbsent
           ? const Value.absent()
           : Value(teacherNote),
-      tuplets: Value(tuplets),
     );
   }
 
@@ -1140,7 +1113,6 @@ class Bar extends DataClass implements Insertable<Bar> {
       denominator: serializer.fromJson<int>(json['denominator']),
       sectionName: serializer.fromJson<String?>(json['sectionName']),
       teacherNote: serializer.fromJson<String?>(json['teacherNote']),
-      tuplets: serializer.fromJson<String>(json['tuplets']),
     );
   }
   @override
@@ -1154,7 +1126,6 @@ class Bar extends DataClass implements Insertable<Bar> {
       'denominator': serializer.toJson<int>(denominator),
       'sectionName': serializer.toJson<String?>(sectionName),
       'teacherNote': serializer.toJson<String?>(teacherNote),
-      'tuplets': serializer.toJson<String>(tuplets),
     };
   }
 
@@ -1166,7 +1137,6 @@ class Bar extends DataClass implements Insertable<Bar> {
     int? denominator,
     Value<String?> sectionName = const Value.absent(),
     Value<String?> teacherNote = const Value.absent(),
-    String? tuplets,
   }) => Bar(
     id: id ?? this.id,
     projectId: projectId ?? this.projectId,
@@ -1175,7 +1145,6 @@ class Bar extends DataClass implements Insertable<Bar> {
     denominator: denominator ?? this.denominator,
     sectionName: sectionName.present ? sectionName.value : this.sectionName,
     teacherNote: teacherNote.present ? teacherNote.value : this.teacherNote,
-    tuplets: tuplets ?? this.tuplets,
   );
   Bar copyWithCompanion(BarsCompanion data) {
     return Bar(
@@ -1192,7 +1161,6 @@ class Bar extends DataClass implements Insertable<Bar> {
       teacherNote: data.teacherNote.present
           ? data.teacherNote.value
           : this.teacherNote,
-      tuplets: data.tuplets.present ? data.tuplets.value : this.tuplets,
     );
   }
 
@@ -1205,8 +1173,7 @@ class Bar extends DataClass implements Insertable<Bar> {
           ..write('numerator: $numerator, ')
           ..write('denominator: $denominator, ')
           ..write('sectionName: $sectionName, ')
-          ..write('teacherNote: $teacherNote, ')
-          ..write('tuplets: $tuplets')
+          ..write('teacherNote: $teacherNote')
           ..write(')'))
         .toString();
   }
@@ -1220,7 +1187,6 @@ class Bar extends DataClass implements Insertable<Bar> {
     denominator,
     sectionName,
     teacherNote,
-    tuplets,
   );
   @override
   bool operator ==(Object other) =>
@@ -1232,8 +1198,7 @@ class Bar extends DataClass implements Insertable<Bar> {
           other.numerator == this.numerator &&
           other.denominator == this.denominator &&
           other.sectionName == this.sectionName &&
-          other.teacherNote == this.teacherNote &&
-          other.tuplets == this.tuplets);
+          other.teacherNote == this.teacherNote);
 }
 
 class BarsCompanion extends UpdateCompanion<Bar> {
@@ -1244,7 +1209,6 @@ class BarsCompanion extends UpdateCompanion<Bar> {
   final Value<int> denominator;
   final Value<String?> sectionName;
   final Value<String?> teacherNote;
-  final Value<String> tuplets;
   final Value<int> rowid;
   const BarsCompanion({
     this.id = const Value.absent(),
@@ -1254,7 +1218,6 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     this.denominator = const Value.absent(),
     this.sectionName = const Value.absent(),
     this.teacherNote = const Value.absent(),
-    this.tuplets = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BarsCompanion.insert({
@@ -1265,7 +1228,6 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     required int denominator,
     this.sectionName = const Value.absent(),
     this.teacherNote = const Value.absent(),
-    this.tuplets = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        projectId = Value(projectId),
@@ -1280,7 +1242,6 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Expression<int>? denominator,
     Expression<String>? sectionName,
     Expression<String>? teacherNote,
-    Expression<String>? tuplets,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1291,7 +1252,6 @@ class BarsCompanion extends UpdateCompanion<Bar> {
       if (denominator != null) 'denominator': denominator,
       if (sectionName != null) 'section_name': sectionName,
       if (teacherNote != null) 'teacher_note': teacherNote,
-      if (tuplets != null) 'tuplets': tuplets,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1304,7 +1264,6 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Value<int>? denominator,
     Value<String?>? sectionName,
     Value<String?>? teacherNote,
-    Value<String>? tuplets,
     Value<int>? rowid,
   }) {
     return BarsCompanion(
@@ -1315,7 +1274,6 @@ class BarsCompanion extends UpdateCompanion<Bar> {
       denominator: denominator ?? this.denominator,
       sectionName: sectionName ?? this.sectionName,
       teacherNote: teacherNote ?? this.teacherNote,
-      tuplets: tuplets ?? this.tuplets,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1344,9 +1302,6 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     if (teacherNote.present) {
       map['teacher_note'] = Variable<String>(teacherNote.value);
     }
-    if (tuplets.present) {
-      map['tuplets'] = Variable<String>(tuplets.value);
-    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1363,7 +1318,6 @@ class BarsCompanion extends UpdateCompanion<Bar> {
           ..write('denominator: $denominator, ')
           ..write('sectionName: $sectionName, ')
           ..write('teacherNote: $teacherNote, ')
-          ..write('tuplets: $tuplets, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4702,7 +4656,6 @@ typedef $$BarsTableCreateCompanionBuilder = BarsCompanion Function({
   required int denominator,
   Value<String?> sectionName,
   Value<String?> teacherNote,
-  Value<String> tuplets,
   Value<int> rowid,
 });
 typedef $$BarsTableUpdateCompanionBuilder = BarsCompanion Function({
@@ -4713,7 +4666,6 @@ typedef $$BarsTableUpdateCompanionBuilder = BarsCompanion Function({
   Value<int> denominator,
   Value<String?> sectionName,
   Value<String?> teacherNote,
-  Value<String> tuplets,
   Value<int> rowid,
 });
 
@@ -4794,11 +4746,6 @@ class $$BarsTableFilterComposer
 
   ColumnFilters<String> get teacherNote => $composableBuilder(
     column: $table.teacherNote,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get tuplets => $composableBuilder(
-    column: $table.tuplets,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4890,11 +4837,6 @@ class $$BarsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get tuplets => $composableBuilder(
-    column: $table.tuplets,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   $$ProjectsTableOrderingComposer get projectId {
     final $$ProjectsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -4951,9 +4893,6 @@ class $$BarsTableAnnotationComposer
     column: $table.teacherNote,
     builder: (column) => column,
   );
-
-  GeneratedColumn<String> get tuplets =>
-      $composableBuilder(column: $table.tuplets, builder: (column) => column);
 
   $$ProjectsTableAnnotationComposer get projectId {
     final $$ProjectsTableAnnotationComposer composer = $composerBuilder(
@@ -5039,7 +4978,6 @@ class $$BarsTableTableManager
                 Value<int> denominator = const Value.absent(),
                 Value<String?> sectionName = const Value.absent(),
                 Value<String?> teacherNote = const Value.absent(),
-                Value<String> tuplets = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion(
                 id: id,
@@ -5049,7 +4987,6 @@ class $$BarsTableTableManager
                 denominator: denominator,
                 sectionName: sectionName,
                 teacherNote: teacherNote,
-                tuplets: tuplets,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5061,7 +4998,6 @@ class $$BarsTableTableManager
                 required int denominator,
                 Value<String?> sectionName = const Value.absent(),
                 Value<String?> teacherNote = const Value.absent(),
-                Value<String> tuplets = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion.insert(
                 id: id,
@@ -5071,7 +5007,6 @@ class $$BarsTableTableManager
                 denominator: denominator,
                 sectionName: sectionName,
                 teacherNote: teacherNote,
-                tuplets: tuplets,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

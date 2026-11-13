@@ -1086,29 +1086,6 @@ class StaffPainter extends CustomPainter {
           }
         }
         {
-          final Set<String> explicitMemberIds = <String>{
-            for (final group in m.tuplets) ...group.memberNoteIds,
-          };
-          for (final group in m.tuplets) {
-            final members = m.notes
-                .where((note) => group.memberNoteIds.contains(note.id))
-                .toList(growable: false);
-            if (members.isEmpty ||
-                voicing.voiceOf(
-                      DrumKit.requireById(members.first.instrumentId),
-                    ) !=
-                    voice) {
-              continue;
-            }
-            _drawTupletBracket(
-              canvas,
-              x(group.start.approximateTicks),
-              x(group.end.approximateTicks),
-              group.actualCount,
-              up,
-              palette,
-            );
-          }
           final int unit = grid.tripletEquivalent.tickStep;
           final int groupSpan = unit * 3;
           final int binaryStep = groupSpan ~/ 2;
@@ -1120,7 +1097,6 @@ class StaffPainter extends CustomPainter {
             final int groupEnd = groupStart + groupSpan;
             final groupNotes = m.notes.where(
               (note) =>
-                  !explicitMemberIds.contains(note.id) &&
                   voicing.voiceOf(DrumKit.requireById(note.instrumentId)) ==
                       voice &&
                   note.musicalPosition.approximateTicks >= groupStart &&
@@ -1131,13 +1107,13 @@ class StaffPainter extends CustomPainter {
             )) {
               continue;
             }
-            // Keep the bracket over this tuplet only; a small overhang avoids
+            // Keep the bracket over this triplet only; a small overhang avoids
             // touching rests in the following rhythmic group.
             // Center between the outer note positions, independent of beam
             // state and bracket padding.
             final double middle =
                 (x(groupStart) + x(groupStart + unit * 2)) / 2;
-            _drawTupletBracket(
+            _drawTripletBracket(
               canvas,
               x(groupStart),
               x(groupStart + unit * 2),
@@ -1219,7 +1195,7 @@ class StaffPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _drawTupletBracket(
+  void _drawTripletBracket(
     Canvas canvas,
     double startX,
     double endX,

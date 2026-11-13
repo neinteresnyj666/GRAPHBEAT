@@ -5,7 +5,6 @@ import '../entities/instrument.dart';
 import '../entities/staff_voicing.dart';
 import '../entities/grid_subdivision.dart';
 import '../entities/time_signature.dart';
-import '../entities/tuplet_group.dart';
 
 /// One notated event or rest, measured in ticks from the start of a bar.
 /// Notes are attached only to their exact attack tick; later tokens in the
@@ -17,35 +16,22 @@ class StaffToken {
     this.notes, {
     this.exactPosition,
     this.exactDuration,
-    this.tupletGroupId,
-    this.tupletNormalUnitTicks,
-    this.useTupletNormalValue = true,
-    this.tupletBeamPolicy,
   });
   final int tick;
   final int duration;
   final List<DrumNote> notes;
   final MusicalPosition? exactPosition;
   final MusicalPosition? exactDuration;
-  final String? tupletGroupId;
-  final int? tupletNormalUnitTicks;
-  final bool useTupletNormalValue;
-  final TupletBeamPolicy? tupletBeamPolicy;
   double get positionTicks =>
       exactPosition?.approximateTicks ?? tick.toDouble();
   bool get isRest => notes.isEmpty;
-  bool get triplet =>
-      tupletGroupId != null || [640, 320, 160, 80, 40].contains(duration);
+  bool get triplet => [640, 320, 160, 80, 40].contains(duration);
   bool get dotted => [2880, 1440, 720, 360, 180, 90].contains(duration);
-  int get baseDuration {
-    if (!useTupletNormalValue) return duration;
-    return tupletNormalUnitTicks ??
-        (triplet
-            ? duration * 3 ~/ 2
-            : dotted
-            ? duration * 2 ~/ 3
-            : duration);
-  }
+  int get baseDuration => triplet
+      ? duration * 3 ~/ 2
+      : dotted
+      ? duration * 2 ~/ 3
+      : duration;
 
   int get beams => switch (baseDuration) {
     >= 960 => 0,
@@ -105,10 +91,6 @@ abstract final class StaffRhythm {
     final cache = _engravingCache[bar] ??= {};
     return cache.putIfAbsent((mode, voice, grid), () {
       final attacks = <MusicalPosition, List<DrumNote>>{};
-      final Map<String, TupletGroup> tupletByNoteId = <String, TupletGroup>{
-        for (final TupletGroup group in bar.tuplets)
-          for (final String noteId in group.memberNoteIds) noteId: group,
-      };
       for (final note in bar.notes) {
         if (mode.voiceOf(DrumKit.requireById(note.instrumentId)) == voice) {
           attacks.putIfAbsent(note.musicalPosition, () => []).add(note);
@@ -133,22 +115,18 @@ abstract final class StaffRhythm {
             result.addAll(_rests(cursor, tick, bar, grid));
           }
           if (nextTick <= tick) continue;
-          final int tupletUnit = grid.tripletEquivalent.tickStep;
-          final int tupletSpan = tupletUnit * 3;
-          final double tupletStart =
-              ((position.approximateTicks / tupletSpan).floor() * tupletSpan)
+          final int tripletUnit = grid.tripletEquivalent.tickStep;
+          final int tripletSpan = tripletUnit * 3;
+          final double tripletStart =
+              ((position.approximateTicks / tripletSpan).floor() * tripletSpan)
                   .toDouble();
-          final int binaryStep = tupletSpan ~/ 2;
-          final bool belongsToTuplet = ticks.any((attackPosition) {
+          final int binaryStep = tripletSpan ~/ 2;
+          final bool belongsToTriplet = ticks.any((attackPosition) {
             final double attackTick = attackPosition.approximateTicks;
-            return attackTick >= tupletStart &&
-                attackTick < tupletStart + tupletSpan &&
+            return attackTick >= tripletStart &&
+                attackTick < tripletStart + tripletSpan &&
                 attackTick % binaryStep != 0;
           });
-          final TupletGroup? explicitTuplet = attacks[position]!
-              .map((DrumNote note) => tupletByNoteId[note.id])
-              .whereType<TupletGroup>()
-              .firstOrNull;
           result.addAll(
             _attackAndRests(
               tick,
@@ -157,30 +135,9 @@ abstract final class StaffRhythm {
               bar,
               grid,
               exactPosition: position,
-              noteDuration: explicitTuplet != null
-                  ? explicitTuplet.durationPolicy ==
-                            TupletDurationPolicy.preserveMemberValues
-                        ? attacks[position]!
-                              .first
-                              .musicalDuration
-                              .approximateTicks
-                              .round()
-                        : explicitTuplet.slotDuration.approximateTicks.round()
-                  : belongsToTuplet && tick % tupletUnit == 0
-                  ? tupletUnit
+              noteDuration: belongsToTriplet && tick % tripletUnit == 0
+                  ? tripletUnit
                   : null,
-              exactDuration: explicitTuplet == null
-                  ? null
-                  : explicitTuplet.durationPolicy ==
-                        TupletDurationPolicy.preserveMemberValues
-                  ? attacks[position]!.first.musicalDuration
-                  : explicitTuplet.slotDuration,
-              tupletGroupId: explicitTuplet?.id,
-              tupletNormalUnitTicks: explicitTuplet?.normalUnitTicks,
-              useTupletNormalValue:
-                  explicitTuplet?.durationPolicy !=
-                  TupletDurationPolicy.preserveMemberValues,
-              tupletBeamPolicy: explicitTuplet?.beamPolicy,
             ),
           );
           cursor = nextTick;
@@ -245,20 +202,7 @@ abstract final class StaffRhythm {
           .toSet();
       if (directives.contains(BeamDirective.breakBeam)) return 0;
       final bool forced = directives.contains(BeamDirective.connect);
-      if (!forced &&
-          source.tupletGroupId != null &&
-          source.tupletGroupId == target.tupletGroupId &&
-          source.tupletBeamPolicy == TupletBeamPolicy.separate) {
-        return 0;
-      }
-      final bool sameExplicitTuplet =
-          source.tupletGroupId != null &&
-          source.tupletGroupId == target.tupletGroupId;
-      final bool automaticallyGrouped = sameExplicitTuplet
-          ? source.tupletBeamPolicy == TupletBeamPolicy.join ||
-                meter.beamGroupIndexAt(target.tick) ==
-                    meter.beamGroupIndexAt(source.tick)
-          : source.triplet
+      final bool automaticallyGrouped = source.triplet
           ? target.triplet &&
                 target.positionTicks ~/ (grid.tripletEquivalent.tickStep * 3) ==
                     source.positionTicks ~/
@@ -324,10 +268,6 @@ abstract final class StaffRhythm {
     MusicalPosition? exactPosition,
     MusicalPosition? exactDuration,
     int? noteDuration,
-    String? tupletGroupId,
-    int? tupletNormalUnitTicks,
-    bool useTupletNormalValue = true,
-    TupletBeamPolicy? tupletBeamPolicy,
   }) {
     if (end <= start) return const <StaffToken>[];
     if (noteDuration != null) {
@@ -343,10 +283,6 @@ abstract final class StaffRhythm {
           exactDuration: duration == noteDuration
               ? exactDuration ?? MusicalPosition.fromTicks(duration)
               : MusicalPosition.fromTicks(duration),
-          tupletGroupId: tupletGroupId,
-          tupletNormalUnitTicks: tupletNormalUnitTicks,
-          useTupletNormalValue: useTupletNormalValue,
-          tupletBeamPolicy: tupletBeamPolicy,
         ),
         ..._rests(start + duration, end, bar, grid),
       ];
