@@ -177,7 +177,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final double startTick = math.min(range.startTick, range.endTick);
     final double endTick = math.max(range.startTick, range.endTick);
     final Set<NoteSelection> notes = <NoteSelection>{};
-    var measureStartTick = 0;
+    var measureStartTick = widget.geometry.timelineStartTick;
     for (final measure in widget.pattern.measures) {
       for (final note in measure.notes) {
         final double absoluteTick =
@@ -514,7 +514,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       if (layout.measure.id != widget.selectedMeasureId) {
         widget.onMeasureTap(layout.measure.id);
       }
-      var measureStartTick = 0;
+      var measureStartTick = widget.geometry.timelineStartTick;
       for (var index = 0; index < layout.index; index++) {
         measureStartTick += widget.geometry.measures[index].measure.lengthTicks;
       }

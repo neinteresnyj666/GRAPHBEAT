@@ -189,6 +189,7 @@ final class NotationGeometry {
     required GridSubdivision grid,
     required double zoom,
     required bool isCompact,
+    int timelineStartTick = 0,
     double rowHeightScale = 1,
     double viewportWidth = 0,
     double maxAutoGrowth = 0.5,
@@ -244,6 +245,7 @@ final class NotationGeometry {
       instruments: List<DrumInstrument>.unmodifiable(instruments),
       grid: grid,
       zoom: zoom,
+      timelineStartTick: timelineStartTick,
       isCompact: isCompact,
       measureHeaderHeight: NotationMetrics.measureHeaderHeight,
       beatLabelHeight: NotationMetrics.beatLabelHeight,
@@ -257,6 +259,7 @@ final class NotationGeometry {
     required this.instruments,
     required this.grid,
     required this.zoom,
+    required this.timelineStartTick,
     required this.isCompact,
     required this.measureHeaderHeight,
     required this.beatLabelHeight,
@@ -268,6 +271,9 @@ final class NotationGeometry {
   final List<DrumInstrument> instruments;
   final GridSubdivision grid;
   final double zoom;
+
+  /// Absolute timeline offset when the viewport shows a focused measure/system.
+  final int timelineStartTick;
   final bool isCompact;
   final double measureHeaderHeight;
   final double beatLabelHeight;
@@ -290,7 +296,7 @@ final class NotationGeometry {
   /// Maps a timeline tick to its horizontal marker position. Exact grid
   /// onsets land at their cell centres; fractional ticks stay continuous.
   double xForTimelineTick(double timelineTick) {
-    var measureStartTick = 0.0;
+    var measureStartTick = timelineStartTick.toDouble();
     for (var index = 0; index < measures.length; index++) {
       final MeasureLayout layout = measures[index];
       final double measureEndTick =
@@ -313,7 +319,7 @@ final class NotationGeometry {
   double continuousTimelineTickForX(double x) {
     MeasureLayout? nearestLayout;
     var nearestMeasureStartTick = 0;
-    var measureStartTick = 0;
+    var measureStartTick = timelineStartTick;
     double nearestDistance = double.infinity;
     for (final MeasureLayout layout in measures) {
       final double distance = x < layout.left
@@ -348,7 +354,7 @@ final class NotationGeometry {
 
   /// Converts a pointer position to the nearest grid-cell onset.
   double timelineTickForX(double x) {
-    var measureStartTick = 0.0;
+    var measureStartTick = timelineStartTick.toDouble();
     double nearestTick = 0;
     double nearestDistance = double.infinity;
     for (final MeasureLayout layout in measures) {

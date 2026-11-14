@@ -6,9 +6,6 @@ import '../../domain/entities/instrument.dart';
 import 'studio_menu.dart';
 
 enum MeasureMenuAction {
-  add,
-  duplicateMeasure,
-  delete,
   addInstrument,
   setSection,
   duplicateSection,
@@ -47,21 +44,11 @@ const List<(String, List<String>)> _instrumentGroups = [
 Future<MeasureMenuResult?> showMeasureContextMenu({
   required BuildContext context,
   required Offset globalPosition,
-  required bool canDelete,
   required Set<String> visibleInstrumentIds,
   String? currentSection,
   bool hasTeacherNote = false,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
-  final MeasureMenuResult addMeasure = const MeasureMenuResult(
-    MeasureMenuAction.add,
-  );
-  final MeasureMenuResult deleteMeasure = const MeasureMenuResult(
-    MeasureMenuAction.delete,
-  );
-  const MeasureMenuResult duplicateCurrentMeasure = MeasureMenuResult(
-    MeasureMenuAction.duplicateMeasure,
-  );
   return showAppContextMenu<MeasureMenuResult>(
     context: context,
     globalPosition: globalPosition,
@@ -88,27 +75,9 @@ Future<MeasureMenuResult?> showMeasureContextMenu({
         ],
       ),
       AppMenuItem<MeasureMenuResult>(
-        value: addMeasure,
-        label: 'Add measure',
-        icon: Icons.add_circle_outline_rounded,
-        accent: studioMenuAccent,
-      ),
-      const AppMenuItem<MeasureMenuResult>(
-        value: duplicateCurrentMeasure,
-        label: 'Duplicate measure',
-        icon: Icons.copy_rounded,
-      ),
-      AppMenuItem<MeasureMenuResult>(
         value: const MeasureMenuResult(MeasureMenuAction.editTeacherNote),
         label: hasTeacherNote ? 'Edit teacher note' : 'Add teacher note',
         icon: Icons.sticky_note_2_outlined,
-      ),
-      AppMenuItem<MeasureMenuResult>(
-        value: deleteMeasure,
-        label: 'Delete measure',
-        icon: Icons.delete_outline_rounded,
-        enabled: canDelete,
-        destructive: true,
       ),
       AppMenuItem<MeasureMenuResult>(
         label: 'Section',

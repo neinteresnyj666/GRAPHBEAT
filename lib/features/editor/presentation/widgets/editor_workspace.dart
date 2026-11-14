@@ -14,6 +14,7 @@ import '../controllers/editor_controller.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../controllers/editor_state.dart';
+import '../../domain/entities/measure.dart';
 import '../layout/notation_geometry.dart';
 import 'instrument_rail.dart';
 import 'measure_context_menu.dart';
@@ -28,12 +29,14 @@ class EditorWorkspace extends ConsumerStatefulWidget {
   const EditorWorkspace({
     super.key,
     required this.state,
+    this.focusedMeasureId,
     required this.onMeasureTap,
     required this.onCellTap,
     required this.onCellContext,
   });
 
   final EditorState state;
+  final String? focusedMeasureId;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
@@ -58,17 +61,39 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   double _rowHeightScale = 1;
   _ZoomAnchor? _pendingZoomAnchor;
 
+  List<Measure> get _visibleMeasures {
+    final String? focusedId = widget.focusedMeasureId;
+    if (focusedId == null) return widget.state.pattern.measures;
+    final Measure? measure = widget.state.pattern.measureById(focusedId);
+    return measure == null ? widget.state.pattern.measures : <Measure>[measure];
+  }
+
+  int get _timelineStartTick {
+    final String? focusedId = widget.focusedMeasureId;
+    if (focusedId == null) return 0;
+    final int index = widget.state.pattern.indexOfMeasure(focusedId);
+    if (index < 0) return 0;
+    return widget.state.pattern.measures
+        .take(index)
+        .fold<int>(0, (sum, measure) => sum + measure.lengthTicks);
+  }
+
   double _geometryZoom(double viewportWidth) {
-    final int visiblePairTicks = widget.state.pattern.measures
-        .take(2)
-        .fold<int>(0, (total, measure) => total + measure.lengthTicks);
-    if (visiblePairTicks <= 0 || viewportWidth <= 0) {
+    final Measure? focusedMeasure = widget.focusedMeasureId == null
+        ? null
+        : widget.state.pattern.measureById(widget.focusedMeasureId!);
+    final int visibleTicks =
+        focusedMeasure?.lengthTicks ??
+        widget.state.pattern.measures
+            .take(2)
+            .fold<int>(0, (total, measure) => total + measure.lengthTicks);
+    if (visibleTicks <= 0 || viewportWidth <= 0) {
       return widget.state.zoom * _gridZoom;
     }
     final double fitZoom =
         viewportWidth *
         960 /
-        (NotationMetrics.quarterWidthAtFullZoom * visiblePairTicks);
+        (NotationMetrics.quarterWidthAtFullZoom * visibleTicks);
     return math.max(widget.state.zoom, fitZoom) * _gridZoom;
   }
 
@@ -209,7 +234,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     final MeasureMenuResult? result = await showMeasureContextMenu(
       context: context,
       globalPosition: globalPosition,
-      canDelete: currentState.pattern.measureCount > 1,
       visibleInstrumentIds: currentState.visibleInstrumentIds.toSet(),
       currentSection: currentState.pattern.measures[measureIndex].sectionName,
       hasTeacherNote:
@@ -219,12 +243,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     final controller = ref.read(editorControllerProvider.notifier);
     controller.clearGridInsertionCursor();
     switch (result.action) {
-      case MeasureMenuAction.add:
-        controller.addMeasureAfter(id);
-      case MeasureMenuAction.duplicateMeasure:
-        controller.duplicateMeasure(id);
-      case MeasureMenuAction.delete:
-        await _deleteMeasure(id);
       case MeasureMenuAction.addInstrument:
         final String? instrumentId = result.instrumentId;
         if (instrumentId != null) controller.toggleInstrument(instrumentId);
@@ -294,29 +312,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     return result;
   }
 
-  Future<void> _deleteMeasure(String id) async {
-    final pattern = ref.read(editorControllerProvider).pattern;
-    final int index = pattern.indexOfMeasure(id);
-    if (index < 0 || pattern.measureCount <= 1) return;
-    final bool hasVisibleNotes = pattern.measures[index].notes.any(
-      (note) => widget.state.visibleInstrumentIds.contains(note.instrumentId),
-    );
-    if (!hasVisibleNotes) {
-      ref.read(editorControllerProvider.notifier).deleteMeasure(id);
-      return;
-    }
-    final bool confirmed = await showAppConfirmation(
-      context: context,
-      title: 'Delete measure ${index + 1}?',
-      description:
-          'Delete this measure and all its notes? You can undo this action.',
-      confirmLabel: 'Delete measure',
-      destructive: true,
-    );
-    if (!mounted || !confirmed) return;
-    ref.read(editorControllerProvider.notifier).deleteMeasure(id);
-  }
-
   void _zoomAtPointer(
     double viewportX,
     double delta,
@@ -324,10 +319,11 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   ) {
     final double contentX = viewportX + _horizontal.offset;
     final NotationGeometry geometry = NotationGeometry(
-      measures: widget.state.pattern.measures,
+      measures: _visibleMeasures,
       instruments: widget.state.visibleInstruments,
       grid: widget.state.grid,
       zoom: _geometryZoom(math.max(0, viewportObject.size.width)),
+      timelineStartTick: _timelineStartTick,
       isCompact: MediaQuery.sizeOf(context).width < AppBreakpoints.compact,
       rowHeightScale: _rowHeightScale,
       viewportWidth: math.max(0, viewportObject.size.width),
@@ -462,10 +458,11 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           compact: compact,
         );
         final NotationGeometry geometry = NotationGeometry(
-          measures: widget.state.pattern.measures,
+          measures: _visibleMeasures,
           instruments: widget.state.visibleInstruments,
           grid: widget.state.grid,
           zoom: geometryZoom,
+          timelineStartTick: _timelineStartTick,
           isCompact: compact,
           rowHeightScale: rowHeightScale,
           viewportWidth: canvasViewport,

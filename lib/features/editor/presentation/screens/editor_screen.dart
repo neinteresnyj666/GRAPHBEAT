@@ -51,7 +51,8 @@ class EditorScreen extends ConsumerStatefulWidget {
 
 class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _staffEditMode = false;
-  bool _sheetView = false;
+  bool _sheetView = true;
+  String? _focusedMeasureId;
   bool _projectNameEditing = false;
   final GlobalKey _groupingPaletteKey = GlobalKey(
     debugLabel: 'note-grouping-palette',
@@ -514,11 +515,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         if (_sheetView == sheet) return;
                         setState(() {
                           _sheetView = sheet;
-                          if (sheet) _staffEditMode = false;
+                          if (sheet) {
+                            _staffEditMode = false;
+                            _focusedMeasureId = null;
+                          } else {
+                            _focusedMeasureId = state.selectedMeasureId;
+                          }
                         });
                         if (sheet) controller.clearGridInsertionCursor();
                       },
                       onEditSelectedMeasure: () => setState(() {
+                        _focusedMeasureId = state.selectedMeasureId;
                         _sheetView = false;
                         _staffEditMode = false;
                       }),
@@ -543,6 +550,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                             steps * 10,
                       ),
                       selectedMeasureId: state.selectedMeasureId,
+                      focusedMeasureId: _focusedMeasureId,
                       sheetView: _sheetView,
                       onMeasureSelected: (String measureId) {
                         controller.selectMeasure(
@@ -558,6 +566,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         );
                         controller.clearGridInsertionCursor();
                         setState(() {
+                          _focusedMeasureId = measureId;
                           _sheetView = false;
                           _staffEditMode = false;
                         });
@@ -568,6 +577,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       },
                       grid: EditorWorkspace(
                         state: state,
+                        focusedMeasureId: _focusedMeasureId,
                         onMeasureTap: (measureId) => controller.selectMeasure(
                           measureId,
                           preserveRangeSelection:
@@ -619,6 +629,7 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.zoom,
     required this.onZoomStep,
     required this.selectedMeasureId,
+    required this.focusedMeasureId,
     required this.sheetView,
     required this.onMeasureSelected,
     required this.onEditMeasure,
@@ -632,6 +643,7 @@ class _ScoreAndGrid extends StatefulWidget {
   final double zoom;
   final ValueChanged<int> onZoomStep;
   final String selectedMeasureId;
+  final String? focusedMeasureId;
   final bool sheetView;
   final ValueChanged<String> onMeasureSelected;
   final ValueChanged<String> onEditMeasure;
@@ -666,6 +678,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
             child: Transform.translate(
               offset: Offset(0, staffVerticalOffset),
               child: ScoreView(
+                focusedMeasureId: widget.focusedMeasureId,
                 onMeasureTimeRequest: widget.onMeasureTimeRequest,
                 onStaffEditModeChanged: widget.onStaffEditModeChanged,
                 groupingPaletteKey: widget.groupingPaletteKey,

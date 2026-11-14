@@ -63,6 +63,7 @@ class StaffPainter extends CustomPainter {
     this.hoveredTimeSignatureMeasureId,
     this.notePreview,
     this.previewDurationTicks = 240,
+    this.singleMeasureWidth,
     this.measureNumberOffset = 0,
     this.showTempoAtStart = true,
     this.firstMeasureContinuesSection = false,
@@ -82,6 +83,9 @@ class StaffPainter extends CustomPainter {
   final String? hoveredTimeSignatureMeasureId;
   final StaffNotePreview? notePreview;
   final int previewDurationTicks;
+
+  /// Exact pre-scale width for focused editing of one measure.
+  final double? singleMeasureWidth;
 
   /// Global one-based measure numbering offset for reflowed score systems.
   final int measureNumberOffset;
@@ -179,6 +183,9 @@ class StaffPainter extends CustomPainter {
   /// Keeps measures readable according to actual attack spacing. Engraved
   /// rests and the final note's duration must not stretch the whole measure.
   double barWidth(int i) {
+    if (pattern.measureCount == 1 && singleMeasureWidth != null) {
+      return singleMeasureWidth!.clamp(240, double.infinity).toDouble();
+    }
     final bar = pattern.measures[i];
     final onsetTicks =
         bar.notes
@@ -1248,6 +1255,7 @@ class StaffPainter extends CustomPainter {
       hoveredTimeSignatureMeasureId != old.hoveredTimeSignatureMeasureId ||
       notePreview != old.notePreview ||
       previewDurationTicks != old.previewDurationTicks ||
+      singleMeasureWidth != old.singleMeasureWidth ||
       measureNumberOffset != old.measureNumberOffset ||
       showTempoAtStart != old.showTempoAtStart ||
       firstMeasureContinuesSection != old.firstMeasureContinuesSection ||

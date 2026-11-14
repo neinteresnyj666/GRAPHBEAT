@@ -10,9 +10,11 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../playback/presentation/playback_controller.dart';
 import '../../domain/entities/instrument.dart';
+import '../../domain/entities/measure.dart';
 import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
+import '../../domain/entities/tempo_region.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
@@ -24,10 +26,12 @@ import '../painters/staff_glyphs.dart';
 class ScoreView extends ConsumerStatefulWidget {
   const ScoreView({
     super.key,
+    this.focusedMeasureId,
     required this.onMeasureTimeRequest,
     this.onStaffEditModeChanged,
     this.groupingPaletteKey,
   });
+  final String? focusedMeasureId;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
   final ValueChanged<bool>? onStaffEditModeChanged;
@@ -453,9 +457,30 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       );
     }
     if (state.selectionRange != null && state.selectedNotes.isNotEmpty) {
-      final TimelineRangeSelection displayRange =
-          _rangeForNotes(state.selectedNotes, painter.pattern) ??
+      TimelineRangeSelection displayRange =
+          _rangeForNotes(state.selectedNotes, state.scorePattern) ??
           state.selectionRange!;
+      final String? focusedId = widget.focusedMeasureId;
+      if (focusedId != null) {
+        final int index = state.pattern.indexOfMeasure(focusedId);
+        if (index < 0) return null;
+        final int measureStart = state.pattern.measures
+            .take(index)
+            .fold<int>(0, (sum, measure) => sum + measure.lengthTicks);
+        final double localStart = math.max(
+          0.0,
+          math.min(displayRange.startTick, displayRange.endTick) - measureStart,
+        );
+        final double localEnd = math.min(
+          state.pattern.measures[index].lengthTicks.toDouble(),
+          math.max(displayRange.startTick, displayRange.endTick) - measureStart,
+        );
+        if (localEnd <= localStart) return null;
+        displayRange = TimelineRangeSelection(
+          startTick: localStart,
+          endTick: localEnd,
+        );
+      }
       final Rect? range = painter.rangeSelectionRectForTimeline(displayRange);
       if (range == null) return null;
       final double startX = painter.xForTimelineTick(
@@ -677,13 +702,41 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         });
       },
     );
+    final DrumPattern fullScorePattern = state.scorePattern;
+    final int focusedMeasureIndex = widget.focusedMeasureId == null
+        ? -1
+        : state.pattern.indexOfMeasure(widget.focusedMeasureId!);
+    final int focusedStartTick = focusedMeasureIndex <= 0
+        ? 0
+        : state.pattern.measures
+              .take(focusedMeasureIndex)
+              .fold<int>(0, (sum, measure) => sum + measure.lengthTicks);
+    final DrumPattern displayPattern = focusedMeasureIndex < 0
+        ? fullScorePattern
+        : _singleMeasurePattern(
+            fullScorePattern,
+            focusedMeasureIndex,
+            focusedStartTick,
+          );
+    final double displayZoom = state.zoom;
+    final double? focusedMeasureWidth = focusedMeasureIndex < 0
+        ? null
+        : math.max(
+            240,
+            (MediaQuery.sizeOf(context).width -
+                        (context.isCompact ? 20 : 144)) /
+                    StaffPainter.scale -
+                72,
+          );
     final previewMapper = StaffPainter(
-      pattern: state.scorePattern,
+      pattern: displayPattern,
       palette: context.studio,
       grid: state.grid,
-      zoom: state.zoom,
+      zoom: displayZoom,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: state.voicing,
+      measureNumberOffset: focusedMeasureIndex < 0 ? 0 : focusedMeasureIndex,
+      singleMeasureWidth: focusedMeasureWidth,
     );
     final StaffNotePreview? storedEditPreview = _editPreview;
     final StaffNotePreview? activePreview =
@@ -704,14 +757,14 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         ...previewMapper.notesInRect(selectionRect),
     };
     final painter = StaffPainter(
-      pattern: state.scorePattern,
+      pattern: displayPattern,
       palette: context.studio,
       grid: state.grid,
       selection: state.selection,
       selectedNotes: previewSelectedNotes,
       selectionRect: selectionRect,
       selectionRange: state.selectionRange,
-      zoom: state.zoom,
+      zoom: displayZoom,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: state.voicing,
       hoveredTimeSignatureMeasureId: _hoveredTimeSignatureMeasureId,
@@ -720,7 +773,18 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       insertionCursorTick: state.loopRange == null && _editingMeasureId == null
           ? state.insertionCursorTick
           : null,
-      playTick: playback.playing ? playback.tick : null,
+      playTick: playback.playing && focusedMeasureIndex >= 0
+          ? (playback.tick >= focusedStartTick &&
+                    playback.tick <
+                        focusedStartTick +
+                            displayPattern.measures.single.lengthTicks
+                ? playback.tick - focusedStartTick
+                : null)
+          : playback.playing
+          ? playback.tick
+          : null,
+      measureNumberOffset: focusedMeasureIndex < 0 ? 0 : focusedMeasureIndex,
+      singleMeasureWidth: focusedMeasureWidth,
     );
     _currentPainter = painter;
     return Focus(
@@ -1098,6 +1162,37 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
           ),
         ),
       ),
+    );
+  }
+
+  DrumPattern _singleMeasurePattern(
+    DrumPattern source,
+    int measureIndex,
+    int startTick,
+  ) {
+    final Measure measure = source.measures[measureIndex];
+    final int endTick = startTick + measure.lengthTicks;
+    final List<TempoRegion> regions = <TempoRegion>[
+      for (final TempoRegion region in source.tempoRegions)
+        if (region.startTick > startTick && region.startTick < endTick)
+          TempoRegion(
+            startTick: region.startTick - startTick,
+            endTick: math.min(region.endTick, endTick) - startTick,
+            bpm: region.bpm,
+          ),
+    ];
+    return DrumPattern(
+      id: source.id,
+      name: source.name,
+      tempo: source.tempoAtTick(startTick),
+      grid: source.grid,
+      tempoRegions: regions,
+      kitInstrumentIds: source.effectiveKitInstrumentIds,
+      instrumentMix: source.instrumentMix,
+      instrumentSamples: source.instrumentSamples,
+      measures: <Measure>[measure],
+      createdAt: source.createdAt,
+      modifiedAt: source.modifiedAt,
     );
   }
 }
