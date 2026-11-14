@@ -14,6 +14,7 @@ import '../../editor/domain/entities/pattern.dart';
 import '../../editor/domain/entities/staff_voicing.dart';
 import '../../editor/domain/services/staff_rhythm.dart';
 import '../../editor/presentation/painters/staff_painter.dart';
+import '../../editor/presentation/painters/staff_glyphs.dart';
 
 /// Exports the same engraved notation used by the editor as scalable PDF paths.
 /// The glyph outlines are the bundled Bravura/Inter fonts, converted to paths
@@ -362,13 +363,11 @@ class _ScoreSvgPainter {
         _rest(xx, up ? 77 : 143, token.baseDuration);
       } else {
         final headOffsets = _headOffsets(token.notes, stemsUp: up);
-        final ys = <double>[];
         for (final note in token.notes) {
           final instrument = DrumKit.requireById(note.instrumentId);
           final int position = StaffRhythm.position(note.instrumentId);
           final double yy = _top + position * 5;
           final double headX = xx + (headOffsets[note.id] ?? 0);
-          ys.add(yy);
           if (yy <= _top - 10 || yy >= _top + 50) {
             for (
               var ledger = yy < _top ? _top - 10 : _top + 50;
@@ -461,14 +460,33 @@ class _ScoreSvgPainter {
             }
           }
         }
-        final double stemX = xx + (up ? 5.4 : -5.4);
-        _line(
-          stemX,
-          up ? ys.reduce(math.max) : ys.reduce(math.min),
-          stemX,
-          stemEnd,
-          1.1,
+        final DrumNote anchor = StaffGlyphs.stemAnchorNote(
+          token.notes,
+          headOffsets,
+          stemsUp: up,
         );
+        final DrumInstrument anchorInstrument = DrumKit.requireById(
+          anchor.instrumentId,
+        );
+        final int headDuration = math.min(token.baseDuration, 960);
+        final double stemX =
+            xx +
+            (headOffsets[anchor.id] ?? 0) +
+            (up ? 1 : -1) *
+                StaffGlyphs.stemAttachmentX(
+                  anchorInstrument,
+                  anchor.technique,
+                  headDuration,
+                );
+        final double stemStart =
+            _top +
+            StaffRhythm.position(anchor.instrumentId) * 5 +
+            StaffGlyphs.stemAttachmentOffset(
+              anchorInstrument,
+              anchor.technique,
+              stemsUp: up,
+            );
+        _line(stemX, stemStart, stemX, stemEnd, 1.1);
         final DrumNote? rolledNote = token.notes
             .where((DrumNote note) => note.roll != null)
             .firstOrNull;
@@ -491,9 +509,31 @@ class _ScoreSvgPainter {
         for (var beam = 0; beam < token.beams; beam++) {
           final double yy = stemEnd + (up ? 1 : -1) * beam * 5;
           if (beam < forwardBeams) {
-            _line(stemX, yy, x(next!.positionTicks) + (up ? 5.4 : -5.4), yy, 3);
+            final nextToken = next!;
+            final nextHeadOffsets = _headOffsets(nextToken.notes, stemsUp: up);
+            final DrumNote nextAnchor = StaffGlyphs.stemAnchorNote(
+              nextToken.notes,
+              nextHeadOffsets,
+              stemsUp: up,
+            );
+            final DrumInstrument nextInstrument = DrumKit.requireById(
+              nextAnchor.instrumentId,
+            );
+            final double nextStemX =
+                x(nextToken.positionTicks) +
+                (nextHeadOffsets[nextAnchor.id] ?? 0) +
+                (up ? 1 : -1) *
+                    StaffGlyphs.stemAttachmentX(
+                      nextInstrument,
+                      nextAnchor.technique,
+                      math.min(nextToken.baseDuration, 960),
+                    );
+            _line(stemX, yy, nextStemX, yy, 3);
           } else if (beam >= backwardBeams) {
             if (forwardBeams > 0 || backwardBeams > 0) {
+              // Keep the secondary beam flush at a note where the primary beam
+              // already continues through from both sides.
+              if (forwardBeams > 0 && backwardBeams > 0) continue;
               _line(stemX, yy, stemX + (forwardBeams > 0 ? 9 : -9), yy, 3);
             } else if (beam == 0) {
               final int code = 0xE240 + (token.beams - 1) * 2 + (up ? 0 : 1);

@@ -2,10 +2,73 @@ import 'package:flutter/material.dart';
 
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/services/staff_rhythm.dart';
 
 /// Bravura uses four staff spaces per em. Draw at the musical baseline,
 /// not the centre of the font's (much taller) text line box.
 abstract final class StaffGlyphs {
+  /// Chooses the notehead in a chord that actually sits on the shared stem.
+  /// Collision-avoiding heads are shifted horizontally; anchoring to one of
+  /// those shifted heads makes beams miss the note column.
+  static DrumNote stemAnchorNote(
+    List<DrumNote> notes,
+    Map<String, double> headOffsets, {
+    required bool stemsUp,
+  }) {
+    final centeredHeads = notes
+        .where((note) => (headOffsets[note.id] ?? 0).abs() < .001)
+        .toList();
+    final candidates = centeredHeads.isEmpty ? notes : centeredHeads;
+    return candidates.reduce((a, b) {
+      final int aPosition = StaffRhythm.position(a.instrumentId);
+      final int bPosition = StaffRhythm.position(b.instrumentId);
+      return (stemsUp ? bPosition > aPosition : bPosition < aPosition) ? b : a;
+    });
+  }
+
+  /// Horizontal distance from a notehead center to the stem side, based on
+  /// the Bravura glyph's advance width. A single fixed x offset leaves visible
+  /// gaps on narrow heads such as diamond and circle-cross.
+  static double stemAttachmentX(
+    DrumInstrument instrument,
+    DrumTechnique technique,
+    int baseDuration, {
+    double size = 40,
+  }) {
+    final bool whole = baseDuration >= 3840;
+    final bool half = baseDuration >= 1920;
+    final double advance = switch (instrument.noteheadFor(technique)) {
+      NoteheadGlyph.solid => whole ? 422 : 295,
+      NoteheadGlyph.cross =>
+        whole
+            ? 377
+            : half
+            ? 334
+            : 290,
+      NoteheadGlyph.circleCross => 249,
+      NoteheadGlyph.diamond => 245,
+      NoteheadGlyph.triangle => half ? 285 : 293,
+    };
+    return advance * size / 2000;
+  }
+
+  /// Vertical inset from notehead center to the actual contour at the stem's
+  /// x position. The side points of a circle-cross and diamond are centered;
+  /// triangle heads meet the stem at their lower corners.
+  static double stemAttachmentOffset(
+    DrumInstrument instrument,
+    DrumTechnique technique, {
+    required bool stemsUp,
+    double size = 40,
+  }) {
+    return switch (instrument.noteheadFor(technique)) {
+      NoteheadGlyph.solid => 0,
+      NoteheadGlyph.cross => (stemsUp ? -1 : 1) * size * .10,
+      NoteheadGlyph.circleCross || NoteheadGlyph.diamond => 0,
+      NoteheadGlyph.triangle => size * .125,
+    };
+  }
+
   static void drawCentered(
     Canvas canvas,
     String glyph,

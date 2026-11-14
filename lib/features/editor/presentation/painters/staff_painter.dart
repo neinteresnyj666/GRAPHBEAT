@@ -894,7 +894,10 @@ class StaffPainter extends CustomPainter {
               )) {
             continue;
           }
-          final xx = x(t.positionTicks);
+          // Staff note anchors can land between raster pixels after the
+          // painter's 1.2x scale. Snap the complete rhythmic column once so
+          // noteheads, stems and beams stay aligned at high zoom as well.
+          final xx = _snapStaffCoordinate(x(t.positionTicks));
           if (t.isRest) {
             final glyph = switch (t.baseDuration) {
               >= 3840 => '\uE4E3',
@@ -916,16 +919,16 @@ class StaffPainter extends CustomPainter {
             );
           } else {
             final headOffsets = _headOffsets(t.notes, stemsUp: up);
-            final ys = <double>[];
             for (final n in t.notes) {
               final instrument = DrumKit.requireById(n.instrumentId);
               final articulation =
                   instrument.supportsArticulation(n.articulation)
                   ? n.articulation
                   : NoteArticulation.normal;
-              final yy = top + StaffRhythm.position(n.instrumentId) * 5;
-              final headX = xx + (headOffsets[n.id] ?? 0);
-              ys.add(yy);
+              final yy = _snapStaffCoordinate(
+                top + StaffRhythm.position(n.instrumentId) * 5,
+              );
+              final headX = _snapStaffCoordinate(xx + (headOffsets[n.id] ?? 0));
               if (yy <= top - 10 || yy >= top + 50) {
                 for (
                   var ledger = yy < top ? top - 10 : top + 50;
@@ -1036,12 +1039,45 @@ class StaffPainter extends CustomPainter {
                 );
               }
             }
-            final stemX = xx + (up ? 5.4 : -5.4);
+            final double stemWidth = _staffStrokeWidth(1.1);
+            final DrumNote anchor = StaffGlyphs.stemAnchorNote(
+              t.notes,
+              headOffsets,
+              stemsUp: up,
+            );
+            final DrumInstrument anchorInstrument = DrumKit.requireById(
+              anchor.instrumentId,
+            );
+            final int headDuration = math.min(t.baseDuration, 960);
+            final stemX = _snapStaffStrokeCoordinate(
+              xx +
+                  (headOffsets[anchor.id] ?? 0) +
+                  (up ? 1 : -1) *
+                      StaffGlyphs.stemAttachmentX(
+                        anchorInstrument,
+                        anchor.technique,
+                        headDuration,
+                      ),
+              1.1,
+            );
+            final double snappedStemEnd = _snapStaffCoordinate(stemEnd);
             {
+              final double stemStart = _snapStaffCoordinate(
+                top +
+                    StaffRhythm.position(anchor.instrumentId) * 5 +
+                    StaffGlyphs.stemAttachmentOffset(
+                      anchorInstrument,
+                      anchor.technique,
+                      stemsUp: up,
+                    ),
+              );
               canvas.drawLine(
-                Offset(stemX, up ? ys.reduce(math.max) : ys.reduce(math.min)),
-                Offset(stemX, stemEnd),
-                ink,
+                Offset(stemX, stemStart),
+                Offset(stemX, snappedStemEnd),
+                Paint()
+                  ..color = palette.textPrimary
+                  ..strokeWidth = stemWidth
+                  ..strokeCap = StrokeCap.butt,
               );
             }
             final DrumNote? rolledNote = t.notes
@@ -1061,26 +1097,59 @@ class StaffPainter extends CustomPainter {
             final next = ti + 1 < tokens.length ? tokens[ti + 1] : null;
             final int forwardBeams = beamLinks[ti].forward;
             final int backwardBeams = beamLinks[ti].backward;
+            final double beamWidth = _staffStrokeWidth(3);
             for (var b = 0; b < t.beams; b++) {
-              final yy = stemEnd + (up ? 1 : -1) * b * 5;
+              final yy = _snapStaffStrokeCoordinate(
+                stemEnd + (up ? 1 : -1) * b * 5,
+                3,
+              );
               if (b < forwardBeams) {
-                canvas.drawLine(
-                  Offset(stemX, yy),
-                  Offset(x(next!.positionTicks) + (up ? 5.4 : -5.4), yy),
-                  Paint()
-                    ..color = palette.textPrimary
-                    ..strokeWidth = 3,
+                final nextToken = next!;
+                final nextHeadOffsets = _headOffsets(
+                  nextToken.notes,
+                  stemsUp: up,
+                );
+                final DrumNote nextAnchor = StaffGlyphs.stemAnchorNote(
+                  nextToken.notes,
+                  nextHeadOffsets,
+                  stemsUp: up,
+                );
+                final DrumInstrument nextInstrument = DrumKit.requireById(
+                  nextAnchor.instrumentId,
+                );
+                final double nextStemX = _snapStaffStrokeCoordinate(
+                  x(nextToken.positionTicks) +
+                      (nextHeadOffsets[nextAnchor.id] ?? 0) +
+                      (up ? 1 : -1) *
+                          StaffGlyphs.stemAttachmentX(
+                            nextInstrument,
+                            nextAnchor.technique,
+                            math.min(nextToken.baseDuration, 960),
+                          ),
+                  1.1,
+                );
+                _drawSnappedBeam(
+                  canvas,
+                  stemX - stemWidth / 2,
+                  nextStemX + stemWidth / 2,
+                  yy,
+                  beamWidth,
                 );
               } else if (b >= backwardBeams) {
                 if (forwardBeams > 0 || backwardBeams > 0) {
+                  // If the primary beam passes through this note, end an
+                  // unmatched secondary beam at the stem instead of adding a
+                  // short forward stub that reads as a protruding corner.
+                  if (forwardBeams > 0 && backwardBeams > 0) continue;
                   // Дополнительное ребро в смешанной группе — короткий крючок,
                   // а не флажок, который пересекал бы уже существующую связку.
-                  canvas.drawLine(
-                    Offset(stemX, yy),
-                    Offset(stemX + (forwardBeams > 0 ? 9 : -9), yy),
-                    Paint()
-                      ..color = palette.textPrimary
-                      ..strokeWidth = 3,
+                  final double direction = forwardBeams > 0 ? 1 : -1;
+                  _drawSnappedBeam(
+                    canvas,
+                    stemX - direction * stemWidth / 2,
+                    stemX + direction * (9 + stemWidth / 2),
+                    yy,
+                    beamWidth,
                   );
                 } else {
                   if (b == 0) {
@@ -1295,5 +1364,43 @@ class StaffPainter extends CustomPainter {
   double _snapStaffCoordinate(double coordinate) {
     final double pixelsPerStaffUnit = scale * devicePixelRatio;
     return (coordinate * pixelsPerStaffUnit).round() / pixelsPerStaffUnit;
+  }
+
+  double _staffStrokeWidth(double logicalWidth) {
+    final double pixelsPerStaffUnit = scale * devicePixelRatio;
+    final int physicalWidth = (logicalWidth * pixelsPerStaffUnit).round();
+    return physicalWidth / pixelsPerStaffUnit;
+  }
+
+  double _snapStaffStrokeCoordinate(double coordinate, double logicalWidth) {
+    final double pixelsPerStaffUnit = scale * devicePixelRatio;
+    final int physicalWidth = (logicalWidth * pixelsPerStaffUnit).round();
+    // Odd-width strokes need a half-pixel centre; even-width strokes need an
+    // integer centre so both edges land on physical pixel boundaries.
+    final double centerOffset = physicalWidth.isOdd ? .5 : 0;
+    final double pixelCoordinate = coordinate * pixelsPerStaffUnit;
+    return ((pixelCoordinate - centerOffset).round() + centerOffset) /
+        pixelsPerStaffUnit;
+  }
+
+  void _drawSnappedBeam(
+    Canvas canvas,
+    double startX,
+    double endX,
+    double centerY,
+    double width,
+  ) {
+    final double snappedLeft = _snapStaffCoordinate(math.min(startX, endX));
+    final double snappedRight = _snapStaffCoordinate(math.max(startX, endX));
+    final double snappedCenterY = _snapStaffStrokeCoordinate(centerY, 3);
+    canvas.drawRect(
+      Rect.fromLTRB(
+        snappedLeft,
+        snappedCenterY - width / 2,
+        snappedRight,
+        snappedCenterY + width / 2,
+      ),
+      Paint()..color = palette.textPrimary,
+    );
   }
 }
