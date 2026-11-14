@@ -763,9 +763,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                   scrollDirection: Axis.horizontal,
                   child: MouseRegion(
                     onHover: (event) {
-                      final measureId = painter.timeSignatureMeasureAt(
-                        event.localPosition,
-                      );
+                      final measureId =
+                          widget.focusedMeasureId == state.selectedMeasureId
+                          ? painter.timeSignatureMeasureAt(event.localPosition)
+                          : null;
                       final preview =
                           widget.focusedMeasureId == state.selectedMeasureId
                           ? painter.previewAt(
@@ -921,12 +922,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               .read(editorControllerProvider.notifier)
                               .clearSelection();
                         }
-                        if (measureId != null) {
-                          widget.onMeasureTimeRequest(
-                            measureId,
-                            details.globalPosition,
-                          );
-                        }
                       },
                       onTapUp: (details) {
                         final bool insideSelection = _isInsideSelection(
@@ -959,7 +954,8 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               .read(editorControllerProvider.notifier)
                               .clearSelection();
                         }
-                        if (timeSignatureMeasureId != null) {
+                        if (timeSignatureMeasureId != null &&
+                            timeSignatureMeasureId == widget.focusedMeasureId) {
                           widget.onMeasureTimeRequest(
                             timeSignatureMeasureId,
                             details.globalPosition,

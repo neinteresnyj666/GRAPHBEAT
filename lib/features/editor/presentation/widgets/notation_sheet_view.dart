@@ -26,7 +26,6 @@ class NotationSheetView extends ConsumerStatefulWidget {
     required this.selectedMeasureId,
     required this.onMeasureSelected,
     required this.onEditMeasure,
-    required this.onMeasureContext,
     required this.onZoomStep,
   });
 
@@ -35,7 +34,6 @@ class NotationSheetView extends ConsumerStatefulWidget {
   final String selectedMeasureId;
   final ValueChanged<String> onMeasureSelected;
   final ValueChanged<String> onEditMeasure;
-  final void Function(String measureId, Offset globalPosition) onMeasureContext;
 
   /// Positive values zoom in; negative values zoom out by one UI step.
   final ValueChanged<int> onZoomStep;
@@ -243,12 +241,6 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
             final String? measureId = _doubleTapMeasureId;
             _doubleTapMeasureId = null;
             if (measureId != null) widget.onEditMeasure(measureId);
-          },
-          onSecondaryTapUp: (TapUpDetails details) {
-            final String? measureId = painter.measureAt(details.localPosition);
-            if (measureId != null) {
-              widget.onMeasureContext(measureId, details.globalPosition);
-            }
           },
           child: Stack(
             fit: StackFit.expand,

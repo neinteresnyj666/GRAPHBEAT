@@ -49,7 +49,7 @@ class _StudioHelpDialog extends StatelessWidget {
           ),
           _HelpBullet(
             icon: Icons.mouse_outlined,
-            text: 'Right-click a measure to change its time signature. Right-click and drag to select notes.',
+            text: 'In Sequencer edit mode, click the visible time-signature digits to change a measure. Right-click and drag to select notes.',
             palette: palette,
           ),
           _HelpBullet(

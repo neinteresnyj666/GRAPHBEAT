@@ -712,7 +712,6 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               selectedMeasureId: widget.selectedMeasureId,
               onMeasureSelected: widget.onMeasureSelected,
               onEditMeasure: widget.onEditMeasure,
-              onMeasureContext: widget.onMeasureTimeRequest,
             ),
           ),
       ],
