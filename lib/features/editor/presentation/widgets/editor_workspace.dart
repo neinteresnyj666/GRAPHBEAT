@@ -29,6 +29,7 @@ class EditorWorkspace extends ConsumerStatefulWidget {
   const EditorWorkspace({
     super.key,
     required this.state,
+    this.wheelInputEnabled = true,
     this.focusedMeasureId,
     required this.onMeasureTap,
     required this.onCellTap,
@@ -36,6 +37,7 @@ class EditorWorkspace extends ConsumerStatefulWidget {
   });
 
   final EditorState state;
+  final bool wheelInputEnabled;
   final String? focusedMeasureId;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
@@ -120,6 +122,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   }
 
   void _handleDomWheel(web.Event event) {
+    if (!widget.wheelInputEnabled) return;
     if (!event.isA<web.WheelEvent>()) return;
     final web.WheelEvent wheel = event as web.WheelEvent;
     if (_canScrollInstruments &&

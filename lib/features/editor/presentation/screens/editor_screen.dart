@@ -572,6 +572,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       },
                       grid: EditorWorkspace(
                         state: state,
+                        wheelInputEnabled: !_sheetView,
                         focusedMeasureId: _focusedMeasureId,
                         onMeasureTap: (measureId) {
                           controller.selectMeasure(
