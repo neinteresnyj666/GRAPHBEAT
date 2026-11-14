@@ -5,19 +5,37 @@ import '../../../../core/widgets/app_context_menu.dart';
 import '../../domain/entities/instrument.dart';
 import 'studio_menu.dart';
 
-enum MeasureMenuAction {
-  addInstrument,
+enum MeasureMenuAction { addInstrument, editTeacherNote }
+
+enum SheetMeasureActionType {
+  addAfter,
+  delete,
   setSection,
   duplicateSection,
-  editTeacherNote,
+  clearSection,
 }
 
-enum SheetMeasureAction { addAfter, delete }
+class SheetMeasureAction {
+  const SheetMeasureAction(this.type, {this.sectionName});
+
+  final SheetMeasureActionType type;
+  final String? sectionName;
+
+  static const addAfter = SheetMeasureAction(SheetMeasureActionType.addAfter);
+  static const delete = SheetMeasureAction(SheetMeasureActionType.delete);
+  static const duplicateSection = SheetMeasureAction(
+    SheetMeasureActionType.duplicateSection,
+  );
+  static const clearSection = SheetMeasureAction(
+    SheetMeasureActionType.clearSection,
+  );
+}
 
 Future<SheetMeasureAction?> showSheetMeasureContextMenu({
   required BuildContext context,
   required Offset globalPosition,
   required bool canDelete,
+  required String? currentSection,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
   return showAppContextMenu<SheetMeasureAction>(
@@ -41,22 +59,48 @@ Future<SheetMeasureAction?> showSheetMeasureContextMenu({
         destructive: true,
         enabled: canDelete,
       ),
+      AppMenuItem<SheetMeasureAction>(
+        label: 'Section',
+        icon: Icons.segment_rounded,
+        children: <AppMenuItem<SheetMeasureAction>>[
+          if (currentSection != null)
+            const AppMenuItem<SheetMeasureAction>(
+              value: SheetMeasureAction.duplicateSection,
+              label: 'Duplicate section',
+              icon: Icons.copy_all_rounded,
+            ),
+          for (final String name in const <String>[
+            'Intro',
+            'Verse',
+            'Chorus',
+            'Bridge',
+            'Outro',
+          ])
+            AppMenuItem<SheetMeasureAction>(
+              value: SheetMeasureAction(
+                SheetMeasureActionType.setSection,
+                sectionName: name,
+              ),
+              label: name,
+              enabled: currentSection != name,
+            ),
+          if (currentSection != null)
+            const AppMenuItem<SheetMeasureAction>(
+              value: SheetMeasureAction.clearSection,
+              label: 'Clear section',
+              icon: Icons.remove_circle_outline_rounded,
+            ),
+        ],
+      ),
     ],
   );
 }
 
 class MeasureMenuResult {
-  const MeasureMenuResult(
-    this.action, {
-    this.instrumentId,
-    this.sectionName,
-    this.clearSection = false,
-  });
+  const MeasureMenuResult(this.action, {this.instrumentId});
 
   final MeasureMenuAction action;
   final String? instrumentId;
-  final String? sectionName;
-  final bool clearSection;
 }
 
 const List<(String, List<String>)> _instrumentGroups = [
@@ -78,7 +122,6 @@ Future<MeasureMenuResult?> showMeasureContextMenu({
   required BuildContext context,
   required Offset globalPosition,
   required Set<String> visibleInstrumentIds,
-  String? currentSection,
   bool hasTeacherNote = false,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
@@ -111,42 +154,6 @@ Future<MeasureMenuResult?> showMeasureContextMenu({
         value: const MeasureMenuResult(MeasureMenuAction.editTeacherNote),
         label: hasTeacherNote ? 'Edit teacher note' : 'Add teacher note',
         icon: Icons.sticky_note_2_outlined,
-      ),
-      AppMenuItem<MeasureMenuResult>(
-        label: 'Section',
-        icon: Icons.segment_rounded,
-        children: [
-          if (currentSection != null)
-            const AppMenuItem<MeasureMenuResult>(
-              value: MeasureMenuResult(MeasureMenuAction.duplicateSection),
-              label: 'Duplicate section',
-              icon: Icons.copy_all_rounded,
-            ),
-          for (final String name in const <String>[
-            'Intro',
-            'Verse',
-            'Chorus',
-            'Bridge',
-            'Outro',
-          ])
-            AppMenuItem<MeasureMenuResult>(
-              value: MeasureMenuResult(
-                MeasureMenuAction.setSection,
-                sectionName: name,
-              ),
-              label: name,
-              enabled: currentSection != name,
-            ),
-          if (currentSection != null)
-            const AppMenuItem<MeasureMenuResult>(
-              value: MeasureMenuResult(
-                MeasureMenuAction.setSection,
-                clearSection: true,
-              ),
-              label: 'Clear section',
-              icon: Icons.remove_circle_outline_rounded,
-            ),
-        ],
       ),
     ],
   );

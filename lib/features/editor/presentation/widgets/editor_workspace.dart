@@ -235,7 +235,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       context: context,
       globalPosition: globalPosition,
       visibleInstrumentIds: currentState.visibleInstrumentIds.toSet(),
-      currentSection: currentState.pattern.measures[measureIndex].sectionName,
       hasTeacherNote:
           currentState.pattern.measures[measureIndex].teacherNote != null,
     );
@@ -246,13 +245,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       case MeasureMenuAction.addInstrument:
         final String? instrumentId = result.instrumentId;
         if (instrumentId != null) controller.toggleInstrument(instrumentId);
-      case MeasureMenuAction.setSection:
-        controller.setMeasureSection(
-          id,
-          result.clearSection ? null : result.sectionName,
-        );
-      case MeasureMenuAction.duplicateSection:
-        controller.duplicateSection(id);
       case MeasureMenuAction.editTeacherNote:
         final String? note = await _editTeacherNote(
           currentState.pattern.measures[measureIndex].teacherNote,

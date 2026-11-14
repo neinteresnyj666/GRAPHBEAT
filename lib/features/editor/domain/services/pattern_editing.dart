@@ -204,6 +204,53 @@ abstract final class PatternEditing {
     return pattern.copyWith(tempoRegions: merged, modifiedAt: now);
   }
 
+  /// Applies a tempo only for [startTick]..[endTick], then restores the tempo
+  /// that was active after the range. Used for local measure editing.
+  static DrumPattern setTempoSpan({
+    required DrumPattern pattern,
+    required int startTick,
+    required int endTick,
+    required int tempo,
+    required DateTime now,
+  }) {
+    final int total = pattern.totalTicks;
+    if (total <= 0) return pattern;
+    final int start = startTick.clamp(0, total - 1).toInt();
+    final int end = endTick.clamp(start + 1, total).toInt();
+    final int bpm = tempo.clamp(30, 300).toInt();
+    final Set<int> boundaries = <int>{0, start, end, total};
+    for (final TempoRegion region in pattern.tempoRegions) {
+      if (region.startTick > 0 && region.startTick < total) {
+        boundaries.add(region.startTick);
+      }
+    }
+    final List<int> ticks = boundaries.toList()..sort();
+    final List<(int, int)> changes = <(int, int)>[];
+    int previousBpm = pattern.tempo;
+    for (var index = 0; index < ticks.length - 1; index++) {
+      final int segmentStart = ticks[index];
+      final int segmentEnd = ticks[index + 1];
+      if (segmentEnd <= segmentStart) continue;
+      final int segmentBpm = segmentStart >= start && segmentStart < end
+          ? bpm
+          : pattern.tempoAtTick(segmentStart);
+      if (segmentBpm != previousBpm) {
+        changes.add((segmentStart, segmentBpm));
+        previousBpm = segmentBpm;
+      }
+    }
+    final List<TempoRegion> regions = <TempoRegion>[
+      for (var index = 0; index < changes.length; index++)
+        TempoRegion(
+          startTick: changes[index].$1,
+          endTick: index + 1 < changes.length ? changes[index + 1].$1 : total,
+          bpm: changes[index].$2,
+        ),
+    ];
+    if (_sameTempoRegions(pattern.tempoRegions, regions)) return pattern;
+    return pattern.copyWith(tempoRegions: regions, modifiedAt: now);
+  }
+
   static bool _sameTempoRegions(List<TempoRegion> a, List<TempoRegion> b) {
     if (a.length != b.length) return false;
     for (var index = 0; index < a.length; index++) {
@@ -212,7 +259,8 @@ abstract final class PatternEditing {
     return true;
   }
 
-  /// Applies a new signature to one measure and drops notes that cannot fit.
+  /// Applies a signature and lets following measures inherit it until an
+  /// existing different signature marks the next intentional meter change.
   /// The UI asks for confirmation before calling this when notes would be lost.
   static DrumPattern setTimeSignature({
     required DrumPattern pattern,
@@ -221,25 +269,30 @@ abstract final class PatternEditing {
     required DateTime now,
   }) {
     _ensureMeasureExists(pattern, measureId);
-    final List<Measure> measures = pattern.measures
-        .map((Measure measure) {
-          if (measure.id != measureId) return measure;
-          final int nextLength = timeSignature.measureTicks;
-          final MusicalPosition end = MusicalPosition.fromTicks(nextLength);
-          final List<DrumNote> fitting = measure.notes
-              .where(
-                (DrumNote note) =>
-                    note.musicalPosition.compareTo(end) < 0 &&
-                    note.musicalEnd.compareTo(end) <= 0,
-              )
-              .toList(growable: false);
-          return Measure(
-            id: measure.id,
-            timeSignature: timeSignature,
-            notes: fitting,
-          );
-        })
+    final int targetIndex = pattern.indexOfMeasure(measureId);
+    final TimeSignature inheritedSignature =
+        pattern.measures[targetIndex].timeSignature;
+    final List<Measure> measures = List<Measure>.of(pattern.measures);
+    final Measure target = measures[targetIndex];
+    final MusicalPosition end = MusicalPosition.fromTicks(
+      timeSignature.measureTicks,
+    );
+    final List<DrumNote> fitting = target.notes
+        .where(
+          (DrumNote note) =>
+              note.musicalPosition.compareTo(end) < 0 &&
+              note.musicalEnd.compareTo(end) <= 0,
+        )
         .toList(growable: false);
+    measures[targetIndex] = target.copyWith(
+      timeSignature: timeSignature,
+      notes: fitting,
+    );
+    for (var index = targetIndex + 1; index < measures.length; index++) {
+      final Measure following = measures[index];
+      if (following.timeSignature != inheritedSignature) break;
+      measures[index] = following.copyWith(timeSignature: timeSignature);
+    }
     return pattern.copyWith(measures: measures, modifiedAt: now);
   }
 

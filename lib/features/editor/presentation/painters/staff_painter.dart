@@ -584,6 +584,59 @@ class StaffPainter extends CustomPainter {
     return found;
   }
 
+  /// Tight screen-space bounds around selected noteheads in this score system.
+  Rect? boundsForNotes(Set<NoteSelection> selected) {
+    if (selected.isEmpty) return null;
+    var left = 60.0;
+    Rect? bounds;
+    for (var i = 0; i < pattern.measureCount; i++) {
+      final Measure measure = pattern.measures[i];
+      final double width = barWidth(i);
+      for (final DrumNote note in measure.notes) {
+        if (!selected.contains(
+          NoteSelection(measureId: measure.id, noteId: note.id),
+        )) {
+          continue;
+        }
+        final int voice = voicing.voiceOf(
+          DrumKit.requireById(note.instrumentId),
+        );
+        final List<DrumNote> chord = measure.notes
+            .where(
+              (DrumNote candidate) =>
+                  candidate.musicalPosition == note.musicalPosition &&
+                  voicing.voiceOf(
+                        DrumKit.requireById(candidate.instrumentId),
+                      ) ==
+                      voice,
+            )
+            .toList();
+        final double headOffset =
+            _headOffsets(chord, stemsUp: voice == 0)[note.id] ?? 0;
+        final Offset center = Offset(
+          (left +
+                  42 +
+                  note.musicalPosition.approximateTicks /
+                      measure.lengthTicks *
+                      (width - 60) +
+                  headOffset) *
+              scale,
+          (88 + StaffRhythm.position(note.instrumentId) * 5.0) * scale,
+        );
+        final Rect headBounds = Rect.fromCenter(
+          center: center,
+          width: 16 * scale,
+          height: 13 * scale,
+        );
+        bounds = bounds == null
+            ? headBounds
+            : bounds.expandToInclude(headBounds);
+      }
+      left += width;
+    }
+    return bounds?.inflate(8);
+  }
+
   Rect? _rangeRectForTimeline() {
     return rangeSelectionRectForTimeline(selectionRange);
   }
@@ -605,8 +658,11 @@ class StaffPainter extends CustomPainter {
   /// measure target.
   String? measureAtStaff(Offset point) {
     final double y = point.dy / scale;
-    const double hitTop = staffLinesTop - 58;
-    const double hitBottom = staffLinesTop + 100;
+    // Keep selection close to the notation. Include the measure number,
+    // cymbal heads above the staff, and low-drum heads below it, while leaving
+    // the large blank margins of each system available for deselection.
+    const double hitTop = staffLinesTop - 28;
+    const double hitBottom = staffLinesTop + 62;
     if (y < hitTop || y > hitBottom) return null;
     return measureAt(point);
   }

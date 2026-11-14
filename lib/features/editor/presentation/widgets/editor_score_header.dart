@@ -26,6 +26,8 @@ class EditorScoreHeader extends ConsumerWidget {
     super.key,
     required this.state,
     required this.onTempoChanged,
+    this.tempoDisplayValue,
+    this.playbackMeasureScopeId,
     required this.onVoicingChanged,
     required this.onVariationChanged,
     required this.onVariationCreate,
@@ -47,6 +49,8 @@ class EditorScoreHeader extends ConsumerWidget {
 
   final EditorState state;
   final ValueChanged<int> onTempoChanged;
+  final int? tempoDisplayValue;
+  final String? playbackMeasureScopeId;
   final ValueChanged<StaffVoicing> onVoicingChanged;
   final ValueChanged<String> onVariationChanged;
   final VoidCallback onVariationCreate;
@@ -77,6 +81,8 @@ class EditorScoreHeader extends ConsumerWidget {
         final controls = _PlaybackControls(
           state: state,
           onTempoChanged: onTempoChanged,
+          tempoDisplayValue: tempoDisplayValue,
+          measureScopeId: playbackMeasureScopeId,
           palette: palette,
         );
         final settings = compact && !staffEditing
@@ -524,11 +530,15 @@ class _PlaybackControls extends ConsumerWidget {
   const _PlaybackControls({
     required this.state,
     required this.onTempoChanged,
+    required this.tempoDisplayValue,
+    required this.measureScopeId,
     required this.palette,
   });
 
   final EditorState state;
   final ValueChanged<int> onTempoChanged;
+  final int? tempoDisplayValue;
+  final String? measureScopeId;
   final StudioPalette palette;
 
   @override
@@ -538,7 +548,7 @@ class _PlaybackControls extends ConsumerWidget {
     final beat = _beatAtTick(state.pattern, playback.tick);
     final int tempo = playback.playing
         ? state.pattern.tempoAtTick(playback.tick.floor())
-        : state.tempoControlValue;
+        : tempoDisplayValue ?? state.tempoControlValue;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -551,7 +561,7 @@ class _PlaybackControls extends ConsumerWidget {
             side: BorderSide(color: palette.borderStrong),
           ),
           tooltip: playback.playing ? 'Stop playback' : 'Play pattern',
-          onPressed: controller.toggle,
+          onPressed: () => controller.toggle(measureScopeId: measureScopeId),
           icon: Icon(
             playback.playing || playback.busy
                 ? Icons.stop_rounded

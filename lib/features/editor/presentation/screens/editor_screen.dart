@@ -66,6 +66,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       editorControllerProvider.notifier,
     );
     final StudioPalette palette = context.studio;
+    final String? playbackScopeId = _staffEditMode ? _focusedMeasureId : null;
+    int? focusedMeasureTempo;
+    if (playbackScopeId != null) {
+      final int focusedIndex = state.pattern.indexOfMeasure(playbackScopeId);
+      if (focusedIndex >= 0) {
+        final int focusedStart = state.pattern.measures
+            .take(focusedIndex)
+            .fold<int>(0, (int total, measure) => total + measure.lengthTicks);
+        focusedMeasureTempo = state.pattern.tempoAtTick(focusedStart);
+      }
+    }
 
     Future<void> saveProject() async {
       try {
@@ -266,15 +277,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         context: context,
         globalPosition: globalPosition,
         canDelete: currentState.pattern.measureCount > 1,
+        currentSection: measure.sectionName,
       );
       if (!context.mounted || action == null) return;
       final EditorController editor = ref.read(
         editorControllerProvider.notifier,
       );
-      switch (action) {
-        case SheetMeasureAction.addAfter:
+      switch (action.type) {
+        case SheetMeasureActionType.addAfter:
           editor.addMeasureAfter(measureId);
-        case SheetMeasureAction.delete:
+        case SheetMeasureActionType.delete:
           if (measure.notes.isNotEmpty) {
             final bool confirmed = await showAppConfirmation(
               context: context,
@@ -286,6 +298,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             if (!context.mounted || !confirmed) return;
           }
           editor.deleteMeasure(measureId);
+        case SheetMeasureActionType.setSection:
+          editor.setMeasureSection(measureId, action.sectionName);
+        case SheetMeasureActionType.duplicateSection:
+          editor.duplicateSection(measureId);
+        case SheetMeasureActionType.clearSection:
+          editor.setMeasureSection(measureId, null);
       }
     }
 
@@ -351,7 +369,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
               const SingleActivator(LogicalKeyboardKey.keyS, meta: true):
                   saveProject,
               const SingleActivator(LogicalKeyboardKey.space): () {
-                ref.read(playbackProvider.notifier).toggle();
+                ref
+                    .read(playbackProvider.notifier)
+                    .toggle(measureScopeId: playbackScopeId);
               },
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                   controller.moveSelectedNote(-1),
@@ -464,7 +484,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     ),
                     child: EditorScoreHeader(
                       state: state,
-                      onTempoChanged: controller.setTempo,
+                      tempoDisplayValue: focusedMeasureTempo,
+                      playbackMeasureScopeId: playbackScopeId,
+                      onTempoChanged: (int bpm) {
+                        final String? measureId = playbackScopeId;
+                        if (measureId == null) {
+                          controller.setTempo(bpm);
+                        } else {
+                          controller.setTempoForMeasure(measureId, bpm);
+                        }
+                      },
                       onVoicingChanged: controller.setVoicing,
                       onVariationChanged: controller.switchVariation,
                       onVariationCreate: controller.createVariation,

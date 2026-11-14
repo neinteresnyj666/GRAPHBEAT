@@ -1785,6 +1785,30 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Changes tempo only across the selected measure, restoring the prior tempo
+  /// at the next measure boundary.
+  void setTempoForMeasure(String measureId, int bpm) {
+    final int measureIndex = state.pattern.indexOfMeasure(measureId);
+    if (measureIndex < 0) return;
+    final int startTick = state.pattern.measures
+        .take(measureIndex)
+        .fold<int>(
+          0,
+          (int total, Measure measure) => total + measure.lengthTicks,
+        );
+    final int endTick =
+        startTick + state.pattern.measures[measureIndex].lengthTicks;
+    final DrumPattern next = PatternEditing.setTempoSpan(
+      pattern: state.pattern,
+      startTick: startTick,
+      endTick: endTick,
+      tempo: bpm,
+      now: _now,
+    );
+    if (identical(next, state.pattern)) return;
+    _commit(next, selectedMeasureId: state.selectedMeasureId);
+  }
+
   /// Применяет относительное изменение темпа через общую проверку setTempo.
   void incrementTempo(int delta) => setTempo(state.pattern.tempo + delta);
 
@@ -1833,7 +1857,7 @@ final class EditorController extends Notifier<EditorState> {
 
   /// Добавляет пустой такт с размером выбранного такта и сразу выбирает его.
   void addMeasure() {
-    final TimeSignature signature = state.selectedMeasure.timeSignature;
+    final TimeSignature signature = state.pattern.measures.last.timeSignature;
     final String id = IdFactory.next('measure');
     final Measure measure = Measure(
       id: id,

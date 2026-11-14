@@ -60,6 +60,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   var _prepareGeneration = 0;
   DrumPattern? _preparedPattern;
   String? _preparedStartMeasureId;
+  (int, int)? _activeMeasureScope;
 
   @override
   PlaybackState build() {
@@ -78,6 +79,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       },
       onComplete: () {
         if (!ref.mounted) return;
+        _activeMeasureScope = null;
         state = PlaybackState(
           click: state.click,
           loop: state.loop,
@@ -126,12 +128,14 @@ class PlaybackController extends Notifier<PlaybackState> {
         final bool applyLoop =
             state.loop || (loopRangeChanged && next.loopRange != null);
         if (applyLoop) {
-          final bounds = _loopBounds(next);
+          final bounds = _activeMeasureScope ?? _loopBounds(next);
           _engine?.setLoop(
             true,
             loopStartTick: bounds.$1,
             loopEndTick: bounds.$2,
-            loopEventCutoffTick: _loopEventCutoffTick(next),
+            loopEventCutoffTick: _activeMeasureScope == null
+                ? _loopEventCutoffTick(next)
+                : null,
           );
           if (!state.loop) {
             final current = state;
@@ -176,7 +180,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     return const PlaybackState();
   }
 
-  Future<void> toggle() async {
+  Future<void> toggle({String? measureScopeId}) async {
     if (state.playing || state.busy) {
       await stop();
       return;
@@ -185,23 +189,36 @@ class PlaybackController extends Notifier<PlaybackState> {
     final token = ++_generation;
     final editor = ref.read(editorControllerProvider);
     final pattern = editor.pattern;
-    final startMeasureId = editor.selectedMeasureId;
+    final startMeasureId = measureScopeId ?? editor.selectedMeasureId;
     final startIndex = pattern
         .indexOfMeasure(startMeasureId)
         .clamp(0, pattern.measureCount - 1);
     final measureStartTick = pattern.measures
         .take(startIndex)
         .fold<int>(0, (total, measure) => total + measure.lengthTicks);
+    final int scopedMeasureEnd =
+        measureStartTick + pattern.measures[startIndex].lengthTicks;
+    _activeMeasureScope = measureScopeId == null
+        ? null
+        : (measureStartTick, scopedMeasureEnd);
     var startTick = measureStartTick;
+    var endTick = measureScopeId == null
+        ? pattern.totalTicks
+        : scopedMeasureEnd;
     var loopStartTick = 0;
     var loopEndTick = pattern.totalTicks;
     final activeLoopRange = state.loop ? editor.loopRange : null;
-    if (activeLoopRange != null) {
+    if (_activeMeasureScope != null) {
+      loopStartTick = measureStartTick;
+      loopEndTick = scopedMeasureEnd;
+    } else if (activeLoopRange != null) {
       final bounds = _loopBounds(editor);
       loopStartTick = bounds.$1;
       loopEndTick = bounds.$2;
     }
-    if (state.loop && activeLoopRange != null) {
+    if (_activeMeasureScope != null) {
+      startTick = measureStartTick;
+    } else if (state.loop && activeLoopRange != null) {
       // A loop range explicitly selected while paused always starts at its
       // beginning, even when an insertion cursor is elsewhere.
       startTick = loopStartTick;
@@ -253,10 +270,12 @@ class PlaybackController extends Notifier<PlaybackState> {
 
       await _engine!.play(
         startTick: startTick,
-        endTick: pattern.totalTicks,
+        endTick: endTick,
         loopStartTick: loopStartTick,
         loopEndTick: loopEndTick,
-        loopEventCutoffTick: state.loop ? _loopEventCutoffTick(editor) : null,
+        loopEventCutoffTick: state.loop && _activeMeasureScope == null
+            ? _loopEventCutoffTick(editor)
+            : null,
         loop: state.loop,
         metronome: state.click,
         clickOnly: state.clickOnly,
@@ -300,6 +319,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       metronomeRate: metronomeRate,
     );
     _engine?.stop();
+    _activeMeasureScope = null;
   }
 
   /// Plays the instrument's sample once for audition while writing or
@@ -402,12 +422,14 @@ class PlaybackController extends Notifier<PlaybackState> {
     final current = state;
     final enabled = !current.loop;
     final editor = ref.read(editorControllerProvider);
-    final bounds = _loopBounds(editor);
+    final bounds = _activeMeasureScope ?? _loopBounds(editor);
     _engine?.setLoop(
       enabled,
       loopStartTick: bounds.$1,
       loopEndTick: bounds.$2,
-      loopEventCutoffTick: enabled ? _loopEventCutoffTick(editor) : null,
+      loopEventCutoffTick: enabled && _activeMeasureScope == null
+          ? _loopEventCutoffTick(editor)
+          : null,
     );
     state = PlaybackState(
       playing: current.playing,
