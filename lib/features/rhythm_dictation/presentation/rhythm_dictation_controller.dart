@@ -28,6 +28,10 @@ final class RhythmDictationState {
     this.error,
     this.midiConnected = false,
     this.midiDeviceName,
+    this.midiDeviceId,
+    this.midiDevices = const <MidiInputDevice>[],
+    this.midiActivity = 0,
+    this.midiNoteOnActivity = 0,
   });
 
   final RhythmDictationSettings settings;
@@ -40,6 +44,10 @@ final class RhythmDictationState {
   final String? error;
   final bool midiConnected;
   final String? midiDeviceName;
+  final String? midiDeviceId;
+  final List<MidiInputDevice> midiDevices;
+  final int midiActivity;
+  final int midiNoteOnActivity;
 
   bool get isPlaying =>
       phase == RhythmExercisePhase.countIn ||
@@ -58,9 +66,14 @@ final class RhythmDictationState {
     String? error,
     bool? midiConnected,
     String? midiDeviceName,
+    String? midiDeviceId,
+    List<MidiInputDevice>? midiDevices,
+    int? midiActivity,
+    int? midiNoteOnActivity,
     bool clearExercise = false,
     bool clearEvaluation = false,
     bool clearError = false,
+    bool clearMidiDevice = false,
   }) => RhythmDictationState(
     settings: settings ?? this.settings,
     phase: phase ?? this.phase,
@@ -71,7 +84,13 @@ final class RhythmDictationState {
     exerciseNumber: exerciseNumber ?? this.exerciseNumber,
     error: clearError ? null : error ?? this.error,
     midiConnected: midiConnected ?? this.midiConnected,
-    midiDeviceName: midiDeviceName ?? this.midiDeviceName,
+    midiDeviceName: clearMidiDevice
+        ? null
+        : midiDeviceName ?? this.midiDeviceName,
+    midiDeviceId: clearMidiDevice ? null : midiDeviceId ?? this.midiDeviceId,
+    midiDevices: midiDevices ?? this.midiDevices,
+    midiActivity: midiActivity ?? this.midiActivity,
+    midiNoteOnActivity: midiNoteOnActivity ?? this.midiNoteOnActivity,
   );
 }
 
@@ -226,6 +245,15 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
 
   bool recordMidiTap() => _recordTap();
 
+  void _onMidiMessage({required bool noteOn}) {
+    if (noteOn) recordMidiTap();
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      midiActivity: state.midiActivity + 1,
+      midiNoteOnActivity: state.midiNoteOnActivity + (noteOn ? 1 : 0),
+    );
+  }
+
   bool _recordTap() {
     final double? audioTick = _engine?.currentAudibleTransportTick;
     final RhythmExercise? exercise = state.exercise;
@@ -248,18 +276,52 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
     return true;
   }
 
-  Future<void> connectMidi() async {
-    if (state.midiConnected) {
+  Future<List<MidiInputDevice>> refreshMidiDevices() async {
+    try {
+      final List<MidiInputDevice> devices = await _midiInput.listInputs();
+      if (ref.mounted) {
+        state = state.copyWith(midiDevices: devices, clearError: true);
+      }
+      return devices;
+    } catch (error) {
+      if (ref.mounted) {
+        state = state.copyWith(error: 'MIDI input unavailable: $error');
+      }
+      return const <MidiInputDevice>[];
+    }
+  }
+
+  Future<void> connectMidi({String? deviceId}) async {
+    if (state.midiConnected && deviceId == null) {
       await _midiInput.disconnect();
-      state = state.copyWith(midiConnected: false, clearError: true);
+      state = state.copyWith(
+        midiConnected: false,
+        clearMidiDevice: true,
+        clearError: true,
+      );
       return;
     }
     try {
-      final String device = await _midiInput.connect(recordMidiTap);
+      if (state.midiConnected) {
+        await _midiInput.disconnect();
+        state = state.copyWith(midiConnected: false, clearMidiDevice: true);
+      }
+      final List<MidiInputDevice> devices = await _midiInput.listInputs();
+      if (deviceId != null &&
+          !devices.any((MidiInputDevice d) => d.id == deviceId)) {
+        throw StateError('The selected MIDI input is no longer available.');
+      }
+      final String selectedId = deviceId ?? devices.firstOrNull?.id ?? '';
+      final String device = await _midiInput.connect(
+        _onMidiMessage,
+        deviceId: selectedId.isEmpty ? null : selectedId,
+      );
       if (!ref.mounted) return;
       state = state.copyWith(
         midiConnected: true,
         midiDeviceName: device,
+        midiDeviceId: selectedId.isEmpty ? null : selectedId,
+        midiDevices: devices,
         clearError: true,
       );
     } catch (error) {

@@ -24,6 +24,8 @@ import '../../editor/presentation/widgets/measure_time_menu.dart';
 import '../../projects/data/project_database.dart';
 import '../../projects/presentation/project_actions.dart';
 import '../domain/rhythm_exercise.dart';
+import 'web_midi_input_stub.dart'
+    if (dart.library.js_interop) 'web_midi_input.dart';
 import 'rhythm_dictation_controller.dart';
 import 'rhythm_space_input.dart';
 
@@ -447,16 +449,7 @@ class _SettingsPanel extends StatelessWidget {
                   onChanged: controller.setAdaptiveDifficulty,
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                _SettingsValue(
-                  label: state.midiConnected
-                      ? (state.midiDeviceName ?? 'MIDI connected')
-                      : 'MIDI input',
-                  value: state.midiConnected ? 'Connected' : 'Connect device',
-                  icon: state.midiConnected
-                      ? Icons.piano_rounded
-                      : Icons.piano_off_rounded,
-                  onPressed: () => controller.connectMidi(),
-                ),
+                _MidiInputSetting(state: state, controller: controller),
                 const SizedBox(height: AppSpacing.xs),
                 _StepperSetting(
                   label: 'Phrase length',
@@ -1628,6 +1621,199 @@ class _SettingsValue extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _MidiInputSetting extends StatefulWidget {
+  const _MidiInputSetting({required this.state, required this.controller});
+
+  final RhythmDictationState state;
+  final RhythmDictationController controller;
+
+  @override
+  State<_MidiInputSetting> createState() => _MidiInputSettingState();
+}
+
+class _MidiInputSettingState extends State<_MidiInputSetting>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _midiPulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  )..addListener(() => setState(() {}));
+
+  @override
+  void didUpdateWidget(covariant _MidiInputSetting oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Only a parsed MIDI Note On should flash the device indicator. Some
+    // controllers also emit clock/active-sensing traffic while idle.
+    if (oldWidget.state.midiNoteOnActivity != widget.state.midiNoteOnActivity) {
+      _midiPulse.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _midiPulse.dispose();
+    super.dispose();
+  }
+
+  Future<void> _showDeviceMenu(TapDownDetails details) async {
+    final List<MidiInputDevice> devices = await widget.controller
+        .refreshMidiDevices();
+    if (!mounted) return;
+    final Size screen = MediaQuery.sizeOf(context);
+    final Offset point = details.globalPosition;
+    final MidiInputDevice? selected = await showMenu<MidiInputDevice>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        point.dx,
+        point.dy,
+        screen.width - point.dx,
+        screen.height - point.dy,
+      ),
+      color: context.studio.surfaceElevated,
+      elevation: 8,
+      items: devices.isEmpty
+          ? <PopupMenuEntry<MidiInputDevice>>[
+              const PopupMenuItem<MidiInputDevice>(
+                enabled: false,
+                child: Text('No MIDI input devices found'),
+              ),
+            ]
+          : <PopupMenuEntry<MidiInputDevice>>[
+              for (final MidiInputDevice device in devices)
+                PopupMenuItem<MidiInputDevice>(
+                  value: device,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        widget.state.midiDeviceId == device.id
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.piano_rounded,
+                        size: 16,
+                        color: widget.state.midiDeviceId == device.id
+                            ? context.studio.textPrimary
+                            : context.studio.textSecondary,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(device.name),
+                      if (widget.state.midiDeviceId == device.id) ...<Widget>[
+                        const SizedBox(width: AppSpacing.md),
+                        Icon(
+                          Icons.check_rounded,
+                          size: 15,
+                          color: context.studio.textPrimary,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
+    );
+    if (selected != null && mounted) {
+      await widget.controller.connectMidi(deviceId: selected.id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final StudioPalette palette = context.studio;
+    final bool connected = widget.state.midiConnected;
+    final double pulse = math.sin(math.pi * _midiPulse.value);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapDown: _showDeviceMenu,
+      child: Tooltip(
+        message: 'Left-click to connect · right-click to choose a device',
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Material(
+            color: palette.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              side: BorderSide(color: palette.border),
+            ),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => widget.controller.connectMidi(),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            connected
+                                ? (widget.state.midiDeviceName ?? 'MIDI input')
+                                : 'MIDI input',
+                            style: Theme.of(context).textTheme.labelMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            connected
+                                ? (widget.state.midiActivity == 0
+                                      ? 'Waiting for MIDI input'
+                                      : 'MIDI ${widget.state.midiActivity} · '
+                                            '${widget.state.midiNoteOnActivity} '
+                                            'key presses')
+                                : 'Connect device',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: 1 + pulse * .1,
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: palette.textPrimary.withValues(
+                            alpha: pulse * .36,
+                          ),
+                          borderRadius: BorderRadius.circular(AppRadii.sm),
+                          boxShadow: pulse > 0.01
+                              ? <BoxShadow>[
+                                  BoxShadow(
+                                    color: palette.textPrimary.withValues(
+                                      alpha: pulse * .4,
+                                    ),
+                                    blurRadius: 13 * pulse,
+                                    spreadRadius: 1.2 * pulse,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Icon(
+                          connected
+                              ? Icons.piano_rounded
+                              : Icons.piano_off_rounded,
+                          size: 19,
+                          color: Color.lerp(
+                            palette.textSecondary,
+                            palette.textPrimary,
+                            pulse,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SettingBlock extends StatelessWidget {
