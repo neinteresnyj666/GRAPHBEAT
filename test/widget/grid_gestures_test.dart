@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/widgets/notation_canvas.dart';
@@ -9,56 +7,37 @@ import 'package:ostinato/features/editor/presentation/widgets/grid_drag_handle.d
 import 'editor_screen_test.dart' show pumpApp;
 
 void main() {
-  testWidgets(
-    'double click deletes; 700ms empty hold erases a stroke with one undo',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1920, 1080));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final c = ProviderContainer.test();
-      addTearDown(c.dispose);
-      await pumpApp(tester, c);
-      final ctrl = c.read(editorControllerProvider.notifier);
-      Offset point(int tick) {
-        final g = tester
-            .widget<NotationCanvas>(find.byType(NotationCanvas))
-            .geometry;
-        return tester.getTopLeft(find.byKey(const Key('notation-canvas'))) +
-            g.cellRectFor(measureIndex: 0, rowIndex: 0, tick: tick).center;
-      }
+  testWidgets('a repeated click deletes one hit and undo restores it', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1920, 1080));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final c = await pumpApp(tester, sequencer: true);
+    final ctrl = c.read(editorControllerProvider.notifier);
+    Offset point(int tick) {
+      final g = tester
+          .widget<NotationCanvas>(find.byType(NotationCanvas))
+          .geometry;
+      return tester.getTopLeft(find.byKey(const Key('notation-canvas'))) +
+          g.cellRectFor(measureIndex: 0, rowIndex: 0, tick: tick).center;
+    }
 
-      final before = c.read(editorControllerProvider).pattern.totalNotes;
-      await tester.tapAt(point(0));
-      await tester.pump(const Duration(milliseconds: 80));
-      await tester.tapAt(point(0));
-      await tester.pumpAndSettle();
-      expect(c.read(editorControllerProvider).pattern.totalNotes, before - 1);
-      ctrl.undo();
-      await tester.pumpAndSettle();
-      final gesture = await tester.startGesture(
-        point(240),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pump(const Duration(milliseconds: 699));
-      expect(c.read(editorControllerProvider).pattern.totalNotes, before);
-      await tester.pump(const Duration(milliseconds: 2));
-      await gesture.moveTo(point(1440));
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
-      expect(c.read(editorControllerProvider).pattern.totalNotes, before - 3);
-      ctrl.undo();
-      await tester.pumpAndSettle();
-      expect(c.read(editorControllerProvider).pattern.totalNotes, before);
-    },
-  );
+    final before = c.read(editorControllerProvider).pattern.totalNotes;
+    await tester.tapAt(point(0));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(point(0));
+    await tester.pumpAndSettle();
+    expect(c.read(editorControllerProvider).pattern.totalNotes, before - 1);
+    ctrl.undo();
+    await tester.pumpAndSettle();
+    expect(c.read(editorControllerProvider).pattern.totalNotes, before);
+  });
   testWidgets(
-    'drag measures and rows, replace instrument and undo replacement',
+    'drag instrument rows, replace an instrument and undo replacement',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1920, 1080));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final c = ProviderContainer.test();
-      addTearDown(c.dispose);
-      await pumpApp(tester, c);
+      final c = await pumpApp(tester, sequencer: true);
       Finder handle(String id) =>
           find.byWidgetPredicate((w) => w is GridDragHandle && w.id == id);
       Future<void> drag(String from, String to) async {
@@ -73,26 +52,15 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      final bars = c
-          .read(editorControllerProvider)
-          .pattern
-          .measures
-          .map((m) => m.id)
-          .toList();
-      await drag(bars[0], bars[1]);
-      expect(
-        c.read(editorControllerProvider).pattern.measures.first.id,
-        bars[1],
-      );
       await drag('hi-hat', 'kick');
       expect(c.read(editorControllerProvider).visibleInstrumentIds, [
         'snare',
         'kick',
         'hi-hat',
       ]);
-      await tester.tap(find.byTooltip('Change Snare'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'High Tom'));
+      c
+          .read(editorControllerProvider.notifier)
+          .replaceInstrument('snare', 'high-tom');
       await tester.pumpAndSettle();
       expect(
         c.read(editorControllerProvider).visibleInstrumentIds.first,

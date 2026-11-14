@@ -6,6 +6,8 @@ import 'pattern_codec.dart';
 /// Portable lesson package: the complete groove plus a one-based measure
 /// range and teacher directions. It is intentionally a single shareable file.
 final class PracticeAssignment {
+  static const int maxCharacters = PatternCodec.maxProjectCharacters + 20000;
+  static const int maxFileBytes = maxCharacters * 3;
   const PracticeAssignment({
     required this.title,
     required this.instructions,
@@ -38,7 +40,7 @@ final class PracticeAssignment {
       });
 
   static PracticeAssignment decode(String source) {
-    if (source.length > PatternCodec.maxProjectCharacters + 20000) {
+    if (source.length > maxCharacters) {
       throw const FormatException('Assignment file is too large.');
     }
     try {

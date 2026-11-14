@@ -176,7 +176,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | API | Контракт |
 | --- | --- |
 | ProjectDatabase(executor?) | Подставляемый executor для тестов; рабочее браузерное хранилище использует SQLite WASM и локальные worker/WASM assets |
-| schemaVersion / migration | v22; v21→v22 удаляет неиспользуемую колонку старой схемы; v19→v20 добавляет nullable Hits.exactTime; более ранние миграции см. `docs/ARCHITECTURE.md`; foreign keys включены |
+| schemaVersion / migration | v23 добавляет ревизию сохранения с исходным значением 0; v21→v22 удаляет неиспользуемую колонку; более ранние миграции см. `docs/ARCHITECTURE.md`; foreign keys включены |
 | Measure.teacherNote / EditorController.setMeasureTeacherNote | Заметка к одному такту до 1000 символов; trim/очистка, Undo/Redo, локальное хранение и перенос через `.ost` |
 | DrumNote.teacherComment / EditorController.setNoteTeacherComment | Заметка к одной ноте до 1000 символов; контекстное редактирование, Undo/Redo, SQLite и `.ost` JSON v8+ |
 | DrumNote.technique / EditorController.setTechnique | Игровая техника, независимая от dynamics articulation; проверка поддержки инструментом, групповое редактирование выбранных нот, Undo/Redo, SQLite и `.ost` JSON v9+ |

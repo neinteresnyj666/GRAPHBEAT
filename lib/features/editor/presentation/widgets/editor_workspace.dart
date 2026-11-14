@@ -1,16 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:js_interop';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:web/web.dart' as web;
 
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../controllers/editor_controller.dart';
 
+import '../../../../core/utilities/browser_wheel_event.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../controllers/editor_state.dart';
@@ -30,6 +28,8 @@ class EditorWorkspace extends ConsumerStatefulWidget {
     super.key,
     required this.state,
     this.wheelInputEnabled = true,
+    this.resetZoomSignal = 0,
+    this.onGridZoomChanged,
     this.focusedMeasureId,
     required this.onMeasureTap,
     required this.onCellTap,
@@ -38,6 +38,8 @@ class EditorWorkspace extends ConsumerStatefulWidget {
 
   final EditorState state;
   final bool wheelInputEnabled;
+  final int resetZoomSignal;
+  final ValueChanged<int>? onGridZoomChanged;
   final String? focusedMeasureId;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
@@ -52,7 +54,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   final ScrollController _vertical = ScrollController();
   final GlobalKey _canvasViewportKey = GlobalKey();
   final GlobalKey _workspaceViewportKey = GlobalKey();
-  JSFunction? _wheelListener;
+  VoidCallback? _removeWheelListener;
   late int _measureCount;
   bool _canScrollMeasures = false;
   bool _canScrollInstruments = false;
@@ -61,6 +63,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   String? _hoveredPreviewInstrumentId;
   double _gridZoom = 1;
   double _rowHeightScale = 1;
+  NotationGeometry? _geometry;
   _ZoomAnchor? _pendingZoomAnchor;
 
   List<Measure> get _visibleMeasures {
@@ -99,6 +102,26 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     return math.max(widget.state.zoom, fitZoom) * _gridZoom;
   }
 
+  void _revealKeyboardCell(Rect cell) {
+    void reveal(ScrollController controller, double start, double end) {
+      if (!controller.hasClients) return;
+      final position = controller.position;
+      final offset = position.pixels;
+      final target = start < offset
+          ? start
+          : end > offset + position.viewportDimension
+          ? end - position.viewportDimension
+          : offset;
+      if (target == offset) return;
+      controller.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    }
+
+    reveal(_horizontal, cell.left, cell.right);
+    reveal(_vertical, cell.top, cell.bottom);
+  }
+
   double _fittedRowHeightScale({
     required double viewportHeight,
     required int rowCount,
@@ -121,33 +144,29 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     return _rowHeightScale * fitScale;
   }
 
-  void _handleDomWheel(web.Event event) {
-    if (!widget.wheelInputEnabled) return;
-    if (!event.isA<web.WheelEvent>()) return;
-    final web.WheelEvent wheel = event as web.WheelEvent;
+  void _handleDomWheel(BrowserWheelEvent wheel) {
+    if (!mounted ||
+        !widget.wheelInputEnabled ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     if (_canScrollInstruments &&
-        !wheel.ctrlKey &&
-        !wheel.altKey &&
-        !wheel.shiftKey &&
+        !wheel.control &&
+        !wheel.alt &&
+        !wheel.shift &&
         _vertical.hasClients) {
       final RenderObject? workspaceObject = _workspaceViewportKey.currentContext
           ?.findRenderObject();
       if (workspaceObject is RenderBox) {
         final Offset workspaceLocal = workspaceObject.globalToLocal(
-          Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
+          wheel.position,
         );
         if ((Offset.zero & workspaceObject.size).contains(workspaceLocal)) {
-          double verticalDelta = wheel.deltaY != 0
-              ? wheel.deltaY
-              : wheel.deltaX;
-          if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_LINE) {
-            verticalDelta *= 16;
-          } else if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_PAGE) {
-            verticalDelta *= workspaceObject.size.height;
-          }
+          final double verticalDelta = wheel.pixels(
+            workspaceObject.size.height,
+          );
           if (verticalDelta != 0) {
-            wheel.preventDefault();
-            wheel.stopImmediatePropagation();
+            wheel.consume();
             _scrollOneInstrumentRow(verticalDelta);
             return;
           }
@@ -160,26 +179,18 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         ?.findRenderObject();
     if (viewportObject is! RenderBox) return;
 
-    final Offset local = viewportObject.globalToLocal(
-      Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
-    );
+    final Offset local = viewportObject.globalToLocal(wheel.position);
     if (!(Offset.zero & viewportObject.size).contains(local)) return;
-    final bool resizeRows = wheel.ctrlKey && !wheel.shiftKey && !wheel.altKey;
-    final bool zoomGrid = wheel.altKey && !wheel.shiftKey && !wheel.ctrlKey;
+    final bool resizeRows = wheel.control && !wheel.shift && !wheel.alt;
+    final bool zoomGrid = wheel.alt && !wheel.shift && !wheel.control;
     final bool panGrid =
-        wheel.shiftKey && !wheel.ctrlKey && !wheel.altKey && _canScrollMeasures;
+        wheel.shift && !wheel.control && !wheel.alt && _canScrollMeasures;
     if (!resizeRows && !zoomGrid && !panGrid) {
       return;
     }
 
-    wheel.preventDefault();
-    wheel.stopImmediatePropagation();
-    double delta = wheel.deltaY != 0 ? wheel.deltaY : wheel.deltaX;
-    if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_LINE) {
-      delta *= 16;
-    } else if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_PAGE) {
-      delta *= viewportObject.size.height;
-    }
+    wheel.consume();
+    final double delta = wheel.pixels(viewportObject.size.height);
 
     if (resizeRows) {
       if (delta == 0) return;
@@ -192,7 +203,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     }
 
     if (zoomGrid) {
-      _zoomAtPointer(local.dx, delta, viewportObject);
+      _zoomAtPointer(local.dx, delta);
       return;
     }
 
@@ -307,23 +318,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     return result;
   }
 
-  void _zoomAtPointer(
-    double viewportX,
-    double delta,
-    RenderBox viewportObject,
-  ) {
+  void _zoomAtPointer(double viewportX, double delta) {
     final double contentX = viewportX + _horizontal.offset;
-    final NotationGeometry geometry = NotationGeometry(
-      measures: _visibleMeasures,
-      instruments: widget.state.visibleInstruments,
-      grid: widget.state.grid,
-      zoom: _geometryZoom(math.max(0, viewportObject.size.width)),
-      timelineStartTick: _timelineStartTick,
-      isCompact: MediaQuery.sizeOf(context).width < AppBreakpoints.compact,
-      rowHeightScale: _rowHeightScale,
-      viewportWidth: math.max(0, viewportObject.size.width),
-      maxAutoGrowth: .62,
-    );
+    final geometry = _geometry;
+    if (geometry == null) return;
     final MeasureLayout? anchorMeasure = geometry.measureAtX(contentX);
     if (anchorMeasure == null) return;
 
@@ -333,6 +331,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         .toDouble();
     if ((nextZoom - _gridZoom).abs() < .0001) return;
 
+    final anchorAlreadyPending = _pendingZoomAnchor != null;
     _pendingZoomAnchor = _ZoomAnchor(
       measureId: anchorMeasure.measure.id,
       measureFraction: ((contentX - anchorMeasure.left) / anchorMeasure.width)
@@ -341,22 +340,19 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       viewportX: viewportX,
     );
     setState(() => _gridZoom = nextZoom);
+    widget.onGridZoomChanged?.call((nextZoom * 100).round());
+    if (anchorAlreadyPending) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final _ZoomAnchor? anchor = _pendingZoomAnchor;
+      _pendingZoomAnchor = null;
       if (!mounted || anchor == null || !_horizontal.hasClients) return;
-      final NotationGeometry updatedGeometry = NotationGeometry(
-        measures: widget.state.pattern.measures,
-        instruments: widget.state.visibleInstruments,
-        grid: widget.state.grid,
-        zoom: _geometryZoom(math.max(0, viewportObject.size.width)),
-        isCompact: MediaQuery.sizeOf(context).width < AppBreakpoints.compact,
-        rowHeightScale: _rowHeightScale,
-        viewportWidth: math.max(0, viewportObject.size.width),
-        maxAutoGrowth: .62,
+      final layouts = _geometry?.measures;
+      if (layouts == null) return;
+      final index = layouts.indexWhere(
+        (bar) => bar.measure.id == anchor.measureId,
       );
-      final int index = widget.state.pattern.indexOfMeasure(anchor.measureId);
-      if (index < 0 || index >= updatedGeometry.measures.length) return;
-      final MeasureLayout measure = updatedGeometry.measures[index];
+      if (index < 0) return;
+      final measure = layouts[index];
       final double anchoredContentX =
           measure.left + measure.width * anchor.measureFraction;
       final ScrollPosition position = _horizontal.position;
@@ -365,7 +361,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
             .clamp(position.minScrollExtent, position.maxScrollExtent)
             .toDouble(),
       );
-      _pendingZoomAnchor = null;
     });
   }
 
@@ -373,21 +368,16 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   void initState() {
     super.initState();
     _measureCount = widget.state.pattern.measureCount;
-    if (kIsWeb) {
-      _wheelListener = ((web.Event event) => _handleDomWheel(event)).toJS;
-      // Capture at window level before Flutter's nested horizontal ScrollView
-      // can translate a modified wheel gesture into its own pan.
-      web.window.addEventListener(
-        'wheel',
-        _wheelListener,
-        web.AddEventListenerOptions(capture: true, passive: false),
-      );
-    }
+    _removeWheelListener = BrowserWheelEvent.listen(_handleDomWheel);
   }
 
   @override
   void didUpdateWidget(covariant EditorWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.resetZoomSignal != oldWidget.resetZoomSignal) {
+      _gridZoom = 1;
+      _pendingZoomAnchor = null;
+    }
     final int nextMeasureCount = widget.state.pattern.measureCount;
     if (nextMeasureCount > _measureCount) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -410,14 +400,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   void dispose() {
     _horizontal.dispose();
     _vertical.dispose();
-    final JSFunction? wheelListener = _wheelListener;
-    if (wheelListener != null) {
-      web.window.removeEventListener(
-        'wheel',
-        wheelListener,
-        web.EventListenerOptions(capture: true),
-      );
-    }
+    _removeWheelListener?.call();
     super.dispose();
   }
 
@@ -463,6 +446,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           viewportWidth: canvasViewport,
           maxAutoGrowth: 0,
         );
+        _geometry = geometry;
         _canScrollMeasures = geometry.contentWidth > canvasViewport;
         final double canvasWidth = math.max(
           geometry.contentWidth,
@@ -576,6 +560,8 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                                 : null,
                                             onMeasureTap: widget.onMeasureTap,
                                             onCellTap: widget.onCellTap,
+                                            onKeyboardCellChanged:
+                                                _revealKeyboardCell,
                                             onCellContext: widget.onCellContext,
                                             onMeasureContext:
                                                 _openMeasureContext,

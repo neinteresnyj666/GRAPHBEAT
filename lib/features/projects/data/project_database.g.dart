@@ -169,6 +169,18 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  @override
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -186,6 +198,7 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     difficulty,
     created,
     modified,
+    revision,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -299,6 +312,12 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
     } else if (isInserting) {
       context.missing(_modifiedMeta);
     }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    }
     return context;
   }
 
@@ -368,6 +387,10 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}modified'],
       )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
     );
   }
 
@@ -393,6 +416,7 @@ class Project extends DataClass implements Insertable<Project> {
   final int? difficulty;
   final DateTime created;
   final DateTime modified;
+  final int revision;
   const Project({
     required this.id,
     required this.name,
@@ -409,6 +433,7 @@ class Project extends DataClass implements Insertable<Project> {
     this.difficulty,
     required this.created,
     required this.modified,
+    required this.revision,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -434,6 +459,7 @@ class Project extends DataClass implements Insertable<Project> {
     }
     map['created'] = Variable<DateTime>(created);
     map['modified'] = Variable<DateTime>(modified);
+    map['revision'] = Variable<int>(revision);
     return map;
   }
 
@@ -460,6 +486,7 @@ class Project extends DataClass implements Insertable<Project> {
           : Value(difficulty),
       created: Value(created),
       modified: Value(modified),
+      revision: Value(revision),
     );
   }
 
@@ -484,6 +511,7 @@ class Project extends DataClass implements Insertable<Project> {
       difficulty: serializer.fromJson<int?>(json['difficulty']),
       created: serializer.fromJson<DateTime>(json['created']),
       modified: serializer.fromJson<DateTime>(json['modified']),
+      revision: serializer.fromJson<int>(json['revision']),
     );
   }
   @override
@@ -505,6 +533,7 @@ class Project extends DataClass implements Insertable<Project> {
       'difficulty': serializer.toJson<int?>(difficulty),
       'created': serializer.toJson<DateTime>(created),
       'modified': serializer.toJson<DateTime>(modified),
+      'revision': serializer.toJson<int>(revision),
     };
   }
 
@@ -524,6 +553,7 @@ class Project extends DataClass implements Insertable<Project> {
     Value<int?> difficulty = const Value.absent(),
     DateTime? created,
     DateTime? modified,
+    int? revision,
   }) => Project(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -540,6 +570,7 @@ class Project extends DataClass implements Insertable<Project> {
     difficulty: difficulty.present ? difficulty.value : this.difficulty,
     created: created ?? this.created,
     modified: modified ?? this.modified,
+    revision: revision ?? this.revision,
   );
   Project copyWithCompanion(ProjectsCompanion data) {
     return Project(
@@ -566,6 +597,7 @@ class Project extends DataClass implements Insertable<Project> {
           : this.difficulty,
       created: data.created.present ? data.created.value : this.created,
       modified: data.modified.present ? data.modified.value : this.modified,
+      revision: data.revision.present ? data.revision.value : this.revision,
     );
   }
 
@@ -586,7 +618,8 @@ class Project extends DataClass implements Insertable<Project> {
           ..write('style: $style, ')
           ..write('difficulty: $difficulty, ')
           ..write('created: $created, ')
-          ..write('modified: $modified')
+          ..write('modified: $modified, ')
+          ..write('revision: $revision')
           ..write(')'))
         .toString();
   }
@@ -608,6 +641,7 @@ class Project extends DataClass implements Insertable<Project> {
     difficulty,
     created,
     modified,
+    revision,
   );
   @override
   bool operator ==(Object other) =>
@@ -627,7 +661,8 @@ class Project extends DataClass implements Insertable<Project> {
           other.style == this.style &&
           other.difficulty == this.difficulty &&
           other.created == this.created &&
-          other.modified == this.modified);
+          other.modified == this.modified &&
+          other.revision == this.revision);
 }
 
 class ProjectsCompanion extends UpdateCompanion<Project> {
@@ -646,6 +681,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
   final Value<int?> difficulty;
   final Value<DateTime> created;
   final Value<DateTime> modified;
+  final Value<int> revision;
   final Value<int> rowid;
   const ProjectsCompanion({
     this.id = const Value.absent(),
@@ -663,6 +699,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     this.difficulty = const Value.absent(),
     this.created = const Value.absent(),
     this.modified = const Value.absent(),
+    this.revision = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ProjectsCompanion.insert({
@@ -681,6 +718,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     this.difficulty = const Value.absent(),
     required DateTime created,
     required DateTime modified,
+    this.revision = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -703,6 +741,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Expression<int>? difficulty,
     Expression<DateTime>? created,
     Expression<DateTime>? modified,
+    Expression<int>? revision,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -721,6 +760,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       if (difficulty != null) 'difficulty': difficulty,
       if (created != null) 'created': created,
       if (modified != null) 'modified': modified,
+      if (revision != null) 'revision': revision,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -741,6 +781,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Value<int?>? difficulty,
     Value<DateTime>? created,
     Value<DateTime>? modified,
+    Value<int>? revision,
     Value<int>? rowid,
   }) {
     return ProjectsCompanion(
@@ -759,6 +800,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       difficulty: difficulty ?? this.difficulty,
       created: created ?? this.created,
       modified: modified ?? this.modified,
+      revision: revision ?? this.revision,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -811,6 +853,9 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     if (modified.present) {
       map['modified'] = Variable<DateTime>(modified.value);
     }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -835,6 +880,7 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
           ..write('difficulty: $difficulty, ')
           ..write('created: $created, ')
           ..write('modified: $modified, ')
+          ..write('revision: $revision, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4168,6 +4214,7 @@ typedef $$ProjectsTableCreateCompanionBuilder = ProjectsCompanion Function({
   Value<int?> difficulty,
   required DateTime created,
   required DateTime modified,
+  Value<int> revision,
   Value<int> rowid,
 });
 typedef $$ProjectsTableUpdateCompanionBuilder = ProjectsCompanion Function({
@@ -4186,6 +4233,7 @@ typedef $$ProjectsTableUpdateCompanionBuilder = ProjectsCompanion Function({
   Value<int?> difficulty,
   Value<DateTime> created,
   Value<DateTime> modified,
+  Value<int> revision,
   Value<int> rowid,
 });
 
@@ -4294,6 +4342,11 @@ class $$ProjectsTableFilterComposer
 
   ColumnFilters<DateTime> get modified => $composableBuilder(
     column: $table.modified,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4406,6 +4459,11 @@ class $$ProjectsTableOrderingComposer
     column: $table.modified,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ProjectsTableAnnotationComposer
@@ -4469,6 +4527,9 @@ class $$ProjectsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get modified =>
       $composableBuilder(column: $table.modified, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
 
   Expression<T> barsRefs<T extends Object>(
     Expression<T> Function($$BarsTableAnnotationComposer a) f,
@@ -4539,6 +4600,7 @@ class $$ProjectsTableTableManager
                 Value<int?> difficulty = const Value.absent(),
                 Value<DateTime> created = const Value.absent(),
                 Value<DateTime> modified = const Value.absent(),
+                Value<int> revision = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProjectsCompanion(
                 id: id,
@@ -4556,6 +4618,7 @@ class $$ProjectsTableTableManager
                 difficulty: difficulty,
                 created: created,
                 modified: modified,
+                revision: revision,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4575,6 +4638,7 @@ class $$ProjectsTableTableManager
                 Value<int?> difficulty = const Value.absent(),
                 required DateTime created,
                 required DateTime modified,
+                Value<int> revision = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProjectsCompanion.insert(
                 id: id,
@@ -4592,6 +4656,7 @@ class $$ProjectsTableTableManager
                 difficulty: difficulty,
                 created: created,
                 modified: modified,
+                revision: revision,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

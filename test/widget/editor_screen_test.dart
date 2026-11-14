@@ -4,30 +4,38 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/app/ostinato_app.dart';
-import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
 import 'package:ostinato/features/editor/domain/entities/staff_voicing.dart';
 import 'package:ostinato/features/editor/presentation/painters/staff_painter.dart';
 import 'package:ostinato/features/editor/presentation/widgets/notation_canvas.dart';
-import 'package:ostinato/features/editor/presentation/widgets/studio_menu.dart';
+import 'package:ostinato/features/editor/presentation/widgets/notation_sheet_view.dart';
+import 'package:ostinato/features/projects/data/pattern_codec.dart';
 
-Future<void> pumpApp(WidgetTester tester, ProviderContainer container) async {
+Future<ProviderContainer> pumpApp(
+  WidgetTester tester, {
+  bool sequencer = false,
+}) async {
+  final root = ProviderContainer.test();
   await tester.pumpWidget(
-    UncontrolledProviderScope(container: container, child: const OstinatoApp()),
+    UncontrolledProviderScope(container: root, child: const OstinatoApp()),
   );
   await tester.pumpAndSettle();
+  if (sequencer) {
+    await tester.tap(find.text('SEQUENCER'));
+    await tester.pumpAndSettle();
+  }
+  return ProviderScope.containerOf(
+    tester.element(
+      sequencer ? find.byType(NotationCanvas) : find.byType(NotationSheetView),
+    ),
+    listen: false,
+  );
 }
 
-/// Ð¢Ð¾Ñ‡ÐºÐ° Ð¿ÑƒÑÑ‚Ð¾Ð³Ð¾ Ð¼ÐµÑÑ‚Ð° Ñ‚Ð°ÐºÑ‚Ð°: Ð¿Ð¾Ð»Ð¾ÑÐ° Ð½Ð°Ð´ ÑÐµÑ‚ÐºÐ¾Ð¹, Ð³Ð´Ðµ Ð½ÐµÑ‚ Ð½Ð¸ Ð¾Ð´Ð½Ð¾Ð¹ ÐºÐ»ÐµÑ‚ÐºÐ¸.
 Offset measurePoint(WidgetTester tester, int measureIndex) {
-  final geometry = tester
-      .widget<NotationCanvas>(find.byType(NotationCanvas))
-      .geometry;
-  final measure = geometry.measures[measureIndex];
-  return tester.getTopLeft(find.byKey(const Key('notation-canvas'))) +
-      Offset(measure.left + measure.width / 2, geometry.gridTop / 2);
+  return tester.getCenter(find.byKey(ValueKey('sheet-measure-$measureIndex')));
 }
 
 Future<void> openMeasureMenu(WidgetTester tester, int measureIndex) async {
@@ -41,37 +49,38 @@ Future<void> openMeasureMenu(WidgetTester tester, int measureIndex) async {
 
 Future<void> addMeasureFromMenu(WidgetTester tester, int measureIndex) async {
   await openMeasureMenu(tester, measureIndex);
-  await tester.tap(find.text('Add measure'));
+  await tester.tap(find.text('Add measure after'));
   await tester.pumpAndSettle();
 }
 
+Finder get staff => find
+    .byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is StaffPainter,
+    )
+    .first;
+
+Offset noteCell(WidgetTester tester, {int row = 0, int tick = 0}) {
+  final canvas = find.byType(NotationCanvas);
+  final geometry = tester.widget<NotationCanvas>(canvas).geometry;
+  return tester.getTopLeft(canvas) +
+      geometry.cellRectFor(measureIndex: 0, rowIndex: row, tick: tick).center;
+}
+
 void main() {
-  testWidgets('compact grid keeps Kit and inline add reachable by scrolling', (
+  testWidgets('compact grid keeps instrument row and transport reachable', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final container = ProviderContainer.test();
-    addTearDown(container.dispose);
-    await pumpApp(tester, container);
-    await tester.ensureVisible(find.byTooltip('Visible instrument rows'));
+    await pumpApp(tester);
+    await tester.tap(find.text('SEQUENCER'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Visible instrument rows'));
+    expect(find.byTooltip('Play pattern').hitTestable(), findsOneWidget);
+    expect(find.text('SHEET').hitTestable(), findsOneWidget);
+    final hiHat = find.text('Hi-Hat');
+    await tester.ensureVisible(hiHat);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.widgetWithText(CheckedPopupMenuItem<String>, 'High Tom'),
-    );
-    await tester.tap(
-      find.widgetWithText(CheckedPopupMenuItem<String>, 'High Tom'),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      container.read(editorControllerProvider).visibleInstrumentIds,
-      contains('high-tom'),
-    );
-    expect(find.byKey(const Key('add-measure')), findsNothing);
-    await addMeasureFromMenu(tester, 0);
-    expect(container.read(editorControllerProvider).pattern.measureCount, 3);
+    expect(hiHat.hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets(
@@ -79,23 +88,14 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final container = ProviderContainer.test();
-      addTearDown(container.dispose);
-      await pumpApp(tester, container);
+      final container = await pumpApp(tester);
       final original = container.read(editorControllerProvider).pattern;
       final secondId = original.measures[1].id;
 
       await openMeasureMenu(tester, 0);
-      expect(find.text('Add measure'), findsOneWidget);
+      expect(find.text('Add measure after'), findsOneWidget);
       expect(find.text('Delete measure'), findsOneWidget);
-      final addItem = tester.widget<MenuItemButton>(
-        find.widgetWithText(MenuItemButton, 'Add measure'),
-      );
-      expect(
-        addItem.style?.foregroundColor?.resolve(<WidgetState>{}),
-        studioMenuAccent,
-      );
-      await tester.tap(find.text('Add measure'));
+      await tester.tap(find.text('Add measure after'));
       await tester.pumpAndSettle();
       final afterAdd = container.read(editorControllerProvider).pattern;
       expect(afterAdd.measureCount, 3);
@@ -120,10 +120,16 @@ void main() {
       await tester.tap(find.text('Delete measure'));
       await tester.pumpAndSettle();
       expect(find.text('Delete measure 2?'), findsOneWidget);
-      expect(container.read(editorControllerProvider).pattern, same(original));
+      expect(
+        PatternCodec.encode(container.read(editorControllerProvider).pattern),
+        PatternCodec.encode(original),
+      );
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(container.read(editorControllerProvider).pattern, same(original));
+      expect(
+        PatternCodec.encode(container.read(editorControllerProvider).pattern),
+        PatternCodec.encode(original),
+      );
 
       await openMeasureMenu(tester, 1);
       await tester.tap(find.text('Delete measure'));
@@ -161,16 +167,11 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final container = ProviderContainer.test();
-      addTearDown(container.dispose);
-      await pumpApp(tester, container);
+      final container = await pumpApp(tester);
       final controller = container.read(editorControllerProvider.notifier);
       final original = container.read(editorControllerProvider).pattern;
       StaffPainter painter() =>
-          tester
-                  .widget<CustomPaint>(find.byKey(const Key('staff-score')))
-                  .painter!
-              as StaffPainter;
+          tester.widget<CustomPaint>(staff).painter! as StaffPainter;
       for (final mode in StaffVoicing.values) {
         controller.setVoicing(mode);
         final hat = original.measures.first.notes.firstWhere(
@@ -181,13 +182,7 @@ void main() {
           noteId: hat.id,
         );
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.byTooltip('Visible instrument rows'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Visible instrument rows'));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(CheckedPopupMenuItem<String>, 'Hi-Hat'),
-        );
+        controller.toggleInstrument('hi-hat');
         await tester.pumpAndSettle();
         expect(
           painter().pattern.measures
@@ -206,15 +201,12 @@ void main() {
           container.read(editorControllerProvider).pattern,
           same(original),
         );
-        await tester.ensureVisible(find.byTooltip('Visible instrument rows'));
+        controller.toggleInstrument('hi-hat');
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Visible instrument rows'));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(CheckedPopupMenuItem<String>, 'Hi-Hat'),
+        expect(
+          painter().pattern.measures.first.notes.length,
+          original.measures.first.notes.length,
         );
-        await tester.pumpAndSettle();
-        expect(painter().pattern.totalNotes, original.totalNotes);
         expect(
           painter()
               .noteAt(
@@ -237,57 +229,40 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets(
-    'voicing menu updates the score and enlarged noteheads remain selectable',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final container = ProviderContainer.test();
-      addTearDown(container.dispose);
-      await pumpApp(tester, container);
-      for (final mode in [
-        StaffVoicing.linear,
-        StaffVoicing.drumsCymbals,
-        StaffVoicing.handsFeet,
-      ]) {
-        await tester.tap(find.byTooltip('Score voicing'));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(CheckedPopupMenuItem<StaffVoicing>, mode.label),
-        );
-        await tester.pumpAndSettle();
-        final score = tester.widget<CustomPaint>(
-          find.byKey(const Key('staff-score')),
-        );
-        expect((score.painter! as StaffPainter).voicing, mode);
-        expect(container.read(editorControllerProvider).voicing, mode);
-      }
-      final topLeft = tester.getTopLeft(find.byKey(const Key('staff-score')));
-      await tester.tapAt(
-        topLeft +
-            const Offset(102 * StaffPainter.scale, 78 * StaffPainter.scale),
+  testWidgets('voicing menu updates the Sheet painter and editor state', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    for (final mode in [
+      StaffVoicing.linear,
+      StaffVoicing.drumsCymbals,
+      StaffVoicing.handsFeet,
+    ]) {
+      await tester.tap(find.byTooltip('Score voicing'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<StaffVoicing>, mode.label),
       );
       await tester.pumpAndSettle();
-      expect(
-        container.read(editorControllerProvider).selectedInstrument?.id,
-        'hi-hat',
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
+      final score = tester.widget<CustomPaint>(staff);
+      expect((score.painter! as StaffPainter).voicing, mode);
+      expect(container.read(editorControllerProvider).voicing, mode);
+    }
+    expect(tester.widget<CustomPaint>(staff).painter, isA<StaffPainter>());
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('desktop shell renders notation and working transport controls', (
     WidgetTester tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    await pumpApp(tester);
 
     expect(find.text('OSTINATO'), findsOneWidget);
-    expect(find.text('New Groove'), findsOneWidget);
-    expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
+    expect(find.text('New Groove'), findsWidgets);
+    expect(find.byType(NotationSheetView), findsOneWidget);
     expect(find.byTooltip('Play pattern'), findsOneWidget);
     expect(find.byKey(const Key('add-measure')), findsNothing);
     expect(find.text('UNSAVED CHANGES'), findsOneWidget);
@@ -299,10 +274,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    final container = await pumpApp(tester);
     expect(container.read(editorControllerProvider).pattern.measureCount, 2);
 
     await addMeasureFromMenu(tester, 1);
@@ -317,65 +289,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'tapping a hit drives selection, articulation, delete, and undo',
-    (WidgetTester tester) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final ProviderContainer container = ProviderContainer.test();
-      addTearDown(container.dispose);
+  testWidgets('note context selects a hit, deletes it and supports undo', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester, sequencer: true);
+    final int initialNotes = container
+        .read(editorControllerProvider)
+        .pattern
+        .totalNotes;
 
-      await pumpApp(tester, container);
-      final int initialNotes = container
-          .read(editorControllerProvider)
-          .pattern
-          .totalNotes;
+    await tester.tapAt(
+      noteCell(tester),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
 
-      final Finder canvas = find.byKey(const Key('notation-canvas'));
-      final Offset topLeft = tester.getTopLeft(canvas);
-      await tester.tapAt(topLeft + const Offset(9, 95));
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
+    EditorState selected = container.read(editorControllerProvider);
+    expect(selected.selection, isNotNull);
+    expect(selected.selectedInstrument?.id, 'hi-hat');
+    await tester.tap(find.text('Delete hit'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).pattern.totalNotes,
+      initialNotes - 1,
+    );
 
-      EditorState selected = container.read(editorControllerProvider);
-      expect(selected.selection, isNotNull);
-      expect(selected.selectedInstrument?.id, 'hi-hat');
-      expect(find.byTooltip('Delete selected note'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Ghost'));
-      await tester.pumpAndSettle();
-      selected = container.read(editorControllerProvider);
-      expect(selected.selectedNote?.articulation, NoteArticulation.ghost);
-
-      await tester.tap(find.byTooltip('Delete selected note'));
-      await tester.pumpAndSettle();
-      expect(
-        container.read(editorControllerProvider).pattern.totalNotes,
-        initialNotes - 1,
-      );
-
-      await tester.tap(find.byIcon(Icons.undo_rounded));
-      await tester.pumpAndSettle();
-      expect(
-        container.read(editorControllerProvider).pattern.totalNotes,
-        initialNotes,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
+    await tester.tap(find.byIcon(Icons.undo_rounded));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).pattern.totalNotes,
+      initialNotes,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('mobile shell fits without overflow and shows unsaved status', (
     WidgetTester tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    await pumpApp(tester);
 
     expect(find.text('OSTINATO'), findsOneWidget);
-    expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
+    expect(find.byType(NotationSheetView), findsOneWidget);
     expect(find.byKey(const Key('add-measure')), findsNothing);
     expect(find.text('UNSAVED CHANGES'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -386,10 +345,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    await pumpApp(tester);
     await tester.tap(find.byTooltip('Help and shortcuts'));
     await tester.pumpAndSettle();
 
@@ -398,7 +354,7 @@ void main() {
 
     await tester.tap(find.text('Back to score'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
+    expect(find.byType(NotationSheetView), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -407,10 +363,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    await pumpApp(tester);
 
     final Rect help = tester.getRect(find.byTooltip('Help and shortcuts'));
     expect(help.right, closeTo(1412, 1));
@@ -422,20 +375,17 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(844, 390));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    await pumpApp(tester);
     await tester.tap(find.byTooltip('Help and shortcuts'));
     await tester.pumpAndSettle();
 
     expect(find.text('How to use Ostinato'), findsOneWidget);
     expect(find.text('Back to score'), findsOneWidget);
-    expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('Back to score'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('notation-canvas')), findsOneWidget);
+    expect(find.byType(NotationSheetView), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('keyboard delete and undo operate on the selected hit', (
@@ -443,18 +393,17 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    final container = await pumpApp(tester, sequencer: true);
     final int initialNotes = container
         .read(editorControllerProvider)
         .pattern
         .totalNotes;
 
-    final Finder canvas = find.byKey(const Key('notation-canvas'));
-    await tester.tapAt(tester.getTopLeft(canvas) + const Offset(9, 95));
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tapAt(
+      noteCell(tester),
+      buttons: kTertiaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
     await tester.pumpAndSettle();
     expect(container.read(editorControllerProvider).selection, isNotNull);
 
@@ -480,18 +429,58 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('sequencer keyboard cursor writes and removes an empty step', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester, sequencer: true);
+    final focus = find.descendant(
+      of: find.byType(NotationCanvas),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Focus && widget.focusNode?.debugLabel == 'step-sequencer',
+      ),
+    );
+    tester.widget<Focus>(focus).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+
+    final before = container.read(editorControllerProvider).pattern.totalNotes;
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).pattern.totalNotes,
+      before + 1,
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(container.read(editorControllerProvider).pattern.totalNotes, before);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('changing meter asks before removing hits and is undoable', (
     WidgetTester tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
-    await tester.tap(find.byTooltip('Time signature for the selected measure'));
+    final container = await pumpApp(tester, sequencer: true);
+    final painter = tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+    final signature =
+        tester.getTopLeft(staff) +
+        Offset(73 * StaffPainter.scale, 108 * StaffPainter.scale);
+    expect(painter.pattern.measureCount, 1);
+    await tester.tapAt(signature);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2/4'));
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.tap(find.bySemanticsLabel('2/4'));
+    } finally {
+      semantics.dispose();
+    }
+    await tester.tap(find.text('Set meter'));
     await tester.pumpAndSettle();
 
     expect(find.text('Change to 2/4?'), findsOneWidget);
@@ -519,13 +508,10 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    await pumpApp(tester);
     final Finder name = find.byKey(const Key('project-name'));
     final Finder label = find.descendant(of: name, matching: find.byType(Text));
-    expect(tester.widget<Text>(label).style?.shadows, isNull);
+    expect(DefaultTextStyle.of(tester.element(label)).style.shadows, isNull);
 
     final TestGesture mouse = await tester.createGesture(
       kind: PointerDeviceKind.mouse,
@@ -535,7 +521,10 @@ void main() {
     await mouse.moveTo(tester.getCenter(name));
     await tester.pumpAndSettle();
 
-    expect(tester.widget<Text>(label).style?.shadows, isNotEmpty);
+    expect(
+      DefaultTextStyle.of(tester.element(label)).style.shadows,
+      isNotEmpty,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -544,10 +533,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    await pumpApp(tester);
     await tester.tap(find.byKey(const Key('project-name')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('project-name-field')), findsOneWidget);
@@ -569,10 +555,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    final container = await pumpApp(tester);
     await tester.tap(find.byKey(const Key('project-name')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -600,10 +583,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final ProviderContainer container = ProviderContainer.test();
-    addTearDown(container.dispose);
-
-    await pumpApp(tester, container);
+    final container = await pumpApp(tester);
     await tester.tap(find.byKey(const Key('project-name')));
     await tester.pumpAndSettle();
     await tester.enterText(

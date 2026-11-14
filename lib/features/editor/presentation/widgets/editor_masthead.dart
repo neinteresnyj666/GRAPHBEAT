@@ -51,10 +51,78 @@ class EditorMasthead extends StatelessWidget {
     final StudioPalette palette = theme.extension<StudioPalette>()!;
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final bool compact = constraints.maxWidth < 600;
-        final bool showTitle = constraints.maxWidth >= 660;
+        final bool compact = constraints.maxWidth < 880;
+        final bool showTitle = !compact;
+        final bool short = MediaQuery.sizeOf(context).height < 440;
+        if (constraints.maxWidth < 480) {
+          return AppToolbar(
+            height: short ? 48 : 60,
+            child: Row(
+              children: [
+                if (constraints.maxWidth >= 370)
+                  const Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: StudioBrand(showSubtitle: false),
+                    ),
+                  ),
+                Expanded(
+                  child: _ProjectName(
+                    name: state.pattern.name,
+                    onSubmitted: onRename,
+                    onEditingChanged: onNameEditingChanged,
+                  ),
+                ),
+                const ProjectActions(),
+                AppIconButton(
+                  icon: Icons.undo_rounded,
+                  tooltip: 'Undo (${PlatformShortcuts.undo})',
+                  onPressed: state.canUndo ? onUndo : null,
+                  size: 36,
+                ),
+                AppIconButton(
+                  icon: Icons.help_outline_rounded,
+                  tooltip: 'Help and shortcuts',
+                  onPressed: onShowHelp,
+                  size: 36,
+                ),
+                PopupMenuButton<VoidCallback>(
+                  tooltip: 'Studio tools',
+                  onSelected: (action) => action(),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      enabled: state.canRedo,
+                      value: onRedo,
+                      child: const Text('Redo'),
+                    ),
+                    PopupMenuItem(
+                      value: onOpenMetronome,
+                      child: const Text('Metronome'),
+                    ),
+                    PopupMenuItem(
+                      value: onOpenRhythmDictation,
+                      child: const Text('Rhythm dictation'),
+                    ),
+                    PopupMenuItem(
+                      value: onOpenPractice,
+                      child: const Text('Practice this groove'),
+                    ),
+                    PopupMenuItem(
+                      value: onOpenMixer,
+                      child: const Text('Kit mixer'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
         return AppToolbar(
-          height: compact ? 60 : 82,
+          height: short
+              ? 48
+              : compact
+              ? 60
+              : 82,
           color: Colors.transparent,
           child: Row(
             children: <Widget>[
@@ -100,8 +168,7 @@ class EditorMasthead extends StatelessWidget {
                     ),
                   ),
                 ),
-              ] else if (!compact)
-                const Spacer(),
+              ],
               const ProjectActions(),
               AppIconButton(
                 icon: Icons.undo_rounded,

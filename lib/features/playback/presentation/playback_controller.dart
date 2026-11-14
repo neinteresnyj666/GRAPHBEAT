@@ -256,6 +256,8 @@ class PlaybackController extends Notifier<PlaybackState> {
       metronomeRate: state.metronomeRate,
     );
     try {
+      await _engine!.activateFromUserGesture();
+      if (!ref.mounted || token != _generation) return;
       if (!identical(_preparedPattern, pattern) ||
           _preparedStartMeasureId != startMeasureId) {
         _prepareTimer?.cancel();
@@ -355,7 +357,8 @@ class PlaybackController extends Notifier<PlaybackState> {
         await engine.audition(key, gain: gain);
         return;
       }
-      final samples = Map<String, Float32List>.of(await DrumSampleBank.load());
+      await engine.activateFromUserGesture();
+      final samples = <String, Float32List>{};
       if (!ref.mounted) return;
       final projectSample = currentPattern.instrumentSamples[instrument.id];
       if (projectSample != null) {
@@ -363,7 +366,10 @@ class PlaybackController extends Notifier<PlaybackState> {
           projectSample.wavBytes,
           PatternAudio.sampleRate,
         );
+      } else {
+        samples.addAll(await DrumSampleBank.load(keys: {key}));
       }
+      if (!ref.mounted) return;
       await engine.audition(key, samples: samples, gain: gain);
     } catch (_) {
       // A missing or blocked sample is not an editing error.
@@ -458,7 +464,9 @@ class PlaybackController extends Notifier<PlaybackState> {
     int token,
   ) async {
     try {
-      final samples = await DrumSampleBank.load();
+      final samples = await DrumSampleBank.load(
+        keys: DrumSamples.keysForPattern(pattern),
+      );
       if (!ref.mounted || token != _prepareGeneration) return;
       await _engine!.prepare(pattern, samples);
       if (!ref.mounted || token != _prepareGeneration) return;

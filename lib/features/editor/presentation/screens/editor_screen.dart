@@ -17,7 +17,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/widgets/app_dialog.dart';
-import '../../../../core/widgets/app_toolbar.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
@@ -40,10 +39,16 @@ import '../../data/initial_pattern.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
-  const EditorScreen({super.key, this.tabsBar, this.focusNode});
+  const EditorScreen({
+    super.key,
+    this.tabsBar,
+    this.focusNode,
+    this.active = true,
+  });
 
   final Widget? tabsBar;
   final FocusNode? focusNode;
+  final bool active;
 
   @override
   ConsumerState<EditorScreen> createState() => _EditorScreenState();
@@ -54,6 +59,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _sheetView = true;
   String? _focusedMeasureId;
   bool _projectNameEditing = false;
+  int _gridZoomPercent = 100;
+  int _resetGridZoomSignal = 0;
   final GlobalKey _groupingPaletteKey = GlobalKey(
     debugLabel: 'note-grouping-palette',
   );
@@ -80,11 +87,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
     Future<void> saveProject() async {
       try {
-        final pattern = ref.read(editorControllerProvider).pattern;
-        await ref.read(projectRepositoryProvider).save(pattern);
-        if (context.mounted) {
-          ref.read(savedPatternProvider.notifier).mark(pattern);
-        }
+        await ref.read(savingProjectProvider.notifier).save();
       } catch (error) {
         if (context.mounted) {
           ScaffoldMessenger.of(context)
@@ -477,11 +480,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     },
                   ),
                   if (widget.tabsBar case final Widget bar) bar,
-                  AppToolbar(
-                    height: 56,
-                    color: Colors.transparent,
+                  Padding(
                     padding: EdgeInsets.symmetric(
                       horizontal: context.isCompact ? AppSpacing.md : 28,
+                      vertical: 6,
                     ),
                     child: EditorScoreHeader(
                       state: state,
@@ -532,11 +534,21 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
                       onZoomIn: controller.zoomIn,
                       onZoomOut: controller.zoomOut,
-                      onZoomReset: () => controller.setZoomPercent(100),
+                      gridZoomPercent: _sheetView ? 100 : _gridZoomPercent,
+                      onZoomReset: () {
+                        controller.setZoomPercent(100);
+                        if (!_sheetView && _gridZoomPercent != 100) {
+                          setState(() {
+                            _gridZoomPercent = 100;
+                            _resetGridZoomSignal++;
+                          });
+                        }
+                      },
                     ),
                   ),
                   Expanded(
                     child: _ScoreAndGrid(
+                      active: widget.active,
                       pattern: state.scorePattern,
                       zoom: state.zoom,
                       onZoomStep: (int steps) => controller.setZoomPercent(
@@ -572,7 +584,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       },
                       grid: EditorWorkspace(
                         state: state,
-                        wheelInputEnabled: !_sheetView,
+                        wheelInputEnabled: widget.active && !_sheetView,
+                        resetZoomSignal: _resetGridZoomSignal,
+                        onGridZoomChanged: (percent) =>
+                            setState(() => _gridZoomPercent = percent),
                         focusedMeasureId: _focusedMeasureId,
                         onMeasureTap: (measureId) {
                           controller.selectMeasure(
@@ -625,6 +640,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
 class _ScoreAndGrid extends StatefulWidget {
   const _ScoreAndGrid({
+    required this.active,
     required this.pattern,
     required this.zoom,
     required this.onZoomStep,
@@ -640,6 +656,7 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.groupingPaletteKey,
   });
   final DrumPattern pattern;
+  final bool active;
   final double zoom;
   final ValueChanged<int> onZoomStep;
   final String selectedMeasureId;
@@ -679,6 +696,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
             child: Transform.translate(
               offset: Offset(0, staffVerticalOffset),
               child: ScoreView(
+                active: widget.active && !widget.sheetView,
                 focusedMeasureId: widget.focusedMeasureId,
                 onMeasureTimeRequest: widget.onMeasureTimeRequest,
                 groupingPaletteKey: widget.groupingPaletteKey,
@@ -696,14 +714,18 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
       children: <Widget>[
         Offstage(
           offstage: widget.sheetView,
-          child: TickerMode(
-            enabled: !widget.sheetView,
-            child: _sequencerPanels(availableHeight),
+          child: ExcludeFocus(
+            excluding: widget.sheetView,
+            child: TickerMode(
+              enabled: !widget.sheetView,
+              child: _sequencerPanels(availableHeight),
+            ),
           ),
         ),
         if (widget.sheetView)
           Positioned.fill(
             child: NotationSheetView(
+              active: widget.active,
               pattern: widget.pattern,
               zoom: widget.zoom,
               onZoomStep: widget.onZoomStep,

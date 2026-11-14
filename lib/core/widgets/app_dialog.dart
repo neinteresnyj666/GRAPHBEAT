@@ -92,14 +92,11 @@ class AppDialog extends StatelessWidget {
             if (actions.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.xl),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: <Widget>[
-                    for (var i = 0; i < actions.length; i++) ...<Widget>[
-                      if (i > 0) const SizedBox(width: AppSpacing.sm),
-                      actions[i],
-                    ],
-                  ],
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  children: actions,
                 ),
               ),
           ],

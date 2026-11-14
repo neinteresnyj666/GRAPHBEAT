@@ -1,12 +1,10 @@
 import 'dart:math' as math;
-import 'dart:js_interop';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:web/web.dart' as web;
 
+import '../../../../core/utilities/browser_wheel_event.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -26,6 +24,7 @@ import '../painters/staff_painter.dart';
 class NotationSheetView extends ConsumerStatefulWidget {
   const NotationSheetView({
     super.key,
+    this.active = true,
     required this.pattern,
     required this.zoom,
     required this.selectedMeasureId,
@@ -37,6 +36,7 @@ class NotationSheetView extends ConsumerStatefulWidget {
   });
 
   final DrumPattern pattern;
+  final bool active;
   final double zoom;
   final String selectedMeasureId;
   final ValueChanged<String> onMeasureSelected;
@@ -55,7 +55,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   final GlobalKey _sheetKey = GlobalKey();
   String? _hoveredMeasureId;
   String? _doubleTapMeasureId;
-  JSFunction? _wheelListener;
+  VoidCallback? _removeWheelListener;
   double _wheelRemainder = 0;
   bool _measureSelectionCleared = false;
   Offset? _selectionStart;
@@ -91,37 +91,25 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   @override
   void initState() {
     super.initState();
-    if (kIsWeb) {
-      _wheelListener = ((web.Event event) => _handleDomWheel(event)).toJS;
-      web.window.addEventListener(
-        'wheel',
-        _wheelListener,
-        web.AddEventListenerOptions(capture: true, passive: false),
-      );
-    }
+    _removeWheelListener = BrowserWheelEvent.listen(_handleDomWheel);
   }
 
-  void _handleDomWheel(web.Event event) {
-    if (!event.isA<web.WheelEvent>()) return;
-    final web.WheelEvent wheel = event as web.WheelEvent;
-    if (!wheel.altKey) return;
+  void _handleDomWheel(BrowserWheelEvent wheel) {
+    if (!mounted ||
+        !widget.active ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    if (!wheel.alt || wheel.control || wheel.shift) return;
     final RenderObject? object = _sheetKey.currentContext?.findRenderObject();
     if (object is! RenderBox) return;
-    final Offset local = object.globalToLocal(
-      Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
-    );
+    final Offset local = object.globalToLocal(wheel.position);
     if (!(Offset.zero & object.size).contains(local)) return;
 
-    double delta = wheel.deltaY != 0 ? wheel.deltaY : wheel.deltaX;
-    if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_LINE) {
-      delta *= 16;
-    } else if (wheel.deltaMode == web.WheelEvent.DOM_DELTA_PAGE) {
-      delta *= object.size.height;
-    }
+    final double delta = wheel.pixels(object.size.height);
     if (delta == 0) return;
 
-    wheel.preventDefault();
-    wheel.stopImmediatePropagation();
+    wheel.consume();
     _wheelRemainder += delta;
     const double deltaPerStep = 80;
     final int steps = (_wheelRemainder / deltaPerStep).truncate();
@@ -142,17 +130,13 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
 
   @override
   void dispose() {
-    final JSFunction? listener = _wheelListener;
-    if (listener != null) {
-      web.window.removeEventListener('wheel', listener);
-    }
+    _removeWheelListener?.call();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final StudioPalette palette = context.studio;
-    final playback = ref.watch(playbackProvider);
     final EditorState editorState = ref.watch(editorControllerProvider);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -169,7 +153,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
             devicePixelRatio;
         final double systemGap = systemPitch - staffHeight;
         final double availableWidth = math.max(
-          160,
+          1,
           constraints.maxWidth - horizontalPadding * 2 - contentInset * 2,
         );
         final StaffPainter measureMetrics = StaffPainter(
@@ -184,6 +168,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
           measureMetrics,
           availableWidth,
         );
+        final displayTempoMarks = _displayTempoMarks(widget.pattern);
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -205,34 +190,26 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(13),
-              child: SingleChildScrollView(
+              child: ListView.builder(
                 key: PageStorageKey<String>(
                   'notation-sheet-${widget.pattern.id}',
                 ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: contentInset,
-                    vertical: compact ? 12 : 18,
-                  ),
-                  child: Column(
-                    children: <Widget>[
-                      for (
-                        int systemIndex = 0;
-                        systemIndex < systems.length;
-                        systemIndex++
-                      ) ...<Widget>[
-                        _buildSystem(
-                          context,
-                          systems[systemIndex],
-                          palette,
-                          playback.playing ? playback.tick : null,
-                          staffHeight,
-                          editorState,
-                        ),
-                        if (systemIndex != systems.length - 1)
-                          SizedBox(height: systemGap),
-                      ],
-                    ],
+                padding: EdgeInsets.symmetric(
+                  horizontal: contentInset,
+                  vertical: compact ? 12 : 18,
+                ),
+                itemExtent: staffHeight + systemGap,
+                itemCount: systems.length,
+                itemBuilder: (context, index) => Padding(
+                  padding: EdgeInsets.only(bottom: systemGap),
+                  child: _buildSystem(
+                    context,
+                    systems[index],
+                    palette,
+                    displayTempoMarks,
+                    staffHeight,
+                    editorState,
+                    availableWidth,
                   ),
                 ),
               ),
@@ -247,11 +224,11 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     BuildContext context,
     _SheetSystem system,
     StudioPalette palette,
-    double? absolutePlayTick,
+    Map<int, int> displayTempoMarks,
     double staffHeight,
     EditorState editorState,
+    double availableWidth,
   ) {
-    final Map<int, int> displayTempoMarks = _displayTempoMarks(widget.pattern);
     final DrumPattern fragment = _fragmentFor(
       system,
       widget.pattern,
@@ -260,12 +237,6 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     final bool showTempoAtStart =
         system.startTick == 0 ||
         displayTempoMarks.containsKey(system.startTick);
-    final double? localPlayTick =
-        absolutePlayTick != null &&
-            absolutePlayTick >= system.startTick &&
-            absolutePlayTick < system.endTick
-        ? absolutePlayTick - system.startTick
-        : null;
     final StaffPainter painter = StaffPainter(
       pattern: fragment,
       palette: palette,
@@ -273,7 +244,6 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
       zoom: widget.zoom,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: editorState.voicing,
-      playTick: localPlayTick,
       highlightedMeasureId: _measureSelectionCleared
           ? null
           : widget.selectedMeasureId,
@@ -299,7 +269,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     final Rect? selectionRect =
         dragRect ?? painter.boundsForNotes(selectedNotes);
     final double painterWidth = math.max(painter.width, 180);
-    return SizedBox(
+    final score = SizedBox(
       width: math.max(painterWidth, 1),
       height: staffHeight,
       child: MouseRegion(
@@ -398,24 +368,31 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[
-              CustomPaint(
-                painter: StaffPainter(
-                  pattern: fragment,
-                  palette: palette,
-                  grid: widget.pattern.grid,
-                  zoom: widget.zoom,
-                  devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                  playTick: localPlayTick,
-                  selectedNotes: selectedNotes,
-                  selectionRect: selectionRect,
-                  highlightedMeasureId: _measureSelectionCleared
-                      ? null
-                      : widget.selectedMeasureId,
-                  hoveredMeasureId: _hoveredMeasureId,
-                  measureNumberOffset: system.firstMeasureIndex,
-                  showTempoAtStart: showTempoAtStart,
-                  firstMeasureContinuesSection: system.continuesSection,
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: StaffPainter(
+                    pattern: fragment,
+                    palette: palette,
+                    grid: widget.pattern.grid,
+                    zoom: widget.zoom,
+                    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                    voicing: editorState.voicing,
+                    selectedNotes: selectedNotes,
+                    selectionRect: selectionRect,
+                    highlightedMeasureId: _measureSelectionCleared
+                        ? null
+                        : widget.selectedMeasureId,
+                    hoveredMeasureId: _hoveredMeasureId,
+                    measureNumberOffset: system.firstMeasureIndex,
+                    showTempoAtStart: showTempoAtStart,
+                    firstMeasureContinuesSection: system.continuesSection,
+                  ),
                 ),
+              ),
+              _SheetPlayhead(
+                system: system,
+                metrics: painter,
+                color: palette.textPrimary,
               ),
               CustomPaint(
                 painter: _MeasureFocusPainter(
@@ -427,9 +404,60 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                   palette: palette,
                 ),
               ),
+              ..._measureKeyboardTargets(system, painter, palette),
             ],
           ),
         ),
+      ),
+    );
+    if (painterWidth + .01 > availableWidth) {
+      return _ScrollableSheetSystem(
+        key: ValueKey(system.measures.first.id),
+        child: score,
+      );
+    }
+    return Center(child: score);
+  }
+
+  List<Widget> _measureKeyboardTargets(
+    _SheetSystem system,
+    StaffPainter painter,
+    StudioPalette palette,
+  ) {
+    var left = 60 * StaffPainter.scale;
+    final targets = <Widget>[];
+    for (final (index, measure) in system.measures.indexed) {
+      final width = painter.barWidth(index) * StaffPainter.scale;
+      targets.add(
+        _measureKeyboardTarget(system, index, measure, left, width, palette),
+      );
+      left += width;
+    }
+    return targets;
+  }
+
+  Widget _measureKeyboardTarget(
+    _SheetSystem system,
+    int index,
+    Measure measure,
+    double left,
+    double width,
+    StudioPalette palette,
+  ) {
+    final number = system.firstMeasureIndex + index + 1;
+    void edit() => widget.onEditMeasure(measure.id);
+    return Positioned(
+      key: ValueKey('sheet-measure-${number - 1}'),
+      left: left,
+      top: 38 * StaffPainter.scale,
+      width: width,
+      height: 147 * StaffPainter.scale,
+      child: _MeasureKeyboardTarget(
+        label: 'Edit measure $number',
+        selected:
+            !_measureSelectionCleared && widget.selectedMeasureId == measure.id,
+        onActivate: edit,
+        color: palette.textPrimary,
       ),
     );
   }
@@ -679,6 +707,160 @@ final class _SheetSystem {
   final int endTick;
   final List<Measure> measures;
   final bool continuesSection;
+}
+
+class _ScrollableSheetSystem extends StatefulWidget {
+  const _ScrollableSheetSystem({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ScrollableSheetSystem> createState() => _ScrollableSheetSystemState();
+}
+
+class _ScrollableSheetSystemState extends State<_ScrollableSheetSystem> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+    behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+    child: Scrollbar(
+      controller: _scroll,
+      thumbVisibility: true,
+      child: SingleChildScrollView(
+        controller: _scroll,
+        scrollDirection: Axis.horizontal,
+        child: widget.child,
+      ),
+    ),
+  );
+}
+
+class _MeasureKeyboardTarget extends StatefulWidget {
+  const _MeasureKeyboardTarget({
+    required this.label,
+    required this.selected,
+    required this.onActivate,
+    required this.color,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onActivate;
+  final Color color;
+
+  @override
+  State<_MeasureKeyboardTarget> createState() => _MeasureKeyboardTargetState();
+}
+
+class _MeasureKeyboardTargetState extends State<_MeasureKeyboardTarget> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) => FocusableActionDetector(
+    actions: {
+      ActivateIntent: CallbackAction<ActivateIntent>(
+        onInvoke: (_) {
+          widget.onActivate();
+          return null;
+        },
+      ),
+    },
+    onFocusChange: (focused) {
+      setState(() => _focused = focused);
+      if (focused) Scrollable.ensureVisible(context);
+    },
+    child: Semantics(
+      button: true,
+      focusable: true,
+      focused: _focused,
+      selected: widget.selected,
+      label: widget.label,
+      onTap: widget.onActivate,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: _focused ? Border.all(color: widget.color, width: 2) : null,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SheetPlayhead extends ConsumerWidget {
+  const _SheetPlayhead({
+    required this.system,
+    required this.metrics,
+    required this.color,
+  });
+
+  final _SheetSystem system;
+  final StaffPainter metrics;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final x = ref.watch(
+      playbackProvider.select((state) {
+        final tick = state.tick;
+        if (!state.playing ||
+            tick < system.startTick ||
+            tick >= system.endTick) {
+          return null;
+        }
+        return metrics.xForTimelineTick(tick - system.startTick);
+      }),
+    );
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: CustomPaint(painter: _SheetPlayheadPainter(x, color)),
+      ),
+    );
+  }
+}
+
+class _SheetPlayheadPainter extends CustomPainter {
+  const _SheetPlayheadPainter(this.x, this.color);
+
+  final double? x;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (x case final double position) {
+      final start = Offset(position, 38 * StaffPainter.scale);
+      final end = Offset(position, 185 * StaffPainter.scale);
+      canvas.drawLine(
+        start,
+        end,
+        Paint()
+          ..color = color.withValues(alpha: .32)
+          ..strokeWidth = 6 * StaffPainter.scale
+          ..strokeCap = StrokeCap.round
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      );
+      canvas.drawLine(
+        start,
+        end,
+        Paint()
+          ..color = color
+          ..strokeWidth = StaffPainter.scale
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SheetPlayheadPainter old) =>
+      x != old.x || color != old.color;
 }
 
 class _MeasureFocusPainter extends CustomPainter {

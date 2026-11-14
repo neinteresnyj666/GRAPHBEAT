@@ -20,6 +20,43 @@ import 'package:ostinato/features/projects/data/pattern_codec.dart';
 import 'package:ostinato/features/projects/data/project_database.dart';
 
 void main() {
+  test('rejects a stale save without replacing the winning notes', () async {
+    final db = ProjectDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final original = createInitialPattern();
+    final first = await db.saveRevision(original, null);
+    final snapshot = await db.loadRevision(original.id);
+    expect(snapshot.revision, first);
+    final winning = original.copyWith(tempo: 101);
+    expect(await db.saveRevision(winning, first), first + 1);
+    await expectLater(
+      db.saveRevision(original.copyWith(tempo: 103), first),
+      throwsA(isA<ProjectSaveConflict>()),
+    );
+    final reloaded = await db.loadRevision(original.id);
+    expect(reloaded.revision, first + 1);
+    expect(PatternCodec.encode(reloaded.pattern), PatternCodec.encode(winning));
+  });
+
+  test(
+    'draft codec preserves project identity without changing portable import',
+    () {
+      final original = createInitialPattern().copyWith(tempo: 101);
+      final payload = PatternCodec.encode(original, pretty: false);
+      final draft = PatternCodec.decodeDraft(
+        payload,
+        id: original.id,
+        createdAt: original.createdAt,
+        modifiedAt: original.modifiedAt,
+      );
+      expect(draft.id, original.id);
+      expect(draft.createdAt, original.createdAt);
+      expect(draft.modifiedAt, original.modifiedAt);
+      expect(PatternCodec.encode(draft), PatternCodec.encode(original));
+      expect(PatternCodec.decode(payload).id, isNot(original.id));
+    },
+  );
+
   test('schema v19 migration adds nullable exact-time metadata', () async {
     final Directory dir = await Directory.systemTemp.createTemp(
       'ostinato-v19-migration-',

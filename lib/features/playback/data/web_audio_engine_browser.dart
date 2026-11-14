@@ -1,0 +1,1194 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:js_interop';
+
+import 'package:web/web.dart' as web;
+
+import '../../editor/domain/entities/instrument.dart';
+import '../../editor/domain/entities/note.dart';
+import '../../editor/domain/entities/pattern.dart';
+import '../../editor/domain/entities/instrument_mix.dart';
+import '../../editor/domain/entities/instrument_sample.dart';
+import '../domain/drum_samples.dart';
+import '../domain/pattern_audio.dart';
+
+/// Browser playback that schedules original drum samples directly on Web Audio.
+/// Tempo changes affect only future event times; each sample keeps its pitch.
+final class WebAudioEngine {
+  WebAudioEngine({required this.onTick, required this.onComplete});
+
+  final ValueChangedDouble onTick;
+  final VoidCallback onComplete;
+
+  static const int _lookAheadMilliseconds = 120;
+  static const int _schedulerMilliseconds = 25;
+  static const int _ticksPerQuarter = 960;
+  static const String projectSampleKeyPrefix = 'project-sample:';
+
+  web.AudioContext? _context;
+  web.GainNode? _drumGain;
+  web.GainNode? _metronomeGain;
+  final Map<String, web.AudioBuffer> _buffers = <String, web.AudioBuffer>{};
+  final List<_ScheduledSound> _scheduled = <_ScheduledSound>[];
+  final Set<String> _scheduledKeys = <String>{};
+  List<_PlaybackEvent> _events = <_PlaybackEvent>[];
+  Timer? _scheduler;
+  bool _playing = false;
+  bool _loop = true;
+  bool _metronomeEnabled = false;
+  bool _clickOnly = false;
+  int _metronomeTickStep = _ticksPerQuarter;
+  int _metronomeBeatTicks = _ticksPerQuarter;
+  int? _metronomeEventEndTick;
+  List<int> _metronomeAccentBeats = const <int>[0];
+  String _metronomeSampleKey = 'metronome';
+  String _metronomeAccentSampleKey = 'metronome-up';
+  double _metronomeVolume = .5;
+  double _metronomeNormalGain = 1;
+  double _metronomeAccentGain = 1;
+  bool _metronomeSoundAccent = true;
+  Set<String> _mutedInstrumentIds = <String>{};
+  Map<String, InstrumentMixSettings> _instrumentMix =
+      const <String, InstrumentMixSettings>{};
+  DrumPattern? _pattern;
+  int _startTick = 0;
+  int _endTick = 0;
+  int _loopStartTick = 0;
+  int _loopEndTick = 0;
+  double? _loopEventCutoffTick;
+  int _regionTicks = 0;
+  double _loopActivationTick = 0;
+  int? _pendingLoopStartTick;
+  int? _pendingLoopEndTick;
+  double? _pendingLoopEventCutoffTick;
+  double? _pendingLoopActivationTick;
+  double _stopAtTransportTick = double.infinity;
+  double _anchorTransportTick = 0;
+  double _anchorAudioTime = 0;
+
+  Future<void> prepare(
+    DrumPattern pattern,
+    Map<String, Float32List> samples,
+  ) async {
+    _ensureAudioGraph();
+    _pattern = pattern;
+    _instrumentMix = pattern.instrumentMix;
+    _retainProjectSamples(pattern.instrumentSamples.keys.toSet());
+    _loadSamples(samples);
+    for (final MapEntry<String, InstrumentSample> entry
+        in pattern.instrumentSamples.entries) {
+      _loadSamples(<String, Float32List>{
+        '$projectSampleKeyPrefix${entry.key}': DrumSamples.decode(
+          entry.value.wavBytes,
+          PatternAudio.sampleRate,
+        ),
+      }, replace: true);
+    }
+
+    final events = <_PlaybackEvent>[];
+    final closeHatTicks = <double>[];
+    var offset = 0;
+    for (final measure in pattern.measures) {
+      for (final note in measure.notes) {
+        if (_closesHiHat(note)) {
+          closeHatTicks.add(offset + note.musicalPosition.approximateTicks);
+        }
+      }
+      offset += measure.lengthTicks;
+    }
+    closeHatTicks.sort();
+
+    offset = 0;
+    for (final measure in pattern.measures) {
+      for (final note in measure.notes) {
+        final double tick = offset + note.musicalPosition.approximateTicks;
+        final defaultSampleKey = DrumSamples.keyFor(note);
+        final String sampleKey =
+            pattern.instrumentSamples.containsKey(note.instrumentId)
+            ? '$projectSampleKeyPrefix${note.instrumentId}'
+            : defaultSampleKey;
+        final instrument = DrumKit.requireById(note.instrumentId);
+        final chokeTick = note.technique == DrumTechnique.choked
+            ? tick + 120
+            : _isOpenHiHat(note)
+            ? closeHatTicks.where((closeTick) => closeTick > tick).firstOrNull
+            : null;
+        final GraceGroup? graceGroup = note.graceGroup;
+        if (graceGroup != null) {
+          for (final GraceHit grace in graceGroup.hits) {
+            final DrumInstrument graceInstrument = DrumKit.requireById(
+              grace.instrumentId,
+            );
+            final String graceDefaultKey = DrumSamples.keyForGrace(grace);
+            final String graceProjectKey =
+                pattern.instrumentSamples.containsKey(grace.instrumentId)
+                ? '$projectSampleKeyPrefix${grace.instrumentId}'
+                : graceDefaultKey;
+            final String graceSampleKey = _buffers.containsKey(graceProjectKey)
+                ? graceProjectKey
+                : _buffers.containsKey(graceDefaultKey)
+                ? graceDefaultKey
+                : _defaultSampleFor(graceInstrument);
+            if (_buffers.containsKey(graceSampleKey)) {
+              events.add(
+                _PlaybackEvent(
+                  tick: tick - grace.delayTicksBefore,
+                  anchorTick: tick,
+                  sampleKey: graceSampleKey,
+                  defaultSampleKey: graceDefaultKey,
+                  instrumentId: grace.instrumentId,
+                  gain: grace.velocity / 127 * .3,
+                  chokeTick: grace.technique == DrumTechnique.choked
+                      ? tick - grace.delayTicksBefore + 120
+                      : null,
+                ),
+              );
+            }
+          }
+        }
+        if (_buffers.containsKey(sampleKey)) {
+          final List<double> strokeOffsets =
+              note.roll?.strokeOffsets(note.musicalDuration) ??
+              const <double>[0];
+          for (final double strokeOffset in strokeOffsets) {
+            final double strokeTick = tick + strokeOffset;
+            events.add(
+              _PlaybackEvent(
+                tick: strokeTick,
+                sampleKey: sampleKey,
+                defaultSampleKey: defaultSampleKey,
+                instrumentId: note.instrumentId,
+                gain: note.velocity / 127 * .38,
+                accented: note.articulation == NoteArticulation.accent,
+                chokeTick: chokeTick == null
+                    ? null
+                    : chokeTick + (strokeTick - tick),
+              ),
+            );
+          }
+        } else {
+          // A missing recording is uncommon, but retain the intended hit by
+          // selecting the instrument's standard sample when available.
+          final fallback = _defaultSampleFor(instrument);
+          if (_buffers.containsKey(fallback)) {
+            final List<double> strokeOffsets =
+                note.roll?.strokeOffsets(note.musicalDuration) ??
+                const <double>[0];
+            for (final double strokeOffset in strokeOffsets) {
+              final double strokeTick = tick + strokeOffset;
+              events.add(
+                _PlaybackEvent(
+                  tick: strokeTick,
+                  sampleKey: fallback,
+                  defaultSampleKey: fallback,
+                  instrumentId: note.instrumentId,
+                  gain: note.velocity / 127 * .38,
+                  accented: note.articulation == NoteArticulation.accent,
+                  chokeTick: chokeTick == null
+                      ? null
+                      : chokeTick + (strokeTick - tick),
+                ),
+              );
+            }
+          }
+        }
+      }
+      offset += measure.lengthTicks;
+    }
+    _appendMetronomeEvents(events, pattern);
+    events.sort((a, b) => a.tick.compareTo(b.tick));
+    _events = events;
+  }
+
+  bool hasSample(String sampleKey) => _buffers.containsKey(sampleKey);
+
+  /// Initializes/resumes Web Audio synchronously from a user gesture before
+  /// any asynchronous sample loading can lose the browser activation window.
+  Future<void> activateFromUserGesture() async {
+    _ensureAudioGraph();
+    await _context!.resume().toDart;
+  }
+
+  /// Current position read from Web Audio's monotonic clock, independent of
+  /// the 25 ms UI scheduler used to paint the playhead.
+  double? get currentTransportTick {
+    final context = _context;
+    if (!_playing || context == null) return null;
+    return _transportTickAt(context.currentTime);
+  }
+
+  /// Tick currently reaching the output device, rather than the render clock.
+  /// Keyboard input is triggered by what the player hears; comparing it to
+  /// [currentTransportTick] can make every press appear late by the device's
+  /// output latency.
+  double? get currentAudibleTransportTick {
+    final web.AudioContext? context = _context;
+    if (!_playing || context == null) return null;
+    return _transportTickAt(
+      _audioTimeAtPerformanceTime(context, web.window.performance.now()),
+    );
+  }
+
+  /// Maps the browser timestamp of an input event to the beat that was
+  /// reaching the speakers at that exact instant. This avoids adding Flutter's
+  /// frame/event-dispatch delay to Space and MIDI timing measurements.
+  double? audibleTransportTickAtPerformanceTime(double performanceTimeMs) {
+    final web.AudioContext? context = _context;
+    if (!_playing || context == null || !performanceTimeMs.isFinite) {
+      return null;
+    }
+    return _transportTickAt(
+      _audioTimeAtPerformanceTime(context, performanceTimeMs),
+    );
+  }
+
+  double _audioTimeAtPerformanceTime(
+    web.AudioContext context,
+    double performanceTimeMs,
+  ) {
+    try {
+      final web.AudioTimestamp timestamp = context.getOutputTimestamp();
+      if (timestamp.contextTime.isFinite &&
+          timestamp.performanceTime.isFinite &&
+          timestamp.contextTime >= 0 &&
+          timestamp.performanceTime >= 0) {
+        return math.max(
+          0,
+          timestamp.contextTime +
+              (performanceTimeMs - timestamp.performanceTime) / 1000,
+        );
+      }
+    } catch (_) {
+      // Fall back to the browser's reported output latency below.
+    }
+
+    final double performanceNow = web.window.performance.now();
+    final double latency = (context.baseLatency + context.outputLatency)
+        .clamp(0.0, .5)
+        .toDouble();
+    return math.max(
+      0,
+      context.currentTime -
+          latency +
+          (performanceTimeMs - performanceNow) / 1000,
+    );
+  }
+
+  /// Plays one sample immediately, so writing and dragging hits is audible
+  /// without starting the transport. Buffers are shared with playback.
+  Future<void> audition(
+    String sampleKey, {
+    Map<String, Float32List>? samples,
+    double gain = .5,
+  }) async {
+    _ensureAudioGraph();
+    if (!_buffers.containsKey(sampleKey) && samples != null) {
+      _loadSamples(samples);
+    }
+    final web.AudioBuffer? buffer = _buffers[sampleKey];
+    final web.GainNode? drumGain = _drumGain;
+    if (buffer == null || drumGain == null) return;
+    final context = _context!;
+    await context.resume().toDart;
+    final source = context.createBufferSource();
+    source.buffer = buffer;
+    final node = context.createGain();
+    node.gain.value = gain;
+    source.connect(node);
+    node.connect(drumGain);
+    source.start(context.currentTime);
+  }
+
+  void _loadSamples(Map<String, Float32List> samples, {bool replace = false}) {
+    for (final entry in samples.entries) {
+      if (!replace && _buffers.containsKey(entry.key)) continue;
+      final pcm = entry.value;
+      final buffer = _context!.createBuffer(
+        1,
+        pcm.length,
+        PatternAudio.sampleRate,
+      );
+      buffer.copyToChannel(pcm.toJS, 0);
+      _buffers[entry.key] = buffer;
+    }
+  }
+
+  void _retainProjectSamples(Set<String> instrumentIds) {
+    _buffers.removeWhere((String key, _) {
+      if (!key.startsWith(projectSampleKeyPrefix)) return false;
+      return !instrumentIds.contains(
+        key.substring(projectSampleKeyPrefix.length),
+      );
+    });
+  }
+
+  Future<void> play({
+    required int startTick,
+    required int endTick,
+    int loopStartTick = 0,
+    int? loopEndTick,
+    double? loopEventCutoffTick,
+    required bool loop,
+    required bool metronome,
+    required bool clickOnly,
+  }) async {
+    _ensureAudioGraph();
+    await _context!.resume().toDart;
+    stop();
+    _startTick = startTick;
+    _endTick = endTick;
+    _loopStartTick = loopStartTick.clamp(0, endTick).toInt();
+    _loopEndTick = (loopEndTick ?? endTick)
+        .clamp(_loopStartTick + 1, endTick)
+        .toInt();
+    _loopEventCutoffTick = loopEventCutoffTick;
+    _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
+    _loopActivationTick = _loopEndTick.toDouble();
+    _pendingLoopStartTick = null;
+    _pendingLoopEndTick = null;
+    _pendingLoopEventCutoffTick = null;
+    _pendingLoopActivationTick = null;
+    _loop = loop;
+    _clickOnly = clickOnly;
+    _stopAtTransportTick = loop ? double.infinity : endTick.toDouble();
+    _metronomeEnabled = metronome;
+    final now = _context!.currentTime;
+    _anchorTransportTick = startTick.toDouble();
+    final double graceLeadInTicks = _events
+        .where(
+          (event) => event.anchorTick == startTick && event.tick < startTick,
+        )
+        .fold<double>(
+          0,
+          (double current, _PlaybackEvent event) =>
+              math.max(current, startTick - event.tick),
+        );
+    // Reserve the grace-note pickup before the principal onset. Without this
+    // short lead-in the browser clamps negative event times to "now", collapsing
+    // a flam/drag placed on the first beat into a simultaneous chord.
+    _anchorAudioTime =
+        now +
+        .04 +
+        _secondsBetweenTicks(
+          startTick - graceLeadInTicks,
+          startTick.toDouble(),
+        );
+    _setDrumGain(clickOnly ? 0 : 1, now);
+    _setMetronomeGain(metronome ? _metronomeVolume : 0, now);
+    _playing = true;
+    _scheduler = Timer.periodic(
+      const Duration(milliseconds: _schedulerMilliseconds),
+      (_) => _pump(),
+    );
+    _pump();
+  }
+
+  void stop() {
+    _playing = false;
+    _scheduler?.cancel();
+    _scheduler = null;
+    for (final sound in _scheduled) {
+      try {
+        sound.source.stop();
+      } catch (_) {
+        // Sources that have already ended cannot be stopped a second time.
+      }
+    }
+    _scheduled.clear();
+    _scheduledKeys.clear();
+  }
+
+  /// Moves the active transport cursor and reschedules only future sounds.
+  /// Used by the standalone metronome's previous/next beat controls.
+  void seekToTick(int tick) {
+    final web.AudioContext? context = _context;
+    if (!_playing || context == null || _endTick <= 0) return;
+    final double now = context.currentTime;
+    final int minimum = _loop ? _loopStartTick : 0;
+    final int maximum = _loop ? _loopEndTick - 1 : _endTick - 1;
+    final double target = tick.clamp(minimum, maximum).toDouble();
+    _cancelFutureSounds(now);
+    _anchorTransportTick = target;
+    _anchorAudioTime = now;
+    _pump();
+  }
+
+  void dispose() {
+    stop();
+    final context = _context;
+    if (context != null) unawaited(context.close().toDart);
+  }
+
+  void setTempoMap(DrumPattern pattern) {
+    if (!_playing || _context == null) {
+      _pattern = pattern;
+      return;
+    }
+    final now = _context!.currentTime;
+    final currentTick = _transportTickAt(now);
+    _pattern = pattern;
+    _cancelFutureSounds(now);
+    _anchorTransportTick = currentTick;
+    _anchorAudioTime = now;
+    _pump();
+  }
+
+  void setLoop(
+    bool enabled, {
+    int? loopStartTick,
+    int? loopEndTick,
+    double? loopEventCutoffTick,
+  }) {
+    final now = _context?.currentTime ?? 0;
+    var currentTick = _playing ? _transportTickAt(now) : 0.0;
+    final nextStart = loopStartTick == null || _endTick <= 0
+        ? _loopStartTick
+        : loopStartTick.clamp(0, _endTick - 1).toInt();
+    final nextEnd = loopEndTick == null || _endTick <= 0
+        ? _loopEndTick
+        : loopEndTick.clamp(nextStart + 1, _endTick).toInt();
+    final boundsChanged =
+        nextStart != _loopStartTick || nextEnd != _loopEndTick;
+    final cutoffChanged = loopEventCutoffTick != _loopEventCutoffTick;
+    if (_loop == enabled && !boundsChanged && !cutoffChanged) return;
+
+    if (!_playing) {
+      _loopStartTick = nextStart;
+      _loopEndTick = nextEnd;
+      _loopEventCutoffTick = loopEventCutoffTick;
+      _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
+      _loop = enabled;
+      _stopAtTransportTick = enabled ? double.infinity : _endTick.toDouble();
+      _pendingLoopStartTick = null;
+      _pendingLoopEndTick = null;
+      _pendingLoopEventCutoffTick = null;
+      _pendingLoopActivationTick = null;
+      return;
+    }
+
+    if (enabled && (boundsChanged || cutoffChanged)) {
+      // Keep following the current pass. Activate the new range when playback
+      // reaches its end, in this pass if it is still ahead or next pass if it
+      // has already gone by.
+      var visibleTick = _loop ? _visibleTickAt(currentTick) : currentTick;
+      if (_loop && (_loopStartTick != 0 || _loopEndTick != _endTick)) {
+        // Replacing an already active range should not trap playback in the
+        // old range. Continue from its current visible position through the
+        // composition, then hand off to the newly selected range.
+        _anchorTransportTick = visibleTick;
+        _anchorAudioTime = now;
+        currentTick = visibleTick;
+        _startTick = visibleTick.floor();
+        _loopStartTick = 0;
+        _loopEndTick = _endTick;
+        _regionTicks = math.max(1, _endTick);
+        _loopActivationTick = _endTick.toDouble();
+        visibleTick = currentTick;
+      }
+      final untilActivation = nextEnd > visibleTick
+          ? nextEnd - visibleTick
+          : _endTick - visibleTick + nextEnd;
+      _pendingLoopStartTick = nextStart;
+      _pendingLoopEndTick = nextEnd;
+      _pendingLoopEventCutoffTick = loopEventCutoffTick;
+      _pendingLoopActivationTick = currentTick + untilActivation;
+      _loop = true;
+      _stopAtTransportTick = double.infinity;
+    } else {
+      _loop = enabled;
+      if (!enabled) {
+        _pendingLoopStartTick = null;
+        _pendingLoopEndTick = null;
+        _pendingLoopEventCutoffTick = null;
+        _pendingLoopActivationTick = null;
+      }
+      _stopAtTransportTick = enabled
+          ? double.infinity
+          : _nextLoopBoundary(currentTick);
+    }
+
+    if (_context == null) return;
+    _cancelFutureSounds(now);
+    _pump();
+  }
+
+  void setMetronome(bool enabled) {
+    _metronomeEnabled = enabled;
+    final now = _context?.currentTime ?? 0;
+    _setMetronomeGain(enabled ? _metronomeVolume : 0, now);
+    if (!enabled) {
+      _cancelFutureSounds(now, metronomeOnly: true);
+    } else if (_playing) {
+      _pump();
+    }
+  }
+
+  void setClickOnly(bool enabled) {
+    _clickOnly = enabled;
+    _setDrumGain(enabled ? 0 : 1, _context?.currentTime ?? 0);
+  }
+
+  /// Mutes selected kit rows without restarting transport. Only future hits
+  /// are affected; already-scheduled samples keep their timing.
+  void setMutedInstruments(Set<String> instrumentIds) {
+    _mutedInstrumentIds = Set<String>.unmodifiable(instrumentIds);
+    if (!_playing || _context == null) return;
+    final now = _context!.currentTime;
+    _cancelFutureSounds(now);
+    _pump();
+  }
+
+  /// Applies saved track mix to future scheduled hits without restarting the
+  /// transport. Accent gain remains separate from the track fader.
+  void setInstrumentMix(Map<String, InstrumentMixSettings> settings) {
+    _instrumentMix = Map<String, InstrumentMixSettings>.unmodifiable(settings);
+    if (!_playing || _context == null) return;
+    final now = _context!.currentTime;
+    _cancelFutureSounds(now);
+    _pump();
+  }
+
+  /// Applies project sample overrides and mix to upcoming events without
+  /// restarting transport. Hits already sent to Web Audio keep their sound.
+  void setProjectAudioSettings({
+    required Map<String, InstrumentMixSettings> mix,
+    required Map<String, InstrumentSample> samples,
+  }) {
+    _instrumentMix = Map<String, InstrumentMixSettings>.unmodifiable(mix);
+    _retainProjectSamples(samples.keys.toSet());
+    for (final MapEntry<String, InstrumentSample> entry in samples.entries) {
+      _loadSamples(<String, Float32List>{
+        '$projectSampleKeyPrefix${entry.key}': DrumSamples.decode(
+          entry.value.wavBytes,
+          PatternAudio.sampleRate,
+        ),
+      }, replace: true);
+    }
+    _events = <_PlaybackEvent>[
+      for (final _PlaybackEvent event in _events)
+        if (event.metronome)
+          event
+        else
+          event.copyWith(
+            sampleKey: samples.containsKey(event.instrumentId)
+                ? '$projectSampleKeyPrefix${event.instrumentId}'
+                : event.defaultSampleKey ?? event.sampleKey,
+          ),
+    ];
+    if (!_playing || _context == null) return;
+    final double now = _context!.currentTime;
+    _cancelFutureSounds(now);
+    _pump();
+  }
+
+  void setMetronomeRate(int tickStep) {
+    if (_metronomeTickStep == tickStep) return;
+    _metronomeTickStep = tickStep;
+    final pattern = _pattern;
+    if (pattern == null) return;
+    _events.removeWhere((event) => event.metronome);
+    _appendMetronomeEvents(_events, pattern);
+    _events.sort((a, b) => a.tick.compareTo(b.tick));
+    if (_playing && _context != null) {
+      final now = _context!.currentTime;
+      _cancelFutureSounds(now);
+      _pump();
+    }
+  }
+
+  /// Reconfigures the metronome track without replacing the shared Web Audio
+  /// scheduler. Standalone metronome settings can change live while playback
+  /// continues; a meter-length change preserves the current position within
+  /// the bar and applies the new pattern immediately.
+  void configureMetronome({
+    required DrumPattern pattern,
+    required int tickStep,
+    required int beatTicks,
+    required List<int> accentedBeats,
+    int? eventEndTick,
+    required String sampleKey,
+    required String accentSampleKey,
+    required double volume,
+    double normalGain = 1,
+    double accentGain = 1,
+    bool soundAccent = true,
+  }) {
+    final double now = _context?.currentTime ?? 0;
+    final DrumPattern? previousPattern = _pattern;
+    final double oldTick = _playing ? _transportTickAt(now) : 0;
+    final int oldLength = previousPattern?.totalTicks ?? pattern.totalTicks;
+    final bool lengthChanged = oldLength != pattern.totalTicks;
+    final bool tempoChanged = previousPattern?.tempo != pattern.tempo;
+
+    _pattern = pattern;
+    _metronomeTickStep = math.max(1, tickStep);
+    _metronomeBeatTicks = math.max(1, beatTicks);
+    _metronomeEventEndTick = eventEndTick;
+    _metronomeAccentBeats = List<int>.unmodifiable(accentedBeats);
+    _metronomeSampleKey = sampleKey;
+    _metronomeAccentSampleKey = accentSampleKey;
+    _metronomeVolume = volume.clamp(0, 1).toDouble();
+    _metronomeNormalGain = normalGain.clamp(0, 1.5).toDouble();
+    _metronomeAccentGain = accentGain.clamp(0, 1.5).toDouble();
+    _metronomeSoundAccent = soundAccent;
+
+    if (lengthChanged && _playing) {
+      final double progress = oldLength <= 0
+          ? 0
+          : (_visibleTickAt(oldTick) / oldLength).clamp(0.0, 1.0);
+      final int newLength = math.max(1, pattern.totalTicks);
+      final double remappedTick = progress * newLength;
+      _startTick = 0;
+      _endTick = newLength;
+      _loopStartTick = 0;
+      _loopEndTick = newLength;
+      _regionTicks = newLength;
+      _loopActivationTick = newLength.toDouble();
+      _stopAtTransportTick = _loop ? double.infinity : newLength.toDouble();
+      _anchorTransportTick = remappedTick;
+      _anchorAudioTime = now;
+    } else if (tempoChanged && _playing) {
+      _anchorTransportTick = oldTick;
+      _anchorAudioTime = now;
+    }
+
+    _events.removeWhere((event) => event.metronome);
+    _appendMetronomeEvents(_events, pattern);
+    _events.sort((a, b) => a.tick.compareTo(b.tick));
+
+    if (_context != null) {
+      _setMetronomeGain(_metronomeEnabled ? _metronomeVolume : 0, now);
+    }
+    if (_playing && _context != null) {
+      _cancelFutureSounds(now, metronomeOnly: true);
+      _pump();
+    }
+  }
+
+  void setMetronomeVolume(double volume) {
+    _metronomeVolume = volume.clamp(0, 1).toDouble();
+    _setMetronomeGain(
+      _metronomeEnabled ? _metronomeVolume : 0,
+      _context?.currentTime ?? 0,
+    );
+  }
+
+  void _appendMetronomeEvents(
+    List<_PlaybackEvent> events,
+    DrumPattern pattern,
+  ) {
+    var offset = 0;
+    for (final measure in pattern.measures) {
+      for (
+        var tick = 0;
+        tick < measure.lengthTicks;
+        tick += _metronomeTickStep
+      ) {
+        final int absoluteTick = offset + tick;
+        if (_metronomeEventEndTick case final int endTick
+            when absoluteTick >= endTick) {
+          continue;
+        }
+        final bool isBeat = tick % _metronomeBeatTicks == 0;
+        final int beatIndex = tick ~/ _metronomeBeatTicks;
+        final bool accented =
+            isBeat && _metronomeAccentBeats.contains(beatIndex);
+        events.add(
+          _PlaybackEvent(
+            tick: absoluteTick.toDouble(),
+            sampleKey: accented && _metronomeSoundAccent
+                ? _metronomeAccentSampleKey
+                : _metronomeSampleKey,
+            gain: accented ? _metronomeAccentGain : _metronomeNormalGain,
+            metronome: true,
+          ),
+        );
+      }
+      offset += measure.lengthTicks;
+    }
+  }
+
+  void _ensureAudioGraph() {
+    if (_context != null) return;
+    final context = web.AudioContext(
+      web.AudioContextOptions(latencyHint: 'interactive'.toJS),
+    );
+    final master = context.createGain();
+    final drums = context.createGain();
+    final metronome = context.createGain();
+    master.gain.value = 1;
+    drums.gain.value = _clickOnly ? 0 : 1;
+    drums.connect(master);
+    metronome.gain.value = 0;
+    metronome.connect(master);
+    master.connect(context.destination);
+    _context = context;
+    _drumGain = drums;
+    _metronomeGain = metronome;
+  }
+
+  void _setDrumGain(double value, double when) {
+    final gain = _drumGain?.gain;
+    if (gain == null) return;
+    gain.setValueAtTime(value, when);
+  }
+
+  void _setMetronomeGain(double value, double when) {
+    final gain = _metronomeGain?.gain;
+    if (gain == null) return;
+    gain.setValueAtTime(value, when);
+  }
+
+  void _pump() {
+    if (!_playing || _context == null) return;
+    final now = _context!.currentTime;
+    final transportTick = _transportTickAt(now);
+    final pendingAt = _pendingLoopActivationTick;
+    if (pendingAt != null && transportTick >= pendingAt) {
+      _loopStartTick = _pendingLoopStartTick!;
+      _loopEndTick = _pendingLoopEndTick!;
+      _loopEventCutoffTick = _pendingLoopEventCutoffTick;
+      _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
+      _loopActivationTick = pendingAt;
+      _pendingLoopStartTick = null;
+      _pendingLoopEndTick = null;
+      _pendingLoopEventCutoffTick = null;
+      _pendingLoopActivationTick = null;
+    }
+    final visibleTick = _loop ? _visibleTickAt(transportTick) : transportTick;
+    onTick(visibleTick);
+
+    if (!_loop && transportTick >= _stopAtTransportTick) {
+      _finish();
+      return;
+    }
+
+    _scheduled.removeWhere((sound) {
+      if (sound.endTime > now) return false;
+      _scheduledKeys.remove(sound.key);
+      return true;
+    });
+
+    final horizon = now + _lookAheadMilliseconds / 1000;
+    for (var index = 0; index < _events.length; index++) {
+      final event = _events[index];
+      if (event.metronome && !_metronomeEnabled) {
+        continue;
+      }
+      if (!event.metronome &&
+          _mutedInstrumentIds.contains(event.instrumentId)) {
+        continue;
+      }
+      if (_loop) {
+        final pendingAt = _pendingLoopActivationTick;
+        _scheduleLoopRegion(
+          index,
+          event,
+          transportTick: transportTick,
+          now: now,
+          horizon: horizon,
+          startTick: _loopStartTick,
+          endTick: _loopEndTick,
+          period: _regionTicks,
+          activationTick: _loopActivationTick,
+          firstPassStartTick: _startTick,
+          cutoffTick: pendingAt,
+          eventCutoffTick: _loopEventCutoffTick,
+          pendingRegion: false,
+        );
+        if (pendingAt != null) {
+          _scheduleLoopRegion(
+            index,
+            event,
+            transportTick: transportTick,
+            now: now,
+            horizon: horizon,
+            startTick: _pendingLoopStartTick!,
+            endTick: _pendingLoopEndTick!,
+            period: _pendingLoopEndTick! - _pendingLoopStartTick!,
+            activationTick: pendingAt,
+            firstPassStartTick: _pendingLoopStartTick!,
+            eventCutoffTick: _pendingLoopEventCutoffTick,
+            pendingRegion: true,
+          );
+        }
+      } else {
+        if ((event.anchorTick ?? event.tick) < _startTick) continue;
+        final occurrenceTick = event.tick;
+        if (_timeAtTick(occurrenceTick) < now ||
+            occurrenceTick > _stopAtTransportTick ||
+            _timeAtTick(occurrenceTick) > horizon) {
+          continue;
+        }
+        _schedule(index, event, occurrenceTick, now);
+      }
+    }
+  }
+
+  void _scheduleLoopRegion(
+    int index,
+    _PlaybackEvent event, {
+    required double transportTick,
+    required double now,
+    required double horizon,
+    required int startTick,
+    required int endTick,
+    required int period,
+    required double activationTick,
+    required int firstPassStartTick,
+    double? eventCutoffTick,
+    double? cutoffTick,
+    bool pendingRegion = false,
+  }) {
+    final double anchorTick = event.anchorTick ?? event.tick;
+    if (anchorTick < startTick || anchorTick >= endTick || period <= 0) return;
+    if (!event.metronome &&
+        eventCutoffTick != null &&
+        anchorTick >= eventCutoffTick) {
+      return;
+    }
+
+    if (!pendingRegion && anchorTick >= firstPassStartTick) {
+      final initialTick = event.tick;
+      final initialAnchorTick = anchorTick;
+      if ((cutoffTick == null || initialAnchorTick < cutoffTick) &&
+          _timeAtTick(initialTick) >= now &&
+          _timeAtTick(initialAnchorTick) <= horizon) {
+        _schedule(index, event, initialTick, now);
+      }
+    }
+
+    final firstLoopAnchorTick = activationTick + (anchorTick - startTick);
+    final firstLoopTick = firstLoopAnchorTick + (event.tick - anchorTick);
+    var iteration = math.max(
+      0,
+      ((transportTick - firstLoopAnchorTick) / period).floor(),
+    );
+    var occurrenceTick = firstLoopTick + iteration * period;
+    while (_timeAtTick(occurrenceTick - (event.tick - anchorTick)) < now) {
+      iteration++;
+      occurrenceTick += period;
+    }
+    while (_timeAtTick(occurrenceTick - (event.tick - anchorTick)) <= horizon &&
+        (cutoffTick == null ||
+            occurrenceTick - (event.tick - anchorTick) < cutoffTick)) {
+      _schedule(index, event, occurrenceTick, now);
+      iteration++;
+      occurrenceTick += period;
+    }
+  }
+
+  double _visibleTickAt(double transportTick) {
+    final activation = _loopActivationTick;
+    if (transportTick < activation) return transportTick;
+    return _loopStartTick + (transportTick - activation) % _regionTicks;
+  }
+
+  double _nextLoopBoundary(double currentTick) {
+    if (currentTick < _loopActivationTick) return _loopActivationTick;
+    final elapsed = currentTick - _loopActivationTick;
+    return _loopActivationTick +
+        (elapsed / _regionTicks).floor() * _regionTicks +
+        _regionTicks;
+  }
+
+  void _schedule(
+    int index,
+    _PlaybackEvent event,
+    double occurrenceTick,
+    double now,
+  ) {
+    // Exact-time onsets can share the same nearest integer tick. Keep their
+    // scheduler identities distinct until Web Audio's sample boundary.
+    final key = '$index:${occurrenceTick.toStringAsPrecision(15)}';
+    if (!_scheduledKeys.add(key)) return;
+    if (!event.metronome) {
+      final InstrumentMixSettings mix =
+          _instrumentMix[event.instrumentId] ?? InstrumentMixSettings.defaults;
+      final bool anySolo = _instrumentMix.values.any(
+        (InstrumentMixSettings value) => value.solo,
+      );
+      if (mix.muted ||
+          (anySolo && !mix.solo) ||
+          _mutedInstrumentIds.contains(event.instrumentId)) {
+        _scheduledKeys.remove(key);
+        return;
+      }
+    }
+    final buffer = _buffers[event.sampleKey];
+    final master = event.metronome ? _metronomeGain : _drumGain;
+    if (buffer == null || master == null) {
+      _scheduledKeys.remove(key);
+      return;
+    }
+    final source = _context!.createBufferSource();
+    source.buffer = buffer;
+    if (event.metronome) {
+      source.connect(master);
+    } else {
+      final gain = _context!.createGain();
+      final InstrumentMixSettings mix =
+          _instrumentMix[event.instrumentId] ?? InstrumentMixSettings.defaults;
+      gain.gain.value =
+          event.gain * mix.gain * (event.accented ? mix.accentGain : 1);
+      source.connect(gain);
+      gain.connect(master);
+    }
+    final when = math.max(now + .003, _timeAtTick(occurrenceTick));
+    source.start(when);
+    if (event.chokeTick != null) {
+      final chokeOccurrence = occurrenceTick + event.chokeTick! - event.tick;
+      final chokeTime = _timeAtTick(chokeOccurrence);
+      if (chokeTime > when) source.stop(chokeTime);
+    }
+    _scheduled.add(
+      _ScheduledSound(
+        key: key,
+        source: source,
+        when: when,
+        endTime: when + buffer.duration,
+        metronome: event.metronome,
+      ),
+    );
+  }
+
+  void _cancelFutureSounds(double now, {bool metronomeOnly = false}) {
+    final canceled = <_ScheduledSound>[];
+    for (final sound in _scheduled) {
+      if (sound.when <= now + .003 || (metronomeOnly && !sound.metronome)) {
+        continue;
+      }
+      try {
+        sound.source.stop();
+      } catch (_) {
+        // A source may have started between reading currentTime and stop().
+      }
+      canceled.add(sound);
+    }
+    for (final sound in canceled) {
+      _scheduled.remove(sound);
+      _scheduledKeys.remove(sound.key);
+    }
+  }
+
+  double _transportTickAt(double audioTime) {
+    if (audioTime <= _anchorAudioTime) return _anchorTransportTick;
+    final double elapsed = audioTime - _anchorAudioTime;
+    var low = _anchorTransportTick;
+    var high = low + math.max(1, elapsed * 300 * _ticksPerQuarter / 60);
+    while (_timeAtTick(high) < audioTime) {
+      high = low + (high - low) * 2;
+    }
+    for (var iteration = 0; iteration < 36; iteration++) {
+      final double middle = (low + high) / 2;
+      if (_timeAtTick(middle) < audioTime) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    }
+    return (low + high) / 2;
+  }
+
+  double _timeAtTick(double tick) {
+    if (tick >= _anchorTransportTick) {
+      return _anchorAudioTime +
+          _secondsBetweenTicks(_anchorTransportTick, tick);
+    }
+    return _anchorAudioTime - _secondsBetweenTicks(tick, _anchorTransportTick);
+  }
+
+  double _secondsBetweenTicks(double start, double end) {
+    final DrumPattern? pattern = _pattern;
+    if (pattern == null || end <= start) return 0;
+    var cursor = start;
+    var seconds = 0.0;
+    while (cursor < end - 1e-7) {
+      final _TempoLoopRegion? loop = _tempoLoopRegionAt(cursor);
+      if (loop == null) {
+        var next = end;
+        if (_loop && _loopActivationTick > cursor) {
+          next = math.min(next, _loopActivationTick);
+        }
+        final double? pendingAt = _pendingLoopActivationTick;
+        if (pendingAt != null && pendingAt > cursor) {
+          next = math.min(next, pendingAt);
+        }
+        final double? change = _nextTempoBoundaryAfter(cursor);
+        if (change != null) next = math.min(next, change);
+        final double span = next - cursor;
+        seconds += _secondsForPatternSpan(pattern, cursor, span);
+        cursor = next;
+      } else {
+        final double period = (loop.endTick - loop.startTick).toDouble();
+        if (period <= 0) return seconds;
+        final double phase = (cursor - loop.activationTick) % period;
+        final double visible = loop.startTick + phase;
+        final double untilWrap = period - phase;
+        final double untilRegionEnd = loop.endTick - visible;
+        final double? nextMark = _nextTempoBoundaryAfter(visible);
+        double span = math.min(
+          end - cursor,
+          math.min(untilWrap, untilRegionEnd),
+        );
+        if (nextMark != null && nextMark > visible) {
+          span = math.min(span, nextMark - visible);
+        }
+        if (span <= 1e-7) span = math.min(end - cursor, 1e-5);
+        seconds += _secondsForPatternSpan(pattern, visible, span);
+        cursor += span;
+      }
+    }
+    return seconds;
+  }
+
+  double _secondsForPatternSpan(
+    DrumPattern pattern,
+    double startTick,
+    double span,
+  ) => span * 60 / (pattern.tempoAtTick(startTick.floor()) * _ticksPerQuarter);
+
+  _TempoLoopRegion? _tempoLoopRegionAt(double transportTick) {
+    final double? pendingAt = _pendingLoopActivationTick;
+    if (pendingAt != null && transportTick >= pendingAt) {
+      final int? start = _pendingLoopStartTick;
+      final int? end = _pendingLoopEndTick;
+      if (start != null && end != null && end > start) {
+        return _TempoLoopRegion(start, end, pendingAt);
+      }
+    }
+    if (_loop &&
+        transportTick >= _loopActivationTick &&
+        _loopEndTick > _loopStartTick) {
+      return _TempoLoopRegion(
+        _loopStartTick,
+        _loopEndTick,
+        _loopActivationTick,
+      );
+    }
+    return null;
+  }
+
+  double? _nextTempoBoundaryAfter(double tick) {
+    final DrumPattern? pattern = _pattern;
+    if (pattern == null) return null;
+    double? next;
+    for (final region in pattern.tempoRegions) {
+      for (final int boundary in <int>[region.startTick, region.endTick]) {
+        if (boundary > tick && (next == null || boundary < next)) {
+          next = boundary.toDouble();
+        }
+      }
+    }
+    return next;
+  }
+
+  void _finish() {
+    _playing = false;
+    _scheduler?.cancel();
+    _scheduler = null;
+    _cancelFutureSounds(_context!.currentTime);
+    onTick(_endTick.toDouble());
+    onComplete();
+  }
+
+  static bool _isOpenHiHat(DrumNote note) =>
+      note.instrumentId == 'open-hi-hat' ||
+      ((note.instrumentId == 'hi-hat' ||
+              note.instrumentId == 'closed-hi-hat' ||
+              note.instrumentId == 'pedal-hi-hat') &&
+          (note.articulation == NoteArticulation.open ||
+              note.articulation == NoteArticulation.footSplash ||
+              note.technique == DrumTechnique.halfOpen));
+
+  static bool _closesHiHat(DrumNote note) =>
+      const <String>{
+        'hi-hat',
+        'closed-hi-hat',
+        'pedal-hi-hat',
+      }.contains(note.instrumentId) &&
+      note.articulation != NoteArticulation.open &&
+      note.articulation != NoteArticulation.footSplash &&
+      note.technique != DrumTechnique.halfOpen;
+
+  static String _defaultSampleFor(DrumInstrument instrument) =>
+      switch (instrument.family) {
+        InstrumentFamily.bassDrum => 'kick',
+        InstrumentFamily.snare => 'snare',
+        InstrumentFamily.hiHat => 'closed-hi-hat',
+        InstrumentFamily.tom => 'mid-tom',
+        InstrumentFamily.cymbal => 'crash',
+        InstrumentFamily.percussion => 'cowbell',
+      };
+}
+
+typedef ValueChangedDouble = void Function(double value);
+typedef VoidCallback = void Function();
+
+final class _PlaybackEvent {
+  const _PlaybackEvent({
+    required this.tick,
+    required this.sampleKey,
+    this.defaultSampleKey,
+    this.instrumentId = '',
+    this.anchorTick,
+    required this.gain,
+    this.accented = false,
+    this.chokeTick,
+    this.metronome = false,
+  });
+
+  final double tick;
+  final String sampleKey;
+  final String? defaultSampleKey;
+  final String instrumentId;
+  final double? anchorTick;
+  final double gain;
+  final bool accented;
+  final double? chokeTick;
+  final bool metronome;
+
+  _PlaybackEvent copyWith({String? sampleKey}) => _PlaybackEvent(
+    tick: tick,
+    sampleKey: sampleKey ?? this.sampleKey,
+    defaultSampleKey: defaultSampleKey,
+    instrumentId: instrumentId,
+    anchorTick: anchorTick,
+    gain: gain,
+    accented: accented,
+    chokeTick: chokeTick,
+    metronome: metronome,
+  );
+}
+
+final class _TempoLoopRegion {
+  const _TempoLoopRegion(this.startTick, this.endTick, this.activationTick);
+
+  final int startTick;
+  final int endTick;
+  final double activationTick;
+}
+
+final class _ScheduledSound {
+  const _ScheduledSound({
+    required this.key,
+    required this.source,
+    required this.when,
+    required this.endTime,
+    required this.metronome,
+  });
+
+  final String key;
+  final web.AudioBufferSourceNode source;
+  final double when;
+  final double endTime;
+  final bool metronome;
+}
+
+extension _FirstOrNull<T> on Iterable<T> {
+  T? get firstOrNull {
+    final iterator = this.iterator;
+    return iterator.moveNext() ? iterator.current : null;
+  }
+}

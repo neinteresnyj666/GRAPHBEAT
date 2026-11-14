@@ -30,6 +30,34 @@ abstract final class PatternAudio {
     bool click = false,
     Map<String, Float32List> bank = const {},
   }) {
+    final job = _prepareRender(pattern, click: click, bank: bank);
+    for (var block = 0; block < job.blockCount; block++) {
+      job.renderBlock(block);
+    }
+    return job.result;
+  }
+
+  /// Lets the browser paint between PCM blocks during an interactive export.
+  static Future<Uint8List> renderCooperatively(
+    DrumPattern pattern, {
+    bool click = false,
+    Map<String, Float32List> bank = const {},
+  }) async {
+    final job = _prepareRender(pattern, click: click, bank: bank);
+    for (var block = 0; block < job.blockCount; block++) {
+      job.renderBlock(block);
+      if (block + 1 < job.blockCount) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+    return job.result;
+  }
+
+  static _PcmRender _prepareRender(
+    DrumPattern pattern, {
+    required bool click,
+    required Map<String, Float32List> bank,
+  }) {
     final int graceLeadInTicks = _leadingGraceTicks(pattern);
     final int leadingSamples = sampleForPatternTick(pattern, graceLeadInTicks);
     final int length =
@@ -37,7 +65,7 @@ abstract final class PatternAudio {
     if (length > sampleRate * 600) {
       throw StateError('Playback/export is limited to 10 minutes.');
     }
-    final samples = Float64List(length);
+    final job = _PcmRender(length);
     final closedHatTicks = <double>[];
     var scanOffset = 0;
     for (final measure in pattern.measures) {
@@ -64,16 +92,7 @@ abstract final class PatternAudio {
       for (final n in m.notes) {
         final instrument = DrumKit.requireById(n.instrumentId);
         for (final GraceHit grace in n.graceGroup?.hits ?? const <GraceHit>[]) {
-          final DrumNote graceNote = DrumNote(
-            id: grace.id,
-            instrumentId: grace.instrumentId,
-            tick: 0,
-            durationTicks: 40,
-            velocity: grace.velocity,
-            articulation: grace.articulation,
-            technique: grace.technique,
-          );
-          final Float32List? graceSample = bank[DrumSamples.keyFor(graceNote)];
+          final Float32List? graceSample = bank[DrumSamples.keyForGrace(grace)];
           if (graceSample == null) continue;
           final int graceStart = _shiftedPatternSample(
             pattern,
@@ -83,15 +102,11 @@ abstract final class PatternAudio {
             graceLeadInTicks,
           );
           final double graceGain = grace.velocity / 127 * .3;
-          for (
-            var sampleIndex = 0;
-            sampleIndex < graceSample.length &&
-                graceStart + sampleIndex < length;
-            sampleIndex++
-          ) {
-            samples[graceStart + sampleIndex] +=
-                graceSample[sampleIndex] * graceGain;
-          }
+          job.add(
+            graceStart,
+            graceSample.length,
+            (index) => graceSample[index] * graceGain,
+          );
         }
         final recording = bank[DrumSamples.keyFor(n)];
         final List<double> rollOffsets =
@@ -145,22 +160,17 @@ abstract final class PatternAudio {
             graceLeadInTicks,
           );
           if (recording != null) {
-            for (
-              var i = 0;
-              i < count && i < recording.length && start + i < length;
-              i++
-            ) {
+            job.add(start, math.min(count, recording.length), (i) {
               final fade = count < recording.length
                   ? math.min(1.0, (count - i) / 100)
                   : 1.0;
-              samples[start + i] +=
-                  recording[i] * n.velocity / 127 * .38 * fade;
-            }
+              return recording[i] * n.velocity / 127 * .38 * fade;
+            });
             continue;
           }
           var noiseState = 12345 + instrument.midiNote + strokeOffset.round();
           double previousNoise = 0;
-          for (var i = 0; i < count && start + i < length; i++) {
+          job.add(start, count, (i) {
             final t = i / sampleRate;
             noiseState = (1664525 * noiseState + 1013904223) & 0x7fffffff;
             final noise = noiseState / 0x3fffffff - 1;
@@ -196,8 +206,8 @@ abstract final class PatternAudio {
                     .4,
             };
             final fade = math.min(1.0, (count - i) / 100);
-            samples[start + i] += sound * n.velocity / 127 * .38 * fade;
-          }
+            return sound * n.velocity / 127 * .38 * fade;
+          });
         }
       }
       if (click) {
@@ -213,51 +223,21 @@ abstract final class PatternAudio {
           );
           final clickSample = bank[tick == 0 ? 'metronome-up' : 'metronome'];
           if (clickSample != null) {
-            for (var i = 0; i < clickSample.length && start + i < length; i++) {
-              samples[start + i] += clickSample[i] * .5;
-            }
+            job.add(start, clickSample.length, (i) => clickSample[i] * .5);
           } else {
-            for (var i = 0; i < 700 && start + i < length; i++) {
-              samples[start + i] +=
-                  .2 *
+            job.add(start, 700, (i) {
+              return .2 *
                   math.sin(
                     2 * math.pi * (tick == 0 ? 1600 : 1100) * i / sampleRate,
                   ) *
                   math.exp(-i / 100);
-            }
+            });
           }
         }
       }
       offset += m.lengthTicks;
     }
-    final bytes = ByteData(44 + length * 2);
-    void ascii(int at, String value) {
-      for (var i = 0; i < value.length; i++) {
-        bytes.setUint8(at + i, value.codeUnitAt(i));
-      }
-    }
-
-    ascii(0, 'RIFF');
-    bytes.setUint32(4, 36 + length * 2, Endian.little);
-    ascii(8, 'WAVE');
-    ascii(12, 'fmt ');
-    bytes.setUint32(16, 16, Endian.little);
-    bytes.setUint16(20, 1, Endian.little);
-    bytes.setUint16(22, 1, Endian.little);
-    bytes.setUint32(24, sampleRate, Endian.little);
-    bytes.setUint32(28, sampleRate * 2, Endian.little);
-    bytes.setUint16(32, 2, Endian.little);
-    bytes.setUint16(34, 16, Endian.little);
-    ascii(36, 'data');
-    bytes.setUint32(40, length * 2, Endian.little);
-    for (var i = 0; i < length; i++) {
-      bytes.setInt16(
-        44 + i * 2,
-        (samples[i].clamp(-1, 1) * 32767).round(),
-        Endian.little,
-      );
-    }
-    return bytes.buffer.asUint8List();
+    return job;
   }
 
   /// Moves the rendered transport forward only when a grace stroke would
@@ -306,5 +286,80 @@ abstract final class PatternAudio {
       }
     }
     return low < sortedTicks.length ? sortedTicks[low] : null;
+  }
+}
+
+/// Mixes contributors in score order into one reusable block. Keeping the
+/// order also preserves rounding at the PCM16 boundary.
+final class _PcmRender {
+  _PcmRender(this.length)
+    : _output = ByteData(44 + length * 2),
+      _blocks = List.generate(
+        (length + _blockSize - 1) ~/ _blockSize,
+        (_) => [],
+      ) {
+    _tag(0, 'RIFF');
+    _output.setUint32(4, 36 + length * 2, Endian.little);
+    _tag(8, 'WAVE');
+    _tag(12, 'fmt ');
+    _output.setUint32(16, 16, Endian.little);
+    _output.setUint16(20, 1, Endian.little);
+    _output.setUint16(22, 1, Endian.little);
+    _output.setUint32(24, PatternAudio.sampleRate, Endian.little);
+    _output.setUint32(28, PatternAudio.sampleRate * 2, Endian.little);
+    _output.setUint16(32, 2, Endian.little);
+    _output.setUint16(34, 16, Endian.little);
+    _tag(36, 'data');
+    _output.setUint32(40, length * 2, Endian.little);
+  }
+
+  static const int _blockSize = 16384;
+  final int length;
+  final ByteData _output;
+  final List<List<({int start, int end, double Function(int) sample})>> _blocks;
+  final Float64List _scratch = Float64List(_blockSize);
+
+  int get blockCount => _blocks.length;
+  Uint8List get result => _output.buffer.asUint8List();
+
+  void _tag(int at, String tag) {
+    for (var index = 0; index < tag.length; index++) {
+      _output.setUint8(at + index, tag.codeUnitAt(index));
+    }
+  }
+
+  void add(int start, int count, double Function(int) sample) {
+    final end = math.min(length, start + count);
+    if (end <= start) return;
+    final voice = (start: start, end: end, sample: sample);
+    for (
+      var block = start ~/ _blockSize;
+      block <= (end - 1) ~/ _blockSize;
+      block++
+    ) {
+      _blocks[block].add(voice);
+    }
+  }
+
+  void renderBlock(int index) {
+    final start = index * _blockSize;
+    final end = math.min(length, start + _blockSize);
+    final count = end - start;
+    _scratch.fillRange(0, count, 0);
+    for (final voice in _blocks[index]) {
+      final from = math.max(start, voice.start);
+      final until = math.min(end, voice.end);
+      for (var frame = from; frame < until; frame++) {
+        _scratch[frame - start] += voice.sample(frame - voice.start);
+      }
+    }
+    _blocks[index].clear();
+    for (var frame = 0; frame < count; frame++) {
+      _output.setInt16(
+        44 + (start + frame) * 2,
+        (_scratch[frame].clamp(-1, 1) * 32767).round(),
+        Endian.little,
+      );
+    }
   }
 }

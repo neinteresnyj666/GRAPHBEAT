@@ -20,12 +20,16 @@ import '../../playback/domain/pattern_audio.dart';
 /// docs/FILE_FORMAT.md.
 abstract final class PatternCodec {
   static const int maxProjectCharacters = 12000000;
+  static const int maxProjectFileBytes = maxProjectCharacters * 3;
   static const int maxInstrumentSampleBytes = 2 * 1024 * 1024;
   static const int maxProjectSampleBytes = 8 * 1024 * 1024;
 
   /// Serializes project data as portable JSON v14 without local note IDs.
-  static String encode(DrumPattern p) =>
-      const JsonEncoder.withIndent('  ').convert({
+  static String encode(
+    DrumPattern p, {
+    bool pretty = true,
+  }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
+      .convert({
         'version': 14,
         'ppq': 960,
         'name': p.name,
@@ -124,8 +128,24 @@ abstract final class PatternCodec {
       });
 
   /// Imports are new projects, so IDs cannot overwrite an existing library item.
-  static DrumPattern decode(String source) {
-    if (source.length > maxProjectCharacters) {
+  static DrumPattern decode(String source) => _decode(source);
+
+  /// Restores the local project identity from the session draft envelope.
+  static DrumPattern decodeDraft(
+    String source, {
+    required String id,
+    required DateTime createdAt,
+    required DateTime modifiedAt,
+  }) => _decode(
+    source,
+    identity: (id: id, createdAt: createdAt, modifiedAt: modifiedAt),
+  );
+
+  static DrumPattern _decode(
+    String source, {
+    ({String id, DateTime createdAt, DateTime modifiedAt})? identity,
+  }) {
+    if (identity == null && source.length > maxProjectCharacters) {
       throw const FormatException('Project file is too large.');
     }
     try {
@@ -243,7 +263,7 @@ abstract final class PatternCodec {
           tempo < 30 ||
           tempo > 300 ||
           bars.isEmpty ||
-          bars.length > 256) {
+          (identity == null && bars.length > 256)) {
         throw const FormatException(
           'Invalid name, tempo or measure count (1–256).',
         );
@@ -470,7 +490,7 @@ abstract final class PatternCodec {
         previousTempoEnd = region.endTick;
       }
       return DrumPattern(
-        id: IdFactory.next('project'),
+        id: identity?.id ?? IdFactory.next('project'),
         name: name,
         tempo: tempo,
         grid: grid,
@@ -481,8 +501,8 @@ abstract final class PatternCodec {
         activeVariationId: activeVariationId,
         tempoRegions: tempoRegions,
         measures: measures,
-        createdAt: now,
-        modifiedAt: now,
+        createdAt: identity?.createdAt ?? now,
+        modifiedAt: identity?.modifiedAt ?? now,
       );
     } on FormatException {
       rethrow;

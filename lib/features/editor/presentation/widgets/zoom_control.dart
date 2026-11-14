@@ -10,6 +10,7 @@ class ZoomControl extends StatelessWidget {
   const ZoomControl({
     super.key,
     required this.zoomPercent,
+    this.gridZoomPercent = 100,
     required this.onZoomOut,
     required this.onZoomIn,
     required this.onReset,
@@ -17,6 +18,7 @@ class ZoomControl extends StatelessWidget {
   });
 
   final int zoomPercent;
+  final int gridZoomPercent;
   final VoidCallback? onZoomOut;
   final VoidCallback? onZoomIn;
   final VoidCallback onReset;
@@ -40,18 +42,22 @@ class ZoomControl extends StatelessWidget {
             palette: palette,
           ),
           Tooltip(
-            message: 'Reset zoom',
+            message: gridZoomPercent == 100
+                ? 'Reset zoom'
+                : 'Reset zoom. Score $zoomPercent%, grid $gridZoomPercent%',
             child: Material(
               color: Colors.transparent,
               child: InkWell(
                 onTap: onReset,
                 hoverColor: palette.hoverOverlay,
                 child: SizedBox(
-                  width: 42,
+                  width: gridZoomPercent == 100 ? 42 : 90,
                   height: 32,
                   child: Center(
                     child: Text(
-                      '$zoomPercent%',
+                      gridZoomPercent == 100
+                          ? '$zoomPercent%'
+                          : '$zoomPercent% · $gridZoomPercent%',
                       style: StudioTypography.figure(
                         palette,
                         size: 10.5,

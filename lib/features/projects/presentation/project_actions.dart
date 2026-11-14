@@ -14,6 +14,7 @@ import '../../editor/domain/entities/pattern.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
 import '../../editor/presentation/controllers/editor_state.dart';
 import '../../playback/domain/pattern_audio.dart';
+import '../../playback/domain/drum_samples.dart';
 import '../../playback/data/drum_sample_bank.dart';
 import '../data/project_database.dart';
 import '../data/project_repository.dart';
@@ -39,11 +40,45 @@ final savedPatternProvider = NotifierProvider<SavedPattern, DrumPattern?>(
 
 /// Точный успешно сохранённый snapshot для консервативного dirty indicator.
 class SavedPattern extends Notifier<DrumPattern?> {
+  int? revision;
+
   @override
   DrumPattern? build() => null;
 
   /// Запоминает именно успешно записанный снимок. Последующая правка остаётся dirty даже при медленном save.
-  void mark(DrumPattern pattern) => state = pattern;
+  void mark(DrumPattern pattern, int savedRevision) {
+    revision = savedRevision;
+    state = pattern;
+  }
+
+  void restoreRevision(int? savedRevision) => revision = savedRevision;
+}
+
+final savingProjectProvider = NotifierProvider<ProjectSave, bool>(
+  ProjectSave.new,
+);
+
+class ProjectSave extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  Future<void> save() async {
+    if (state) return;
+    final pattern = ref.read(editorControllerProvider).pattern;
+    final marker = ref.read(savedPatternProvider.notifier);
+    state = true;
+    try {
+      final revision = await ref
+          .read(projectRepositoryProvider)
+          .saveRevision(pattern, marker.revision);
+      if (ref.mounted &&
+          ref.read(editorControllerProvider).pattern.id == pattern.id) {
+        marker.mark(pattern, revision);
+      }
+    } finally {
+      if (ref.mounted) state = false;
+    }
+  }
 }
 
 /// Диалоги библиотеки/обмена и файловые побочные эффекты, отделённые от музыки.
@@ -55,9 +90,6 @@ class ProjectActions extends ConsumerStatefulWidget {
 
 class _ProjectActionsState extends ConsumerState<ProjectActions> {
   bool busy = false;
-  bool get dirty =>
-      ref.read(savedPatternProvider) !=
-      ref.read(editorControllerProvider).pattern;
 
   /// Защищает меню от повторного запуска операции и показывает реальную ошибку через SnackBar.
   Future<void> run(Future<void> Function() action) async {
@@ -214,7 +246,9 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
 
   /// Разрешает смену проекта без диалога только при совпадении с последним сохранённым снимком.
   Future<bool> allowSwitch() async =>
-      !dirty ||
+      ProjectTabsScope.maybeOf(context) != null ||
+      ref.read(savedPatternProvider) ==
+          ref.read(editorControllerProvider).pattern ||
       await showAppConfirmation(
         context: context,
         title: 'Leave unsaved changes?',
@@ -223,6 +257,16 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         confirmLabel: 'Discard changes',
         destructive: true,
       );
+
+  void openImportedProject(DrumPattern pattern) {
+    final tabs = ProjectTabsScope.maybeOf(context);
+    if (tabs != null) {
+      tabs.openProject(pattern);
+    } else {
+      ref.read(savedPatternProvider.notifier).restoreRevision(null);
+      ref.read(editorControllerProvider.notifier).openPattern(pattern);
+    }
+  }
 
   /// Возвращает непустое trimmed имя до 120 символов либо null при отмене.
   Future<String?> nameDialog(String title, String initial) async {
@@ -487,8 +531,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
     final pattern = ref.read(editorControllerProvider).pattern;
     switch (value) {
       case 'save':
-        await ref.read(projectRepositoryProvider).save(pattern);
-        ref.read(savedPatternProvider.notifier).mark(pattern);
+        await ref.read(savingProjectProvider.notifier).save();
       case 'new':
         if (!mounted) return;
         final creation = await newProjectDialog();
@@ -920,14 +963,16 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
           searchController.dispose,
         );
         if (id == null) return;
-        final loaded = await repository.load(id);
+        final loaded = await repository.loadRevision(id);
         if (!mounted) return;
         final ProjectTabsScope? tabs = ProjectTabsScope.maybeOf(context);
         if (tabs != null) {
-          tabs.openProject(loaded, markSaved: true);
+          tabs.openProject(loaded.pattern, revision: loaded.revision);
         } else {
-          controller.openPattern(loaded);
-          ref.read(savedPatternProvider.notifier).mark(loaded);
+          controller.openPattern(loaded.pattern);
+          ref
+              .read(savedPatternProvider.notifier)
+              .mark(loaded.pattern, loaded.revision);
         }
       case 'project-file':
         await export(
@@ -955,10 +1000,13 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
           ],
         );
         if (taskFile == null) return;
+        if (await taskFile.length() > PracticeAssignment.maxFileBytes) {
+          throw const FormatException('Assignment file is too large.');
+        }
         final PracticeAssignment assignment = PracticeAssignment.decode(
           await taskFile.readAsString(),
         );
-        controller.openPattern(assignment.pattern);
+        if (!mounted) return;
         var startTick = 0;
         for (int index = 0; index < assignment.firstMeasure - 1; index++) {
           startTick += assignment.pattern.measures[index].lengthTicks;
@@ -975,12 +1023,18 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
           startTick: startTick.toDouble(),
           endTick: endTick.toDouble(),
         );
-        controller.selectNotes(
-          const <NoteSelection>[],
-          origin: SelectionOrigin.grid,
-          range: range,
-          loopRange: range,
-        );
+        final tabs = ProjectTabsScope.maybeOf(context);
+        if (tabs == null) {
+          openImportedProject(assignment.pattern);
+          controller.selectNotes(
+            const <NoteSelection>[],
+            origin: SelectionOrigin.grid,
+            range: range,
+            loopRange: range,
+          );
+        } else {
+          tabs.openProject(assignment.pattern, loopRange: range);
+        }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -994,9 +1048,11 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
           );
         }
       case 'wav':
-        final bank = await DrumSampleBank.load();
+        final bank = await DrumSampleBank.load(
+          keys: DrumSamples.keysForPattern(pattern),
+        );
         await export(
-          PatternAudio.render(pattern, bank: bank),
+          await PatternAudio.renderCooperatively(pattern, bank: bank),
           'wav',
           'audio/wav',
         );
@@ -1073,11 +1129,11 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
           ],
         );
         if (file == null) return;
-        if (await file.length() > PatternCodec.maxProjectCharacters) {
+        if (await file.length() > PatternCodec.maxProjectFileBytes) {
           throw const FormatException('Project file is too large.');
         }
         final loaded = PatternCodec.decode(await file.readAsString());
-        if (mounted) controller.openPattern(loaded);
+        if (mounted) openImportedProject(loaded);
     }
   }
 
@@ -1085,6 +1141,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
   Widget build(BuildContext context) {
     final pattern = ref.watch(editorControllerProvider).pattern;
     final saved = ref.watch(savedPatternProvider);
+    final saving = ref.watch(savingProjectProvider);
     final canExport =
         kIsWeb ||
         ![
@@ -1100,7 +1157,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
             shape: const CircleBorder(),
             side: BorderSide(color: context.studio.borderStrong),
           ),
-          onPressed: busy ? null : () => run(() => action('save')),
+          onPressed: busy || saving ? null : () => run(() => action('save')),
           icon: const Icon(Icons.save_outlined, size: 20),
         ),
         PopupMenuButton<String>(

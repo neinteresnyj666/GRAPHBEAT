@@ -75,6 +75,9 @@ final class _InstrumentMixerDialogState extends State<_InstrumentMixerDialog> {
         ],
       );
       if (file == null || !mounted) return;
+      if (await file.length() > PatternCodec.maxInstrumentSampleBytes) {
+        throw const FormatException('WAV sample must be 2 MB or smaller.');
+      }
       final bytes = await file.readAsBytes();
       if (bytes.length > PatternCodec.maxInstrumentSampleBytes) {
         throw const FormatException('WAV must be 2 MB or smaller.');

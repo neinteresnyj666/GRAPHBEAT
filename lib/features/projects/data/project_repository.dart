@@ -7,6 +7,8 @@ import 'project_database.dart';
 abstract interface class ProjectRepository {
   Future<void> save(DrumPattern pattern);
   Future<DrumPattern> load(String id);
+  Future<int> saveRevision(DrumPattern pattern, int? expectedRevision);
+  Future<({DrumPattern pattern, int revision})> loadRevision(String id);
   Future<List<Project>> listProjects({bool favoritesOnly = false});
   Future<Map<String, Set<String>>> listProjectMeters();
   Future<void> setFavorite(String id, bool favorite);
@@ -33,6 +35,12 @@ final class LocalProjectRepository implements ProjectRepository {
   Future<void> save(DrumPattern pattern) => database.save(pattern);
   @override
   Future<DrumPattern> load(String id) => database.load(id);
+  @override
+  Future<int> saveRevision(DrumPattern pattern, int? expectedRevision) =>
+      database.saveRevision(pattern, expectedRevision);
+  @override
+  Future<({DrumPattern pattern, int revision})> loadRevision(String id) =>
+      database.loadRevision(id);
   @override
   Future<List<Project>> listProjects({bool favoritesOnly = false}) =>
       database.listProjects(favoritesOnly: favoritesOnly);

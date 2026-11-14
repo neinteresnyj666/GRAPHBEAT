@@ -9,17 +9,18 @@ typedef SpaceInputHandler = void Function(double performanceTimeMs);
 final class WebRhythmSpaceInput {
   JSFunction? _listener;
 
-  void listen(SpaceInputHandler handler) {
+  void listen(SpaceInputHandler handler, bool Function() enabled) {
     dispose();
     final JSFunction listener = ((web.Event rawEvent) {
       final web.KeyboardEvent event = rawEvent as web.KeyboardEvent;
       if (event.code != 'Space' || event.repeat || event.isComposing) return;
-      if (_isTextEntryTarget(event.target)) return;
+      if (!enabled() || _isTextEntryTarget(event.target)) return;
       event.preventDefault();
+      event.stopImmediatePropagation();
       handler(event.timeStamp);
     }).toJS;
     _listener = listener;
-    web.document.addEventListener('keydown', listener, true.toJS);
+    web.window.addEventListener('keydown', listener, true.toJS);
   }
 
   bool _isTextEntryTarget(web.EventTarget? target) {
@@ -40,7 +41,7 @@ final class WebRhythmSpaceInput {
     final JSFunction? listener = _listener;
     _listener = null;
     if (listener != null) {
-      web.document.removeEventListener('keydown', listener, true.toJS);
+      web.window.removeEventListener('keydown', listener, true.toJS);
     }
   }
 }

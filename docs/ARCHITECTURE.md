@@ -19,9 +19,17 @@ pattern; presentation playback синхронизирует актуальное
 engine без остановки воспроизведения. Выделение, zoom, Grid/Mode и высота строк
 не меняют музыкальные данные.
 
-`Play → immutable snapshot → PatternAudio.render → PCM WAV → AudioPlayer`
+`Play → immutable snapshot → WebAudioEngine → look-ahead scheduler → AudioContext`
+
+`Export WAV → PatternAudio → PCM16 WAV`
 
 `Save → ProjectDatabase.transaction → Projects + Bars + Hits → saved snapshot`
+
+Ревизия проекта сравнивается и увеличивается в той же транзакции. Повторное
+открытие проекта в одном окне использует существующую вкладку. При конфликте
+между окнами черновик остаётся в редакторе и доступен для экспорта отдельным файлом.
+Несохранённые черновики живут в sessionStorage вкладки браузера и восстанавливаются
+после перезагрузки. Доступность восстановления зависит от квоты и политики браузера.
 
 `New/Open project → ProjectTabsScope → ProjectTabsHost → отдельный editor session`
 

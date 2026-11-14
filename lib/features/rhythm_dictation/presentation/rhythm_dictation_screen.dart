@@ -110,6 +110,9 @@ class RhythmDictationScreen extends ConsumerWidget {
 
     return _RhythmSpaceCapture(
       onSpaceDown: controller.recordSpaceEvent,
+      captureActive:
+          state.phase == RhythmExercisePhase.responseCountIn ||
+          state.phase == RhythmExercisePhase.answering,
       child: Scaffold(
         backgroundColor: palette.background,
         body: SafeArea(
@@ -271,9 +274,14 @@ class RhythmDictationScreen extends ConsumerWidget {
 }
 
 class _RhythmSpaceCapture extends StatefulWidget {
-  const _RhythmSpaceCapture({required this.onSpaceDown, required this.child});
+  const _RhythmSpaceCapture({
+    required this.onSpaceDown,
+    required this.captureActive,
+    required this.child,
+  });
 
   final ValueChanged<double> onSpaceDown;
+  final bool captureActive;
   final Widget child;
 
   @override
@@ -286,15 +294,13 @@ class _RhythmSpaceCaptureState extends State<_RhythmSpaceCapture> {
   @override
   void initState() {
     super.initState();
-    _spaceInput.listen(widget.onSpaceDown);
-  }
-
-  @override
-  void didUpdateWidget(covariant _RhythmSpaceCapture oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.onSpaceDown != widget.onSpaceDown) {
-      _spaceInput.listen(widget.onSpaceDown);
-    }
+    _spaceInput.listen(
+      (time) => widget.onSpaceDown(time),
+      () =>
+          mounted &&
+          widget.captureActive &&
+          ModalRoute.of(context)?.isCurrent != false,
+    );
   }
 
   @override
@@ -306,8 +312,9 @@ class _RhythmSpaceCaptureState extends State<_RhythmSpaceCapture> {
   @override
   Widget build(BuildContext context) => Focus(
     autofocus: true,
-    onKeyEvent: (FocusNode node, KeyEvent event) =>
-        handleRhythmSpaceKeyEvent(event: event, onSpaceDown: () {}),
+    onKeyEvent: (FocusNode node, KeyEvent event) => widget.captureActive
+        ? handleRhythmSpaceKeyEvent(event: event, onSpaceDown: () {})
+        : KeyEventResult.ignored,
     child: widget.child,
   );
 }

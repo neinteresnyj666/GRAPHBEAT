@@ -55,15 +55,17 @@ class EditorSelectionBar extends ConsumerWidget {
 
     return Container(
       width: double.infinity,
-      height: 42,
       margin: EdgeInsets.symmetric(horizontal: context.isCompact ? 10 : 22),
-      padding: const EdgeInsets.symmetric(horizontal: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
       decoration: BoxDecoration(
         color: palette.surface,
         border: Border.all(color: palette.border),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: <Widget>[
           Container(
             height: 34,
@@ -90,7 +92,6 @@ class EditorSelectionBar extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(width: 8),
           AppDropdown<GridSubdivision>(
             value: state.grid.straightEquivalent,
             items: EditorChoices.grids,
@@ -108,7 +109,6 @@ class EditorSelectionBar extends ConsumerWidget {
             autoCloseOnExit: true,
             onScroll: scrollSubdivision,
           ),
-          const SizedBox(width: 8),
           AppDropdown<GridMode>(
             value: state.grid.isTriplet ? GridMode.triplet : GridMode.straight,
             items: EditorChoices.gridModes,

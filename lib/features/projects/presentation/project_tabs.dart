@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,13 +9,15 @@ import '../../../core/utilities/id_factory.dart';
 import '../../editor/data/initial_pattern.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
+import '../../editor/presentation/controllers/editor_state.dart';
 import '../../editor/presentation/screens/editor_screen.dart';
 import '../../playback/presentation/playback_controller.dart';
+import '../data/session_draft.dart';
 import 'project_actions.dart';
 import 'project_tab_scope.dart';
 
 final class ProjectTabSession {
-  const ProjectTabSession({
+  ProjectTabSession({
     required this.id,
     required this.container,
     required this.focusNode,
@@ -22,6 +26,18 @@ final class ProjectTabSession {
   final String id;
   final ProviderContainer container;
   final FocusNode focusNode;
+  late final ProviderSubscription<DrumPattern> edits;
+  late final ProviderSubscription<DrumPattern?> saves;
+  String? draftId;
+  Timer? draftTimer;
+
+  void dispose() {
+    draftTimer?.cancel();
+    edits.close();
+    saves.close();
+    container.dispose();
+    focusNode.dispose();
+  }
 }
 
 /// Hosts independent editor and transport provider containers inside one
@@ -38,6 +54,9 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   ProviderContainer? _parent;
   String? _activeTabId;
   bool _initialTabScheduled = false;
+  bool _reportedDraftStorageError = false;
+  final _drafts = SessionDrafts();
+  late final _exit = _drafts.onPageExit(_flushDrafts);
 
   @override
   void didChangeDependencies() {
@@ -49,14 +68,22 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
       final DrumPattern? saved = ref.read(savedPatternProvider);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final ProjectTabSession tab = _createSession(
-          initial,
-          savedPattern: saved,
-        );
+        final restored = _drafts.read();
+        final revision = ref.read(savedPatternProvider.notifier).revision;
+        final sessions = [
+          if (restored.isEmpty ||
+              (saved != null && !restored.any((d) => d.pattern.id == saved.id)))
+            _createSession(initial, savedPattern: saved, revision: revision),
+          for (final draft in restored)
+            _createSession(draft.pattern, revision: draft.revision)
+              ..draftId = draft.pattern.id,
+        ];
+        final tab = sessions.last;
         setState(() {
-          _tabs.add(tab);
+          _tabs.addAll(sessions);
           _activeTabId = tab.id;
         });
+        _updateExitGuard();
         tab.focusNode.requestFocus();
       });
     }
@@ -65,6 +92,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   ProjectTabSession _createSession(
     DrumPattern pattern, {
     DrumPattern? savedPattern,
+    int? revision,
   }) {
     final ProviderContainer container = ProviderContainer(
       parent: _parent,
@@ -72,24 +100,114 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
         editorControllerProvider.overrideWith(EditorController.new),
         playbackProvider.overrideWith(PlaybackController.new),
         savedPatternProvider.overrideWith(SavedPattern.new),
+        savingProjectProvider.overrideWith(ProjectSave.new),
       ],
     );
     container.read(editorControllerProvider.notifier).openPattern(pattern);
-    if (savedPattern != null) {
-      container.read(savedPatternProvider.notifier).mark(savedPattern);
+    final marker = container.read(savedPatternProvider.notifier);
+    if (savedPattern != null && revision != null) {
+      marker.mark(savedPattern, revision);
+    } else {
+      marker.restoreRevision(revision);
     }
-    return ProjectTabSession(
+    final tab = ProjectTabSession(
       id: IdFactory.next('tab'),
       container: container,
       focusNode: FocusNode(debugLabel: 'Project editor tab'),
     );
+    tab.edits = container.listen(
+      editorControllerProvider.select((state) => state.pattern),
+      (previous, next) {
+        tab.draftTimer?.cancel();
+        tab.draftTimer = Timer(
+          const Duration(milliseconds: 280),
+          () => _writeDraft(tab),
+        );
+        _updateExitGuard();
+      },
+    );
+    tab.saves = container.listen(savedPatternProvider, (_, _) {
+      _writeDraft(tab);
+    });
+    return tab;
   }
 
-  void _openProject(DrumPattern pattern, {bool markSaved = false}) {
+  bool _dirty(ProjectTabSession tab) =>
+      tab.container.read(editorControllerProvider).pattern !=
+      tab.container.read(savedPatternProvider);
+
+  void _updateExitGuard() => _exit.guard(
+    _tabs.any(
+      (tab) => _dirty(tab) && (tab.draftId != null || tab.draftTimer != null),
+    ),
+  );
+
+  void _writeDraft(ProjectTabSession tab) {
+    tab.draftTimer?.cancel();
+    tab.draftTimer = null;
+    final pattern = tab.container.read(editorControllerProvider).pattern;
+    final previousId = tab.draftId;
+    tab.draftId = _dirty(tab) ? pattern.id : null;
+    try {
+      if (previousId != null && previousId != tab.draftId) {
+        _drafts.remove(previousId);
+      }
+      if (tab.draftId != null) {
+        _drafts.write((
+          pattern: pattern,
+          revision: tab.container.read(savedPatternProvider.notifier).revision,
+        ));
+      } else {
+        _drafts.remove(pattern.id);
+      }
+    } on Object {
+      if (!_reportedDraftStorageError && mounted) {
+        _reportedDraftStorageError = true;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Draft recovery is unavailable. Save or export before leaving.',
+            ),
+          ),
+        );
+      }
+    }
+    _updateExitGuard();
+  }
+
+  void _flushDrafts() {
+    for (final tab in _tabs) {
+      if (tab.draftId != null || tab.draftTimer != null) _writeDraft(tab);
+    }
+  }
+
+  void _openProject(
+    DrumPattern pattern, {
+    int? revision,
+    TimelineRangeSelection? loopRange,
+  }) {
+    for (final tab in _tabs) {
+      if (tab.container.read(editorControllerProvider).pattern.id ==
+          pattern.id) {
+        _selectTab(tab.id);
+        return;
+      }
+    }
     final ProjectTabSession tab = _createSession(
       pattern,
-      savedPattern: markSaved ? pattern : null,
+      savedPattern: revision == null ? null : pattern,
+      revision: revision,
     );
+    if (loopRange != null) {
+      tab.container
+          .read(editorControllerProvider.notifier)
+          .selectNotes(
+            const <NoteSelection>[],
+            origin: SelectionOrigin.grid,
+            range: loopRange,
+            loopRange: loopRange,
+          );
+    }
     final ProjectTabSession? active = _activeTab;
     if (active != null) {
       active.container.read(playbackProvider.notifier).stop();
@@ -98,6 +216,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
       _tabs.add(tab);
       _activeTabId = tab.id;
     });
+    if (revision == null) _writeDraft(tab);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) tab.focusNode.requestFocus();
     });
@@ -126,6 +245,9 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   }
 
   Future<void> _closeTab(ProjectTabSession tab) async {
+    if (!_tabs.contains(tab) || tab.container.read(savingProjectProvider)) {
+      return;
+    }
     final DrumPattern pattern = tab.container
         .read(editorControllerProvider)
         .pattern;
@@ -154,6 +276,9 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
           false;
       if (!discard || !mounted) return;
     }
+    if (!_tabs.contains(tab) || tab.container.read(savingProjectProvider)) {
+      return;
+    }
     tab.container.read(playbackProvider.notifier).stop();
     final bool wasActive = tab.id == _activeTabId;
     final int oldIndex = _tabs.indexWhere((item) => item.id == tab.id);
@@ -173,17 +298,27 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
         _activeTabId = _tabs[nextIndex].id;
       }
     });
+    tab.draftTimer?.cancel();
+    try {
+      _drafts.remove(tab.draftId ?? pattern.id);
+    } on Object {
+      // Storage may be disabled by browser policy.
+    }
+    _updateExitGuard();
+    final next = _activeTab;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      tab.container.dispose();
-      tab.focusNode.dispose();
+      tab.dispose();
+      if (mounted && wasActive && identical(_activeTab, next)) {
+        next?.focusNode.requestFocus();
+      }
     });
   }
 
   @override
   void dispose() {
+    _exit.dispose();
     for (final ProjectTabSession tab in _tabs) {
-      tab.container.dispose();
-      tab.focusNode.dispose();
+      tab.dispose();
     }
     super.dispose();
   }
@@ -197,6 +332,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
       children: <Widget>[
         for (final ProjectTabSession tab in _tabs)
           ExcludeFocus(
+            key: ValueKey(tab.id),
             excluding: tab.id != active.id,
             child: TickerMode(
               enabled: tab.id == active.id,
@@ -205,6 +341,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
                 child: ProjectTabsScope(
                   openProject: _openProject,
                   child: EditorScreen(
+                    active: tab.id == active.id,
                     focusNode: tab.focusNode,
                     tabsBar: ProjectTabsBar(
                       tabs: List<ProjectTabSession>.unmodifiable(_tabs),

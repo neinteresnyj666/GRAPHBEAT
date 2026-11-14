@@ -37,8 +37,13 @@ node tool/serve.mjs
 ## Проверка
 
 ```sh
+flutter analyze
 flutter test
 ```
+
+Команда тестов запускает музыкальное ядро, миграции и widget-тесты в Dart VM.
+Browser wheel, восстановление после reload и Web Audio дополнительно проверяются
+на релизной сборке в Chromium. Результаты описаны в [плане рефакторинга](docs/REFACTORING_PLAN.md).
 
 ## Текущие возможности
 

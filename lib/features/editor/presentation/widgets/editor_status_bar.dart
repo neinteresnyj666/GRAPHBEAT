@@ -15,7 +15,7 @@ class EditorStatusBar extends ConsumerWidget {
     final palette = context.studio;
 
     return Container(
-      height: 46,
+      height: MediaQuery.sizeOf(context).height < 440 ? 28 : 46,
       padding: const EdgeInsets.symmetric(horizontal: 28),
       decoration: const BoxDecoration(color: Colors.transparent),
       child: Row(

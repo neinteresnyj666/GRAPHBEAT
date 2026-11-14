@@ -34,7 +34,38 @@ void main() {
     }
   });
   test('bundled drum and temporary technique recordings decode cleanly', () {
-    expect(bank.length, 31);
+    expect(
+      bank.keys,
+      containsAll([
+        'closed-hi-hat',
+        'closed-hi-hat-accent',
+        'open-hi-hat',
+        'pedal-hi-hat',
+        'snare',
+        'snare-accent',
+        'snare-ghost',
+        'kick',
+        'high-tom',
+        'mid-tom',
+        'low-tom',
+        'crash',
+        'ride',
+        'ride-bell',
+        'china',
+        'cowbell',
+        'splash',
+        'stack',
+        'snare-side-stick',
+        'snare-rimshot',
+        'hi-hat-half-open',
+        'crash-choked',
+        'ride-choked',
+        'ride-bell-choked',
+        'china-choked',
+        'splash-choked',
+        'stack-choked',
+      ]),
+    );
     for (final sample in bank.values) {
       expect(sample, isNotEmpty);
       expect(sample.every((v) => v.isFinite && v.abs() <= 1), isTrue);
@@ -181,6 +212,22 @@ void main() {
         }),
       );
       expect(await DrumSampleBank.load(), same(first));
+      final subset = await DrumSampleBank.load(
+        keys: {'ride-choked', 'ride-bell-choked'},
+      );
+      expect(subset.keys, unorderedEquals(['ride-choked', 'ride-bell-choked']));
+      expect(subset['ride-choked'], same(subset['ride-bell-choked']));
     });
+  });
+
+  test('cooperative WAV encoding matches the synchronous PCM output', () async {
+    final pattern = createInitialPattern();
+    final expected = PatternAudio.render(pattern, click: true, bank: bank);
+    final result = await PatternAudio.renderCooperatively(
+      pattern,
+      click: true,
+      bank: bank,
+    );
+    expect(result, orderedEquals(expected));
   });
 }

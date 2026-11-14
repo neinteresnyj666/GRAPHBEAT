@@ -33,7 +33,10 @@ class _StudioHelpDialog extends StatelessWidget {
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const StudioBrand(),
+          LayoutBuilder(
+            builder: (_, size) =>
+                StudioBrand(showSubtitle: size.maxWidth >= 300),
+          ),
           const SizedBox(height: 24),
           _SectionLabel(label: 'WRITE', palette: palette),
           const SizedBox(height: AppSpacing.sm),
@@ -54,12 +57,17 @@ class _StudioHelpDialog extends StatelessWidget {
           ),
           _HelpBullet(
             icon: Icons.more_horiz_rounded,
-            text: 'Right-click empty space in the grid to add a measure after this one or to delete it.',
+            text: 'Right-click a measure on the Sheet to add or delete a measure.',
             palette: palette,
           ),
           const SizedBox(height: AppSpacing.lg),
           _SectionLabel(label: 'KEYBOARD', palette: palette),
           const SizedBox(height: AppSpacing.sm),
+          _HelpBullet(
+            icon: Icons.keyboard_rounded,
+            text: 'Tab to a measure and press Enter to open it. In the sequencer, Tab to the grid, then press Enter to start keyboard editing. Move with arrows, toggle a hit with Enter or Space, and press Escape to leave the grid cursor.',
+            palette: palette,
+          ),
           _ShortcutRow(label: 'Undo', keys: PlatformShortcuts.undo),
           _ShortcutRow(label: 'Redo', keys: PlatformShortcuts.redo),
           _ShortcutRow(

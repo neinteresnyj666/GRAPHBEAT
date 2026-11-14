@@ -20,18 +20,18 @@ import '../../domain/services/rhythm_calculator.dart';
 import '../../domain/services/staff_rhythm.dart';
 import 'editor_state.dart';
 
+part 'editor_history.dart';
+
 final NotifierProvider<EditorController, EditorState> editorControllerProvider =
     NotifierProvider<EditorController, EditorState>(EditorController.new);
 
 /// Owns every editor mutation. The musical layer has no knowledge of widgets,
 /// scrolling, zoom, or pointer coordinates.
 final class EditorController extends Notifier<EditorState> {
-  static const int _historyLimit = 100;
   static const int _minZoomPercent = 65;
   static const int _maxZoomPercent = 160;
 
-  final List<_HistorySnapshot> _undo = <_HistorySnapshot>[];
-  final List<_HistorySnapshot> _redo = <_HistorySnapshot>[];
+  final _history = _EditorHistory();
   List<_ClipboardNote> _noteClipboard = <_ClipboardNote>[];
   int _clipboardSourceStartTick = 0;
   int _clipboardLengthTicks = 0;
@@ -272,8 +272,7 @@ final class EditorController extends Notifier<EditorState> {
 
   @override
   EditorState build() {
-    _undo.clear();
-    _redo.clear();
+    _history.clear();
     return EditorState.initial(pattern: createInitialPattern());
   }
 
@@ -1913,8 +1912,7 @@ final class EditorController extends Notifier<EditorState> {
 
   /// Заменяет сессию, очищает Undo/Redo и показывает инструменты загруженной партии.
   void openPattern(DrumPattern pattern) {
-    _undo.clear();
-    _redo.clear();
+    _history.clear();
     state = EditorState.initial(pattern: pattern)
         .copyWith(visibleInstrumentIds: pattern.effectiveKitInstrumentIds);
   }
@@ -2709,34 +2707,16 @@ final class EditorController extends Notifier<EditorState> {
 
   /// Восстанавливает предыдущий музыкальный снимок вместе с выделением; текущий переносит в Redo.
   void undo() {
-    if (_undo.isEmpty) return;
-    final _HistorySnapshot snapshot = _undo.removeLast();
-    _redo.add(
-      _HistorySnapshot(
-        visibleInstrumentIds: state.visibleInstrumentIds,
-        pattern: state.pattern,
-        selectedMeasureId: state.selectedMeasureId,
-        selection: state.selection,
-        selectedNotes: state.selectedNotes,
-      ),
-    );
-    _restore(snapshot);
+    if (_history.undo(state) case final _HistorySnapshot snapshot) {
+      _restore(snapshot);
+    }
   }
 
   /// Возвращает отменённый снимок. Любая новая музыкальная правка предварительно очищает Redo.
   void redo() {
-    if (_redo.isEmpty) return;
-    final _HistorySnapshot snapshot = _redo.removeLast();
-    _undo.add(
-      _HistorySnapshot(
-        visibleInstrumentIds: state.visibleInstrumentIds,
-        pattern: state.pattern,
-        selectedMeasureId: state.selectedMeasureId,
-        selection: state.selection,
-        selectedNotes: state.selectedNotes,
-      ),
-    );
-    _restore(snapshot);
+    if (_history.redo(state) case final _HistorySnapshot snapshot) {
+      _restore(snapshot);
+    }
   }
 
   /// Единая точка записи истории: ограничивает её 100 снимками и публикует immutable state.
@@ -2750,19 +2730,10 @@ final class EditorController extends Notifier<EditorState> {
     List<String>? kitInstrumentIds,
   }) {
     if (!_groupedEditGesture || !_groupedEditRecorded) {
-      _undo.add(
-        _HistorySnapshot(
-          visibleInstrumentIds: state.visibleInstrumentIds,
-          pattern: state.pattern,
-          selectedMeasureId: state.selectedMeasureId,
-          selection: state.selection,
-          selectedNotes: state.selectedNotes,
-        ),
-      );
+      _history.record(state);
     }
     if (_groupedEditGesture) _groupedEditRecorded = true;
-    if (_undo.length > _historyLimit) _undo.removeAt(0);
-    _redo.clear();
+    _history.clearRedo();
     if (kitInstrumentIds != null) {
       next = next.copyWith(kitInstrumentIds: kitInstrumentIds);
     }
@@ -2832,8 +2803,8 @@ final class EditorController extends Notifier<EditorState> {
       selection: snapshot.selection,
       selectedNotes: snapshot.selectedNotes,
       clearSelection: snapshot.selection == null,
-      canUndo: _undo.isNotEmpty,
-      canRedo: _redo.isNotEmpty,
+      canUndo: _history.canUndo,
+      canRedo: _history.canRedo,
     );
   }
 }
@@ -2857,22 +2828,6 @@ GraceGroup? _cloneGraceGroup(GraceGroup? group) {
         ),
     ],
   );
-}
-
-final class _HistorySnapshot {
-  const _HistorySnapshot({
-    required this.visibleInstrumentIds,
-    required this.pattern,
-    required this.selectedMeasureId,
-    required this.selection,
-    required this.selectedNotes,
-  });
-
-  final List<String> visibleInstrumentIds;
-  final DrumPattern pattern;
-  final String selectedMeasureId;
-  final NoteSelection? selection;
-  final Set<NoteSelection> selectedNotes;
 }
 
 final class _ClipboardNote {

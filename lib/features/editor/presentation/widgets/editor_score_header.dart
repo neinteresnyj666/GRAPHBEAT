@@ -38,6 +38,7 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.onZoomIn,
     required this.onZoomOut,
     required this.onZoomReset,
+    this.gridZoomPercent = 100,
     required this.staffEditing,
     required this.groupingPaletteKey,
     required this.selectedCount,
@@ -61,6 +62,7 @@ class EditorScoreHeader extends ConsumerWidget {
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
   final VoidCallback onZoomReset;
+  final int gridZoomPercent;
   final bool staffEditing;
   final GlobalKey groupingPaletteKey;
   final int selectedCount;
@@ -76,7 +78,8 @@ class EditorScoreHeader extends ConsumerWidget {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compact = constraints.maxWidth < 600;
-        final bool showZoom = constraints.maxWidth >= 340;
+        final bool short = MediaQuery.sizeOf(context).height < 440;
+        final bool showZoom = short || constraints.maxWidth >= 300;
 
         final controls = _PlaybackControls(
           state: state,
@@ -85,20 +88,10 @@ class EditorScoreHeader extends ConsumerWidget {
           measureScopeId: playbackMeasureScopeId,
           palette: palette,
         );
-        final settings = compact && !staffEditing
-            ? SizedBox(
-                width: constraints.maxWidth * .25,
-                child: Text(
-                  state.pattern.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(fontSize: 12),
-                ),
-              )
-            : const SizedBox.shrink();
         final zoom = showZoom
             ? ZoomControl(
                 zoomPercent: state.zoomPercent,
+                gridZoomPercent: gridZoomPercent,
                 onZoomOut: state.zoomPercent > 65 ? onZoomOut : null,
                 onZoomIn: state.zoomPercent < 160 ? onZoomIn : null,
                 onReset: onZoomReset,
@@ -106,113 +99,111 @@ class EditorScoreHeader extends ConsumerWidget {
               )
             : const SizedBox.shrink();
 
+        final leading = Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            _VoicingSelector(
+              voicing: state.voicing,
+              palette: palette,
+              onChanged: onVoicingChanged,
+            ),
+            const SizedBox(width: 6),
+            _VariationSelector(
+              variations: state.pattern.variations,
+              activeVariationId: state.pattern.activeVariationId,
+              palette: palette,
+              onSelected: onVariationChanged,
+              onCreate: onVariationCreate,
+              onCreateFromSelection: onVariationCreateFromSelection,
+              selectedCount: selectedCount,
+              onRename: onVariationRename,
+              onDelete: onVariationDelete,
+            ),
+            const SizedBox(width: 8),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              layoutBuilder:
+                  (Widget? currentChild, List<Widget> previousChildren) =>
+                      Stack(
+                        alignment: Alignment.centerLeft,
+                        clipBehavior: Clip.none,
+                        children: <Widget>[...previousChildren, ?currentChild],
+                      ),
+              child: staffEditing
+                  ? Transform.translate(
+                      key: groupingPaletteKey,
+                      offset: Offset(compact ? -4 : -14, 0),
+                      child: NotationGroupingPalette(
+                        visible: true,
+                        selectedCount: selectedCount,
+                        onApply: onGroupingDirective,
+                      ),
+                    )
+                  : const SizedBox.shrink(
+                      key: ValueKey<String>('hidden-note-grouping-palette'),
+                    ),
+            ),
+          ],
+        );
+        final trailing = Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            if (sheetView)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextButton.icon(
+                  onPressed: onEditSelectedMeasure,
+                  icon: const Icon(Icons.tune_rounded, size: 15),
+                  label: Text(compact ? 'EDIT' : 'EDIT MEASURE'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: palette.textPrimary,
+                    textStyle: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: .35,
+                    ),
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(7),
+                      side: BorderSide(
+                        color: palette.borderStrong.withValues(alpha: .8),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            _ScoreViewModeControl(
+              sheetView: sheetView,
+              onChanged: onSheetViewChanged,
+              palette: palette,
+            ),
+            if (showZoom) zoom,
+          ],
+        );
+        if (short && constraints.maxWidth < 1200) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(spacing: 12, children: [controls, trailing, leading]),
+          );
+        }
+        if (constraints.maxWidth < 1200) {
+          return Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [leading, controls, trailing],
+          );
+        }
         return SizedBox(
           height: 40,
-          child: Stack(
-            alignment: Alignment.center,
-            children: <Widget>[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    _VoicingSelector(
-                      voicing: state.voicing,
-                      palette: palette,
-                      onChanged: onVoicingChanged,
-                    ),
-                    const SizedBox(width: 6),
-                    _VariationSelector(
-                      variations: state.pattern.variations,
-                      activeVariationId: state.pattern.activeVariationId,
-                      palette: palette,
-                      onSelected: onVariationChanged,
-                      onCreate: onVariationCreate,
-                      onCreateFromSelection: onVariationCreateFromSelection,
-                      selectedCount: selectedCount,
-                      onRename: onVariationRename,
-                      onDelete: onVariationDelete,
-                    ),
-                    const SizedBox(width: 8),
-                    settings,
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      switchInCurve: Curves.easeOut,
-                      switchOutCurve: Curves.easeIn,
-                      layoutBuilder:
-                          (
-                            Widget? currentChild,
-                            List<Widget> previousChildren,
-                          ) => Stack(
-                            alignment: Alignment.centerLeft,
-                            clipBehavior: Clip.none,
-                            children: <Widget>[
-                              ...previousChildren,
-                              ?currentChild,
-                            ],
-                          ),
-                      child: staffEditing
-                          ? Transform.translate(
-                              key: groupingPaletteKey,
-                              offset: Offset(compact ? -4 : -14, 0),
-                              child: NotationGroupingPalette(
-                                visible: true,
-                                selectedCount: selectedCount,
-                                onApply: onGroupingDirective,
-                              ),
-                            )
-                          : const SizedBox.shrink(
-                              key: ValueKey<String>(
-                                'hidden-note-grouping-palette',
-                              ),
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-              Align(alignment: Alignment.center, child: controls),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    if (sheetView)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: TextButton.icon(
-                          onPressed: onEditSelectedMeasure,
-                          icon: const Icon(Icons.tune_rounded, size: 15),
-                          label: Text(compact ? 'EDIT' : 'EDIT MEASURE'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: palette.textPrimary,
-                            textStyle: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: .35,
-                            ),
-                            minimumSize: const Size(0, 34),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(7),
-                              side: BorderSide(
-                                color: palette.borderStrong.withValues(
-                                  alpha: .8,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    _ScoreViewModeControl(
-                      sheetView: sheetView,
-                      onChanged: onSheetViewChanged,
-                      palette: palette,
-                    ),
-                    if (showZoom) ...<Widget>[const SizedBox(width: 8), zoom],
-                  ],
-                ),
-              ),
-            ],
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [leading, controls, trailing],
           ),
         );
       },

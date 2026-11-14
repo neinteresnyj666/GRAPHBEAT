@@ -40,6 +40,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
     required this.onCellContext,
     required this.onMeasureContext,
     this.onHoverInstrumentChanged,
+    this.onKeyboardCellChanged,
   });
 
   final NotationGeometry geometry;
@@ -56,6 +57,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
   final void Function(String measureId, Offset globalPosition) onMeasureContext;
   final ValueChanged<String?>? onHoverInstrumentChanged;
+  final ValueChanged<Rect>? onKeyboardCellChanged;
 
   @override
   ConsumerState<NotationCanvas> createState() => _NotationCanvasState();
@@ -80,6 +82,125 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   bool _rulerSelection = false;
   NotationCell? _lastTappedCell;
   DateTime? _lastCellTapTime;
+  (int, int, int)? _keyboardCursor;
+
+  NotationCell? _keyboardCell(int barIndex, int row, int step) {
+    final geometry = widget.geometry;
+    if (geometry.measures.isEmpty || geometry.instruments.isEmpty) return null;
+    final index = barIndex.clamp(0, geometry.measures.length - 1);
+    final instrument = row.clamp(0, geometry.instruments.length - 1);
+    final bar = geometry.measures[index];
+    final tickStep = geometry.grid.tickStep;
+    final tick =
+        step.clamp(0, (bar.measure.lengthTicks - 1) ~/ tickStep) * tickStep;
+    return geometry.cellAt(
+      Offset(
+        bar.centerXForTick(tick),
+        geometry.gridTop + (instrument + .5) * geometry.rowHeight,
+      ),
+    );
+  }
+
+  NotationCell? get _activeKeyboardCell {
+    final cursor = _keyboardCursor;
+    return cursor == null
+        ? null
+        : _keyboardCell(cursor.$1, cursor.$2, cursor.$3);
+  }
+
+  void _setKeyboardCell(NotationCell cell) {
+    setState(
+      () => _keyboardCursor = (
+        cell.measureIndex,
+        cell.rowIndex,
+        cell.tick ~/ widget.geometry.grid.tickStep,
+      ),
+    );
+    widget.onKeyboardCellChanged?.call(cell.cellRect);
+  }
+
+  void _toggleKeyboardCell(NotationCell cell, {bool deleteOnly = false}) {
+    final editor = ref.read(editorControllerProvider.notifier);
+    if (cell.measure.id != widget.selectedMeasureId) {
+      editor.selectMeasure(cell.measure.id);
+    }
+    final existing = cell.existingNote;
+    if (existing != null) {
+      editor.removeNote(measureId: cell.measure.id, noteId: existing.id);
+    } else if (!deleteOnly) {
+      widget.onCellTap(cell);
+    }
+  }
+
+  KeyEventResult _handleKeyboardCell(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final cell = _activeKeyboardCell;
+    if (cell == null) {
+      if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
+      final index = widget.geometry.measures.indexWhere(
+        (bar) => bar.measure.id == widget.selectedMeasureId,
+      );
+      final first = _keyboardCell(index, 0, 0);
+      if (first == null) return KeyEventResult.ignored;
+      _setKeyboardCell(first);
+      return KeyEventResult.handled;
+    }
+    switch (key) {
+      case LogicalKeyboardKey.enter:
+      case LogicalKeyboardKey.space:
+      case LogicalKeyboardKey.delete:
+      case LogicalKeyboardKey.backspace:
+        if (event is KeyDownEvent) {
+          _toggleKeyboardCell(
+            cell,
+            deleteOnly:
+                key == LogicalKeyboardKey.delete ||
+                key == LogicalKeyboardKey.backspace,
+          );
+        }
+      case LogicalKeyboardKey.escape:
+        setState(() => _keyboardCursor = null);
+      case LogicalKeyboardKey.arrowUp:
+      case LogicalKeyboardKey.arrowDown:
+      case LogicalKeyboardKey.arrowLeft:
+      case LogicalKeyboardKey.arrowRight:
+        var (bar, row, step) = _keyboardCursor!;
+        if (key == LogicalKeyboardKey.arrowUp) row--;
+        if (key == LogicalKeyboardKey.arrowDown) row++;
+        if (key == LogicalKeyboardKey.arrowLeft) {
+          step--;
+          if (step < 0 && bar > 0) {
+            bar--;
+            step =
+                (widget.geometry.measures[bar].measure.lengthTicks - 1) ~/
+                widget.geometry.grid.tickStep;
+          }
+        }
+        if (key == LogicalKeyboardKey.arrowRight) {
+          step++;
+          if (step * widget.geometry.grid.tickStep >=
+                  cell.measure.lengthTicks &&
+              bar + 1 < widget.geometry.measures.length) {
+            bar++;
+            step = 0;
+          }
+        }
+        if (_keyboardCell(bar, row, step) case final NotationCell next) {
+          _setKeyboardCell(next);
+        }
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
 
   @override
   void dispose() {
@@ -877,8 +998,17 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final StudioPalette palette = theme.extension<StudioPalette>()!;
-    final playback = ref.watch(playbackProvider);
+    final playing = ref.watch(
+      playbackProvider.select((state) => state.playing),
+    );
     final String semantics = _semanticsLabel();
+    final keyboardCell = _activeKeyboardCell;
+    final keyboardLabel = keyboardCell == null
+        ? 'Step sequencer'
+        : 'Measure ${widget.pattern.indexOfMeasure(keyboardCell.measure.id) + 1}, '
+              '${keyboardCell.instrument.name}, step '
+              '${keyboardCell.tick ~/ widget.geometry.grid.tickStep + 1}, '
+              '${keyboardCell.existingNote == null ? 'empty' : 'hit'}';
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
@@ -900,20 +1030,29 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                 .moveSelectedNoteGridRow(1);
           }
         },
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
-          if (_selectedGraceHit != null) _moveSelectedGraceHit(horizontal: -1);
-        },
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () {
-          if (_selectedGraceHit != null) _moveSelectedGraceHit(horizontal: 1);
+        if (_selectedGraceHit != null) ...{
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+              _moveSelectedGraceHit(horizontal: -1),
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+              _moveSelectedGraceHit(horizontal: 1),
         },
       },
       child: Focus(
         focusNode: _keyboardFocusNode,
+        onKeyEvent: _handleKeyboardCell,
+        onFocusChange: (_) => setState(() {}),
         child: Listener(
-          onPointerDown: (_) => _keyboardFocusNode.requestFocus(),
+          onPointerDown: (_) {
+            _keyboardFocusNode.requestFocus();
+            if (_keyboardCursor != null) setState(() => _keyboardCursor = null);
+          },
           child: Semantics(
-            label: semantics,
-            hint: 'Click the ruler to position the paste cursor. Click an empty grid cell to add a hit. Click an existing hit to remove it.',
+            label: '$keyboardLabel. $semantics',
+            focusable: true,
+            focused: _keyboardFocusNode.hasFocus,
+            liveRegion: _keyboardFocusNode.hasFocus && keyboardCell != null,
+            onTap: _keyboardFocusNode.requestFocus,
+            hint: 'Enter starts keyboard editing. Arrows move. Enter or Space toggles a hit. Delete removes it. Escape exits keyboard editing.',
             container: true,
             child: ExcludeSemantics(
               child: MouseRegion(
@@ -998,7 +1137,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                                     palette,
                                     size: 17,
                                   ).copyWith(height: 1.1, letterSpacing: 0.1),
-                                  insertionCursorTick: playback.playing
+                                  insertionCursorTick: playing
                                       ? null
                                       : widget.insertionCursorTick,
                                   hoveredRulerTick: _hoveredRulerTick,
@@ -1020,6 +1159,22 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                                 ),
                               ),
                             ),
+                            if (keyboardCell != null &&
+                                _keyboardFocusNode.hasFocus)
+                              Positioned.fromRect(
+                                rect: keyboardCell.cellRect.deflate(2),
+                                child: IgnorePointer(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      border: Border.all(
+                                        color: palette.textPrimary,
+                                        width: 2,
+                                      ),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             RepaintBoundary(
                               child: CustomPaint(
                                 size: Size(

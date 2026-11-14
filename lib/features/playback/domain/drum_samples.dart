@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../../editor/domain/entities/note.dart';
+import '../../editor/domain/entities/pattern.dart';
 
 abstract final class DrumSamples {
   static const files = <String, String>{
@@ -35,38 +36,55 @@ abstract final class DrumSamples {
   };
 
   static String keyFor(DrumNote note) {
-    if (note.articulation == NoteArticulation.footSplash &&
-        note.instrumentId == 'pedal-hi-hat') {
+    return _key(note.instrumentId, note.articulation, note.technique);
+  }
+
+  static String keyForGrace(GraceHit hit) =>
+      _key(hit.instrumentId, hit.articulation, hit.technique);
+
+  static Set<String> keysForPattern(DrumPattern pattern) => {
+    'metronome',
+    'metronome-up',
+    for (final bar in pattern.measures)
+      for (final note in bar.notes) ...[
+        keyFor(note),
+        for (final grace in note.graceGroup?.hits ?? const <GraceHit>[])
+          keyForGrace(grace),
+      ],
+  };
+
+  static String _key(
+    String instrumentId,
+    NoteArticulation articulation,
+    DrumTechnique technique,
+  ) {
+    if (articulation == NoteArticulation.footSplash &&
+        instrumentId == 'pedal-hi-hat') {
       return 'splash';
     }
-    if (note.technique == DrumTechnique.sideStick &&
-        note.instrumentId == 'snare') {
+    if (technique == DrumTechnique.sideStick && instrumentId == 'snare') {
       return 'snare-side-stick';
     }
-    if (note.technique == DrumTechnique.rimshot &&
-        note.instrumentId == 'snare') {
+    if (technique == DrumTechnique.rimshot && instrumentId == 'snare') {
       return 'snare-rimshot';
     }
-    if (note.technique == DrumTechnique.choked &&
-        files.containsKey('${note.instrumentId}-choked')) {
-      return '${note.instrumentId}-choked';
+    if (technique == DrumTechnique.choked &&
+        files.containsKey('$instrumentId-choked')) {
+      return '$instrumentId-choked';
     }
-    if (note.technique == DrumTechnique.halfOpen) {
+    if (technique == DrumTechnique.halfOpen) {
       return 'hi-hat-half-open';
     }
-    var key = note.instrumentId == 'hi-hat'
-        ? 'closed-hi-hat'
-        : note.instrumentId;
+    var key = instrumentId == 'hi-hat' ? 'closed-hi-hat' : instrumentId;
     if ((key == 'closed-hi-hat' || key == 'pedal-hi-hat') &&
-        (note.articulation == NoteArticulation.open ||
-            note.technique == DrumTechnique.halfOpen)) {
+        articulation == NoteArticulation.open) {
       key = 'open-hi-hat';
     }
-    if (note.articulation == NoteArticulation.accent &&
+    if (articulation == NoteArticulation.accent &&
         files.containsKey('$key-accent')) {
       return '$key-accent';
     }
-    if (key == 'snare' && note.articulation == NoteArticulation.ghost) {
+    if (key == 'snare' && articulation == NoteArticulation.ghost) {
       return 'snare-ghost';
     }
     return key;

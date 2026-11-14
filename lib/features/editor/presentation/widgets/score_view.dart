@@ -28,11 +28,13 @@ class ScoreView extends ConsumerStatefulWidget {
     this.focusedMeasureId,
     required this.onMeasureTimeRequest,
     this.groupingPaletteKey,
+    this.active = true,
   });
   final String? focusedMeasureId;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
   final GlobalKey? groupingPaletteKey;
+  final bool active;
 
   @override
   ConsumerState<ScoreView> createState() => _ScoreViewState();
@@ -638,7 +640,9 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(editorControllerProvider);
-    final playback = ref.watch(playbackProvider);
+    final PlaybackState playback = widget.active
+        ? ref.watch(playbackProvider)
+        : const PlaybackState();
     ref.listen<int>(
       editorControllerProvider.select(
         (editor) => editor.placementDurationRevision,

@@ -32,9 +32,11 @@ class _StartupState extends State<_Startup> {
       final repository = next.read(projectRepositoryProvider);
       final projects = await repository.listProjects();
       if (projects.isNotEmpty) {
-        final p = await repository.load(projects.first.id);
-        next.read(editorControllerProvider.notifier).openPattern(p);
-        next.read(savedPatternProvider.notifier).mark(p);
+        final saved = await repository.loadRevision(projects.first.id);
+        next.read(editorControllerProvider.notifier).openPattern(saved.pattern);
+        next
+            .read(savedPatternProvider.notifier)
+            .mark(saved.pattern, saved.revision);
       }
       if (!mounted) {
         next.dispose();

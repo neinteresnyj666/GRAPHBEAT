@@ -9,7 +9,7 @@ abstract final class AppRoutes {
 /// The app currently has a single working surface, but routing is in place so
 /// project selection, settings, and exported previews can be added without
 /// rewriting navigation.
-final GoRouter appRouter = GoRouter(
+GoRouter createAppRouter() => GoRouter(
   initialLocation: AppRoutes.editor,
   routes: <RouteBase>[
     GoRoute(

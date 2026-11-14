@@ -17,6 +17,15 @@ import '../../editor/domain/entities/pattern_variation.dart';
 
 part 'project_database.g.dart';
 
+final class ProjectSaveConflict implements Exception {
+  const ProjectSaveConflict();
+
+  @override
+  String toString() =>
+      'A newer version of this project is in the library. '
+      'Export this draft as a project file to keep a separate copy.';
+}
+
 /// Метаданные проекта; музыка хранится отдельно в Bars и Hits.
 class Projects extends Table {
   TextColumn get id => text()();
@@ -34,6 +43,7 @@ class Projects extends Table {
   IntColumn get difficulty => integer().nullable()();
   DateTimeColumn get created => dateTime()();
   DateTimeColumn get modified => dateTime()();
+  IntColumn get revision => integer().withDefault(const Constant(0))();
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -224,7 +234,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 22;
+  int get schemaVersion => 23;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -267,6 +277,9 @@ class ProjectDatabase extends _$ProjectDatabase {
       // preserving the user's existing bars and notes.
       if (from < 22 && await _hasColumn('bars', 'tuplets')) {
         await customStatement('ALTER TABLE bars DROP COLUMN tuplets');
+      }
+      if (from < 23 && !await _hasColumn('projects', 'revision')) {
+        await m.addColumn(projects, projects.revision);
       }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -390,7 +403,25 @@ class ProjectDatabase extends _$ProjectDatabase {
           .get();
 
   /// Атомарно upsert проекта и заменяет его такты/ноты. При ошибке транзакция откатывается.
-  Future<void> save(DrumPattern pattern) => transaction(() async {
+  Future<void> save(DrumPattern pattern) async {
+    await _save(pattern);
+  }
+
+  Future<int> saveRevision(DrumPattern pattern, int? expectedRevision) =>
+      _save(pattern, verifyRevision: true, expectedRevision: expectedRevision);
+
+  Future<int> _save(
+    DrumPattern pattern, {
+    bool verifyRevision = false,
+    int? expectedRevision,
+  }) => transaction(() async {
+    final Project? current = await (select(
+      projects,
+    )..where((project) => project.id.equals(pattern.id))).getSingleOrNull();
+    if (verifyRevision && current?.revision != expectedRevision) {
+      throw const ProjectSaveConflict();
+    }
+    final int revision = (current?.revision ?? 0) + 1;
     await into(projects).insertOnConflictUpdate(
       ProjectsCompanion.insert(
         id: pattern.id,
@@ -463,6 +494,7 @@ class ProjectDatabase extends _$ProjectDatabase {
         ),
         created: pattern.createdAt,
         modified: pattern.modifiedAt,
+        revision: Value(revision),
       ),
     );
     await (delete(bars)..where((b) => b.projectId.equals(pattern.id))).go();
@@ -507,10 +539,15 @@ class ProjectDatabase extends _$ProjectDatabase {
         ]),
       );
     }
+    return revision;
   });
 
   /// Читает согласованный снимок в транзакции; отсутствующий ID вызывает ошибку getSingle.
-  Future<DrumPattern> load(String id) => transaction(() async {
+  Future<DrumPattern> load(String id) async => (await loadRevision(id)).pattern;
+
+  Future<({DrumPattern pattern, int revision})> loadRevision(
+    String id,
+  ) => transaction(() async {
     final p = await (select(
       projects,
     )..where((p) => p.id.equals(id))).getSingle();
@@ -691,7 +728,7 @@ class ProjectDatabase extends _$ProjectDatabase {
     final String? activeVariationId = decodedVariationPayload is Map
         ? decodedVariationPayload['activeId'] as String?
         : null;
-    return DrumPattern(
+    final pattern = DrumPattern(
       id: p.id,
       name: p.name,
       tempo: p.tempo,
@@ -706,6 +743,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       createdAt: p.created,
       modifiedAt: p.modified,
     );
+    return (pattern: pattern, revision: p.revision);
   });
 
   /// Удаляет проект и зависимые строки через foreign-key cascade. В текущем UI не вызывается.
