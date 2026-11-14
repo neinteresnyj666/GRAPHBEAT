@@ -425,7 +425,7 @@ class _ScoreSvgPainter {
                 );
                 final double graceX = math.min(
                   timedGraceX,
-                  headX - 20 - graceIndex * 14,
+                  headX - 36 - graceIndex * 14,
                 );
                 final double graceY =
                     _top + StaffRhythm.position(grace.instrumentId) * 5;
@@ -434,19 +434,28 @@ class _ScoreSvgPainter {
                   _headCode(graceInstrument, 240, grace.technique),
                   graceX,
                   graceY,
-                  29,
+                  24,
                 );
-                final double graceStemX = graceX + (up ? 2.5 : -2.5);
-                final double graceStemEnd = graceY + (up ? -13 : 13);
+                final double graceStemX = graceX + 3.2;
+                final double graceStemEnd = graceY - 23;
                 _line(graceStemX, graceY, graceStemX, graceStemEnd, .85);
                 // A diagonal slash distinguishes the grace stroke from a normal
                 // small note while retaining the same Bravura notehead mapping.
+                final double graceSlashY = graceY - 11.5;
                 _line(
                   graceStemX - 2,
-                  graceStemEnd + (up ? 2 : -2),
+                  graceSlashY + 2,
                   graceStemX + 2,
-                  graceStemEnd - (up ? 2 : -2),
+                  graceSlashY - 2,
                   1,
+                );
+                _drawGlyph(
+                  'bravura',
+                  0xE240,
+                  graceStemX,
+                  graceStemEnd,
+                  25,
+                  centered: false,
                 );
               }
             }

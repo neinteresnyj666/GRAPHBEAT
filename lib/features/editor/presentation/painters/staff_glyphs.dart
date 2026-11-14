@@ -153,14 +153,16 @@ abstract final class StaffGlyphs {
     Offset stemTip,
     int beams,
     bool up,
-    Color color,
-  ) {
+    Color color, {
+    double size = 40,
+  }) {
     draw(
       canvas,
       String.fromCharCode(0xE240 + (beams - 1) * 2 + (up ? 0 : 1)),
       stemTip,
       color,
       centered: false,
+      size: size,
     );
   }
 }

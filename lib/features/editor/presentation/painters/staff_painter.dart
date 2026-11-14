@@ -978,7 +978,11 @@ class StaffPainter extends CustomPainter {
                   final double timedGraceX = x(n.tick - grace.delayTicksBefore);
                   final double graceX = math.min(
                     timedGraceX,
-                    headX - 20 - graceIndex * 14,
+                    // Grace notes need their own engraving space before the
+                    // principal note. Their playback offset is only 1/64,
+                    // but mapping that tiny offset directly to screen space
+                    // makes the grace head collide with the principal stem.
+                    headX - 36 - graceIndex * 14,
                   );
                   final double graceY =
                       top + StaffRhythm.position(grace.instrumentId) * 5;
@@ -992,8 +996,12 @@ class StaffPainter extends CustomPainter {
                     technique: grace.technique,
                     size: 24,
                   );
-                  final double graceStemX = graceX + (up ? 3.2 : -3.2);
-                  final double graceStemEnd = graceY + (up ? -19 : 19);
+                  // Drum flams use the conventional small, flagged grace
+                  // note above the principal note, regardless of the voice
+                  // direction used by the main rhythmic part.
+                  const bool graceStemUp = true;
+                  final double graceStemX = graceX + 3.2;
+                  final double graceStemEnd = graceY - 23;
                   canvas.drawLine(
                     Offset(graceStemX, graceY),
                     Offset(graceStemX, graceStemEnd),
@@ -1001,13 +1009,22 @@ class StaffPainter extends CustomPainter {
                       ..color = palette.textPrimary
                       ..strokeWidth = 1.1,
                   );
+                  final double graceSlashY = graceY - 11.5;
                   canvas.drawLine(
-                    Offset(graceStemX - 3, graceStemEnd + (up ? 4 : -4)),
-                    Offset(graceStemX + 5, graceStemEnd - (up ? 4 : -4)),
+                    Offset(graceStemX - 3, graceSlashY + 4),
+                    Offset(graceStemX + 5, graceSlashY - 4),
                     Paint()
                       ..color = palette.textPrimary
                       ..strokeWidth = 1.5
                       ..strokeCap = StrokeCap.round,
+                  );
+                  StaffGlyphs.flag(
+                    canvas,
+                    Offset(graceStemX, graceStemEnd),
+                    1,
+                    graceStemUp,
+                    palette.textPrimary,
+                    size: 25,
                   );
                 }
               }
