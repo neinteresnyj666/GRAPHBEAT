@@ -26,6 +26,7 @@ class NotationSheetView extends ConsumerStatefulWidget {
     required this.zoom,
     required this.selectedMeasureId,
     required this.onMeasureSelected,
+    required this.onClearSelection,
     required this.onEditMeasure,
     required this.onMeasureContext,
     required this.onZoomStep,
@@ -35,6 +36,7 @@ class NotationSheetView extends ConsumerStatefulWidget {
   final double zoom;
   final String selectedMeasureId;
   final ValueChanged<String> onMeasureSelected;
+  final VoidCallback onClearSelection;
   final ValueChanged<String> onEditMeasure;
   final void Function(String measureId, Offset globalPosition) onMeasureContext;
 
@@ -51,6 +53,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   String? _doubleTapMeasureId;
   JSFunction? _wheelListener;
   double _wheelRemainder = 0;
+  bool _measureSelectionCleared = false;
 
   @override
   void initState() {
@@ -94,6 +97,14 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     // Keep high-resolution trackpads smooth while preventing one event from
     // jumping across the complete zoom range.
     widget.onZoomStep(-steps.clamp(-4, 4));
+  }
+
+  @override
+  void didUpdateWidget(covariant NotationSheetView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedMeasureId != widget.selectedMeasureId) {
+      _measureSelectionCleared = false;
+    }
   }
 
   @override
@@ -218,7 +229,9 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
       zoom: widget.zoom,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       playTick: localPlayTick,
-      highlightedMeasureId: widget.selectedMeasureId,
+      highlightedMeasureId: _measureSelectionCleared
+          ? null
+          : widget.selectedMeasureId,
       hoveredMeasureId: _hoveredMeasureId,
       measureNumberOffset: system.firstMeasureIndex,
       showTempoAtStart: showTempoAtStart,
@@ -230,7 +243,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
       height: staffHeight,
       child: MouseRegion(
         onHover: (PointerHoverEvent event) {
-          final String? measureId = painter.measureAt(event.localPosition);
+          final String? measureId = painter.measureAtStaff(event.localPosition);
           if (measureId != _hoveredMeasureId) {
             setState(() => _hoveredMeasureId = measureId);
           }
@@ -243,12 +256,25 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (TapUpDetails details) {
-            final String? measureId = painter.measureAt(details.localPosition);
-            if (measureId != null) widget.onMeasureSelected(measureId);
+            final String? measureId = painter.measureAtStaff(
+              details.localPosition,
+            );
+            if (measureId != null) {
+              if (_measureSelectionCleared) {
+                setState(() => _measureSelectionCleared = false);
+              }
+              widget.onMeasureSelected(measureId);
+            } else {
+              setState(() => _measureSelectionCleared = true);
+              widget.onClearSelection();
+            }
           },
           onDoubleTapDown: (TapDownDetails details) {
-            _doubleTapMeasureId = painter.measureAt(details.localPosition);
+            _doubleTapMeasureId = painter.measureAtStaff(details.localPosition);
             if (_doubleTapMeasureId != null) {
+              if (_measureSelectionCleared) {
+                setState(() => _measureSelectionCleared = false);
+              }
               widget.onMeasureSelected(_doubleTapMeasureId!);
             }
           },
@@ -258,7 +284,9 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
             if (measureId != null) widget.onEditMeasure(measureId);
           },
           onSecondaryTapUp: (TapUpDetails details) {
-            final String? measureId = painter.measureAt(details.localPosition);
+            final String? measureId = painter.measureAtStaff(
+              details.localPosition,
+            );
             if (measureId != null) {
               widget.onMeasureContext(measureId, details.globalPosition);
             }
@@ -270,7 +298,9 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
               CustomPaint(
                 painter: _MeasureFocusPainter(
                   measureMetrics: painter,
-                  selectedMeasureId: widget.selectedMeasureId,
+                  selectedMeasureId: _measureSelectionCleared
+                      ? ''
+                      : widget.selectedMeasureId,
                   hoveredMeasureId: _hoveredMeasureId,
                   palette: palette,
                 ),

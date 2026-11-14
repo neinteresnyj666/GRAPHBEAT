@@ -678,6 +678,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               onZoomStep: widget.onZoomStep,
               selectedMeasureId: widget.selectedMeasureId,
               onMeasureSelected: widget.onMeasureSelected,
+              onClearSelection: widget.onClearSelection,
               onEditMeasure: widget.onEditMeasure,
               onMeasureContext: widget.onSheetMeasureContext,
             ),

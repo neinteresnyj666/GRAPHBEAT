@@ -600,6 +600,17 @@ class StaffPainter extends CustomPainter {
     return null;
   }
 
+  /// Hit-tests a measure only across the vertical footprint of the score
+  /// notation. The surrounding empty system area is intentionally not a
+  /// measure target.
+  String? measureAtStaff(Offset point) {
+    final double y = point.dy / scale;
+    const double hitTop = staffLinesTop - 58;
+    const double hitBottom = staffLinesTop + 100;
+    if (y < hitTop || y > hitBottom) return null;
+    return measureAt(point);
+  }
+
   /// Hit-tests the compact measure number label independently from the full
   /// measure body, so its hover affordance only appears when the label itself
   /// is targeted.
