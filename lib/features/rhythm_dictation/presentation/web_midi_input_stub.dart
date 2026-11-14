@@ -1,5 +1,8 @@
 /// Non-browser fallback for the browser-only Web MIDI adapter.
-typedef MidiInputMessageHandler = void Function({required bool noteOn});
+typedef MidiInputMessageHandler = void Function({
+  required bool noteOn,
+  required double performanceTimeMs,
+});
 
 final class WebMidiInput {
   Future<List<MidiInputDevice>> listInputs() async => throw UnsupportedError(

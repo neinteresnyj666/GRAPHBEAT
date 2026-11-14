@@ -26,6 +26,8 @@ import '../../projects/presentation/project_actions.dart';
 import '../domain/rhythm_exercise.dart';
 import 'web_midi_input_stub.dart'
     if (dart.library.js_interop) 'web_midi_input.dart';
+import 'web_rhythm_space_input_stub.dart'
+    if (dart.library.js_interop) 'web_rhythm_space_input.dart';
 import 'rhythm_dictation_controller.dart';
 import 'rhythm_space_input.dart';
 
@@ -106,14 +108,8 @@ class RhythmDictationScreen extends ConsumerWidget {
       );
     });
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (FocusNode node, KeyEvent event) {
-        return handleRhythmSpaceKeyEvent(
-          event: event,
-          onSpaceDown: controller.recordSpaceTap,
-        );
-      },
+    return _RhythmSpaceCapture(
+      onSpaceDown: controller.recordSpaceEvent,
       child: Scaffold(
         backgroundColor: palette.background,
         body: SafeArea(
@@ -271,6 +267,48 @@ class RhythmDictationScreen extends ConsumerWidget {
             ],
           ),
         ),
+  );
+}
+
+class _RhythmSpaceCapture extends StatefulWidget {
+  const _RhythmSpaceCapture({required this.onSpaceDown, required this.child});
+
+  final ValueChanged<double> onSpaceDown;
+  final Widget child;
+
+  @override
+  State<_RhythmSpaceCapture> createState() => _RhythmSpaceCaptureState();
+}
+
+class _RhythmSpaceCaptureState extends State<_RhythmSpaceCapture> {
+  final WebRhythmSpaceInput _spaceInput = WebRhythmSpaceInput();
+
+  @override
+  void initState() {
+    super.initState();
+    _spaceInput.listen(widget.onSpaceDown);
+  }
+
+  @override
+  void didUpdateWidget(covariant _RhythmSpaceCapture oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onSpaceDown != widget.onSpaceDown) {
+      _spaceInput.listen(widget.onSpaceDown);
+    }
+  }
+
+  @override
+  void dispose() {
+    _spaceInput.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    autofocus: true,
+    onKeyEvent: (FocusNode node, KeyEvent event) =>
+        handleRhythmSpaceKeyEvent(event: event, onSpaceDown: () {}),
+    child: widget.child,
   );
 }
 
@@ -450,6 +488,10 @@ class _SettingsPanel extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 _MidiInputSetting(state: state, controller: controller),
+                if (state.midiConnected) ...<Widget>[
+                  const SizedBox(height: AppSpacing.xs),
+                  _MidiTimingCalibration(state: state, controller: controller),
+                ],
                 const SizedBox(height: AppSpacing.xs),
                 _StepperSetting(
                   label: 'Phrase length',
@@ -1245,6 +1287,11 @@ class _InputTrack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final StudioPalette palette = context.studio;
+    final RhythmExercise? exercise = state.exercise;
+    final _RhythmTimelineRange timeline = _rhythmTimelineRange(
+      exercise,
+      state.taps,
+    );
     return AppCard(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
@@ -1265,6 +1312,8 @@ class _InputTrack extends StatelessWidget {
                   taps: state.taps,
                   exercise: state.exercise,
                   result: state.evaluation,
+                  timelineStartTick: timeline.startTick,
+                  timelineEndTick: timeline.endTick,
                 ),
               ),
             ),
@@ -1286,12 +1335,16 @@ class _InputTrackPainter extends CustomPainter {
     required this.taps,
     required this.exercise,
     required this.result,
+    required this.timelineStartTick,
+    required this.timelineEndTick,
   });
 
   final StudioPalette palette;
   final List<RhythmTap> taps;
   final RhythmExercise? exercise;
   final RhythmEvaluation? result;
+  final double timelineStartTick;
+  final double timelineEndTick;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1307,22 +1360,28 @@ class _InputTrackPainter extends CustomPainter {
     if (current == null) return;
     final int phraseTicks = current.phraseTicks;
     if (phraseTicks <= 0) return;
+    const double inset = 5;
+    final double trackWidth = math.max(0, size.width - inset * 2);
+    final double timelineLength = math.max(
+      1,
+      timelineEndTick - timelineStartTick,
+    );
+    double xAt(double tick) =>
+        inset + (tick - timelineStartTick) / timelineLength * trackWidth;
     for (final RhythmTap tap in taps) {
-      final double ratio =
-          ((tap.tick - current.responseStartTick) / phraseTicks).clamp(0, 1);
       canvas.drawCircle(
-        Offset(size.width * ratio, y),
+        Offset(xAt(tap.tick - current.responseStartTick), y),
         4.1,
         Paint()..color = palette.textPrimary,
       );
     }
     if (result != null) {
       for (final RhythmMatch match in result!.matches) {
-        final double ratio =
-            (match.expectedTick - current.responseStartTick) / phraseTicks;
-        if (ratio < 0 || ratio > 1) continue;
         canvas.drawCircle(
-          Offset(size.width * ratio, y),
+          Offset(
+            xAt((match.expectedTick - current.responseStartTick).toDouble()),
+            y,
+          ),
           7,
           Paint()
             ..color = palette.textPrimary.withValues(alpha: .55)
@@ -1337,7 +1396,35 @@ class _InputTrackPainter extends CustomPainter {
   bool shouldRepaint(covariant _InputTrackPainter oldDelegate) =>
       oldDelegate.taps.length != taps.length ||
       oldDelegate.result != result ||
-      oldDelegate.exercise != exercise;
+      oldDelegate.exercise != exercise ||
+      oldDelegate.timelineStartTick != timelineStartTick ||
+      oldDelegate.timelineEndTick != timelineEndTick;
+}
+
+_RhythmTimelineRange _rhythmTimelineRange(
+  RhythmExercise? exercise,
+  List<RhythmTap> taps,
+) {
+  if (exercise == null) return const _RhythmTimelineRange(0, 1);
+  final List<double> offsets = <double>[
+    for (final RhythmTap tap in taps) tap.tick - exercise.responseStartTick,
+  ];
+  final double start = offsets.fold<double>(
+    0,
+    (double current, double offset) => math.min(current, offset),
+  );
+  final double end = offsets.fold<double>(
+    exercise.phraseTicks.toDouble(),
+    (double current, double offset) => math.max(current, offset),
+  );
+  return _RhythmTimelineRange(start, end);
+}
+
+final class _RhythmTimelineRange {
+  const _RhythmTimelineRange(this.startTick, this.endTick);
+
+  final double startTick;
+  final double endTick;
 }
 
 class _ResultPanel extends StatelessWidget {
@@ -1351,6 +1438,14 @@ class _ResultPanel extends StatelessWidget {
     final RhythmEvaluation result = state.evaluation!;
     final RhythmExercise? exercise = state.exercise;
     final StudioPalette palette = context.studio;
+    final List<double> responseOffsets = <double>[
+      for (final RhythmTap tap in state.taps)
+        tap.tick - (exercise?.responseStartTick ?? 0),
+    ];
+    final _RhythmTimelineRange timeline = _rhythmTimelineRange(
+      exercise,
+      state.taps,
+    );
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
@@ -1423,17 +1518,16 @@ class _ResultPanel extends StatelessWidget {
             _ComparisonRhythmRow(
               label: 'Original rhythm',
               markers: exercise.targetOnsets,
-              durationTicks: exercise.phraseTicks,
+              timelineStartTick: timeline.startTick,
+              timelineEndTick: timeline.endTick,
               hollow: false,
             ),
             const SizedBox(height: AppSpacing.xs),
             _ComparisonRhythmRow(
               label: 'Your response',
-              markers: <double>[
-                for (final RhythmTap tap in state.taps)
-                  tap.tick - exercise.responseStartTick,
-              ],
-              durationTicks: exercise.phraseTicks,
+              markers: responseOffsets,
+              timelineStartTick: timeline.startTick,
+              timelineEndTick: timeline.endTick,
               hollow: true,
             ),
           ],
@@ -1469,13 +1563,15 @@ class _ComparisonRhythmRow extends StatelessWidget {
   const _ComparisonRhythmRow({
     required this.label,
     required this.markers,
-    required this.durationTicks,
+    required this.timelineStartTick,
+    required this.timelineEndTick,
     required this.hollow,
   });
 
   final String label;
   final List<num> markers;
-  final int durationTicks;
+  final double timelineStartTick;
+  final double timelineEndTick;
   final bool hollow;
 
   @override
@@ -1498,7 +1594,8 @@ class _ComparisonRhythmRow extends StatelessWidget {
             painter: _ComparisonRhythmPainter(
               palette: context.studio,
               markers: markers,
-              durationTicks: durationTicks,
+              timelineStartTick: timelineStartTick,
+              timelineEndTick: timelineEndTick,
               hollow: hollow,
             ),
           ),
@@ -1512,13 +1609,15 @@ class _ComparisonRhythmPainter extends CustomPainter {
   const _ComparisonRhythmPainter({
     required this.palette,
     required this.markers,
-    required this.durationTicks,
+    required this.timelineStartTick,
+    required this.timelineEndTick,
     required this.hollow,
   });
 
   final StudioPalette palette;
   final List<num> markers;
-  final int durationTicks;
+  final double timelineStartTick;
+  final double timelineEndTick;
   final bool hollow;
 
   @override
@@ -1533,9 +1632,15 @@ class _ComparisonRhythmPainter extends CustomPainter {
       line,
     );
     for (final num marker in markers) {
-      final double ratio = (marker / math.max(1, durationTicks)).toDouble();
+      final double ratio =
+          (marker - timelineStartTick) /
+          math.max(1, timelineEndTick - timelineStartTick);
       if (ratio < 0 || ratio > 1) continue;
-      final Offset center = Offset(size.width * ratio, centerY);
+      const double inset = 5;
+      final Offset center = Offset(
+        inset + (size.width - inset * 2) * ratio,
+        centerY,
+      );
       canvas.drawLine(
         Offset(center.dx, centerY - 5),
         Offset(center.dx, centerY + 5),
@@ -1556,7 +1661,8 @@ class _ComparisonRhythmPainter extends CustomPainter {
   bool shouldRepaint(covariant _ComparisonRhythmPainter oldDelegate) =>
       oldDelegate.palette != palette ||
       oldDelegate.markers != markers ||
-      oldDelegate.durationTicks != durationTicks ||
+      oldDelegate.timelineStartTick != timelineStartTick ||
+      oldDelegate.timelineEndTick != timelineEndTick ||
       oldDelegate.hollow != hollow;
 }
 
@@ -1800,6 +1906,69 @@ class _MidiInputSettingState extends State<_MidiInputSetting> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _MidiTimingCalibration extends StatelessWidget {
+  const _MidiTimingCalibration({required this.state, required this.controller});
+
+  final RhythmDictationState state;
+  final RhythmDictationController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool canCalibrate =
+        !state.isPlaying &&
+        !state.midiCalibrationAppliedToLastTake &&
+        (state.evaluation?.matches.length ?? 0) >= 4;
+    final bool canAdjust = !state.isPlaying;
+    return _SettingBlock(
+      title: 'MIDI timing',
+      child: Column(
+        children: <Widget>[
+          _StepperSetting(
+            label: 'Input offset',
+            value: '${state.midiInputCompensationMs} ms',
+            enabled: canAdjust,
+            onDecrease: () => controller.adjustMidiInputCompensation(-5),
+            onIncrease: () => controller.adjustMidiInputCompensation(5),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: canCalibrate
+                  ? () {
+                      final int? applied = controller
+                          .calibrateMidiInputFromLastTake();
+                      if (applied == null || !context.mounted) return;
+                      final String sign = applied > 0 ? '+' : '';
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'MIDI input offset adjusted by $sign$applied ms. Try another take to check.',
+                            ),
+                            duration: const Duration(seconds: 3),
+                          ),
+                        );
+                    }
+                  : null,
+              icon: const Icon(Icons.tune_rounded, size: 16),
+              label: const Text('Align to last take'),
+            ),
+          ),
+          Text(
+            'Positive offset records MIDI hits earlier.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: context.studio.textDisabled,
+              letterSpacing: 0,
+            ),
+          ),
+        ],
       ),
     );
   }

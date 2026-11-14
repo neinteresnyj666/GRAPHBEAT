@@ -152,7 +152,7 @@ final class RhythmExercise {
 final class RhythmTap {
   const RhythmTap({required this.tick, required this.receivedAt});
 
-  /// Fractional song tick sampled directly from AudioContext.currentTime.
+  /// Fractional song tick mapped from the input event to audible Web Audio time.
   final double tick;
 
   /// Monotonic receipt time for diagnostics; never used as the beat clock.

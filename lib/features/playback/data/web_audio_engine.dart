@@ -234,33 +234,54 @@ final class WebAudioEngine {
   double? get currentAudibleTransportTick {
     final web.AudioContext? context = _context;
     if (!_playing || context == null) return null;
-
-    double audibleAudioTime;
-    try {
-      final web.AudioTimestamp timestamp = context.getOutputTimestamp();
-      final double performanceNow = web.window.performance.now();
-      final double elapsedSinceOutput =
-          (performanceNow - timestamp.performanceTime) / 1000;
-      if (timestamp.contextTime > 0 &&
-          timestamp.performanceTime > 0 &&
-          elapsedSinceOutput.isFinite &&
-          elapsedSinceOutput >= 0) {
-        audibleAudioTime = timestamp.contextTime + elapsedSinceOutput;
-      } else {
-        audibleAudioTime = _fallbackAudibleAudioTime(context);
-      }
-    } catch (_) {
-      // Some browser audio backends do not implement getOutputTimestamp.
-      audibleAudioTime = _fallbackAudibleAudioTime(context);
-    }
-    return _transportTickAt(audibleAudioTime);
+    return _transportTickAt(
+      _audioTimeAtPerformanceTime(context, web.window.performance.now()),
+    );
   }
 
-  double _fallbackAudibleAudioTime(web.AudioContext context) {
+  /// Maps the browser timestamp of an input event to the beat that was
+  /// reaching the speakers at that exact instant. This avoids adding Flutter's
+  /// frame/event-dispatch delay to Space and MIDI timing measurements.
+  double? audibleTransportTickAtPerformanceTime(double performanceTimeMs) {
+    final web.AudioContext? context = _context;
+    if (!_playing || context == null || !performanceTimeMs.isFinite) {
+      return null;
+    }
+    return _transportTickAt(
+      _audioTimeAtPerformanceTime(context, performanceTimeMs),
+    );
+  }
+
+  double _audioTimeAtPerformanceTime(
+    web.AudioContext context,
+    double performanceTimeMs,
+  ) {
+    try {
+      final web.AudioTimestamp timestamp = context.getOutputTimestamp();
+      if (timestamp.contextTime.isFinite &&
+          timestamp.performanceTime.isFinite &&
+          timestamp.contextTime >= 0 &&
+          timestamp.performanceTime >= 0) {
+        return math.max(
+          0,
+          timestamp.contextTime +
+              (performanceTimeMs - timestamp.performanceTime) / 1000,
+        );
+      }
+    } catch (_) {
+      // Fall back to the browser's reported output latency below.
+    }
+
+    final double performanceNow = web.window.performance.now();
     final double latency = (context.baseLatency + context.outputLatency)
         .clamp(0.0, .5)
         .toDouble();
-    return math.max(0, context.currentTime - latency);
+    return math.max(
+      0,
+      context.currentTime -
+          latency +
+          (performanceTimeMs - performanceNow) / 1000,
+    );
   }
 
   /// Plays one sample immediately, so writing and dragging hits is audible
@@ -699,7 +720,9 @@ final class WebAudioEngine {
 
   void _ensureAudioGraph() {
     if (_context != null) return;
-    final context = web.AudioContext();
+    final context = web.AudioContext(
+      web.AudioContextOptions(latencyHint: 'interactive'.toJS),
+    );
     final master = context.createGain();
     final drums = context.createGain();
     final metronome = context.createGain();

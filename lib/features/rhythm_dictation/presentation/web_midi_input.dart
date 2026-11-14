@@ -3,7 +3,10 @@ import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
-typedef MidiInputMessageHandler = void Function({required bool noteOn});
+typedef MidiInputMessageHandler = void Function({
+  required bool noteOn,
+  required double performanceTimeMs,
+});
 
 /// Browser Web MIDI input. Kept separate from the audio clock and UI so MIDI
 /// timestamps are sampled synchronously at the received event boundary.
@@ -61,7 +64,7 @@ final class WebMidiInput {
           // The activity callback below still gives visible feedback if this
           // browser exposes MIDIMessageEvent.data in an unexpected form.
         }
-        _onMessage?.call(noteOn: noteOn);
+        _onMessage?.call(noteOn: noteOn, performanceTimeMs: event.timeStamp);
       }).toJS;
       _messageListener = listener;
       _input = input;
