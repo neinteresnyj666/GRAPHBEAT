@@ -30,7 +30,6 @@ final class RhythmDictationState {
     this.midiDeviceName,
     this.midiDeviceId,
     this.midiDevices = const <MidiInputDevice>[],
-    this.midiActivity = 0,
     this.midiNoteOnActivity = 0,
   });
 
@@ -46,7 +45,6 @@ final class RhythmDictationState {
   final String? midiDeviceName;
   final String? midiDeviceId;
   final List<MidiInputDevice> midiDevices;
-  final int midiActivity;
   final int midiNoteOnActivity;
 
   bool get isPlaying =>
@@ -68,7 +66,6 @@ final class RhythmDictationState {
     String? midiDeviceName,
     String? midiDeviceId,
     List<MidiInputDevice>? midiDevices,
-    int? midiActivity,
     int? midiNoteOnActivity,
     bool clearExercise = false,
     bool clearEvaluation = false,
@@ -89,7 +86,6 @@ final class RhythmDictationState {
         : midiDeviceName ?? this.midiDeviceName,
     midiDeviceId: clearMidiDevice ? null : midiDeviceId ?? this.midiDeviceId,
     midiDevices: midiDevices ?? this.midiDevices,
-    midiActivity: midiActivity ?? this.midiActivity,
     midiNoteOnActivity: midiNoteOnActivity ?? this.midiNoteOnActivity,
   );
 }
@@ -246,12 +242,10 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
   bool recordMidiTap() => _recordTap();
 
   void _onMidiMessage({required bool noteOn}) {
-    if (noteOn) recordMidiTap();
+    if (!noteOn) return;
+    recordMidiTap();
     if (!ref.mounted) return;
-    state = state.copyWith(
-      midiActivity: state.midiActivity + 1,
-      midiNoteOnActivity: state.midiNoteOnActivity + (noteOn ? 1 : 0),
-    );
+    state = state.copyWith(midiNoteOnActivity: state.midiNoteOnActivity + 1);
   }
 
   bool _recordTap() {

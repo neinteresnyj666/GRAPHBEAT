@@ -1633,12 +1633,9 @@ class _MidiInputSetting extends StatefulWidget {
   State<_MidiInputSetting> createState() => _MidiInputSettingState();
 }
 
-class _MidiInputSettingState extends State<_MidiInputSetting>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _midiPulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 420),
-  )..addListener(() => setState(() {}));
+class _MidiInputSettingState extends State<_MidiInputSetting> {
+  Timer? _midiFlashTimer;
+  bool _midiFlash = false;
 
   @override
   void didUpdateWidget(covariant _MidiInputSetting oldWidget) {
@@ -1646,13 +1643,17 @@ class _MidiInputSettingState extends State<_MidiInputSetting>
     // Only a parsed MIDI Note On should flash the device indicator. Some
     // controllers also emit clock/active-sensing traffic while idle.
     if (oldWidget.state.midiNoteOnActivity != widget.state.midiNoteOnActivity) {
-      _midiPulse.forward(from: 0);
+      _midiFlashTimer?.cancel();
+      setState(() => _midiFlash = true);
+      _midiFlashTimer = Timer(const Duration(milliseconds: 100), () {
+        if (mounted) setState(() => _midiFlash = false);
+      });
     }
   }
 
   @override
   void dispose() {
-    _midiPulse.dispose();
+    _midiFlashTimer?.cancel();
     super.dispose();
   }
 
@@ -1719,7 +1720,6 @@ class _MidiInputSettingState extends State<_MidiInputSetting>
   Widget build(BuildContext context) {
     final StudioPalette palette = context.studio;
     final bool connected = widget.state.midiConnected;
-    final double pulse = math.sin(math.pi * _midiPulse.value);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onSecondaryTapDown: _showDeviceMenu,
@@ -1756,13 +1756,7 @@ class _MidiInputSettingState extends State<_MidiInputSetting>
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            connected
-                                ? (widget.state.midiActivity == 0
-                                      ? 'Waiting for MIDI input'
-                                      : 'MIDI ${widget.state.midiActivity} · '
-                                            '${widget.state.midiNoteOnActivity} '
-                                            'key presses')
-                                : 'Connect device',
+                            connected ? 'Connected' : 'Connect device',
                             style: Theme.of(context).textTheme.bodyMedium,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1770,39 +1764,34 @@ class _MidiInputSettingState extends State<_MidiInputSetting>
                         ],
                       ),
                     ),
-                    Transform.scale(
-                      scale: 1 + pulse * .1,
-                      child: Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: palette.textPrimary.withValues(
-                            alpha: pulse * .36,
-                          ),
-                          borderRadius: BorderRadius.circular(AppRadii.sm),
-                          boxShadow: pulse > 0.01
-                              ? <BoxShadow>[
-                                  BoxShadow(
-                                    color: palette.textPrimary.withValues(
-                                      alpha: pulse * .4,
-                                    ),
-                                    blurRadius: 13 * pulse,
-                                    spreadRadius: 1.2 * pulse,
+                    Container(
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        connected
+                            ? Icons.piano_rounded
+                            : Icons.piano_off_rounded,
+                        size: 19,
+                        color: _midiFlash
+                            ? palette.textPrimary
+                            : palette.textSecondary,
+                        shadows: _midiFlash
+                            ? <Shadow>[
+                                Shadow(
+                                  color: palette.textPrimary.withValues(
+                                    alpha: .28,
                                   ),
-                                ]
-                              : null,
-                        ),
-                        child: Icon(
-                          connected
-                              ? Icons.piano_rounded
-                              : Icons.piano_off_rounded,
-                          size: 19,
-                          color: Color.lerp(
-                            palette.textSecondary,
-                            palette.textPrimary,
-                            pulse,
-                          ),
-                        ),
+                                  blurRadius: 3,
+                                ),
+                                Shadow(
+                                  color: palette.textPrimary.withValues(
+                                    alpha: .32,
+                                  ),
+                                  blurRadius: 1.3,
+                                ),
+                              ]
+                            : null,
                       ),
                     ),
                   ],
