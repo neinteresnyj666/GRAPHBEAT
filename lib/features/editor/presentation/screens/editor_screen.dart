@@ -34,6 +34,7 @@ import '../widgets/help_dialog.dart';
 import '../widgets/note_context_menu.dart';
 import '../widgets/roll_settings_dialog.dart';
 import '../widgets/measure_time_menu.dart';
+import '../widgets/measure_context_menu.dart';
 import '../widgets/project_name_dialog.dart';
 import '../widgets/instrument_mixer_dialog.dart';
 import '../../data/initial_pattern.dart';
@@ -326,6 +327,41 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       );
     }
 
+    Future<void> openSheetMeasureMenu(
+      String measureId,
+      Offset globalPosition,
+    ) async {
+      final EditorState currentState = ref.read(editorControllerProvider);
+      final int measureIndex = currentState.pattern.indexOfMeasure(measureId);
+      if (measureIndex < 0) return;
+      final measure = currentState.pattern.measures[measureIndex];
+      final SheetMeasureAction? action = await showSheetMeasureContextMenu(
+        context: context,
+        globalPosition: globalPosition,
+        canDelete: currentState.pattern.measureCount > 1,
+      );
+      if (!context.mounted || action == null) return;
+      final EditorController editor = ref.read(
+        editorControllerProvider.notifier,
+      );
+      switch (action) {
+        case SheetMeasureAction.addAfter:
+          editor.addMeasureAfter(measureId);
+        case SheetMeasureAction.delete:
+          if (measure.notes.isNotEmpty) {
+            final bool confirmed = await showAppConfirmation(
+              context: context,
+              title: 'Delete measure ${measureIndex + 1}?',
+              description: 'This measure contains notes. Deleting it will remove them from the project. You can undo this action.',
+              confirmLabel: 'Delete measure',
+              destructive: true,
+            );
+            if (!context.mounted || !confirmed) return;
+          }
+          editor.deleteMeasure(measureId);
+      }
+    }
+
     Future<void> commitProjectName(String name) async {
       final String current = ref.read(editorControllerProvider).pattern.name;
       if (name.trim().isEmpty || name.trim() == current) return;
@@ -553,6 +589,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       selectedMeasureId: state.selectedMeasureId,
                       focusedMeasureId: _focusedMeasureId,
                       sheetView: _sheetView,
+                      onSheetMeasureContext: openSheetMeasureMenu,
                       onMeasureSelected: (String measureId) {
                         controller.selectMeasure(
                           measureId,
@@ -636,6 +673,7 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.selectedMeasureId,
     required this.focusedMeasureId,
     required this.sheetView,
+    required this.onSheetMeasureContext,
     required this.onMeasureSelected,
     required this.onEditMeasure,
     required this.grid,
@@ -649,6 +687,8 @@ class _ScoreAndGrid extends StatefulWidget {
   final String selectedMeasureId;
   final String? focusedMeasureId;
   final bool sheetView;
+  final void Function(String measureId, Offset globalPosition)
+  onSheetMeasureContext;
   final ValueChanged<String> onMeasureSelected;
   final ValueChanged<String> onEditMeasure;
   final Widget grid;
@@ -712,6 +752,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               selectedMeasureId: widget.selectedMeasureId,
               onMeasureSelected: widget.onMeasureSelected,
               onEditMeasure: widget.onEditMeasure,
+              onMeasureContext: widget.onSheetMeasureContext,
             ),
           ),
       ],

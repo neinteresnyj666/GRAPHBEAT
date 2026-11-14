@@ -12,6 +12,39 @@ enum MeasureMenuAction {
   editTeacherNote,
 }
 
+enum SheetMeasureAction { addAfter, delete }
+
+Future<SheetMeasureAction?> showSheetMeasureContextMenu({
+  required BuildContext context,
+  required Offset globalPosition,
+  required bool canDelete,
+}) {
+  final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
+  return showAppContextMenu<SheetMeasureAction>(
+    context: context,
+    globalPosition: globalPosition,
+    skin: AppContextMenuSkin(
+      menu: studioMenuStyle(palette, alignment: AlignmentDirectional.topStart),
+      item: studioMenuButtonStyle(palette),
+    ),
+    items: <AppMenuItem<SheetMeasureAction>>[
+      const AppMenuItem<SheetMeasureAction>(
+        value: SheetMeasureAction.addAfter,
+        label: 'Add measure after',
+        icon: Icons.add_rounded,
+        accent: studioMenuAccent,
+      ),
+      AppMenuItem<SheetMeasureAction>(
+        value: SheetMeasureAction.delete,
+        label: 'Delete measure',
+        icon: Icons.delete_outline_rounded,
+        destructive: true,
+        enabled: canDelete,
+      ),
+    ],
+  );
+}
+
 class MeasureMenuResult {
   const MeasureMenuResult(
     this.action, {

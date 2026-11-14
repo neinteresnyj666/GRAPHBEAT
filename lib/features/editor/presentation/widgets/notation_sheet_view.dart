@@ -9,6 +9,7 @@ import 'package:web/web.dart' as web;
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../app/theme/app_typography.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/tempo_region.dart';
@@ -26,6 +27,7 @@ class NotationSheetView extends ConsumerStatefulWidget {
     required this.selectedMeasureId,
     required this.onMeasureSelected,
     required this.onEditMeasure,
+    required this.onMeasureContext,
     required this.onZoomStep,
   });
 
@@ -34,6 +36,7 @@ class NotationSheetView extends ConsumerStatefulWidget {
   final String selectedMeasureId;
   final ValueChanged<String> onMeasureSelected;
   final ValueChanged<String> onEditMeasure;
+  final void Function(String measureId, Offset globalPosition) onMeasureContext;
 
   /// Positive values zoom in; negative values zoom out by one UI step.
   final ValueChanged<int> onZoomStep;
@@ -242,6 +245,12 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
             _doubleTapMeasureId = null;
             if (measureId != null) widget.onEditMeasure(measureId);
           },
+          onSecondaryTapUp: (TapUpDetails details) {
+            final String? measureId = painter.measureAt(details.localPosition);
+            if (measureId != null) {
+              widget.onMeasureContext(measureId, details.globalPosition);
+            }
+          },
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[
@@ -379,18 +388,38 @@ class _MeasureFocusPainter extends CustomPainter {
       final double width = measureMetrics.barWidth(index);
       if (measure.id == selectedMeasureId || measure.id == hoveredMeasureId) {
         final bool selected = measure.id == selectedMeasureId;
-        final Rect rect = Rect.fromLTRB(
-          left + 2,
-          5,
-          left + width - 2,
-          StaffPainter.height - 5,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, const Radius.circular(10)),
-          Paint()
-            ..color = palette.textPrimary.withValues(
-              alpha: selected ? .045 : .025,
-            ),
+        final TextPainter number = TextPainter(
+          text: TextSpan(
+            text: '${measureMetrics.measureNumberOffset + index + 1}',
+            style:
+                StudioTypography.figure(
+                  palette,
+                  size: 12,
+                  color: palette.textPrimary.withValues(
+                    alpha: selected ? .96 : .84,
+                  ),
+                ).copyWith(
+                  shadows: <Shadow>[
+                    Shadow(
+                      color: palette.textPrimary.withValues(
+                        alpha: selected ? .22 : .14,
+                      ),
+                      blurRadius: selected ? 4 : 3,
+                    ),
+                    Shadow(
+                      color: palette.textPrimary.withValues(
+                        alpha: selected ? .18 : .1,
+                      ),
+                      blurRadius: 1.5,
+                    ),
+                  ],
+                ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        number.paint(
+          canvas,
+          Offset(left - 5 - number.width / 2, 76 - number.height / 2),
         );
       }
       left += width;
