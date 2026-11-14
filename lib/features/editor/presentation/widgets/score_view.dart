@@ -326,13 +326,19 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     final int measureIndex = state.pattern.indexOfMeasure(measureId);
     if (measureIndex < 0) return null;
     final measure = state.pattern.measures[measureIndex];
+    // The painter may render the full score or a reflowed, single-measure
+    // editing view. Use its local index for geometry: the pattern's global
+    // index would offset previews for every focused measure after the first
+    // beyond the visible canvas.
+    final int displayMeasureIndex = painter.pattern.indexOfMeasure(measureId);
+    if (displayMeasureIndex < 0) return null;
     final instrument = DrumKit.byId(instrumentId);
     if (instrument == null) return null;
     double left = 60;
-    for (var index = 0; index < measureIndex; index++) {
+    for (var index = 0; index < displayMeasureIndex; index++) {
       left += painter.barWidth(index);
     }
-    final double width = painter.barWidth(measureIndex);
+    final double width = painter.barWidth(displayMeasureIndex);
     final double usable = width - 60;
     final int safeTick = tick.clamp(0, measure.lengthTicks - 1);
     return StaffNotePreview(
