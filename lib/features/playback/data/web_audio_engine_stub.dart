@@ -30,9 +30,10 @@ final class WebAudioEngine {
   Future<void> play({
     required int startTick,
     required int endTick,
+    int? playbackEndTick,
     int loopStartTick = 0,
     int? loopEndTick,
-    double? loopEventCutoffTick,
+    Set<({String measureId, String noteId})>? loopNotes,
     required bool loop,
     required bool metronome,
     required bool clickOnly,
@@ -45,7 +46,8 @@ final class WebAudioEngine {
     bool enabled, {
     int? loopStartTick,
     int? loopEndTick,
-    double? loopEventCutoffTick,
+    Set<({String measureId, String noteId})>? loopNotes,
+    bool restart = false,
   }) {}
   void setMetronome(bool enabled) {}
   void setClickOnly(bool enabled) {}

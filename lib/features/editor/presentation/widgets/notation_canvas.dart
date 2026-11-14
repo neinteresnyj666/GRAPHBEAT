@@ -271,9 +271,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _beginFreeSelection(Offset position) {
     _rulerSelection = _isRulerPosition(position);
-    ref
-        .read(editorControllerProvider.notifier)
-        .beginRangeSelection(SelectionOrigin.grid);
     setState(() {
       _selectionStart = position;
       _selectionCurrent = position;
@@ -303,8 +300,12 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final double endTick = math.max(range.startTick, range.endTick);
     final Set<NoteSelection> notes = <NoteSelection>{};
     var measureStartTick = widget.geometry.timelineStartTick;
-    for (final measure in widget.pattern.measures) {
+    for (final layout in widget.geometry.measures) {
+      final measure = layout.measure;
       for (final note in measure.notes) {
+        if (!widget.geometry.rowIndexById.containsKey(note.instrumentId)) {
+          continue;
+        }
         final double absoluteTick =
             measureStartTick + note.musicalPosition.approximateTicks;
         if (absoluteTick >= startTick && absoluteTick <= endTick) {
@@ -348,7 +349,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       );
     }
     final TimelineRangeSelection? range = widget.selectionRange;
-    if (range == null) return null;
+    if (range == null || widget.selectionOrigin == SelectionOrigin.gridNotes) {
+      return null;
+    }
     final double firstX = widget.geometry.xForTimelineTick(range.startTick);
     final double lastX = widget.geometry.xForTimelineTick(range.endTick);
     final double left = math.min(firstX, lastX);
@@ -425,10 +428,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
         : _notesInFreeRect(rect);
     ref
         .read(editorControllerProvider.notifier)
-        .selectNotes(
+        .selectNoteRange(
           notes,
-          origin: createLoop ? SelectionOrigin.grid : SelectionOrigin.objects,
-          range: range,
+          origin: createLoop ? SelectionOrigin.grid : SelectionOrigin.gridNotes,
+          rulerRange: range,
         );
     setState(() {
       _selectionStart = null;
@@ -446,7 +449,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       _selectionCurrent = null;
       _rulerSelection = false;
     });
-    ref.read(editorControllerProvider.notifier).clearSelection();
   }
 
   void _finishPointerGesture() {
@@ -830,6 +832,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handlePanStart(DragStartDetails details) {
+    if (_secondaryMarquee) {
+      _beginFreeSelection(details.localPosition);
+      return;
+    }
     if (_beginGraceHitDrag(details.localPosition)) {
       return;
     }
@@ -839,6 +845,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       _beginFreeSelection(details.localPosition);
     }
   }
+
+  bool _secondaryMarquee = false;
 
   void _handlePanUpdate(DragUpdateDetails details) {
     if (_selectionStart != null) {
@@ -1042,7 +1050,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
         onKeyEvent: _handleKeyboardCell,
         onFocusChange: (_) => setState(() {}),
         child: Listener(
-          onPointerDown: (_) {
+          onPointerDown: (event) {
+            _secondaryMarquee = event.buttons == kSecondaryButton;
             _keyboardFocusNode.requestFocus();
             if (_keyboardCursor != null) setState(() => _keyboardCursor = null);
           },
@@ -1074,7 +1083,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                         >(
                           () => _NoteDragPanGestureRecognizer(
                             canStart: _canStartPan,
-                          ),
+                          )..dragStartBehavior = DragStartBehavior.down,
                           (recognizer) => recognizer
                             ..onStart = _handlePanStart
                             ..onUpdate = _handlePanUpdate
@@ -1244,14 +1253,16 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 }
 
 class _NoteDragPanGestureRecognizer extends PanGestureRecognizer {
-  _NoteDragPanGestureRecognizer({required this.canStart});
+  _NoteDragPanGestureRecognizer({required this.canStart})
+    : super(allowedButtonsFilter: _allowsButton);
 
   final bool Function(Offset position) canStart;
+  static bool _allowsButton(int buttons) =>
+      buttons == kPrimaryButton || buttons == kSecondaryButton;
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
-    if ((event.buttons & kPrimaryButton) != 0 &&
-        canStart(event.localPosition)) {
+    if (canStart(event.localPosition)) {
       super.addAllowedPointer(event);
     }
   }

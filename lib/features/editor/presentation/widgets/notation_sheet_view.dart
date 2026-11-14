@@ -9,10 +9,8 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../domain/entities/measure.dart';
-import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/tempo_region.dart';
-import '../../domain/services/staff_rhythm.dart';
 import '../../../playback/presentation/playback_controller.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
@@ -60,7 +58,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   bool _measureSelectionCleared = false;
   Offset? _selectionStart;
   Offset? _selectionCurrent;
-  int? _selectionSystemIndex;
+  final _selectionSystems = <String, ({GlobalKey key, StaffPainter painter})>{};
 
   Rect? get _selectionRect {
     final Offset? start = _selectionStart;
@@ -83,7 +81,6 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
       _measureSelectionCleared = true;
       _selectionStart = null;
       _selectionCurrent = null;
-      _selectionSystemIndex = null;
     });
     widget.onClearSelection();
   }
@@ -168,11 +165,29 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
           measureMetrics,
           availableWidth,
         );
+        final systemIds = systems
+            .map((system) => system.measures.first.id)
+            .toSet();
+        _selectionSystems.removeWhere((id, _) => !systemIds.contains(id));
         final displayTempoMarks = _displayTempoMarks(widget.pattern);
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _clearSheetSelection,
+          supportedDevices: const {
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.stylus,
+          },
+          dragStartBehavior: DragStartBehavior.down,
+          onPanStart: (details) => setState(() {
+            _selectionStart = details.globalPosition;
+            _selectionCurrent = details.globalPosition;
+          }),
+          onPanUpdate: (details) => setState(() {
+            _selectionCurrent = details.globalPosition;
+          }),
+          onPanEnd: (_) => _finishSelection(),
+          onPanCancel: _resetMarquee,
           child: Container(
             key: _sheetKey,
             margin: EdgeInsets.fromLTRB(
@@ -263,13 +278,14 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
               ),
             )
             .toSet();
-    final Rect? dragRect = _selectionSystemIndex == system.firstMeasureIndex
-        ? _selectionRect
-        : null;
-    final Rect? selectionRect =
-        dragRect ?? painter.boundsForNotes(selectedNotes);
+    final id = system.measures.first.id;
+    final key = _selectionSystems[id]?.key ?? GlobalKey();
+    _selectionSystems[id] = (key: key, painter: painter);
+    final selectionRect =
+        _localMarquee(key) ?? painter.boundsForNotes(selectedNotes);
     final double painterWidth = math.max(painter.width, 180);
     final score = SizedBox(
+      key: key,
       width: math.max(painterWidth, 1),
       height: staffHeight,
       child: MouseRegion(
@@ -286,50 +302,6 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onPanStart: (DragStartDetails details) {
-            final Offset point = Offset(
-              details.localPosition.dx.clamp(0.0, painterWidth).toDouble(),
-              details.localPosition.dy.clamp(0.0, staffHeight).toDouble(),
-            );
-            if (painter.measureAtStaff(point) == null) {
-              setState(() {
-                _selectionStart = null;
-                _selectionCurrent = null;
-                _selectionSystemIndex = null;
-              });
-              return;
-            }
-            ref
-                .read(editorControllerProvider.notifier)
-                .beginRangeSelection(SelectionOrigin.score);
-            setState(() {
-              _selectionStart = point;
-              _selectionCurrent = point;
-              _selectionSystemIndex = system.firstMeasureIndex;
-            });
-          },
-          onPanUpdate: (DragUpdateDetails details) {
-            if (_selectionSystemIndex != system.firstMeasureIndex) return;
-            setState(() {
-              _selectionCurrent = Offset(
-                details.localPosition.dx.clamp(0.0, painterWidth).toDouble(),
-                details.localPosition.dy.clamp(0.0, staffHeight).toDouble(),
-              );
-            });
-          },
-          onPanEnd: (_) => _finishSystemSelection(
-            painter: painter,
-            state: editorState,
-            system: system,
-          ),
-          onPanCancel: () {
-            setState(() {
-              _selectionStart = null;
-              _selectionCurrent = null;
-              _selectionSystemIndex = null;
-            });
-            ref.read(editorControllerProvider.notifier).clearSelection();
-          },
           onTapUp: (TapUpDetails details) {
             final String? measureId = painter.measureAtStaff(
               details.localPosition,
@@ -462,104 +434,36 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     );
   }
 
-  void _finishSystemSelection({
-    required StaffPainter painter,
-    required EditorState state,
-    required _SheetSystem system,
-  }) {
-    final Rect? rect = _selectionRect;
-    if (rect == null) return;
-    final Set<NoteSelection> selected = painter.notesInRect(rect);
-    final List<double> instrumentY = state.visibleInstrumentIds
-        .map(
-          (String id) =>
-              (StaffPainter.staffLinesTop + StaffRhythm.position(id) * 5) *
-              StaffPainter.scale,
-        )
-        .toList(growable: false);
-    final bool coversAllRows =
-        selected.isNotEmpty &&
-        instrumentY.isNotEmpty &&
-        rect.top <= instrumentY.reduce(math.min) &&
-        rect.bottom >= instrumentY.reduce(math.max);
-    final bool createsLoop = coversAllRows;
-    final TimelineRangeSelection? selectionRange = _rangeForSelectedNotes(
-      selected,
-    );
-    final TimelineRangeSelection? loopRange = createsLoop
-        ? _loopRangeForSelectedNotes(selected, state)
-        : null;
+  Rect? _localMarquee(GlobalKey key) {
+    final rect = _selectionRect;
+    if (rect == null) return null;
+    final element = key.currentContext;
+    final box = element is RenderObjectElement ? element.renderObject : null;
+    if (box is! RenderBox || !box.attached || !box.hasSize) {
+      return null;
+    }
+    final local = Rect.fromPoints(
+      box.globalToLocal(rect.topLeft),
+      box.globalToLocal(rect.bottomRight),
+    ).intersect(Offset.zero & box.size);
+    return local.isEmpty ? null : local;
+  }
+
+  void _resetMarquee() => setState(() {
+    _selectionStart = null;
+    _selectionCurrent = null;
+  });
+
+  void _finishSelection() {
+    final selected = <NoteSelection>{
+      for (final system in _selectionSystems.values)
+        if (_localMarquee(system.key) case final Rect rect)
+          ...system.painter.notesInRect(rect),
+    };
     ref
         .read(editorControllerProvider.notifier)
-        .selectNotes(
-          selected,
-          origin: createsLoop
-              ? SelectionOrigin.score
-              : SelectionOrigin.scoreObjects,
-          range: selectionRange,
-          loopRange: loopRange,
-        );
-    setState(() {
-      _selectionStart = null;
-      _selectionCurrent = null;
-      _selectionSystemIndex = null;
-    });
-  }
-
-  TimelineRangeSelection? _rangeForSelectedNotes(Set<NoteSelection> selected) {
-    double? firstTick;
-    double? lastTick;
-    var measureStart = 0;
-    for (final Measure measure in widget.pattern.measures) {
-      for (final note in measure.notes) {
-        if (!selected.contains(
-          NoteSelection(measureId: measure.id, noteId: note.id),
-        )) {
-          continue;
-        }
-        final double tick =
-            measureStart + note.musicalPosition.approximateTicks;
-        firstTick = firstTick == null ? tick : math.min(firstTick, tick);
-        lastTick = lastTick == null ? tick : math.max(lastTick, tick);
-      }
-      measureStart += measure.lengthTicks;
-    }
-    if (firstTick == null || lastTick == null) return null;
-    return TimelineRangeSelection(startTick: firstTick, endTick: lastTick);
-  }
-
-  TimelineRangeSelection? _loopRangeForSelectedNotes(
-    Set<NoteSelection> selected,
-    EditorState state,
-  ) {
-    double? firstTick;
-    double? lastEndTick;
-    var measureStart = 0;
-    for (final Measure measure in widget.pattern.measures) {
-      final Map<String, MusicalPosition> engravedEnds =
-          StaffRhythm.engravedNoteEndPositions(
-            measure,
-            state.voicing,
-            state.grid,
-          );
-      for (final note in measure.notes) {
-        if (!selected.contains(
-          NoteSelection(measureId: measure.id, noteId: note.id),
-        )) {
-          continue;
-        }
-        final double onset =
-            measureStart + note.musicalPosition.approximateTicks;
-        final MusicalPosition? noteEnd = engravedEnds[note.id];
-        if (noteEnd == null) continue;
-        final double end = measureStart + noteEnd.approximateTicks;
-        firstTick = firstTick == null ? onset : math.min(firstTick, onset);
-        lastEndTick = lastEndTick == null ? end : math.max(lastEndTick, end);
-      }
-      measureStart += measure.lengthTicks;
-    }
-    if (firstTick == null || lastEndTick == null) return null;
-    return TimelineRangeSelection(startTick: firstTick, endTick: lastEndTick);
+        .selectNoteRange(selected, origin: SelectionOrigin.score);
+    _resetMarquee();
   }
 
   List<_SheetSystem> _layoutSystems(

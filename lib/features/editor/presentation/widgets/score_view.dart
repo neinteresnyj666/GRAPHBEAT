@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +11,6 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../playback/presentation/playback_controller.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
-import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/tempo_region.dart';
@@ -481,50 +481,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     return painter.isInsideRangeSelection(point, state.selectionRange);
   }
 
-  bool _coversAllScoreRows(
-    double top,
-    double bottom,
-    Set<NoteSelection> selectedNotes,
-    StaffPainter painter,
-    EditorState state,
-  ) {
-    final double firstTick = painter.continuousTimelineTickForX(
-      math.min(_selectionStart!.dx, _selectionCurrent!.dx),
-    );
-    final double lastTick = painter.continuousTimelineTickForX(
-      math.max(_selectionStart!.dx, _selectionCurrent!.dx),
-    );
-    final double startTick = math.min(firstTick, lastTick);
-    final double endTick = math.max(firstTick, lastTick);
-    var measureStartTick = 0;
-    for (final measure in painter.pattern.measures) {
-      for (final note in measure.notes) {
-        final double absoluteTick =
-            measureStartTick + note.musicalPosition.approximateTicks;
-        if (absoluteTick < startTick || absoluteTick > endTick) continue;
-        final NoteSelection selection = NoteSelection(
-          measureId: measure.id,
-          noteId: note.id,
-        );
-        if (!selectedNotes.contains(selection)) return false;
-      }
-      measureStartTick += measure.lengthTicks;
-    }
-    if (selectedNotes.isEmpty || state.visibleInstrumentIds.isEmpty) {
-      return false;
-    }
-    final List<double> instrumentYs = state.visibleInstrumentIds
-        .map(
-          (String id) =>
-              (StaffPainter.staffLinesTop + StaffRhythm.position(id) * 5) *
-              StaffPainter.scale,
-        )
-        .toList(growable: false);
-    final double firstInstrumentY = instrumentYs.reduce(math.min);
-    final double lastInstrumentY = instrumentYs.reduce(math.max);
-    return top <= firstInstrumentY && bottom >= lastInstrumentY;
-  }
-
   double _selectionSidePadding(
     StaffPainter painter,
     EditorState state, {
@@ -589,52 +545,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     }
     if (firstTick == null || lastTick == null) return null;
     return TimelineRangeSelection(startTick: firstTick, endTick: lastTick);
-  }
-
-  TimelineRangeSelection? _loopRangeForNotes(
-    Set<NoteSelection> selectedNotes,
-    EditorState state,
-  ) {
-    double? firstTick;
-    double? lastEndTick;
-    var measureStartTick = 0;
-    for (final measure in state.scorePattern.measures) {
-      for (final note in measure.notes) {
-        if (!selectedNotes.contains(
-          NoteSelection(measureId: measure.id, noteId: note.id),
-        )) {
-          continue;
-        }
-        final double absoluteTick =
-            measureStartTick + note.musicalPosition.approximateTicks;
-        firstTick = firstTick == null
-            ? absoluteTick
-            : math.min(firstTick, absoluteTick);
-      }
-      final Map<String, MusicalPosition> engravedEnds =
-          StaffRhythm.engravedNoteEndPositions(
-            measure,
-            state.voicing,
-            state.grid,
-          );
-      for (final note in measure.notes) {
-        if (!selectedNotes.contains(
-          NoteSelection(measureId: measure.id, noteId: note.id),
-        )) {
-          continue;
-        }
-        final MusicalPosition? noteEnd = engravedEnds[note.id];
-        if (noteEnd == null) continue;
-        final double engravedEndTick =
-            measureStartTick + noteEnd.approximateTicks;
-        lastEndTick = lastEndTick == null
-            ? engravedEndTick
-            : math.max(lastEndTick, engravedEndTick);
-      }
-      measureStartTick += measure.lengthTicks;
-    }
-    if (firstTick == null || lastEndTick == null) return null;
-    return TimelineRangeSelection(startTick: firstTick, endTick: lastEndTick);
   }
 
   @override
@@ -801,10 +711,8 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                     },
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
+                      dragStartBehavior: DragStartBehavior.down,
                       onPanStart: (details) {
-                        ref
-                            .read(editorControllerProvider.notifier)
-                            .beginRangeSelection(SelectionOrigin.score);
                         final Offset position = Offset(
                           details.localPosition.dx
                               .clamp(0.0, painter.width)
@@ -864,32 +772,11 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           );
                           final Set<NoteSelection> selectedNotes = painter
                               .notesInRect(selectionRect);
-                          final bool createLoop = _coversAllScoreRows(
-                            rangeTop,
-                            rangeBottom,
-                            selectedNotes,
-                            painter,
-                            state,
-                          );
-                          final TimelineRangeSelection? range =
-                              selectedNotes.isEmpty
-                              ? null
-                              : _rangeForNotes(
-                                  selectedNotes,
-                                  state.scorePattern,
-                                );
-                          final TimelineRangeSelection? loopRange = createLoop
-                              ? _loopRangeForNotes(selectedNotes, state)
-                              : null;
                           ref
                               .read(editorControllerProvider.notifier)
-                              .selectNotes(
+                              .selectNoteRange(
                                 selectedNotes,
-                                origin: createLoop
-                                    ? SelectionOrigin.score
-                                    : SelectionOrigin.scoreObjects,
-                                range: range,
-                                loopRange: loopRange,
+                                origin: SelectionOrigin.score,
                               );
                         }
                         setState(() {
@@ -902,9 +789,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           _selectionStart = null;
                           _selectionCurrent = null;
                         });
-                        ref
-                            .read(editorControllerProvider.notifier)
-                            .clearSelection();
                       },
                       onSecondaryTapUp: (details) {
                         final bool insideSelection = _isInsideSelection(

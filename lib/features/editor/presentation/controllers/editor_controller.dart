@@ -19,6 +19,7 @@ import '../../domain/services/pattern_editing.dart';
 import '../../domain/services/rhythm_calculator.dart';
 import '../../domain/services/staff_rhythm.dart';
 import 'editor_state.dart';
+import 'selection_loop.dart';
 
 part 'editor_history.dart';
 
@@ -259,7 +260,19 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   void setVoicing(StaffVoicing voicing) {
-    state = state.copyWith(voicing: voicing);
+    if (voicing == state.voicing) return;
+    final next = state.copyWith(voicing: voicing);
+    final range = next.selectionRange;
+    if (next.loopRange != null && range != null) {
+      final span = selectedNoteSpan(next, next.selectedNotes);
+      if (span != null) {
+        state = next.copyWith(
+          loopRange: _loopForNoteRange(next, range, span.loop),
+        );
+        return;
+      }
+    }
+    state = next;
   }
 
   void setPlacementDuration(int ticks) {
@@ -370,9 +383,23 @@ final class EditorController extends Notifier<EditorState> {
     state = state.copyWith(clearInsertionCursor: true);
   }
 
-  /// Starts a new marquee and immediately relinquishes any previous range.
-  void beginRangeSelection(SelectionOrigin origin) {
-    state = state.copyWith(clearSelection: true, selectionOrigin: origin);
+  /// Commits the notes hit by a marquee. A ruler drag also preserves its
+  /// explicit time window, including empty cells.
+  void selectNoteRange(
+    Set<NoteSelection> notes, {
+    required SelectionOrigin origin,
+    TimelineRangeSelection? rulerRange,
+  }) {
+    final span = selectedNoteSpan(state, notes);
+    final range = rulerRange ?? span?.onsets;
+    selectNotes(
+      notes,
+      origin: origin,
+      range: range,
+      loopRange: range == null
+          ? null
+          : _loopForNoteRange(state, range, span?.loop, origin: origin),
+    );
   }
 
   /// Selects all still-existing notes in a marquee range. The first note stays
@@ -2810,7 +2837,27 @@ final class EditorController extends Notifier<EditorState> {
 }
 
 bool _isLoopSelectionOrigin(SelectionOrigin? origin) =>
-    origin == SelectionOrigin.grid || origin == SelectionOrigin.score;
+    origin == SelectionOrigin.grid ||
+    origin == SelectionOrigin.gridNotes ||
+    origin == SelectionOrigin.score;
+
+TimelineRangeSelection? _loopForNoteRange(
+  EditorState state,
+  TimelineRangeSelection range,
+  TimelineRangeSelection? noteLoop, {
+  SelectionOrigin? origin,
+}) {
+  if ((origin ?? state.selectionOrigin) != SelectionOrigin.grid) {
+    return noteLoop;
+  }
+  return TimelineRangeSelection(
+    startTick: math.min(range.startTick, range.endTick),
+    endTick: math.max(
+      math.max(range.startTick, range.endTick) + state.grid.tickStep,
+      noteLoop?.endTick ?? 0,
+    ),
+  );
+}
 
 GraceGroup? _cloneGraceGroup(GraceGroup? group) {
   if (group == null) return null;

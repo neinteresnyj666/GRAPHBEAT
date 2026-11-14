@@ -8,6 +8,7 @@ import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/domain/entities/grid_subdivision.dart';
 import 'package:ostinato/features/editor/domain/services/staff_rhythm.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
+import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
 
 DrumNote hit(String id, int tick, [String instrument = 'kick']) =>
     DrumNote(id: id, instrumentId: instrument, tick: tick, durationTicks: 40);
@@ -88,6 +89,29 @@ void main() {
 
     expect(linearEnds['hand-first'], 240);
     expect(handsFeetEnds['hand-first'], 480);
+
+    final container = ProviderContainer.test();
+    final editor = container.read(editorControllerProvider.notifier);
+    final initial = container.read(editorControllerProvider).pattern;
+    editor.openPattern(
+      initial.copyWith(
+        kitInstrumentIds: ['hi-hat', 'pedal-hi-hat'],
+        measures: [bar],
+      ),
+    );
+    const selection = NoteSelection(
+      measureId: 'voicing-duration',
+      noteId: 'hand-first',
+    );
+    editor.setVoicing(StaffVoicing.handsFeet);
+    editor.selectNoteRange({selection}, origin: SelectionOrigin.score);
+    expect(container.read(editorControllerProvider).loopRange?.endTick, 480);
+    editor.setVoicing(StaffVoicing.linear);
+    expect(container.read(editorControllerProvider).loopRange?.endTick, 240);
+    editor.setVoicing(StaffVoicing.handsFeet);
+    final state = container.read(editorControllerProvider);
+    expect(state.loopRange?.endTick, 480);
+    expect(state.selectedNotes, {selection});
   });
   test('shared beam plan respects directives and rhythmic rests', () {
     final Measure bar = Measure(

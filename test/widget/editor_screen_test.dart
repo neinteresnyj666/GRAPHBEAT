@@ -67,6 +67,49 @@ Offset noteCell(WidgetTester tester, {int row = 0, int tick = 0}) {
 }
 
 void main() {
+  for (final surface in ['Sheet', 'staff editor', 'sequencer grid']) {
+    testWidgets('$surface creates a loop from a partial-height drag', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = await pumpApp(tester, sequencer: surface != 'Sheet');
+      final Offset from;
+      final Offset to;
+      final int buttons;
+      if (surface == 'sequencer grid') {
+        from = noteCell(tester).translate(-8, -14);
+        to = noteCell(tester, tick: 480).translate(5, 14);
+        buttons = kSecondaryButton;
+      } else {
+        final paint =
+            tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+        final left = tester.getTopLeft(staff);
+        final y = (88 - 15) * StaffPainter.scale;
+        from = left + Offset(paint.xForTimelineTick(0) - 32, y - 26);
+        to = left + Offset(paint.xForTimelineTick(480) + 8, y + 15);
+        buttons = kPrimaryButton;
+      }
+      final drag = await tester.startGesture(
+        from,
+        buttons: buttons,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(Offset.lerp(from, to, .5)!);
+      await tester.pump();
+      await drag.moveTo(to);
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      final state = container.read(editorControllerProvider);
+      expect(state.selectedNotes, hasLength(2));
+      expect(state.selectionRange?.endTick, 480);
+      expect(state.loopRange?.startTick, 0);
+      expect(state.loopRange!.endTick, greaterThan(480));
+    });
+  }
+
   testWidgets('compact grid keeps instrument row and transport reachable', (
     tester,
   ) async {

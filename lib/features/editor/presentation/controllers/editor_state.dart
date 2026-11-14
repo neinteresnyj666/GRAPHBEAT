@@ -27,7 +27,7 @@ final class NoteSelection {
   String toString() => 'NoteSelection($measureId/$noteId)';
 }
 
-enum SelectionOrigin { grid, score, scoreObjects, objects }
+enum SelectionOrigin { grid, gridNotes, score, scoreObjects, objects }
 
 final class TimelineRangeSelection {
   const TimelineRangeSelection({

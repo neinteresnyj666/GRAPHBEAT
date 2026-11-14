@@ -56,12 +56,11 @@ final class WebAudioEngine {
   int _endTick = 0;
   int _loopStartTick = 0;
   int _loopEndTick = 0;
-  double? _loopEventCutoffTick;
+  Set<({String measureId, String noteId})>? _loopNotes;
   int _regionTicks = 0;
   double _loopActivationTick = 0;
   int? _pendingLoopStartTick;
   int? _pendingLoopEndTick;
-  double? _pendingLoopEventCutoffTick;
   double? _pendingLoopActivationTick;
   double _stopAtTransportTick = double.infinity;
   double _anchorTransportTick = 0;
@@ -135,6 +134,7 @@ final class WebAudioEngine {
                 _PlaybackEvent(
                   tick: tick - grace.delayTicksBefore,
                   anchorTick: tick,
+                  note: (measureId: measure.id, noteId: note.id),
                   sampleKey: graceSampleKey,
                   defaultSampleKey: graceDefaultKey,
                   instrumentId: grace.instrumentId,
@@ -156,6 +156,7 @@ final class WebAudioEngine {
             events.add(
               _PlaybackEvent(
                 tick: strokeTick,
+                note: (measureId: measure.id, noteId: note.id),
                 sampleKey: sampleKey,
                 defaultSampleKey: defaultSampleKey,
                 instrumentId: note.instrumentId,
@@ -180,6 +181,7 @@ final class WebAudioEngine {
               events.add(
                 _PlaybackEvent(
                   tick: strokeTick,
+                  note: (measureId: measure.id, noteId: note.id),
                   sampleKey: fallback,
                   defaultSampleKey: fallback,
                   instrumentId: note.instrumentId,
@@ -326,9 +328,10 @@ final class WebAudioEngine {
   Future<void> play({
     required int startTick,
     required int endTick,
+    int? playbackEndTick,
     int loopStartTick = 0,
     int? loopEndTick,
-    double? loopEventCutoffTick,
+    Set<({String measureId, String noteId})>? loopNotes,
     required bool loop,
     required bool metronome,
     required bool clickOnly,
@@ -342,38 +345,21 @@ final class WebAudioEngine {
     _loopEndTick = (loopEndTick ?? endTick)
         .clamp(_loopStartTick + 1, endTick)
         .toInt();
-    _loopEventCutoffTick = loopEventCutoffTick;
+    _loopNotes = loopNotes;
     _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
     _loopActivationTick = _loopEndTick.toDouble();
     _pendingLoopStartTick = null;
     _pendingLoopEndTick = null;
-    _pendingLoopEventCutoffTick = null;
     _pendingLoopActivationTick = null;
     _loop = loop;
     _clickOnly = clickOnly;
-    _stopAtTransportTick = loop ? double.infinity : endTick.toDouble();
+    _stopAtTransportTick = loop
+        ? double.infinity
+        : (playbackEndTick ?? endTick).toDouble();
     _metronomeEnabled = metronome;
     final now = _context!.currentTime;
     _anchorTransportTick = startTick.toDouble();
-    final double graceLeadInTicks = _events
-        .where(
-          (event) => event.anchorTick == startTick && event.tick < startTick,
-        )
-        .fold<double>(
-          0,
-          (double current, _PlaybackEvent event) =>
-              math.max(current, startTick - event.tick),
-        );
-    // Reserve the grace-note pickup before the principal onset. Without this
-    // short lead-in the browser clamps negative event times to "now", collapsing
-    // a flam/drag placed on the first beat into a simultaneous chord.
-    _anchorAudioTime =
-        now +
-        .04 +
-        _secondsBetweenTicks(
-          startTick - graceLeadInTicks,
-          startTick.toDouble(),
-        );
+    _anchorAudioTime = _loopStartAudioTime(now, startTick, loopNotes);
     _setDrumGain(clickOnly ? 0 : 1, now);
     _setMetronomeGain(metronome ? _metronomeVolume : 0, now);
     _playing = true;
@@ -438,7 +424,8 @@ final class WebAudioEngine {
     bool enabled, {
     int? loopStartTick,
     int? loopEndTick,
-    double? loopEventCutoffTick,
+    Set<({String measureId, String noteId})>? loopNotes,
+    bool restart = false,
   }) {
     final now = _context?.currentTime ?? 0;
     var currentTick = _playing ? _transportTickAt(now) : 0.0;
@@ -450,24 +437,29 @@ final class WebAudioEngine {
         : loopEndTick.clamp(nextStart + 1, _endTick).toInt();
     final boundsChanged =
         nextStart != _loopStartTick || nextEnd != _loopEndTick;
-    final cutoffChanged = loopEventCutoffTick != _loopEventCutoffTick;
-    if (_loop == enabled && !boundsChanged && !cutoffChanged) return;
+    if (enabled && restart && _playing) {
+      _restartSelectedLoop(nextStart, nextEnd, loopNotes, now);
+      return;
+    }
+    final clearFilter = _loopNotes != null && loopNotes == null;
+    if (_loop == enabled && !boundsChanged && !clearFilter) return;
+    if (clearFilter) _loopNotes = null;
 
     if (!_playing) {
       _loopStartTick = nextStart;
       _loopEndTick = nextEnd;
-      _loopEventCutoffTick = loopEventCutoffTick;
+      _loopNotes = loopNotes;
       _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
       _loop = enabled;
       _stopAtTransportTick = enabled ? double.infinity : _endTick.toDouble();
       _pendingLoopStartTick = null;
       _pendingLoopEndTick = null;
-      _pendingLoopEventCutoffTick = null;
       _pendingLoopActivationTick = null;
       return;
     }
 
-    if (enabled && (boundsChanged || cutoffChanged)) {
+    if (enabled && boundsChanged) {
+      _loopNotes = null;
       // Keep following the current pass. Activate the new range when playback
       // reaches its end, in this pass if it is still ahead or next pass if it
       // has already gone by.
@@ -491,7 +483,6 @@ final class WebAudioEngine {
           : _endTick - visibleTick + nextEnd;
       _pendingLoopStartTick = nextStart;
       _pendingLoopEndTick = nextEnd;
-      _pendingLoopEventCutoffTick = loopEventCutoffTick;
       _pendingLoopActivationTick = currentTick + untilActivation;
       _loop = true;
       _stopAtTransportTick = double.infinity;
@@ -500,7 +491,6 @@ final class WebAudioEngine {
       if (!enabled) {
         _pendingLoopStartTick = null;
         _pendingLoopEndTick = null;
-        _pendingLoopEventCutoffTick = null;
         _pendingLoopActivationTick = null;
       }
       _stopAtTransportTick = enabled
@@ -510,6 +500,52 @@ final class WebAudioEngine {
 
     if (_context == null) return;
     _cancelFutureSounds(now);
+    _pump();
+  }
+
+  double _loopStartAudioTime(
+    double now,
+    int startTick,
+    Set<({String measureId, String noteId})>? notes,
+  ) {
+    final pickup = _events
+        .where(
+          (event) =>
+              (notes == null || notes.contains(event.note)) &&
+              event.anchorTick != null &&
+              event.anchorTick! >= startTick &&
+              event.anchorTick! < startTick + 1 &&
+              event.tick < startTick,
+        )
+        .fold<double>(
+          0,
+          (lead, event) => math.max(lead, startTick - event.tick),
+        );
+    return now +
+        .04 +
+        _secondsBetweenTicks(startTick - pickup, startTick.toDouble());
+  }
+
+  void _restartSelectedLoop(
+    int start,
+    int end,
+    Set<({String measureId, String noteId})>? notes,
+    double now,
+  ) {
+    _cancelFutureSounds(now);
+    _loop = true;
+    _loopStartTick = start;
+    _loopEndTick = end;
+    _loopNotes = notes;
+    _regionTicks = end - start;
+    _loopActivationTick = end.toDouble();
+    _pendingLoopStartTick = null;
+    _pendingLoopEndTick = null;
+    _pendingLoopActivationTick = null;
+    _stopAtTransportTick = double.infinity;
+    _startTick = start;
+    _anchorTransportTick = start.toDouble();
+    _anchorAudioTime = _loopStartAudioTime(now, start, notes);
     _pump();
   }
 
@@ -748,12 +784,10 @@ final class WebAudioEngine {
     if (pendingAt != null && transportTick >= pendingAt) {
       _loopStartTick = _pendingLoopStartTick!;
       _loopEndTick = _pendingLoopEndTick!;
-      _loopEventCutoffTick = _pendingLoopEventCutoffTick;
       _regionTicks = math.max(1, _loopEndTick - _loopStartTick);
       _loopActivationTick = pendingAt;
       _pendingLoopStartTick = null;
       _pendingLoopEndTick = null;
-      _pendingLoopEventCutoffTick = null;
       _pendingLoopActivationTick = null;
     }
     final visibleTick = _loop ? _visibleTickAt(transportTick) : transportTick;
@@ -794,7 +828,7 @@ final class WebAudioEngine {
           activationTick: _loopActivationTick,
           firstPassStartTick: _startTick,
           cutoffTick: pendingAt,
-          eventCutoffTick: _loopEventCutoffTick,
+          loopNotes: _loopNotes,
           pendingRegion: false,
         );
         if (pendingAt != null) {
@@ -809,7 +843,6 @@ final class WebAudioEngine {
             period: _pendingLoopEndTick! - _pendingLoopStartTick!,
             activationTick: pendingAt,
             firstPassStartTick: _pendingLoopStartTick!,
-            eventCutoffTick: _pendingLoopEventCutoffTick,
             pendingRegion: true,
           );
         }
@@ -817,7 +850,7 @@ final class WebAudioEngine {
         if ((event.anchorTick ?? event.tick) < _startTick) continue;
         final occurrenceTick = event.tick;
         if (_timeAtTick(occurrenceTick) < now ||
-            occurrenceTick > _stopAtTransportTick ||
+            occurrenceTick >= _stopAtTransportTick ||
             _timeAtTick(occurrenceTick) > horizon) {
           continue;
         }
@@ -837,15 +870,15 @@ final class WebAudioEngine {
     required int period,
     required double activationTick,
     required int firstPassStartTick,
-    double? eventCutoffTick,
+    Set<({String measureId, String noteId})>? loopNotes,
     double? cutoffTick,
     bool pendingRegion = false,
   }) {
     final double anchorTick = event.anchorTick ?? event.tick;
     if (anchorTick < startTick || anchorTick >= endTick || period <= 0) return;
     if (!event.metronome &&
-        eventCutoffTick != null &&
-        anchorTick >= eventCutoffTick) {
+        loopNotes != null &&
+        !loopNotes.contains(event.note)) {
       return;
     }
 
@@ -866,7 +899,7 @@ final class WebAudioEngine {
       ((transportTick - firstLoopAnchorTick) / period).floor(),
     );
     var occurrenceTick = firstLoopTick + iteration * period;
-    while (_timeAtTick(occurrenceTick - (event.tick - anchorTick)) < now) {
+    while (_timeAtTick(occurrenceTick) < now) {
       iteration++;
       occurrenceTick += period;
     }
@@ -1133,6 +1166,7 @@ final class _PlaybackEvent {
     this.defaultSampleKey,
     this.instrumentId = '',
     this.anchorTick,
+    this.note,
     required this.gain,
     this.accented = false,
     this.chokeTick,
@@ -1144,6 +1178,7 @@ final class _PlaybackEvent {
   final String? defaultSampleKey;
   final String instrumentId;
   final double? anchorTick;
+  final ({String measureId, String noteId})? note;
   final double gain;
   final bool accented;
   final double? chokeTick;
@@ -1155,6 +1190,7 @@ final class _PlaybackEvent {
     defaultSampleKey: defaultSampleKey,
     instrumentId: instrumentId,
     anchorTick: anchorTick,
+    note: note,
     gain: gain,
     accented: accented,
     chokeTick: chokeTick,
