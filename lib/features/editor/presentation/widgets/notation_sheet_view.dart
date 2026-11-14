@@ -251,12 +251,15 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     double staffHeight,
     EditorState editorState,
   ) {
-    final DrumPattern fragment = _fragmentFor(system, widget.pattern);
+    final Map<int, int> displayTempoMarks = _displayTempoMarks(widget.pattern);
+    final DrumPattern fragment = _fragmentFor(
+      system,
+      widget.pattern,
+      displayTempoMarks,
+    );
     final bool showTempoAtStart =
         system.startTick == 0 ||
-        widget.pattern.tempoRegions.any(
-          (TempoRegion region) => region.startTick == system.startTick,
-        );
+        displayTempoMarks.containsKey(system.startTick);
     final double? localPlayTick =
         absolutePlayTick != null &&
             absolutePlayTick >= system.startTick &&
@@ -582,17 +585,69 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     return systems;
   }
 
-  DrumPattern _fragmentFor(_SheetSystem system, DrumPattern source) {
+  /// BPM changes take effect at their exact tick in playback. In sheet
+  /// notation, a change made inside a measure is announced at the next barline
+  /// so the marking remains aligned with the measure it governs visually.
+  Map<int, int> _displayTempoMarks(DrumPattern source) {
+    final Map<int, int> marks = <int, int>{};
+    for (final TempoMark mark in source.tempoMarks) {
+      if (mark.tick == 0) continue;
+      var measureStart = 0;
+      var displayTick = mark.tick;
+      for (final Measure measure in source.measures) {
+        final int measureEnd = measureStart + measure.lengthTicks;
+        if (mark.tick == measureStart) {
+          displayTick = measureStart;
+          break;
+        }
+        if (mark.tick < measureEnd) {
+          displayTick = measureEnd;
+          break;
+        }
+        measureStart = measureEnd;
+      }
+      if (displayTick < source.totalTicks) {
+        marks[displayTick] = source.tempoAtTick(displayTick);
+      }
+    }
+    // Several changes inside one measure collapse to its final tempo at the
+    // following barline. Drop labels that would merely repeat the prior BPM.
+    final List<int> ticks = marks.keys.toList()..sort();
+    final Map<int, int> visibleMarks = <int, int>{};
+    var activeTempo = source.tempoAtTick(0);
+    for (final int tick in ticks) {
+      final int bpm = marks[tick]!;
+      if (bpm == activeTempo) continue;
+      visibleMarks[tick] = bpm;
+      activeTempo = bpm;
+    }
+    return visibleMarks;
+  }
+
+  DrumPattern _fragmentFor(
+    _SheetSystem system,
+    DrumPattern source,
+    Map<int, int> displayTempoMarks,
+  ) {
     final int startTick = system.startTick;
     final int endTick = system.endTick;
+    final List<MapEntry<int, int>> systemTempoMarks =
+        displayTempoMarks.entries
+            .where(
+              (MapEntry<int, int> entry) =>
+                  entry.key > startTick && entry.key < endTick,
+            )
+            .toList(growable: false)
+          ..sort((a, b) => a.key.compareTo(b.key));
     final List<TempoRegion> regions = <TempoRegion>[
-      for (final TempoRegion region in source.tempoRegions)
-        if (region.startTick > startTick && region.startTick < endTick)
-          TempoRegion(
-            startTick: region.startTick - startTick,
-            endTick: math.min(region.endTick, endTick) - startTick,
-            bpm: region.bpm,
-          ),
+      for (var index = 0; index < systemTempoMarks.length; index++)
+        TempoRegion(
+          startTick: systemTempoMarks[index].key - startTick,
+          endTick: index + 1 < systemTempoMarks.length
+              ? systemTempoMarks[index + 1].key - startTick
+              : endTick - startTick,
+          bpm: systemTempoMarks[index].value,
+        ),
     ];
     return DrumPattern(
       id: source.id,

@@ -272,6 +272,7 @@ abstract final class PatternEditing {
     final int targetIndex = pattern.indexOfMeasure(measureId);
     final TimeSignature inheritedSignature =
         pattern.measures[targetIndex].timeSignature;
+    final List<Measure> originalMeasures = pattern.measures;
     final List<Measure> measures = List<Measure>.of(pattern.measures);
     final Measure target = measures[targetIndex];
     final MusicalPosition end = MusicalPosition.fromTicks(
@@ -291,9 +292,108 @@ abstract final class PatternEditing {
     for (var index = targetIndex + 1; index < measures.length; index++) {
       final Measure following = measures[index];
       if (following.timeSignature != inheritedSignature) break;
-      measures[index] = following.copyWith(timeSignature: timeSignature);
+      final List<DrumNote> followingFitting = following.notes
+          .where(
+            (DrumNote note) =>
+                note.musicalPosition.compareTo(end) < 0 &&
+                note.musicalEnd.compareTo(end) <= 0,
+          )
+          .toList(growable: false);
+      measures[index] = following.copyWith(
+        timeSignature: timeSignature,
+        notes: followingFitting,
+      );
     }
-    return pattern.copyWith(measures: measures, modifiedAt: now);
+    final List<TempoRegion> tempoRegions = _remapTempoRegionsToMeasures(
+      pattern: pattern,
+      oldMeasures: originalMeasures,
+      newMeasures: measures,
+    );
+    return pattern.copyWith(
+      measures: measures,
+      tempoRegions: tempoRegions,
+      modifiedAt: now,
+    );
+  }
+
+  /// Keeps tempo events attached to their measure and local tick when meter
+  /// changes alter the absolute tick offset of following measures. This keeps
+  /// bar-start tempo markings above the same measure and preserves mid-bar
+  /// changes at their original position within that measure.
+  static List<TempoRegion> _remapTempoRegionsToMeasures({
+    required DrumPattern pattern,
+    required List<Measure> oldMeasures,
+    required List<Measure> newMeasures,
+  }) {
+    final List<int> oldStarts = _measureStartTicks(oldMeasures);
+    final List<int> newStarts = _measureStartTicks(newMeasures);
+    final int newTotal = newMeasures.fold<int>(
+      0,
+      (int sum, Measure measure) => sum + measure.lengthTicks,
+    );
+    final List<(int, int, int)> mapped = <(int, int, int)>[];
+
+    for (final TempoRegion region in pattern.tempoRegions) {
+      var measureIndex = oldMeasures.length - 1;
+      for (var index = 0; index < oldMeasures.length; index++) {
+        final int measureEnd =
+            oldStarts[index] + oldMeasures[index].lengthTicks;
+        if (region.startTick < measureEnd) {
+          measureIndex = index;
+          break;
+        }
+      }
+      final int oldLocalTick = region.startTick - oldStarts[measureIndex];
+      final int newLocalTick = oldLocalTick
+          .clamp(0, newMeasures[measureIndex].lengthTicks)
+          .toInt();
+      final int newTick = newStarts[measureIndex] + newLocalTick;
+      if (newTick < newTotal) {
+        mapped.add((newTick, region.startTick, region.bpm));
+      }
+    }
+
+    mapped.sort((a, b) {
+      final int byTick = a.$1.compareTo(b.$1);
+      return byTick != 0 ? byTick : a.$2.compareTo(b.$2);
+    });
+    final List<(int, int)> changes = <(int, int)>[];
+    var activeTempo = pattern.tempo;
+    for (var index = 0; index < mapped.length;) {
+      final int tick = mapped[index].$1;
+      var bpm = mapped[index].$3;
+      var next = index + 1;
+      while (next < mapped.length && mapped[next].$1 == tick) {
+        bpm = mapped[next].$3;
+        next++;
+      }
+      if (bpm != activeTempo) {
+        changes.add((tick, bpm));
+        activeTempo = bpm;
+      }
+      index = next;
+    }
+
+    return <TempoRegion>[
+      for (var index = 0; index < changes.length; index++)
+        TempoRegion(
+          startTick: changes[index].$1,
+          endTick: index + 1 < changes.length
+              ? changes[index + 1].$1
+              : newTotal,
+          bpm: changes[index].$2,
+        ),
+    ];
+  }
+
+  static List<int> _measureStartTicks(List<Measure> measures) {
+    final List<int> starts = <int>[];
+    var tick = 0;
+    for (final Measure measure in measures) {
+      starts.add(tick);
+      tick += measure.lengthTicks;
+    }
+    return starts;
   }
 
   /// Добавляет такт в конец, сохраняя порядок остальных и обновляя modifiedAt.

@@ -1812,9 +1812,29 @@ final class EditorController extends Notifier<EditorState> {
   /// Применяет относительное изменение темпа через общую проверку setTempo.
   void incrementTempo(int delta) => setTempo(state.pattern.tempo + delta);
 
-  /// Предварительно считает потери при смене размера для подтверждения в UI.
+  /// Counts notes that will stop fitting in the selected measure and any
+  /// following measures that inherit its current meter.
   int notesOutsideSelectedMeasure(TimeSignature nextSignature) {
-    return state.selectedMeasure.notesOutside(nextSignature);
+    final int selectedIndex = state.pattern.indexOfMeasure(
+      state.selectedMeasureId,
+    );
+    if (selectedIndex < 0) return 0;
+    final TimeSignature inheritedSignature =
+        state.pattern.measures[selectedIndex].timeSignature;
+    var affected = 0;
+    for (
+      var index = selectedIndex;
+      index < state.pattern.measureCount;
+      index++
+    ) {
+      final Measure measure = state.pattern.measures[index];
+      if (index > selectedIndex &&
+          measure.timeSignature != inheritedSignature) {
+        break;
+      }
+      affected += measure.notesOutside(nextSignature);
+    }
+    return affected;
   }
 
   /// Applies a signature to the selected measure. Callers must first warn if

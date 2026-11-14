@@ -4,6 +4,7 @@ import 'package:ostinato/features/editor/domain/entities/instrument.dart';
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern.dart';
+import 'package:ostinato/features/editor/domain/entities/tempo_region.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/domain/services/pattern_editing.dart';
 
@@ -104,6 +105,90 @@ void main() {
     expect(measure.lengthTicks, 1920);
     expect(measure.notes.every((note) => note.endTick <= 1920), isTrue);
     expect(measure.notes.any((note) => note.tick >= 1920), isFalse);
+  });
+
+  test('setTimeSignature keeps tempo changes attached to their measures', () {
+    final DrumPattern initial = basePattern();
+    final DrumPattern original = initial.copyWith(
+      measures: <Measure>[
+        ...initial.measures,
+        Measure(id: 'measure-3', timeSignature: TimeSignature.fourFour),
+      ],
+      tempoRegions: const <TempoRegion>[
+        TempoRegion(startTick: 3840, endTick: 7680, bpm: 80),
+        TempoRegion(startTick: 7680, endTick: 11520, bpm: 90),
+      ],
+    );
+
+    final DrumPattern updated = PatternEditing.setTimeSignature(
+      pattern: original,
+      measureId: 'measure-1',
+      timeSignature: TimeSignature.threeFour,
+      now: timestamp,
+    );
+
+    expect(
+      updated.tempoMarks.map((mark) => (mark.tick, mark.bpm)),
+      <(int, int)>[(0, 90), (2880, 80), (5760, 90)],
+    );
+  });
+
+  test(
+    'setTimeSignature preserves a tempo change offset within its measure',
+    () {
+      final DrumPattern initial = basePattern();
+      final DrumPattern original = initial.copyWith(
+        measures: <Measure>[
+          ...initial.measures,
+          Measure(id: 'measure-3', timeSignature: TimeSignature.fourFour),
+        ],
+        tempoRegions: const <TempoRegion>[
+          TempoRegion(startTick: 4800, endTick: 7680, bpm: 80),
+          TempoRegion(startTick: 7680, endTick: 11520, bpm: 90),
+        ],
+      );
+
+      final DrumPattern updated = PatternEditing.setTimeSignature(
+        pattern: original,
+        measureId: 'measure-1',
+        timeSignature: TimeSignature.threeFour,
+        now: timestamp,
+      );
+
+      expect(
+        updated.tempoMarks.map((mark) => (mark.tick, mark.bpm)),
+        <(int, int)>[(0, 90), (3840, 80), (5760, 90)],
+      );
+    },
+  );
+
+  test('measure tempo restoration follows the changed bar boundary', () {
+    final DrumPattern initial = basePattern();
+    final DrumPattern threeBars = initial.copyWith(
+      measures: <Measure>[
+        ...initial.measures,
+        Measure(id: 'measure-3', timeSignature: TimeSignature.fourFour),
+      ],
+    );
+    final DrumPattern withMeasureTempo = PatternEditing.setTempoSpan(
+      pattern: threeBars,
+      startTick: 3840,
+      endTick: 7680,
+      tempo: 80,
+      now: timestamp,
+    );
+
+    final DrumPattern changedMeter = PatternEditing.setTimeSignature(
+      pattern: withMeasureTempo,
+      measureId: 'measure-2',
+      timeSignature: TimeSignature.nineEight,
+      now: timestamp,
+    );
+
+    expect(
+      changedMeter.tempoMarks.map((mark) => (mark.tick, mark.bpm)),
+      <(int, int)>[(0, 90), (3840, 80), (8160, 90)],
+    );
   });
 
   test(

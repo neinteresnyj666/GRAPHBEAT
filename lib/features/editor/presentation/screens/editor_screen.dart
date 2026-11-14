@@ -112,7 +112,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           title: 'Change to ${signature.label}?',
           description:
               '$affected ${affected == 1 ? 'hit no longer fits' : 'hits no longer fit'} '
-              'in measure $measureNumber and will be removed. The change can be undone.',
+              'in measure $measureNumber and following measures that inherit its meter. '
+              'They will be removed. The change can be undone.',
           confirmLabel: 'Change meter',
           destructive: true,
         );
