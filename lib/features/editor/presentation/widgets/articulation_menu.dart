@@ -89,6 +89,13 @@ class _ArticulationGlyphPainter extends CustomPainter {
       case NoteArticulation.open:
         canvas.drawCircle(center, 5.2, stroke);
         canvas.drawCircle(center, 1.2, Paint()..color = color);
+      case NoteArticulation.footSplash:
+        canvas.drawCircle(center, 5.2, stroke);
+        canvas.drawLine(
+          center.translate(-2.2, 1.5),
+          center.translate(2.2, -1.5),
+          stroke,
+        );
     }
   }
 

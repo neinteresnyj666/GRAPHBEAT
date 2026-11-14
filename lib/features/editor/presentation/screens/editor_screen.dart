@@ -32,7 +32,6 @@ import '../widgets/editor_status_bar.dart';
 import '../widgets/editor_workspace.dart';
 import '../widgets/help_dialog.dart';
 import '../widgets/note_context_menu.dart';
-import '../widgets/roll_settings_dialog.dart';
 import '../widgets/measure_time_menu.dart';
 import '../widgets/measure_context_menu.dart';
 import '../widgets/project_name_dialog.dart';
@@ -151,76 +150,23 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           controller.setArticulation(NoteArticulation.ghost);
         case NoteMenuAction.open:
           controller.setArticulation(NoteArticulation.open);
+        case NoteMenuAction.footSplash:
+          controller.setArticulation(NoteArticulation.footSplash);
         case NoteMenuAction.clearTechnique:
           controller.setTechnique(DrumTechnique.standard);
         case NoteMenuAction.sideStick:
           controller.setTechnique(DrumTechnique.sideStick);
         case NoteMenuAction.rimshot:
           controller.setTechnique(DrumTechnique.rimshot);
-        case NoteMenuAction.deadStroke:
-          controller.setTechnique(DrumTechnique.deadStroke);
         case NoteMenuAction.halfOpen:
           controller.setTechnique(DrumTechnique.halfOpen);
         case NoteMenuAction.choked:
           controller.setTechnique(DrumTechnique.choked);
-        case NoteMenuAction.singleRoll:
-          controller.setRollSpec(
-            RollSpec(
-              kind: RollKind.singleStroke,
-              strokeCount: _rollStrokeCount(note.durationTicks, 120),
-            ),
-          );
         case NoteMenuAction.doubleRoll:
           controller.setRollSpec(
             RollSpec(
               kind: RollKind.doubleStroke,
               strokeCount: _rollStrokeCount(note.durationTicks, 120),
-            ),
-          );
-        case NoteMenuAction.tripleRoll:
-          controller.setRollSpec(
-            RollSpec(
-              kind: RollKind.tripleStroke,
-              strokeCount: _rollStrokeCount(note.durationTicks, 120),
-            ),
-          );
-        case NoteMenuAction.configureRoll:
-          final Set<NoteSelection> refs = noteIsSelected
-              ? <NoteSelection>{
-                  ...currentState.selectedNotes,
-                  if (currentState.selection != null) currentState.selection!,
-                }
-              : <NoteSelection>{target};
-          final List<DrumNote> eligibleNotes = <DrumNote>[
-            for (final NoteSelection ref in refs)
-              if (currentState.pattern
-                      .measureById(ref.measureId)
-                      ?.noteById(ref.noteId)
-                  case final DrumNote selectedNote)
-                if (<InstrumentFamily>{
-                  InstrumentFamily.snare,
-                  InstrumentFamily.tom,
-                }.contains(
-                  DrumKit.requireById(selectedNote.instrumentId).family,
-                ))
-                  selectedNote,
-          ];
-          final int shortestDuration = eligibleNotes.isEmpty
-              ? note.durationTicks
-              : eligibleNotes
-                    .map((DrumNote selectedNote) => selectedNote.durationTicks)
-                    .reduce((int a, int b) => a < b ? a : b);
-          final RollSpec? roll = await showRollSettingsDialog(
-            context: context,
-            maxDurationTicks: shortestDuration,
-            initial: note.roll,
-          );
-          if (roll != null && context.mounted) controller.setRollSpec(roll);
-        case NoteMenuAction.buzzRoll:
-          controller.setRollSpec(
-            RollSpec(
-              kind: RollKind.buzz,
-              strokeCount: _rollStrokeCount(note.durationTicks, 60, minimum: 4),
             ),
           );
         case NoteMenuAction.clearRoll:
@@ -230,18 +176,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             controller.createGraceFromSelection(GraceGroupKind.flam);
           } else {
             controller.setGraceGroup(GraceGroupKind.flam);
-          }
-        case NoteMenuAction.drag:
-          if (createGraceFromSelection) {
-            controller.createGraceFromSelection(GraceGroupKind.drag);
-          } else {
-            controller.setGraceGroup(GraceGroupKind.drag);
-          }
-        case NoteMenuAction.ruff:
-          if (createGraceFromSelection) {
-            controller.createGraceFromSelection(GraceGroupKind.ruff);
-          } else {
-            controller.setGraceGroup(GraceGroupKind.ruff);
           }
         case NoteMenuAction.clearGraceGroup:
           controller.setGraceGroup(null);

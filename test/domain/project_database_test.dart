@@ -243,11 +243,9 @@ void main() {
                           ],
                         ),
                         roll: const RollSpec(
-                          kind: RollKind.buzz,
-                          strokeCount: 8,
+                          kind: RollKind.doubleStroke,
+                          strokeCount: 4,
                           lead: StickingLead.left,
-                          measured: false,
-                          strokesPerQuarter: 12,
                         ),
                         sticking: StickingHand.right,
                       )

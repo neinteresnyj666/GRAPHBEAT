@@ -12,21 +12,15 @@ enum NoteMenuAction {
   accent,
   ghost,
   open,
+  footSplash,
   clearTechnique,
   sideStick,
   rimshot,
-  deadStroke,
   halfOpen,
   choked,
-  singleRoll,
   doubleRoll,
-  tripleRoll,
-  buzzRoll,
-  configureRoll,
   clearRoll,
   flam,
-  drag,
-  ruff,
   clearGraceGroup,
   stickingRight,
   stickingLeft,
@@ -93,33 +87,10 @@ Future<NoteMenuAction?> showNoteContextMenu({
         icon: Icons.multiline_chart_rounded,
         children: <AppMenuItem<NoteMenuAction>>[
           AppMenuItem<NoteMenuAction>(
-            value: NoteMenuAction.singleRoll,
-            label: 'Single-stroke',
-            icon: Icons.multiline_chart_rounded,
-            checked: note.roll?.kind == RollKind.singleStroke,
-          ),
-          AppMenuItem<NoteMenuAction>(
             value: NoteMenuAction.doubleRoll,
             label: 'Double-stroke',
             icon: Icons.multiline_chart_rounded,
             checked: note.roll?.kind == RollKind.doubleStroke,
-          ),
-          AppMenuItem<NoteMenuAction>(
-            value: NoteMenuAction.tripleRoll,
-            label: 'Triple-stroke',
-            icon: Icons.multiline_chart_rounded,
-            checked: note.roll?.kind == RollKind.tripleStroke,
-          ),
-          AppMenuItem<NoteMenuAction>(
-            value: NoteMenuAction.buzzRoll,
-            label: 'Buzz roll',
-            icon: Icons.waves_rounded,
-            checked: note.roll?.kind == RollKind.buzz,
-          ),
-          const AppMenuItem<NoteMenuAction>(
-            value: NoteMenuAction.configureRoll,
-            label: 'Roll settings…',
-            icon: Icons.tune_rounded,
           ),
           if (hasRoll)
             const AppMenuItem<NoteMenuAction>(
@@ -140,16 +111,6 @@ Future<NoteMenuAction?> showNoteContextMenu({
                 value: NoteMenuAction.flam,
                 label: createGraceFromSelection ? 'Create flam' : 'Add flam',
                 icon: Icons.more_horiz_rounded,
-              ),
-              AppMenuItem<NoteMenuAction>(
-                value: NoteMenuAction.drag,
-                label: createGraceFromSelection ? 'Create drag' : 'Add drag',
-                icon: Icons.drag_handle_rounded,
-              ),
-              AppMenuItem<NoteMenuAction>(
-                value: NoteMenuAction.ruff,
-                label: createGraceFromSelection ? 'Create ruff' : 'Add ruff',
-                icon: Icons.queue_music_rounded,
               ),
             ]
           : const <AppMenuItem<NoteMenuAction>>[
@@ -217,7 +178,6 @@ NoteMenuAction _menuActionForTechnique(DrumTechnique technique) =>
       DrumTechnique.standard => NoteMenuAction.clearTechnique,
       DrumTechnique.sideStick => NoteMenuAction.sideStick,
       DrumTechnique.rimshot => NoteMenuAction.rimshot,
-      DrumTechnique.deadStroke => NoteMenuAction.deadStroke,
       DrumTechnique.halfOpen => NoteMenuAction.halfOpen,
       DrumTechnique.choked => NoteMenuAction.choked,
     };
@@ -226,7 +186,6 @@ IconData _iconForTechnique(DrumTechnique technique) => switch (technique) {
   DrumTechnique.standard => Icons.circle_outlined,
   DrumTechnique.sideStick => Icons.horizontal_rule_rounded,
   DrumTechnique.rimshot => Icons.filter_center_focus_rounded,
-  DrumTechnique.deadStroke => Icons.circle_rounded,
   DrumTechnique.halfOpen => Icons.radio_button_checked_rounded,
   DrumTechnique.choked => Icons.stop_circle_outlined,
 };
@@ -237,6 +196,7 @@ NoteMenuAction _menuActionFor(NoteArticulation articulation) {
     NoteArticulation.accent => NoteMenuAction.accent,
     NoteArticulation.ghost => NoteMenuAction.ghost,
     NoteArticulation.open => NoteMenuAction.open,
+    NoteArticulation.footSplash => NoteMenuAction.footSplash,
   };
 }
 
@@ -246,5 +206,6 @@ IconData _iconFor(NoteArticulation articulation) {
     NoteArticulation.accent => Icons.chevron_right_rounded,
     NoteArticulation.ghost => Icons.blur_on_rounded,
     NoteArticulation.open => Icons.radio_button_checked_rounded,
+    NoteArticulation.footSplash => Icons.water_drop_outlined,
   };
 }

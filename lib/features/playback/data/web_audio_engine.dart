@@ -1108,6 +1108,7 @@ final class WebAudioEngine {
               note.instrumentId == 'closed-hi-hat' ||
               note.instrumentId == 'pedal-hi-hat') &&
           (note.articulation == NoteArticulation.open ||
+              note.articulation == NoteArticulation.footSplash ||
               note.technique == DrumTechnique.halfOpen));
 
   static bool _closesHiHat(DrumNote note) =>
@@ -1117,6 +1118,7 @@ final class WebAudioEngine {
         'pedal-hi-hat',
       }.contains(note.instrumentId) &&
       note.articulation != NoteArticulation.open &&
+      note.articulation != NoteArticulation.footSplash &&
       note.technique != DrumTechnique.halfOpen;
 
   static String _defaultSampleFor(DrumInstrument instrument) =>

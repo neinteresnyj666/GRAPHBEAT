@@ -138,12 +138,6 @@ abstract final class GridHitPainter {
               ..close(),
             techniqueInk,
           );
-        case DrumTechnique.deadStroke:
-          canvas.drawCircle(
-            Offset.zero,
-            2.2,
-            Paint()..color = palette.background,
-          );
         case DrumTechnique.halfOpen:
           canvas.drawCircle(Offset.zero, 7, techniqueInk);
         case DrumTechnique.choked:
@@ -198,6 +192,7 @@ abstract final class GridHitPainter {
           ink,
         );
       case NoteArticulation.open:
+      case NoteArticulation.footSplash:
         canvas.drawCircle(Offset.zero, 5, ink);
       case NoteArticulation.normal:
         break;
@@ -253,6 +248,7 @@ abstract final class GridHitPainter {
         canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), ink);
         if (id == 'open-hi-hat' ||
             articulation == NoteArticulation.open ||
+            articulation == NoteArticulation.footSplash ||
             technique == DrumTechnique.halfOpen) {
           canvas.drawCircle(Offset.zero, 9, ink);
         }

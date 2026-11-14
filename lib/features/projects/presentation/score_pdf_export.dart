@@ -397,7 +397,9 @@ class _ScoreSvgPainter {
               instrument.supportsArticulation(note.articulation)
               ? note.articulation
               : NoteArticulation.normal;
-          if (articulationAtAttack && articulation == NoteArticulation.open) {
+          if (articulationAtAttack &&
+              (articulation == NoteArticulation.open ||
+                  articulation == NoteArticulation.footSplash)) {
             _circle(headX, yy - 14, 2.6, filled: false, width: 1);
           }
           if (articulationAtAttack && note.technique == DrumTechnique.choked) {

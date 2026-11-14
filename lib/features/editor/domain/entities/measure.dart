@@ -82,13 +82,12 @@ final class Measure {
             'Measured rolls are currently supported on snare and toms only.',
           );
         }
-        if (roll.measured &&
-            note.musicalDuration.compareTo(
-                  MusicalPosition.fromTicks(roll.strokeCount * 40),
-                ) <
-                0) {
+        if (note.musicalDuration.compareTo(
+              MusicalPosition.fromTicks(roll.strokeCount * 40),
+            ) <
+            0) {
           throw ArgumentError(
-            'A measured roll needs at least 40 ticks for every stroke.',
+            'A double-stroke roll needs at least 40 ticks for every stroke.',
           );
         }
       }

@@ -139,7 +139,8 @@ abstract final class StaffGlyphs {
       text.paint(canvas, center - Offset(text.width / 2, text.height / 2));
       text.dispose();
     }
-    if (articulation == NoteArticulation.open) {
+    if (articulation == NoteArticulation.open ||
+        articulation == NoteArticulation.footSplash) {
       canvas.drawCircle(center.translate(0, -14), 2.6, stroke);
     }
     if (technique == DrumTechnique.choked) {

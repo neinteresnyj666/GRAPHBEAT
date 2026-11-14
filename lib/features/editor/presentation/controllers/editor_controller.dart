@@ -1300,7 +1300,7 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Applies or clears a measured roll on all selected snare/tom hits.
+  /// Applies or clears a double-stroke roll on selected snare/tom hits.
   void setRollSpec(RollSpec? roll) {
     final Set<NoteSelection> selections = _selectedNoteRefs();
     if (selections.isEmpty) return;
@@ -1327,7 +1327,6 @@ final class EditorController extends Notifier<EditorState> {
                         DrumKit.requireById(note.instrumentId).family,
                       ) ||
                       (roll != null &&
-                          roll.measured &&
                           roll.strokeCount > note.durationTicks ~/ 40))
                     note
                   else
@@ -1470,11 +1469,7 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   GraceGroup _graceGroupFor(DrumNote principal, GraceGroupKind kind) {
-    final int count = switch (kind) {
-      GraceGroupKind.flam => 1,
-      GraceGroupKind.drag => 2,
-      GraceGroupKind.ruff => 3,
-    };
+    const int count = 1;
     final int interval = (principal.durationTicks ~/ (count + 1))
         .clamp(40, 160)
         .toInt();
@@ -1486,10 +1481,7 @@ final class EditorController extends Notifier<EditorState> {
             id: '${principal.id}-grace-$index',
             instrumentId: principal.instrumentId,
             delayTicksBefore: interval * index,
-            velocity:
-                (principal.velocity * (kind == GraceGroupKind.flam ? .7 : .62))
-                    .round()
-                    .clamp(1, 127),
+            velocity: (principal.velocity * .7).round().clamp(1, 127),
             articulation: principal.articulation,
             technique: principal.technique,
           ),

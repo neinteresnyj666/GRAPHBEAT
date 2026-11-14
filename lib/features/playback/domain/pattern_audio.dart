@@ -48,6 +48,7 @@ abstract final class PatternAudio {
               'pedal-hi-hat',
             }.contains(note.instrumentId) &&
             note.articulation != NoteArticulation.open &&
+            note.articulation != NoteArticulation.footSplash &&
             note.technique != DrumTechnique.halfOpen) {
           closedHatTicks.add(
             scanOffset + note.musicalPosition.approximateTicks,
@@ -100,6 +101,7 @@ abstract final class PatternAudio {
           InstrumentFamily.snare => .18,
           InstrumentFamily.hiHat =>
             n.articulation == NoteArticulation.open ||
+                    n.articulation == NoteArticulation.footSplash ||
                     n.technique == DrumTechnique.halfOpen ||
                     instrument.id == 'open-hi-hat'
                 ? .6
@@ -113,6 +115,7 @@ abstract final class PatternAudio {
         // following measure. Other instruments are unaffected.
         if (instrument.family == InstrumentFamily.hiHat &&
             (n.articulation == NoteArticulation.open ||
+                n.articulation == NoteArticulation.footSplash ||
                 n.technique == DrumTechnique.halfOpen ||
                 instrument.id == 'open-hi-hat')) {
           final double? chokeTick = _firstTickAfter(
@@ -131,9 +134,6 @@ abstract final class PatternAudio {
         }
         if (n.technique == DrumTechnique.choked) {
           duration = math.min(duration, .14);
-        }
-        if (n.technique == DrumTechnique.deadStroke) {
-          duration = math.min(duration, .09);
         }
         final count = (duration * sampleRate).round();
         for (final double strokeOffset in rollOffsets) {

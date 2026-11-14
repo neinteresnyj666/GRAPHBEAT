@@ -9,7 +9,8 @@ enum NoteArticulation {
   normal(label: 'Note', shortLabel: 'Note', defaultVelocity: 96),
   accent(label: 'Accent', shortLabel: 'Accent', defaultVelocity: 120),
   ghost(label: 'Ghost', shortLabel: 'Ghost', defaultVelocity: 42),
-  open(label: 'Open', shortLabel: 'Open', defaultVelocity: 100);
+  open(label: 'Open', shortLabel: 'Open', defaultVelocity: 100),
+  footSplash(label: 'Foot splash', shortLabel: 'Splash', defaultVelocity: 100);
 
   const NoteArticulation({
     required this.label,
@@ -31,7 +32,6 @@ enum DrumTechnique {
   standard(label: 'Standard'),
   sideStick(label: 'Side-stick'),
   rimshot(label: 'Rimshot'),
-  deadStroke(label: 'Dead stroke'),
   halfOpen(label: 'Half-open'),
   choked(label: 'Choked');
 
@@ -40,7 +40,7 @@ enum DrumTechnique {
   final String label;
 }
 
-/// A linked note played shortly before its principal hit (flam/drag/ruff).
+/// A linked note played shortly before its principal hit (flam).
 /// Its timing is relative to the principal onset, so moving the main hit also
 /// moves the grace group without creating orphaned editor events.
 final class GraceHit {
@@ -77,7 +77,7 @@ final class GraceHit {
   );
 }
 
-enum GraceGroupKind { flam, drag, ruff }
+enum GraceGroupKind { flam }
 
 /// Ordered grace strokes owned by one principal note.
 final class GraceGroup {
@@ -108,7 +108,7 @@ final class GraceGroup {
   final List<GraceHit> hits;
 }
 
-enum RollKind { singleStroke, doubleStroke, tripleStroke, buzz }
+enum RollKind { doubleStroke }
 
 enum StickingLead { right, left }
 
@@ -116,67 +116,32 @@ enum StickingLead { right, left }
 /// it does not alter the instrument sample or the hit's timing.
 enum StickingHand { right, left }
 
-/// A measured roll occupies the note's existing duration and expands into an
-/// exact number of repeated strokes during playback/export.
+/// A double-stroke roll occupies the note's existing duration and expands
+/// into an exact number of repeated strokes during playback/export.
 final class RollSpec {
   const RollSpec({
     required this.kind,
     required this.strokeCount,
     this.lead = StickingLead.right,
-    this.measured = true,
-    this.strokesPerQuarter = 8,
-  }) : assert(strokeCount >= 2 && strokeCount <= 128),
-       assert(strokesPerQuarter >= 2 && strokesPerQuarter <= 64);
+  }) : assert(strokeCount >= 2 && strokeCount <= 128);
 
   final RollKind kind;
 
-  /// Number of attacks for measured rolls. Kept required for compatibility
-  /// with projects written before free-density rolls existed.
+  /// Number of attacks spread evenly through the note duration.
   final int strokeCount;
   final StickingLead lead;
-  final bool measured;
 
-  /// Playback density for an unmeasured roll, expressed as strokes per
-  /// quarter note. The range covers 16th through 128th-note rates.
-  final int strokesPerQuarter;
+  int get notationSlashCount => 2;
 
-  int get notationSlashCount {
-    if (kind == RollKind.buzz) return 3;
-    if (measured) {
-      return switch (kind) {
-        RollKind.singleStroke => 1,
-        RollKind.doubleStroke => 2,
-        RollKind.tripleStroke => 3,
-        RollKind.buzz => 3,
-      };
-    }
-    return switch (strokesPerQuarter) {
-      <= 4 => 2,
-      <= 8 => 3,
-      <= 16 => 4,
-      _ => 5,
-    };
-  }
-
-  /// Exact onset offsets relative to the note, in PPQ ticks. Measured strokes
-  /// divide the full duration evenly; unmeasured strokes use a fixed rate and
-  /// never create a hit at the exclusive end of the note.
+  /// Exact onset offsets relative to the note, in PPQ ticks. Strokes divide
+  /// the full duration evenly and never start at its exclusive end.
   List<double> strokeOffsets(MusicalPosition duration) {
     final double durationTicks = duration.approximateTicks;
-    if (measured) {
-      return List<double>.generate(
-        strokeCount,
-        (int index) => durationTicks * index / strokeCount,
-        growable: false,
-      );
-    }
-    final double interval = 960 / strokesPerQuarter;
-    final int count = (durationTicks / interval).ceil().clamp(1, 4096);
     return List<double>.generate(
-      count,
-      (int index) => index * interval,
+      strokeCount,
+      (int index) => durationTicks * index / strokeCount,
       growable: false,
-    ).where((double offset) => offset < durationTicks).toList(growable: false);
+    );
   }
 }
 

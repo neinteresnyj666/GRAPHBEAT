@@ -292,24 +292,18 @@ abstract final class PatternCodec {
               exactPosition: exactPosition,
               exactDuration: exactDuration,
               velocity: velocity,
-              articulation: NoteArticulation.values.byName(
-                n['articulation'] as String,
+              articulation: _decodeArticulation(
+                n['articulation'],
+                n['instrument'] as String,
               ),
-              technique: n['technique'] is String
-                  ? DrumTechnique.values.byName(n['technique'] as String)
-                  : DrumTechnique.standard,
+              technique: _decodeTechnique(n['technique']),
               sticking: fileVersion >= 13 && n['sticking'] is String
                   ? StickingHand.values.byName(n['sticking'] as String)
                   : null,
               graceGroup: fileVersion >= 10
                   ? _decodeGraceGroup(n['graceGroup'])
                   : null,
-              roll: fileVersion >= 11
-                  ? _decodeRollSpec(
-                      n['roll'],
-                      allowTripleStroke: fileVersion >= 12,
-                    )
-                  : null,
+              roll: fileVersion >= 11 ? _decodeRollSpec(n['roll']) : null,
               beamDirective: BeamDirective.values.byName(
                 n['beamDirective'] as String? ?? 'automatic',
               ),
@@ -542,12 +536,11 @@ abstract final class PatternCodec {
           velocity > 127) {
         throw const FormatException('Invalid variation note.');
       }
-      final NoteArticulation articulation = NoteArticulation.values.byName(
-        item['articulation'] as String,
+      final NoteArticulation articulation = _decodeArticulation(
+        item['articulation'],
+        instrumentId,
       );
-      final DrumTechnique technique = item['technique'] is String
-          ? DrumTechnique.values.byName(item['technique'] as String)
-          : DrumTechnique.standard;
+      final DrumTechnique technique = _decodeTechnique(item['technique']);
       if (!instrument.supportedArticulations.contains(articulation) ||
           !instrument.supportsTechnique(technique)) {
         throw const FormatException('Unsupported variation articulation.');
@@ -569,12 +562,7 @@ abstract final class PatternCodec {
           graceGroup: item['graceGroup'] == null
               ? null
               : _decodeGraceGroup(item['graceGroup']),
-          roll: fileVersion >= 11
-              ? _decodeRollSpec(
-                  item['roll'],
-                  allowTripleStroke: fileVersion >= 12,
-                )
-              : null,
+          roll: fileVersion >= 11 ? _decodeRollSpec(item['roll']) : null,
           beamDirective: BeamDirective.values.byName(
             item['beamDirective'] as String? ?? 'automatic',
           ),
@@ -641,43 +629,31 @@ abstract final class PatternCodec {
           'kind': roll.kind.name,
           'strokeCount': roll.strokeCount,
           'lead': roll.lead.name,
-          'measured': roll.measured,
-          'strokesPerQuarter': roll.strokesPerQuarter,
         };
 
-  static RollSpec? _decodeRollSpec(
-    Object? raw, {
-    bool allowTripleStroke = true,
-  }) {
+  static RollSpec? _decodeRollSpec(Object? raw) {
     if (raw == null) return null;
     if (raw is! Map ||
         raw['kind'] is! String ||
         raw['strokeCount'] is! int ||
         raw['lead'] is! String ||
+        // Older project versions may contain these removed roll-settings
+        // fields. Validate their shape, then ignore them on migration.
         (raw['measured'] != null && raw['measured'] is! bool) ||
         (raw['strokesPerQuarter'] != null &&
             raw['strokesPerQuarter'] is! int)) {
       throw const FormatException('Invalid roll specification.');
     }
+    if (raw['kind'] != RollKind.doubleStroke.name) return null;
     try {
       final int count = raw['strokeCount'] as int;
-      final int density = raw['strokesPerQuarter'] as int? ?? 8;
       if (count < 2 || count > 128) {
         throw const FormatException('Invalid roll stroke count.');
       }
-      if (density < 2 || density > 64) {
-        throw const FormatException('Invalid roll density.');
-      }
-      final RollKind kind = RollKind.values.byName(raw['kind'] as String);
-      if (!allowTripleStroke && kind == RollKind.tripleStroke) {
-        throw const FormatException('Triple-stroke roll requires JSON v12.');
-      }
       return RollSpec(
-        kind: kind,
+        kind: RollKind.doubleStroke,
         strokeCount: count,
         lead: StickingLead.values.byName(raw['lead'] as String),
-        measured: raw['measured'] as bool? ?? true,
-        strokesPerQuarter: density,
       );
     } on ArgumentError {
       throw const FormatException('Invalid roll specification.');
@@ -689,12 +665,7 @@ abstract final class PatternCodec {
     if (raw is! Map || raw['kind'] is! String || raw['hits'] is! List) {
       throw const FormatException('Invalid grace group.');
     }
-    final GraceGroupKind kind;
-    try {
-      kind = GraceGroupKind.values.byName(raw['kind'] as String);
-    } on ArgumentError {
-      throw const FormatException('Invalid grace group kind.');
-    }
+    if (raw['kind'] != GraceGroupKind.flam.name) return null;
     final List<dynamic> rawHits = raw['hits'] as List<dynamic>;
     if (rawHits.isEmpty || rawHits.length > 8) {
       throw const FormatException('Invalid grace group size.');
@@ -711,12 +682,11 @@ abstract final class PatternCodec {
       final DrumInstrument? instrument = DrumKit.byId(instrumentId);
       final int delay = rawHit['delay'] as int;
       final int velocity = rawHit['velocity'] as int;
-      final NoteArticulation articulation = NoteArticulation.values.byName(
+      final NoteArticulation articulation = _decodeArticulation(
         rawHit['articulation'] as String? ?? 'normal',
+        instrumentId,
       );
-      final DrumTechnique technique = DrumTechnique.values.byName(
-        rawHit['technique'] as String? ?? 'standard',
-      );
+      final DrumTechnique technique = _decodeTechnique(rawHit['technique']);
       if (instrument == null ||
           delay <= 0 ||
           delay > 3840 ||
@@ -738,9 +708,37 @@ abstract final class PatternCodec {
       );
     }
     try {
-      return GraceGroup(kind: kind, hits: hits);
+      return GraceGroup(kind: GraceGroupKind.flam, hits: hits);
     } on ArgumentError {
       throw const FormatException('Invalid grace group order.');
+    }
+  }
+
+  static NoteArticulation _decodeArticulation(
+    Object? raw,
+    String instrumentId,
+  ) {
+    if (raw is! String) throw const FormatException('Invalid articulation.');
+    // Pedal-hat previously inherited the generic open-hat articulation.
+    // Normalize it to a plain foot hit; foot splash is now explicit.
+    if (instrumentId == 'pedal-hi-hat' && raw == 'open') {
+      return NoteArticulation.normal;
+    }
+    try {
+      return NoteArticulation.values.byName(raw);
+    } on ArgumentError {
+      throw const FormatException('Invalid articulation.');
+    }
+  }
+
+  static DrumTechnique _decodeTechnique(Object? raw) {
+    if (raw == null) return DrumTechnique.standard;
+    if (raw is! String) throw const FormatException('Invalid technique.');
+    if (raw == 'deadStroke') return DrumTechnique.standard;
+    try {
+      return DrumTechnique.values.byName(raw);
+    } on ArgumentError {
+      throw const FormatException('Invalid technique.');
     }
   }
 

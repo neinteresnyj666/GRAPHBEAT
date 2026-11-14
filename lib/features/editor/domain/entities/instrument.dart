@@ -45,9 +45,7 @@ final class DrumInstrument {
     if (id == 'snare') ...<DrumTechnique>[
       DrumTechnique.sideStick,
       DrumTechnique.rimshot,
-      DrumTechnique.deadStroke,
     ],
-    if (family == InstrumentFamily.tom) DrumTechnique.deadStroke,
     if (family == InstrumentFamily.hiHat && id != 'pedal-hi-hat')
       DrumTechnique.halfOpen,
     if (family == InstrumentFamily.cymbal) DrumTechnique.choked,
@@ -65,7 +63,7 @@ final class DrumInstrument {
   };
 
   /// GM percussion pitch when the technique has a clear standard mapping.
-  /// Rimshot and dead stroke keep the instrument pitch because GM does not
+  /// Rimshot keeps the instrument pitch because GM does not
   /// define portable dedicated drum-key notes for those techniques.
   int midiNoteFor(DrumTechnique technique) => switch ((id, technique)) {
     ('snare', DrumTechnique.sideStick) => 37,
@@ -78,9 +76,11 @@ final class DrumInstrument {
   /// across the kit.
   List<NoteArticulation> get supportedArticulations => <NoteArticulation>[
     NoteArticulation.normal,
-    if (supportsAccent) NoteArticulation.accent,
-    if (supportsGhost) NoteArticulation.ghost,
-    if (family == InstrumentFamily.hiHat) NoteArticulation.open,
+    if (id == 'pedal-hi-hat') NoteArticulation.footSplash,
+    if (id != 'pedal-hi-hat' && supportsAccent) NoteArticulation.accent,
+    if (id != 'pedal-hi-hat' && supportsGhost) NoteArticulation.ghost,
+    if (id != 'pedal-hi-hat' && family == InstrumentFamily.hiHat)
+      NoteArticulation.open,
   ];
 
   bool supportsArticulation(NoteArticulation articulation) =>

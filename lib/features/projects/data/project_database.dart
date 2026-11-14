@@ -548,8 +548,11 @@ class ProjectDatabase extends _$ProjectDatabase {
                 exactPosition: _decodeExactNoteTime(n.exactTime)?.$1,
                 exactDuration: _decodeExactNoteTime(n.exactTime)?.$2,
                 velocity: n.velocity,
-                articulation: NoteArticulation.values.byName(n.articulation),
-                technique: DrumTechnique.values.byName(n.technique),
+                articulation: _decodeStoredArticulation(
+                  n.articulation,
+                  n.instrument,
+                ),
+                technique: _decodeStoredTechnique(n.technique),
                 graceGroup: _decodeStoredGraceGroup(n.graceGroup),
                 roll: _decodeStoredRollSpec(n.rollSpec),
                 sticking: n.sticking == null
@@ -656,13 +659,12 @@ class ProjectDatabase extends _$ProjectDatabase {
                 exactPosition: _decodeExactTimeMap(rawNote['exactTime'])?.$1,
                 exactDuration: _decodeExactTimeMap(rawNote['exactTime'])?.$2,
                 velocity: rawNote['velocity'] as int,
-                articulation: NoteArticulation.values.byName(
+                articulation: _decodeStoredArticulation(
                   rawNote['articulation'] as String,
+                  rawNote['instrument'] as String,
                 ),
                 technique: rawNote['technique'] is String
-                    ? DrumTechnique.values.byName(
-                        rawNote['technique'] as String,
-                      )
+                    ? _decodeStoredTechnique(rawNote['technique'] as String)
                     : DrumTechnique.standard,
                 graceGroup: _decodeStoredGraceGroup(rawNote['graceGroup']),
                 roll: _decodeStoredRollSpec(rawNote['roll']),
@@ -776,8 +778,6 @@ Object _encodeRollSpec(RollSpec roll) => <String, Object>{
   'kind': roll.kind.name,
   'strokeCount': roll.strokeCount,
   'lead': roll.lead.name,
-  'measured': roll.measured,
-  'strokesPerQuarter': roll.strokesPerQuarter,
 };
 
 RollSpec? _decodeStoredRollSpec(Object? encoded) {
@@ -791,20 +791,15 @@ RollSpec? _decodeStoredRollSpec(Object? encoded) {
       (raw['strokesPerQuarter'] != null && raw['strokesPerQuarter'] is! int)) {
     throw const FormatException('Invalid stored roll specification.');
   }
+  if (raw['kind'] != RollKind.doubleStroke.name) return null;
   final int count = raw['strokeCount'] as int;
-  final int density = raw['strokesPerQuarter'] as int? ?? 8;
   if (count < 2 || count > 128) {
     throw const FormatException('Invalid stored roll stroke count.');
   }
-  if (density < 2 || density > 64) {
-    throw const FormatException('Invalid stored roll density.');
-  }
   return RollSpec(
-    kind: RollKind.values.byName(raw['kind'] as String),
+    kind: RollKind.doubleStroke,
     strokeCount: count,
     lead: StickingLead.values.byName(raw['lead'] as String),
-    measured: raw['measured'] as bool? ?? true,
-    strokesPerQuarter: density,
   );
 }
 
@@ -814,6 +809,7 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
   if (raw is! Map || raw['kind'] is! String || raw['hits'] is! List) {
     throw const FormatException('Invalid stored grace group.');
   }
+  if (raw['kind'] != GraceGroupKind.flam.name) return null;
   final List<GraceHit> hits = <GraceHit>[
     for (final dynamic item in raw['hits'] as List<dynamic>)
       if (item is Map &&
@@ -827,18 +823,36 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
           instrumentId: item['instrument'] as String,
           delayTicksBefore: item['delay'] as int,
           velocity: item['velocity'] as int,
-          articulation: NoteArticulation.values.byName(
+          articulation: _decodeStoredArticulation(
             item['articulation'] as String? ?? 'normal',
+            item['instrument'] as String,
           ),
-          technique: DrumTechnique.values.byName(
+          technique: _decodeStoredTechnique(
             item['technique'] as String? ?? 'standard',
           ),
         )
       else
         (throw const FormatException('Invalid stored grace hit.')),
   ];
-  return GraceGroup(
-    kind: GraceGroupKind.values.byName(raw['kind'] as String),
-    hits: hits,
-  );
+  return GraceGroup(kind: GraceGroupKind.flam, hits: hits);
+}
+
+NoteArticulation _decodeStoredArticulation(String raw, String instrumentId) {
+  if (instrumentId == 'pedal-hi-hat' && raw == 'open') {
+    return NoteArticulation.normal;
+  }
+  try {
+    return NoteArticulation.values.byName(raw);
+  } on ArgumentError {
+    throw const FormatException('Invalid stored articulation.');
+  }
+}
+
+DrumTechnique _decodeStoredTechnique(String raw) {
+  if (raw == 'deadStroke') return DrumTechnique.standard;
+  try {
+    return DrumTechnique.values.byName(raw);
+  } on ArgumentError {
+    throw const FormatException('Invalid stored technique.');
+  }
 }

@@ -33,9 +33,9 @@ engine без остановки воспроизведения. Выделен�
 - Presentation projects: выбор файла, команды библиотеки, ошибки, экспорт PNG/PDF.
 - Domain playback: детерминированный синтез и WAV-кодирование.
 - Presentation playback: асинхронный запуск/остановка и позиция плеера.
-- `DrumNote.articulation` хранит динамику (normal/accent/ghost/open), а отдельное
+- `DrumNote.articulation` хранит динамику/вариант удара (normal/accent/ghost/open/footSplash), а отдельное
   `DrumNote.technique` — способ звукоизвлечения (standard/sideStick/rimshot/
-  deadStroke/halfOpen/choked). Инструмент сообщает допустимые техники; модель
+  halfOpen/choked). Инструмент сообщает допустимые техники; модель
   проверяется на импорте и в контроллере. Это разделение не создаёт комбинаторный
   enum динамика×техника.
 - Микшер хранится на `DrumPattern`; Web Audio применяет gain, accent gain и
@@ -117,7 +117,8 @@ Undo/Redo и `.ost`.
 JSON v3+; микшер и portable WAV overrides входят в JSON v6. JSON v6 переносит
 варианты и активный выбор; JSON v7 переносит заметки преподавателя к тактам,
 JSON v8 — комментарии к нотам, JSON v9 — техники, JSON v10 — grace groups,
-JSON v11 — measured rolls, JSON v12 — triple-stroke roll kind, JSON v13 —
+JSON v11 — roll metadata, JSON v12 — исторический triple-stroke kind (теперь
+игнорируется), JSON v13 —
 per-note sticking, JSON v14 — точные рациональные note positions/durations.
 Экспорт и импорт поддерживают JSON v1–v14. `DrumNote` хранит точные дроби рядом
 с integer compatibility projections; JSON и SQLite сохраняют их без потерь, WebAudio/WAV

@@ -20,7 +20,7 @@
 | DrumNote.copyWith | Новый объект с прежним ID; не выполняет snapping |
 | DrumNote.beamDirective | Правило исходящего ребра: `automatic`, `connect`, `breakBeam`, `breakSecondary` |
 | DrumInstrument.isCymbal / isHiHat | Семейство, а не конкретная артикуляция; `stack` — cymbal instrument |
-| supportedArticulations | normal/accent, ghost при supportsGhost, open для hiHat |
+| supportedArticulations | Normal/Accent/Ghost/Open в зависимости от инструмента; педальный хэт: Normal и Foot splash |
 | DrumKit.byId(id) | Инструмент или null |
 | DrumKit.requireById(id) | Инструмент либо ArgumentError при неизвестном ID |
 | Measure constructor / _validate | Неизменяемый список; проверка границ, инструмента, дубля instrument@tick |
@@ -180,8 +180,8 @@ clearSelection отдельно, поскольку null сам по себе о
 | Measure.teacherNote / EditorController.setMeasureTeacherNote | Заметка к одному такту до 1000 символов; trim/очистка, Undo/Redo, локальное хранение и перенос через `.ost` |
 | DrumNote.teacherComment / EditorController.setNoteTeacherComment | Заметка к одной ноте до 1000 символов; контекстное редактирование, Undo/Redo, SQLite и `.ost` JSON v8+ |
 | DrumNote.technique / EditorController.setTechnique | Игровая техника, независимая от dynamics articulation; проверка поддержки инструментом, групповое редактирование выбранных нот, Undo/Redo, SQLite и `.ost` JSON v9+ |
-| DrumNote.graceGroup / EditorController.setGraceGroup | Связанный flam/drag/ruff перед основной нотой; использует существующий sample инструмента, сохраняется в JSON v10+ и SQLite |
-| DrumNote.roll / EditorController.setRollSpec | Single/double/triple/buzz measured roll с количеством и lead hand; диалог настройки и групповое применение; графика стана/сетки, WebAudio и WAV; JSON v11+, SQLite |
+| DrumNote.graceGroup / EditorController.setGraceGroup | Связанный flam перед основной нотой; использует существующие сэмплы инструментов, сохраняется в JSON v10+ и SQLite |
+| DrumNote.roll / EditorController.setRollSpec | Double-stroke roll для snare/toms с равномерными атаками; графика стана/сетки, WebAudio и WAV; JSON v11+, SQLite |
 | listProjects(favoritesOnly) | Метаданные по modified descending; опционально только избранное |
 | listProjectMeters | Размеры тактов по проектам без загрузки нот и аудиосэмплов |
 | setFavorite / setCollection / setLibraryMetadata | Обновляют локальные метаданные библиотеки независимо от музыкального snapshot; классификация хранит стиль и уровень 1–5 |
@@ -190,7 +190,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | save(pattern) | Транзакционный upsert + полная замена дочерних строк этого проекта |
 | load(id) | Транзакционный согласованный снимок; неизвестный ID — ошибка |
 | remove(id) | Каскадное удаление; API существует, команды в UI нет |
-| PatternCodec.encode | JSON v14, включает kit, секции, точное rational timing, заметки тактов/нот, техники, форшлаги, measured rolls, R/L sticking, mix, portable WAV overrides и варианты; без локальных note IDs и view state |
+| PatternCodec.encode | JSON v14, включает kit, секции, точное rational timing, заметки тактов/нот, техники, форшлаги, double-stroke rolls, R/L sticking, mix, portable WAV overrides и варианты; без локальных note IDs и view state |
 | PatternCodec.decode | Принимает v1–v14; версии до v14 не содержат exact-time; проверяет совместимость с инструментом и проекции времени, создаёт новые ID |
 | PracticeAssignment.encode/decode | Проверяемый `.osttask` с полным проектом, инструкциями и включительным диапазоном тактов |
 | ProjectRepository / LocalProjectRepository | Граница хранения, используемая проектными и учебными экранами; текущий адаптер — локальная SQLite |

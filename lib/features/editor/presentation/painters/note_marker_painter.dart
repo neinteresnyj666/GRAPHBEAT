@@ -52,7 +52,8 @@ abstract final class NoteMarkerPainter {
 
     if (articulation == NoteArticulation.accent) {
       _paintAccent(canvas, center, color);
-    } else if (articulation == NoteArticulation.open) {
+    } else if (articulation == NoteArticulation.open ||
+        articulation == NoteArticulation.footSplash) {
       _paintOpen(canvas, center, color);
     } else if (articulation == NoteArticulation.ghost && !preview) {
       _paintGhostParentheses(canvas, center, palette);

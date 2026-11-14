@@ -93,7 +93,7 @@ there are no variations. Names are unique, trimmed, and 1–32 characters.
 меняет звук или нотную запись.
 
 Необязательное `technique` задаёт игровой приём отдельно от `articulation`:
-`standard`, `sideStick`, `rimshot`, `deadStroke`, `halfOpen`, `choked`.
+`standard`, `sideStick`, `rimshot`, `halfOpen`, `choked`.
 Отсутствующее поле (в том числе во всех старых версиях) означает `standard`.
 Импорт отклоняет сочетание приёма и инструмента, если инструмент его не
 поддерживает. Динамика (`normal`, `accent`, `ghost`) остаётся независимой и
@@ -132,8 +132,8 @@ there are no variations. Names are unique, trimmed, and 1–32 characters.
 | teacherNote | Для v7+ необязательная строка до 1000 символов; в v1–v6 отсутствует |
 | teacherComment | Для v8+ необязательная строка до 1000 символов в событии ноты; в v1–v7 отсутствует |
 | technique | Для v9+ необязательная игровая техника; отсутствие означает `standard`; всегда проверяется по инструменту |
-| graceGroup | Для v10+ необязательная связь grace hits с principal: `kind` flam/drag/ruff и упорядоченный список инструментов, задержек в тиках, velocity, articulation и technique |
-| roll | Для v11+ необязательная измеренная дробь `{kind, strokeCount, lead}`; v11: singleStroke/doubleStroke/buzz, v12 добавляет tripleStroke; 2–128 ударов, lead right/left; допустима для малого барабана и томов |
+| graceGroup | Для v10+ необязательная связь grace hits с principal: текущий `kind` — flam, упорядоченный список инструментов, задержек в тиках, velocity, articulation и technique |
+| roll | Для v11+ необязательная дробь `{kind, strokeCount, lead}`; текущий `kind` — doubleStroke; допустима для малого барабана и томов. Старые singleStroke/tripleStroke/buzz значения игнорируются |
 | sticking | Для v13+ необязательная нотационная аппликатура `right`/`left`; не влияет на playback; старые версии читаются как без маркировки |
 | exactPosition / exactDuration | Для v14+ необязательные сокращённые дроби `{numerator, denominator}` в PPQ ticks; записываются только когда позиция или длительность не целая. `tick`/`duration` остаются ближайшими integer projections для совместимости; importer проверяет их согласованность. Для v1–v13 отсутствуют |
 
@@ -150,9 +150,9 @@ there are no variations. Names are unique, trimmed, and 1–32 characters.
 | tick | Integer ≥0, меньше длины такта; для v1–v13 кратен 40. В v14+ при наличии `exactPosition` это ближайший целый projection |
 | duration | Integer >0; для v1–v13 кратен 40. В v14+ при наличии `exactDuration` это ближайший целый projection; точный end не выходит за такт |
 | velocity | Integer 1–127 |
-| articulation | normal, accent, ghost, open; дополнительно допустима для инструмента |
-| technique | v9+: standard, sideStick, rimshot, deadStroke, halfOpen, choked; дополнительно допустима для инструмента |
-| graceGroup | v10+: 1–8 grace hits с уникальными ID, положительными уникальными delay ticks и поддерживаемой инструментом техникой/articulation; события принадлежат principal и не создают самостоятельных обычных нот |
+| articulation | normal, accent, ghost, open, footSplash; дополнительно допустима для инструмента. `footSplash` поддерживается только `pedal-hi-hat` |
+| technique | v9+: standard, sideStick, rimshot, halfOpen, choked; дополнительно допустима для инструмента |
+| graceGroup | v10+: текущая активная группа — flam, до 8 grace hits с уникальными ID и задержками; старые drag/ruff игнорируются |
 | roll | v11+: roll разрешён для snare/tom; не более одного штриха на 40 ticks длительности ноты |
 | beamDirective | Необязательный enum: automatic, connect, breakBeam, breakSecondary; отсутствие означает automatic |
 | Совпадение onset | Нельзя два события одного инструмента в один tick |

@@ -84,14 +84,6 @@ void main() {
       'snare-rimshot',
     );
     expect(
-      DrumSamples.keyFor(hit('snare', technique: DrumTechnique.deadStroke)),
-      'snare-dead-stroke',
-    );
-    expect(
-      DrumSamples.keyFor(hit('mid-tom', technique: DrumTechnique.deadStroke)),
-      'tom-dead-stroke',
-    );
-    expect(
       DrumSamples.keyFor(
         hit('closed-hi-hat', technique: DrumTechnique.halfOpen),
       ),
