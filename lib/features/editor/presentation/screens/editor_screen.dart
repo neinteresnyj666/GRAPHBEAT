@@ -128,15 +128,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       if (!noteIsSelected) {
         controller.selectNote(measureId: cell.measure.id, noteId: note.id);
       }
-      final bool createGraceFromSelection =
-          noteIsSelected && currentState.selectedNotes.length > 1;
       final NoteMenuAction? action = await showNoteContextMenu(
         context: context,
         globalPosition: globalPosition,
         note: note,
         instrument: instrument,
         hasTeacherComment: note.teacherComment != null,
-        createGraceFromSelection: createGraceFromSelection,
         hasRoll: note.roll != null,
       );
       if (action == null) return;
@@ -172,11 +169,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         case NoteMenuAction.clearRoll:
           controller.setRollSpec(null);
         case NoteMenuAction.flam:
-          if (createGraceFromSelection) {
-            controller.createGraceFromSelection(GraceGroupKind.flam);
-          } else {
-            controller.setGraceGroup(GraceGroupKind.flam);
-          }
+          controller.setGraceGroup(GraceGroupKind.flam);
         case NoteMenuAction.clearGraceGroup:
           controller.setGraceGroup(null);
         case NoteMenuAction.stickingRight:

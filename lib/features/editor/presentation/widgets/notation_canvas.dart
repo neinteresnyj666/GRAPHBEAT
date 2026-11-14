@@ -65,6 +65,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'step-sequencer');
   NotationCell? _hoveredCell;
   int? _hoveredRulerTick;
+  _GraceHitTarget? _selectedGraceHit;
+  _GraceHitTarget? _draggedGraceHit;
+  String? _previewedGraceDragCellKey;
   String? _draggedMeasureId;
   String? _measureDropTargetId;
   String? _draggedNoteId;
@@ -81,6 +84,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   @override
   void dispose() {
     _noteMoveController?.endNoteMoveGesture();
+    _noteMoveController?.endGraceMoveGesture();
     _keyboardFocusNode.dispose();
     super.dispose();
   }
@@ -313,6 +317,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _cancelRangeSelection() {
+    _finishGraceHitDrag();
+    _finishNoteDrag();
     if (_selectionStart == null) return;
     setState(() {
       _selectionStart = null;
@@ -324,6 +330,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _finishPointerGesture() {
     _finishMeasureDrag();
+    _finishGraceHitDrag();
     _finishNoteDrag();
   }
 
@@ -403,10 +410,50 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     );
   }
 
+  _GraceHitTarget? _graceHitAt(Offset position) {
+    final double diameter = NotationMetrics.gridMarkerDiameter * .62;
+    final double hitRadius = diameter * .5 + 5;
+    for (final MeasureLayout layout in widget.geometry.measures) {
+      for (final DrumNote principal in layout.measure.notes) {
+        final GraceGroup? group = principal.graceGroup;
+        if (group == null) continue;
+        final double principalX = layout.centerXForTick(principal.tick);
+        for (var index = 0; index < group.hits.length; index++) {
+          final GraceHit hit = group.hits[index];
+          final int? row = widget.geometry.rowIndexById[hit.instrumentId];
+          if (row == null) continue;
+          final Offset center = Offset(
+            math.min(
+              layout.centerXForTick(principal.tick - hit.delayTicksBefore),
+              principalX - diameter * .8 - index * diameter,
+            ),
+            widget.geometry.gridTop +
+                row * widget.geometry.rowHeight +
+                widget.geometry.rowHeight / 2,
+          );
+          if ((position - center).distance <= hitRadius) {
+            return _GraceHitTarget(
+              measureId: layout.measure.id,
+              noteId: principal.id,
+              principal: principal,
+              hit: hit,
+            );
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   void _handleHover(PointerHoverEvent event) {
+    final _GraceHitTarget? graceHit = _graceHitAt(event.localPosition);
+    if (graceHit != null) _keyboardFocusNode.requestFocus();
     final NotationCell? cell = _cellFor(event.localPosition);
     final int? rulerTick = _rulerTickAt(event.localPosition);
-    if (cell == _hoveredCell && rulerTick == _hoveredRulerTick) {
+    final bool sameGrace = graceHit?.hit.id == _selectedGraceHit?.hit.id;
+    if (cell == _hoveredCell &&
+        rulerTick == _hoveredRulerTick &&
+        (graceHit == null || sameGrace)) {
       return;
     }
     if (_hoveredCell?.instrument.id != cell?.instrument.id) {
@@ -415,6 +462,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     setState(() {
       _hoveredCell = cell;
       _hoveredRulerTick = rulerTick;
+      if (graceHit != null) _selectedGraceHit = graceHit;
     });
   }
 
@@ -526,6 +574,24 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       return;
     }
 
+    final _GraceHitTarget? graceHit = _graceHitAt(position);
+    if (graceHit != null) {
+      _lastTappedCell = null;
+      _lastCellTapTime = null;
+      ref
+          .read(editorControllerProvider.notifier)
+          .removeGraceHit(
+            measureId: graceHit.measureId,
+            noteId: graceHit.noteId,
+            graceHitId: graceHit.hit.id,
+          );
+      setState(() => _selectedGraceHit = null);
+      return;
+    }
+    if (_selectedGraceHit != null) {
+      setState(() => _selectedGraceHit = null);
+    }
+
     final NotationCell? cell = _cellFor(position);
     if (cell != null && cell.measure.id != widget.selectedMeasureId) {
       widget.onMeasureTap(cell.measure.id);
@@ -606,6 +672,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handleMiddleTap(TapUpDetails details) {
+    final _GraceHitTarget? graceHit = _graceHitAt(details.localPosition);
+    if (graceHit != null) {
+      setState(() => _selectedGraceHit = graceHit);
+      return;
+    }
     final NotationCell? cell = _cellFor(details.localPosition);
     if (cell == null) return;
     final DrumNote? note = cell.existingNote;
@@ -616,6 +687,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handleLongPress(LongPressStartDetails details) {
+    if (_beginGraceHitDrag(details.localPosition)) return;
     final NotationCell? cell = _cellFor(details.localPosition);
     if (cell == null) {
       final MeasureLayout? measure = widget.geometry.measureAtX(
@@ -637,6 +709,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handlePanStart(DragStartDetails details) {
+    if (_beginGraceHitDrag(details.localPosition)) {
+      return;
+    }
     if (_hasNoteAt(details.localPosition)) {
       _beginNoteDrag(details.localPosition);
     } else {
@@ -658,20 +733,144 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       });
       return;
     }
-    _moveDraggedNote(details.localPosition);
+    if (_draggedGraceHit != null) {
+      _moveDraggedGraceHit(details.localPosition);
+    } else {
+      _moveDraggedNote(details.localPosition);
+    }
   }
 
   void _handlePanEnd() {
     if (_selectionStart != null) {
       _finishFreeSelection();
+    } else if (_draggedGraceHit != null) {
+      _finishGraceHitDrag();
     } else {
       _finishNoteDrag();
     }
   }
 
   bool _hasNoteAt(Offset position) {
+    if (_graceHitAt(position) != null) return true;
     final NotationCell? cell = _cellFor(position);
     return cell?.existingNote != null;
+  }
+
+  bool _beginGraceHitDrag(Offset position) {
+    final _GraceHitTarget? target = _graceHitAt(position);
+    if (target == null) return false;
+    _noteMoveController = ref.read(editorControllerProvider.notifier);
+    _noteMoveController!.beginGraceMoveGesture();
+    setState(() {
+      _selectedGraceHit = target;
+      _draggedGraceHit = target;
+      _previewedGraceDragCellKey =
+          '${target.measureId}:${target.hit.instrumentId}:'
+          '${target.principal.tick - target.hit.delayTicksBefore}';
+    });
+    _auditionDrag(
+      DrumKit.requireById(target.hit.instrumentId),
+      articulation: target.hit.articulation,
+      velocity: target.hit.velocity,
+    );
+    return true;
+  }
+
+  void _moveDraggedGraceHit(Offset position) {
+    final _GraceHitTarget? source = _draggedGraceHit;
+    final NotationCell? destination = widget.geometry.cellAt(position);
+    if (source == null || destination == null) return;
+    // The flam stays in the single legal 1/64 slot immediately before the
+    // principal. Only the instrument row changes during a drag.
+    const int delay = 60;
+    final String cellKey =
+        '${destination.measure.id}:${destination.instrument.id}:'
+        '${source.principal.tick - delay}';
+    if (cellKey == _previewedGraceDragCellKey) return;
+    _previewedGraceDragCellKey = cellKey;
+    _auditionDrag(
+      destination.instrument,
+      articulation: source.hit.articulation,
+      velocity: source.hit.velocity,
+    );
+    _noteMoveController?.moveGraceHit(
+      measureId: source.measureId,
+      noteId: source.noteId,
+      graceHitId: source.hit.id,
+      delayTicksBefore: delay,
+      instrumentId: destination.instrument.id,
+    );
+    final GraceHit? updated = _noteMoveController == null
+        ? null
+        : ref
+              .read(editorControllerProvider)
+              .pattern
+              .measureById(source.measureId)
+              ?.noteById(source.noteId)
+              ?.graceGroup
+              ?.hits
+              .where((GraceHit hit) => hit.id == source.hit.id)
+              .firstOrNull;
+    if (updated != null) {
+      final _GraceHitTarget moved = source.copyWith(hit: updated);
+      setState(() {
+        _draggedGraceHit = moved;
+        _selectedGraceHit = moved;
+      });
+    }
+  }
+
+  void _finishGraceHitDrag() {
+    if (_draggedGraceHit == null) return;
+    _noteMoveController?.endGraceMoveGesture();
+    _draggedGraceHit = null;
+    _previewedGraceDragCellKey = null;
+    _noteMoveController = null;
+    setState(() {});
+  }
+
+  void _moveSelectedGraceHit({int horizontal = 0, int vertical = 0}) {
+    final _GraceHitTarget? selected = _selectedGraceHit;
+    if (selected == null || (horizontal == 0 && vertical == 0)) return;
+    // There is a single legal horizontal slot, so keyboard movement changes
+    // only the instrument row.
+    if (horizontal != 0) return;
+    final EditorState state = ref.read(editorControllerProvider);
+    String? instrumentId = selected.hit.instrumentId;
+    if (vertical != 0) {
+      final int row = state.visibleInstrumentIds.indexOf(instrumentId);
+      final int nextRow = row + vertical.sign;
+      if (row < 0 ||
+          nextRow < 0 ||
+          nextRow >= state.visibleInstrumentIds.length) {
+        return;
+      }
+      instrumentId = state.visibleInstrumentIds[nextRow];
+    }
+    const int delay = 60;
+    final EditorController controller = ref.read(
+      editorControllerProvider.notifier,
+    );
+    controller.moveGraceHit(
+      measureId: selected.measureId,
+      noteId: selected.noteId,
+      graceHitId: selected.hit.id,
+      delayTicksBefore: delay,
+      instrumentId: instrumentId,
+    );
+    final GraceHit? updated = ref
+        .read(editorControllerProvider)
+        .pattern
+        .measureById(selected.measureId)
+        ?.noteById(selected.noteId)
+        ?.graceGroup
+        ?.hits
+        .where((GraceHit hit) => hit.id == selected.hit.id)
+        .firstOrNull;
+    if (updated == null) return;
+    setState(() {
+      _selectedGraceHit = selected.copyWith(hit: updated);
+    });
   }
 
   @override
@@ -683,12 +882,30 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () => ref
-            .read(editorControllerProvider.notifier)
-            .moveSelectedNoteGridRow(-1),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () => ref
-            .read(editorControllerProvider.notifier)
-            .moveSelectedNoteGridRow(1),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () {
+          if (_selectedGraceHit != null) {
+            _moveSelectedGraceHit(vertical: -1);
+          } else {
+            ref
+                .read(editorControllerProvider.notifier)
+                .moveSelectedNoteGridRow(-1);
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () {
+          if (_selectedGraceHit != null) {
+            _moveSelectedGraceHit(vertical: 1);
+          } else {
+            ref
+                .read(editorControllerProvider.notifier)
+                .moveSelectedNoteGridRow(1);
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
+          if (_selectedGraceHit != null) _moveSelectedGraceHit(horizontal: -1);
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () {
+          if (_selectedGraceHit != null) _moveSelectedGraceHit(horizontal: 1);
+        },
       },
       child: Focus(
         focusNode: _keyboardFocusNode,
@@ -700,7 +917,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
             container: true,
             child: ExcludeSemantics(
               child: MouseRegion(
-                cursor: _draggedMeasureId != null || _draggedNoteId != null
+                cursor:
+                    _draggedMeasureId != null ||
+                        _draggedNoteId != null ||
+                        _draggedGraceHit != null
                     ? SystemMouseCursors.grabbing
                     : _hoveredCell != null
                     ? SystemMouseCursors.click
@@ -736,6 +956,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                             ..onLongPressMoveUpdate = ((details) {
                               if (_draggedMeasureId != null) {
                                 _updateMeasureDrag(details.localPosition);
+                              } else if (_draggedGraceHit != null) {
+                                _moveDraggedGraceHit(details.localPosition);
                               } else {
                                 _moveDraggedNote(details.localPosition);
                               }
@@ -794,6 +1016,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                                   palette: palette,
                                   selection: widget.selection,
                                   selectedNotes: _previewSelectedNotes,
+                                  selectedGraceHitId: _selectedGraceHit?.hit.id,
                                 ),
                               ),
                             ),
@@ -877,4 +1100,25 @@ class _NoteDragPanGestureRecognizer extends PanGestureRecognizer {
       super.addAllowedPointer(event);
     }
   }
+}
+
+class _GraceHitTarget {
+  const _GraceHitTarget({
+    required this.measureId,
+    required this.noteId,
+    required this.principal,
+    required this.hit,
+  });
+
+  final String measureId;
+  final String noteId;
+  final DrumNote principal;
+  final GraceHit hit;
+
+  _GraceHitTarget copyWith({GraceHit? hit}) => _GraceHitTarget(
+    measureId: measureId,
+    noteId: noteId,
+    principal: principal,
+    hit: hit ?? this.hit,
+  );
 }

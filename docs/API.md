@@ -180,7 +180,7 @@ clearSelection отдельно, поскольку null сам по себе о
 | Measure.teacherNote / EditorController.setMeasureTeacherNote | Заметка к одному такту до 1000 символов; trim/очистка, Undo/Redo, локальное хранение и перенос через `.ost` |
 | DrumNote.teacherComment / EditorController.setNoteTeacherComment | Заметка к одной ноте до 1000 символов; контекстное редактирование, Undo/Redo, SQLite и `.ost` JSON v8+ |
 | DrumNote.technique / EditorController.setTechnique | Игровая техника, независимая от dynamics articulation; проверка поддержки инструментом, групповое редактирование выбранных нот, Undo/Redo, SQLite и `.ost` JSON v9+ |
-| DrumNote.graceGroup / EditorController.setGraceGroup | Связанный flam перед основной нотой; использует существующие сэмплы инструментов, сохраняется в JSON v10+ и SQLite |
+| DrumNote.graceGroup / EditorController.setGraceGroup | Связанный flam перед основной нотой; отдельный малый символ на стане/в сетке, не удаляет выбранные основные ноты; использует существующие сэмплы, сохраняется в JSON v10+ и SQLite |
 | DrumNote.roll / EditorController.setRollSpec | Double-stroke roll для snare/toms с равномерными атаками; графика стана/сетки, WebAudio и WAV; JSON v11+, SQLite |
 | listProjects(favoritesOnly) | Метаданные по modified descending; опционально только избранное |
 | listProjectMeters | Размеры тактов по проектам без загрузки нот и аудиосэмплов |

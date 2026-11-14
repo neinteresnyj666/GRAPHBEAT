@@ -37,7 +37,6 @@ Future<NoteMenuAction?> showNoteContextMenu({
   required DrumNote note,
   required DrumInstrument instrument,
   bool hasTeacherComment = false,
-  bool createGraceFromSelection = false,
   bool hasRoll = false,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
@@ -109,7 +108,7 @@ Future<NoteMenuAction?> showNoteContextMenu({
           ? <AppMenuItem<NoteMenuAction>>[
               AppMenuItem<NoteMenuAction>(
                 value: NoteMenuAction.flam,
-                label: createGraceFromSelection ? 'Create flam' : 'Add flam',
+                label: 'Add flam',
                 icon: Icons.more_horiz_rounded,
               ),
             ]

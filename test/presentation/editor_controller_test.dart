@@ -353,7 +353,7 @@ void main() {
     expect(state().pattern.measures.first.noteById(hat.id)!.sticking, isNull);
   });
 
-  test('selected hits can become cross-instrument grace notes', () {
+  test('adding flam preserves selected hits as separate principal notes', () {
     controller.selectNote(measureId: 'measure-1', noteId: 'note-hh-1-1');
     controller.toggleNoteSelection(
       measureId: 'measure-1',
@@ -363,17 +363,22 @@ void main() {
     controller.createGraceFromSelection(GraceGroupKind.flam);
 
     final Measure measure = state().pattern.measures.first;
-    expect(measure.noteById('note-hh-1-1'), isNull);
-    final DrumNote principal = measure.noteById('note-snare-1-1')!;
-    expect(principal.graceGroup?.kind, GraceGroupKind.flam);
-    expect(principal.graceGroup?.hits, hasLength(1));
-    expect(principal.graceGroup!.hits.single.instrumentId, 'hi-hat');
-    expect(principal.graceGroup!.hits.single.delayTicksBefore, 480);
+    final DrumNote hat = measure.noteById('note-hh-1-1')!;
+    final DrumNote snare = measure.noteById('note-snare-1-1')!;
+    expect(hat.graceGroup?.kind, GraceGroupKind.flam);
+    expect(snare.graceGroup?.kind, GraceGroupKind.flam);
+    expect(hat.graceGroup!.hits.single.instrumentId, 'hi-hat');
+    expect(snare.graceGroup!.hits.single.instrumentId, 'snare');
+    expect(hat.graceGroup!.hits.single.delayTicksBefore, 60);
 
     controller.undo();
     expect(state().pattern.measures.first.noteById('note-hh-1-1'), isNotNull);
     expect(
       state().pattern.measures.first.noteById('note-snare-1-1')!.graceGroup,
+      isNull,
+    );
+    expect(
+      state().pattern.measures.first.noteById('note-hh-1-1')!.graceGroup,
       isNull,
     );
   });

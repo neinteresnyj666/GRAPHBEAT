@@ -16,7 +16,6 @@ abstract final class GridHitPainter {
     required DrumInstrument instrument,
     required NoteArticulation articulation,
     DrumTechnique technique = DrumTechnique.standard,
-    GraceGroup? graceGroup,
     RollSpec? roll,
     required StudioPalette palette,
     bool selected = false,
@@ -76,21 +75,6 @@ abstract final class GridHitPainter {
           Offset(x, y + r * .28),
           Offset(x + r * .25, y),
           rollInk,
-        );
-      }
-    }
-    if (!preview && graceGroup != null) {
-      final int slashCount = graceGroup.hits.length.clamp(1, 3);
-      final Paint graceInk = Paint()
-        ..color = palette.background
-        ..strokeWidth = (diameter * .055).clamp(.8, 1.4)
-        ..strokeCap = StrokeCap.round;
-      for (var index = 0; index < slashCount; index++) {
-        final double x = center.dx - r * .82 + index * 2.5;
-        canvas.drawLine(
-          Offset(x, center.dy - r * .72),
-          Offset(x + r * .34, center.dy - r * .38),
-          graceInk,
         );
       }
     }

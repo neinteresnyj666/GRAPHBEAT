@@ -32,6 +32,7 @@ class EditorSelectionBar extends ConsumerWidget {
       GridSubdivision.eighth,
       GridSubdivision.sixteenth,
       GridSubdivision.thirtySecond,
+      GridSubdivision.sixtyFourth,
     ];
 
     void scrollSubdivision(int direction) {

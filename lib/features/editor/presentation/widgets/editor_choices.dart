@@ -22,6 +22,7 @@ abstract final class EditorChoices {
           GridSubdivision.eighth,
           GridSubdivision.sixteenth,
           GridSubdivision.thirtySecond,
+          GridSubdivision.sixtyFourth,
         ])
           AppDropdownItem<GridSubdivision>(
             value: subdivision,

@@ -7,6 +7,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/musical_time.dart';
+import '../../domain/entities/note.dart';
 import '../../domain/services/rhythm_calculator.dart';
 import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
@@ -109,7 +110,8 @@ class NotationPainter extends CustomPainter {
     final double tickCenterY = beatLabelTop + beatMetrics.height / 2;
     final bool emphasizeEAndA =
         geometry.grid == GridSubdivision.sixteenth ||
-        geometry.grid == GridSubdivision.thirtySecond;
+        geometry.grid == GridSubdivision.thirtySecond ||
+        geometry.grid == GridSubdivision.sixtyFourth;
     final Paint tickPaint = Paint()
       ..color = selected ? palette.textSecondary : palette.textDisabled
       ..strokeWidth = layout.cellWidth < 12 ? 1 : 1.5
@@ -279,12 +281,14 @@ class NotationNotesPainter extends CustomPainter {
     required this.palette,
     required this.selection,
     this.selectedNotes = const <NoteSelection>{},
+    this.selectedGraceHitId,
   });
 
   final NotationGeometry geometry;
   final StudioPalette palette;
   final NoteSelection? selection;
   final Set<NoteSelection> selectedNotes;
+  final String? selectedGraceHitId;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -306,13 +310,38 @@ class NotationNotesPainter extends CustomPainter {
           instrument: DrumKit.requireById(note.instrumentId),
           articulation: note.articulation,
           technique: note.technique,
-          graceGroup: note.graceGroup,
           roll: note.roll,
           palette: palette,
           selected: selectedNotes.contains(
             NoteSelection(measureId: layout.measure.id, noteId: note.id),
           ),
         );
+        final GraceGroup? graceGroup = note.graceGroup;
+        if (graceGroup == null) continue;
+        final double graceDiameter = NotationMetrics.gridMarkerDiameter * .62;
+        for (var index = 0; index < graceGroup.hits.length; index++) {
+          final GraceHit grace = graceGroup.hits[index];
+          final int? graceRow = geometry.rowIndexById[grace.instrumentId];
+          if (graceRow == null) continue;
+          final double graceX = math.min(
+            layout.centerXForTick(note.tick - grace.delayTicksBefore),
+            x - graceDiameter * .8 - index * graceDiameter,
+          );
+          final double graceY =
+              geometry.gridTop +
+              graceRow * geometry.rowHeight +
+              geometry.rowHeight / 2;
+          GridHitPainter.paint(
+            canvas: canvas,
+            center: Offset(graceX, graceY),
+            diameter: graceDiameter,
+            instrument: DrumKit.requireById(grace.instrumentId),
+            articulation: grace.articulation,
+            technique: grace.technique,
+            palette: palette,
+            selected: grace.id == selectedGraceHitId,
+          );
+        }
       }
     }
   }
@@ -321,6 +350,7 @@ class NotationNotesPainter extends CustomPainter {
   bool shouldRepaint(covariant NotationNotesPainter oldDelegate) =>
       oldDelegate.selection != selection ||
       !setEquals(oldDelegate.selectedNotes, selectedNotes) ||
+      oldDelegate.selectedGraceHitId != selectedGraceHitId ||
       !_sameNoteGeometry(oldDelegate.geometry, geometry) ||
       oldDelegate.palette != palette;
 

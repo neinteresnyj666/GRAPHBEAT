@@ -975,7 +975,11 @@ class StaffPainter extends CustomPainter {
                   final DrumInstrument graceInstrument = DrumKit.requireById(
                     grace.instrumentId,
                   );
-                  final double graceX = headX - 15 - graceIndex * 13;
+                  final double timedGraceX = x(n.tick - grace.delayTicksBefore);
+                  final double graceX = math.min(
+                    timedGraceX,
+                    headX - 20 - graceIndex * 14,
+                  );
                   final double graceY =
                       top + StaffRhythm.position(grace.instrumentId) * 5;
                   StaffGlyphs.head(

@@ -420,7 +420,13 @@ class _ScoreSvgPainter {
                 final DrumInstrument graceInstrument = DrumKit.requireById(
                   grace.instrumentId,
                 );
-                final double graceX = headX - 15 - graceIndex * 13;
+                final double timedGraceX = x(
+                  note.tick - grace.delayTicksBefore,
+                );
+                final double graceX = math.min(
+                  timedGraceX,
+                  headX - 20 - graceIndex * 14,
+                );
                 final double graceY =
                     _top + StaffRhythm.position(grace.instrumentId) * 5;
                 _drawGlyph(

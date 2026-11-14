@@ -78,6 +78,10 @@ final class EditorController extends Notifier<EditorState> {
     _noteMoveInitialPattern = null;
   }
 
+  void beginGraceMoveGesture() => _beginGroupedEditGesture();
+
+  void endGraceMoveGesture() => _endGroupedEditGesture();
+
   void _beginGroupedEditGesture() {
     _groupedEditGesture = true;
     _groupedEditRecorded = false;
@@ -259,7 +263,7 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   void setPlacementDuration(int ticks) {
-    if (![960, 480, 240, 120].contains(ticks)) return;
+    if (![960, 480, 240, 120, 60].contains(ticks)) return;
     state = state.copyWith(
       placementDurationTicks: ticks,
       placementDurationRevision: state.placementDurationRevision + 1,
@@ -488,7 +492,7 @@ final class EditorController extends Notifier<EditorState> {
     required int durationTicks,
   }) {
     final Measure? measure = state.pattern.measureById(measureId);
-    if (measure == null || ![960, 480, 240, 120].contains(durationTicks)) {
+    if (measure == null || ![960, 480, 240, 120, 60].contains(durationTicks)) {
       return;
     }
     final int snapped =
@@ -1380,99 +1384,119 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Converts the selected earlier hits into grace strokes attached to the
-  /// latest selected hit. This preserves cross-instrument grace choices while
-  /// preventing the source hits from also sounding as ordinary notes.
+  /// Adds a grace stroke before each selected principal note without
+  /// consuming or deleting any of the selected hits.
   void createGraceFromSelection(GraceGroupKind kind) {
-    final Set<NoteSelection> refs = _selectedNoteRefs();
-    if (refs.length < 2 || refs.length > 9) return;
-    final Map<String, int> measureOffsets = <String, int>{};
-    var timelineOffset = 0;
-    for (final Measure measure in state.pattern.measures) {
-      measureOffsets[measure.id] = timelineOffset;
-      timelineOffset += measure.lengthTicks;
-    }
-    final List<({NoteSelection ref, DrumNote note, int absoluteTick})> ordered =
-        <({NoteSelection ref, DrumNote note, int absoluteTick})>[];
-    for (final NoteSelection ref in refs) {
-      final Measure? measure = state.pattern.measureById(ref.measureId);
-      final DrumNote? note = measure?.noteById(ref.noteId);
-      final int? offset = measureOffsets[ref.measureId];
-      if (note == null || offset == null) return;
-      ordered.add((ref: ref, note: note, absoluteTick: offset + note.tick));
-    }
-    ordered.sort((a, b) {
-      final int byTime = a.absoluteTick.compareTo(b.absoluteTick);
-      if (byTime != 0) return byTime;
-      final int byMeasure = state.pattern
-          .indexOfMeasure(a.ref.measureId)
-          .compareTo(state.pattern.indexOfMeasure(b.ref.measureId));
-      return byMeasure != 0 ? byMeasure : a.note.id.compareTo(b.note.id);
-    });
-    final ({NoteSelection ref, DrumNote note, int absoluteTick}) principal =
-        ordered.last;
-    if (principal.note.graceGroup != null) return;
-    final int minimumGap = 40;
-    final List<GraceHit> graceHits = <GraceHit>[];
-    var previousDelay = 0;
-    for (var index = ordered.length - 2; index >= 0; index--) {
-      final ({NoteSelection ref, DrumNote note, int absoluteTick}) source =
-          ordered[index];
-      final int positionalDelay = principal.absoluteTick - source.absoluteTick;
-      final int delay = math.max(positionalDelay, previousDelay + minimumGap);
-      previousDelay = delay;
-      graceHits.add(
-        GraceHit(
-          id: IdFactory.next('grace'),
-          instrumentId: source.note.instrumentId,
-          delayTicksBefore: delay,
-          velocity: source.note.velocity,
-          articulation: source.note.articulation,
-          technique: source.note.technique,
-        ),
-      );
-    }
-    // Sort by distance from the principal, nearest first as required by the
-    // GraceGroup model, without losing the selected source instruments.
-    graceHits.sort(
-      (GraceHit a, GraceHit b) =>
-          a.delayTicksBefore.compareTo(b.delayTicksBefore),
+    setGraceGroup(kind);
+  }
+
+  /// Removes only a grace stroke, leaving its principal note intact.
+  void removeGraceHit({
+    required String measureId,
+    required String noteId,
+    required String graceHitId,
+  }) {
+    _editGraceHit(
+      measureId: measureId,
+      noteId: noteId,
+      graceHitId: graceHitId,
+      transform: (DrumNote note, GraceHit hit) {
+        final GraceGroup? group = note.graceGroup;
+        if (group == null) return note;
+        final List<GraceHit> remaining = <GraceHit>[
+          for (final GraceHit item in group.hits)
+            if (item.id != hit.id) item,
+        ];
+        return remaining.isEmpty
+            ? note.copyWith(clearGraceGroup: true)
+            : note.copyWith(
+                graceGroup: GraceGroup(kind: group.kind, hits: remaining),
+              );
+      },
     );
-    final Set<String> consumedIds = <String>{
-      for (final item in ordered.take(ordered.length - 1)) item.note.id,
-    };
+  }
+
+  /// Repositions one flam stroke without changing the linked principal hit.
+  void moveGraceHit({
+    required String measureId,
+    required String noteId,
+    required String graceHitId,
+    required int delayTicksBefore,
+    String? instrumentId,
+  }) {
+    if (delayTicksBefore <= 0) return;
+    _editGraceHit(
+      measureId: measureId,
+      noteId: noteId,
+      graceHitId: graceHitId,
+      transform: (DrumNote note, GraceHit hit) {
+        final GraceGroup? group = note.graceGroup;
+        if (group == null) return note;
+        final GraceHit moved = hit.copyWith(
+          delayTicksBefore: delayTicksBefore,
+          instrumentId: instrumentId,
+        );
+        if (group.hits.any(
+          (GraceHit other) =>
+              other.id != hit.id &&
+              other.delayTicksBefore == moved.delayTicksBefore,
+        )) {
+          return note;
+        }
+        final List<GraceHit> updated =
+            <GraceHit>[
+              for (final GraceHit other in group.hits)
+                if (other.id == hit.id) moved else other,
+            ]..sort(
+              (GraceHit a, GraceHit b) =>
+                  a.delayTicksBefore.compareTo(b.delayTicksBefore),
+            );
+        return note.copyWith(
+          graceGroup: GraceGroup(kind: group.kind, hits: updated),
+        );
+      },
+    );
+  }
+
+  void _editGraceHit({
+    required String measureId,
+    required String noteId,
+    required String graceHitId,
+    required DrumNote Function(DrumNote note, GraceHit hit) transform,
+  }) {
+    final Measure? measure = state.pattern.measureById(measureId);
+    final DrumNote? principal = measure?.noteById(noteId);
+    final GraceGroup? group = principal?.graceGroup;
+    if (measure == null || principal == null || group == null) return;
+    final GraceHit? hit = group.hits
+        .where((GraceHit candidate) => candidate.id == graceHitId)
+        .firstOrNull;
+    if (hit == null) return;
+    final DrumNote updated = transform(principal, hit);
+    if (identical(updated, principal)) return;
     final DrumPattern next = state.pattern.copyWith(
       measures: <Measure>[
-        for (final Measure measure in state.pattern.measures)
-          measure.copyWith(
-            notes: <DrumNote>[
-              for (final DrumNote note in measure.notes)
-                if (!consumedIds.contains(note.id))
-                  if (note.id == principal.note.id)
-                    note.copyWith(
-                      graceGroup: GraceGroup(kind: kind, hits: graceHits),
-                    )
-                  else
-                    note,
-            ],
-          ),
+        for (final Measure item in state.pattern.measures)
+          if (item.id != measureId)
+            item
+          else
+            item.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in item.notes)
+                  if (note.id == noteId) updated else note,
+              ],
+            ),
       ],
       modifiedAt: _now,
     );
-    final NoteSelection principalRef = principal.ref;
-    _commit(
-      next,
-      selectedMeasureId: principalRef.measureId,
-      selection: principalRef,
-      selectedNotes: <NoteSelection>{principalRef},
-    );
+    _commit(next, selectedMeasureId: state.selectedMeasureId);
   }
 
   GraceGroup _graceGroupFor(DrumNote principal, GraceGroupKind kind) {
     const int count = 1;
-    final int interval = (principal.durationTicks ~/ (count + 1))
-        .clamp(40, 160)
-        .toInt();
+    // Grace strokes keep a fixed straight 1/64 spacing, independent of the
+    // currently selected editing grid or triplet feel.
+    const int interval = 60;
     return GraceGroup(
       kind: kind,
       hits: <GraceHit>[

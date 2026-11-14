@@ -19,7 +19,9 @@ enum GridSubdivision {
   sixteenth(label: '1/16', divisionsPerQuarter: 4),
   sixteenthTriplet(label: '1/16T', divisionsPerQuarter: 6, isTriplet: true),
   thirtySecond(label: '1/32', divisionsPerQuarter: 8),
-  thirtySecondTriplet(label: '1/32T', divisionsPerQuarter: 12, isTriplet: true);
+  thirtySecondTriplet(label: '1/32T', divisionsPerQuarter: 12, isTriplet: true),
+  sixtyFourth(label: '1/64', divisionsPerQuarter: 16),
+  sixtyFourthTriplet(label: '1/64T', divisionsPerQuarter: 24, isTriplet: true);
 
   const GridSubdivision({
     required this.label,
@@ -50,6 +52,7 @@ enum GridSubdivision {
     eighth || eighthTriplet => eighth,
     sixteenth || sixteenthTriplet => sixteenth,
     thirtySecond || thirtySecondTriplet => thirtySecond,
+    sixtyFourth || sixtyFourthTriplet => sixtyFourth,
   };
 
   GridSubdivision get tripletEquivalent => switch (this) {
@@ -57,6 +60,7 @@ enum GridSubdivision {
     eighth || eighthTriplet => eighthTriplet,
     sixteenth || sixteenthTriplet => sixteenthTriplet,
     thirtySecond || thirtySecondTriplet => thirtySecondTriplet,
+    sixtyFourth || sixtyFourthTriplet => sixtyFourthTriplet,
   };
 
   GridSubdivision withMode(GridMode mode) =>

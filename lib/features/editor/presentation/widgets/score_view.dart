@@ -125,7 +125,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       switch (event.logicalKey) {
         case LogicalKeyboardKey.arrowUp:
         case LogicalKeyboardKey.arrowDown:
-          const List<int> durations = <int>[960, 480, 240, 120];
+          const List<int> durations = <int>[960, 480, 240, 120, 60];
           final int currentIndex = durations.indexOf(
             state.placementDurationTicks,
           );
@@ -1121,6 +1121,7 @@ class _DurationAnnouncement extends StatelessWidget {
       480 => 'Eighth note',
       240 => 'Sixteenth note',
       120 => 'Thirty-second note',
+      60 => 'Sixty-fourth note',
       _ => 'Note',
     };
     return DecoratedBox(
@@ -1386,6 +1387,7 @@ class _DurationNotePainter extends CustomPainter {
       480 => 1,
       240 => 2,
       120 => 3,
+      60 => 4,
       _ => 0,
     };
     if (beams > 0) StaffGlyphs.flag(canvas, stemTip, beams, true, color);
