@@ -114,6 +114,15 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
         final bool compact = constraints.maxWidth < 700;
         final double horizontalPadding = compact ? 12 : 28;
         final double contentInset = compact ? 8 : 18;
+        final double devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+        final double rawStaffHeight = StaffPainter.height * StaffPainter.scale;
+        final double staffHeight =
+            (rawStaffHeight * devicePixelRatio).ceil() / devicePixelRatio;
+        final double preferredSystemGap = compact ? 14 : 24;
+        final double systemPitch =
+            ((rawStaffHeight + preferredSystemGap) * devicePixelRatio).round() /
+            devicePixelRatio;
+        final double systemGap = systemPitch - staffHeight;
         final double availableWidth = math.max(
           160,
           constraints.maxWidth - horizontalPadding * 2 - contentInset * 2,
@@ -122,7 +131,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
           pattern: widget.pattern,
           palette: palette,
           zoom: widget.zoom,
-          devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+          devicePixelRatio: devicePixelRatio,
         );
         final List<_SheetSystem> systems = _layoutSystems(
           widget.pattern,
@@ -168,9 +177,10 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                         systems[systemIndex],
                         palette,
                         playback.playing ? playback.tick : null,
+                        staffHeight,
                       ),
                       if (systemIndex != systems.length - 1)
-                        SizedBox(height: compact ? 14 : 24),
+                        SizedBox(height: systemGap),
                     ],
                   ],
                 ),
@@ -187,6 +197,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     _SheetSystem system,
     StudioPalette palette,
     double? absolutePlayTick,
+    double staffHeight,
   ) {
     final DrumPattern fragment = _fragmentFor(system, widget.pattern);
     final bool showTempoAtStart =
@@ -207,12 +218,13 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
       zoom: widget.zoom,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       playTick: localPlayTick,
+      highlightedMeasureId: widget.selectedMeasureId,
+      hoveredMeasureId: _hoveredMeasureId,
       measureNumberOffset: system.firstMeasureIndex,
       showTempoAtStart: showTempoAtStart,
       firstMeasureContinuesSection: system.continuesSection,
     );
     final double painterWidth = math.max(painter.width, 180);
-    final double staffHeight = StaffPainter.height * StaffPainter.scale;
     return SizedBox(
       width: math.max(painterWidth, 1),
       height: staffHeight,
@@ -254,6 +266,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[
+              CustomPaint(painter: painter),
               CustomPaint(
                 painter: _MeasureFocusPainter(
                   measureMetrics: painter,
@@ -262,7 +275,6 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                   palette: palette,
                 ),
               ),
-              CustomPaint(painter: painter),
             ],
           ),
         ),
@@ -388,6 +400,7 @@ class _MeasureFocusPainter extends CustomPainter {
       final double width = measureMetrics.barWidth(index);
       if (measure.id == selectedMeasureId || measure.id == hoveredMeasureId) {
         final bool selected = measure.id == selectedMeasureId;
+        final bool hovered = measure.id == hoveredMeasureId;
         final TextPainter number = TextPainter(
           text: TextSpan(
             text: '${measureMetrics.measureNumberOffset + index + 1}',
@@ -395,24 +408,37 @@ class _MeasureFocusPainter extends CustomPainter {
                 StudioTypography.figure(
                   palette,
                   size: 12,
-                  color: palette.textPrimary.withValues(
-                    alpha: selected ? .96 : .84,
-                  ),
+                  color: hovered
+                      ? Colors.transparent
+                      : palette.textPrimary.withValues(
+                          alpha: selected ? .96 : .84,
+                        ),
                 ).copyWith(
-                  shadows: <Shadow>[
-                    Shadow(
-                      color: palette.textPrimary.withValues(
-                        alpha: selected ? .22 : .14,
-                      ),
-                      blurRadius: selected ? 4 : 3,
-                    ),
-                    Shadow(
-                      color: palette.textPrimary.withValues(
-                        alpha: selected ? .18 : .1,
-                      ),
-                      blurRadius: 1.5,
-                    ),
-                  ],
+                  shadows: hovered
+                      ? <Shadow>[
+                          Shadow(
+                            color: palette.textPrimary.withValues(alpha: .28),
+                            blurRadius: 3,
+                          ),
+                          Shadow(
+                            color: palette.textPrimary.withValues(alpha: .32),
+                            blurRadius: 1.3,
+                          ),
+                        ]
+                      : <Shadow>[
+                          Shadow(
+                            color: palette.textPrimary.withValues(
+                              alpha: selected ? .22 : .14,
+                            ),
+                            blurRadius: selected ? 4 : 3,
+                          ),
+                          Shadow(
+                            color: palette.textPrimary.withValues(
+                              alpha: selected ? .18 : .1,
+                            ),
+                            blurRadius: 1.5,
+                          ),
+                        ],
                 ),
           ),
           textDirection: TextDirection.ltr,

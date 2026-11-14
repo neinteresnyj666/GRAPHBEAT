@@ -63,6 +63,8 @@ class StaffPainter extends CustomPainter {
     this.hoveredTimeSignatureMeasureId,
     this.notePreview,
     this.previewDurationTicks = 240,
+    this.highlightedMeasureId,
+    this.hoveredMeasureId,
     this.singleMeasureWidth,
     this.measureNumberOffset = 0,
     this.showTempoAtStart = true,
@@ -83,6 +85,8 @@ class StaffPainter extends CustomPainter {
   final String? hoveredTimeSignatureMeasureId;
   final StaffNotePreview? notePreview;
   final int previewDurationTicks;
+  final String? highlightedMeasureId;
+  final String? hoveredMeasureId;
 
   /// Exact pre-scale width for focused editing of one measure.
   final double? singleMeasureWidth;
@@ -596,6 +600,24 @@ class StaffPainter extends CustomPainter {
     return null;
   }
 
+  /// Hit-tests the compact measure number label independently from the full
+  /// measure body, so its hover affordance only appears when the label itself
+  /// is targeted.
+  String? measureNumberAt(Offset point) {
+    point = point / scale;
+    var left = 60.0;
+    for (var i = 0; i < pattern.measureCount; i++) {
+      final Rect labelBounds = Rect.fromCenter(
+        center: Offset(left - 5, 76),
+        width: 24,
+        height: 20,
+      );
+      if (labelBounds.contains(point)) return pattern.measures[i].id;
+      left += barWidth(i);
+    }
+    return null;
+  }
+
   /// Hit-test visible meter glyphs; unchanged meters intentionally have no target.
   String? timeSignatureMeasureAt(Offset point) {
     point = point / scale;
@@ -695,11 +717,43 @@ class StaffPainter extends CustomPainter {
       ..color = palette.gridPrimary
       ..strokeWidth = .7;
     const top = staffLinesTop;
+    final double staffLineWidth = 1 / (scale * devicePixelRatio);
     for (var i = 0; i < 5; i++) {
+      final double y = _snapStaffStrokeCoordinate(top + i * 10, staffLineWidth);
+      final double firstMeasureStart = _snapStaffCoordinate(60);
       canvas.drawLine(
-        Offset(16, top + i * 10),
-        Offset(layoutWidth - 8, top + i * 10),
-        line,
+        Offset(_snapStaffCoordinate(16), y),
+        Offset(firstMeasureStart, y),
+        Paint()
+          ..color = palette.gridPrimary
+          ..strokeWidth = staffLineWidth,
+      );
+      double measureLeft = 60;
+      for (
+        var measureIndex = 0;
+        measureIndex < pattern.measureCount;
+        measureIndex++
+      ) {
+        final Measure measure = pattern.measures[measureIndex];
+        final double segmentEnd = measureLeft + barWidth(measureIndex);
+        final bool highlighted = measure.id == highlightedMeasureId;
+        canvas.drawLine(
+          Offset(_snapStaffCoordinate(measureLeft), y),
+          Offset(_snapStaffCoordinate(segmentEnd), y),
+          Paint()
+            ..color = highlighted
+                ? Color.lerp(palette.gridPrimary, palette.textPrimary, .34)!
+                : palette.gridPrimary
+            ..strokeWidth = staffLineWidth,
+        );
+        measureLeft = segmentEnd;
+      }
+      canvas.drawLine(
+        Offset(_snapStaffCoordinate(measureLeft), y),
+        Offset(_snapStaffCoordinate(layoutWidth - 8), y),
+        Paint()
+          ..color = palette.gridPrimary
+          ..strokeWidth = staffLineWidth,
       );
     }
     // Neutral percussion clef: two vertical bars spanning the middle lines.
@@ -734,7 +788,7 @@ class StaffPainter extends CustomPainter {
         '${measureNumberOffset + index + 1}',
         left - 5,
         76,
-        color: palette.textSecondary,
+        color: m.id == hoveredMeasureId ? Colors.white : palette.textSecondary,
       );
       if (m.teacherNote != null) {
         final Offset noteCenter = Offset(left + w - 17, 76);
@@ -1345,6 +1399,8 @@ class StaffPainter extends CustomPainter {
       hoveredTimeSignatureMeasureId != old.hoveredTimeSignatureMeasureId ||
       notePreview != old.notePreview ||
       previewDurationTicks != old.previewDurationTicks ||
+      highlightedMeasureId != old.highlightedMeasureId ||
+      hoveredMeasureId != old.hoveredMeasureId ||
       singleMeasureWidth != old.singleMeasureWidth ||
       measureNumberOffset != old.measureNumberOffset ||
       showTempoAtStart != old.showTempoAtStart ||
