@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
@@ -28,13 +27,11 @@ class ScoreView extends ConsumerStatefulWidget {
     super.key,
     this.focusedMeasureId,
     required this.onMeasureTimeRequest,
-    this.onStaffEditModeChanged,
     this.groupingPaletteKey,
   });
   final String? focusedMeasureId;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
-  final ValueChanged<bool>? onStaffEditModeChanged;
   final GlobalKey? groupingPaletteKey;
 
   @override
@@ -82,26 +79,17 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   Timer? _gridModeNoticeTimer;
   Offset? _selectionStart;
   Offset? _selectionCurrent;
-  Offset? _doubleTapPosition;
-  String? _editingMeasureId;
   bool _instrumentCycleModifierHeld = false;
-  final GlobalKey _scoreCanvasKey = GlobalKey();
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'score-staff');
   StaffPainter? _currentPainter;
 
   @override
   void initState() {
     super.initState();
-    GestureBinding.instance.pointerRouter.addGlobalRoute(
-      _handleGlobalPointerDown,
-    );
   }
 
   @override
   void dispose() {
-    GestureBinding.instance.pointerRouter.removeGlobalRoute(
-      _handleGlobalPointerDown,
-    );
     _durationNoticeTimer?.cancel();
     _categoryNoticeTimer?.cancel();
     _gridModeNoticeTimer?.cancel();
@@ -109,50 +97,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     super.dispose();
   }
 
-  void _handleGlobalPointerDown(PointerEvent event) {
-    final String? editingMeasureId = _editingMeasureId;
-    final StaffPainter? painter = _currentPainter;
-    if (event is! PointerDownEvent ||
-        editingMeasureId == null ||
-        painter == null) {
-      return;
-    }
-    final RenderObject? paletteObject = widget
-        .groupingPaletteKey
-        ?.currentContext
-        ?.findRenderObject();
-    if (paletteObject is RenderBox && paletteObject.hasSize) {
-      final Offset paletteLocal = paletteObject.globalToLocal(event.position);
-      if ((Offset.zero & paletteObject.size).contains(paletteLocal)) return;
-    }
-    final RenderObject? renderObject = _scoreCanvasKey.currentContext
-        ?.findRenderObject();
-    if (renderObject is! RenderBox) return;
-    final Offset localPosition = renderObject.globalToLocal(event.position);
-    // Use the actual render box bounds. The painter's logical dimensions can
-    // differ from the laid out box after scaling, which made clicks on the
-    // step-sequencer header look like clicks inside the score.
-    final bool insideScore = (Offset.zero & renderObject.size).contains(
-      localPosition,
-    );
-    final String? measureId = insideScore
-        ? painter.measureAt(localPosition)
-        : null;
-    if (measureId == editingMeasureId) return;
-    ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
-    setState(() {
-      _editingMeasureId = null;
-      _editPreview = null;
-    });
-    widget.onStaffEditModeChanged?.call(false);
-  }
-
   KeyEventResult _handleScoreKeyEvent(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent && event.logicalKey == LogicalKeyboardKey.keyE) {
       _instrumentCycleModifierHeld = false;
       return KeyEventResult.handled;
     }
-    final String? measureId = _editingMeasureId;
+    final String? measureId = widget.focusedMeasureId;
     final StaffNotePreview? preview = _editPreview;
     if (event is! KeyDownEvent || measureId == null || preview == null) {
       return KeyEventResult.ignored;
@@ -740,7 +690,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     );
     final StaffNotePreview? storedEditPreview = _editPreview;
     final StaffNotePreview? activePreview =
-        _editingMeasureId != state.selectedMeasureId ||
+        widget.focusedMeasureId != state.selectedMeasureId ||
             storedEditPreview == null
         ? null
         : _previewForPosition(
@@ -770,7 +720,8 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       hoveredTimeSignatureMeasureId: _hoveredTimeSignatureMeasureId,
       notePreview: activePreview,
       previewDurationTicks: state.placementDurationTicks,
-      insertionCursorTick: state.loopRange == null && _editingMeasureId == null
+      insertionCursorTick:
+          state.loopRange == null && widget.focusedMeasureId == null
           ? state.insertionCursorTick
           : null,
       playTick: playback.playing && focusedMeasureIndex >= 0
@@ -816,7 +767,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                         event.localPosition,
                       );
                       final preview =
-                          _editingMeasureId == state.selectedMeasureId
+                          widget.focusedMeasureId == state.selectedMeasureId
                           ? painter.previewAt(
                               event.localPosition,
                               selectedMeasureId: state.selectedMeasureId,
@@ -838,45 +789,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                       }
                     },
                     child: GestureDetector(
-                      onDoubleTapDown: (details) {
-                        _doubleTapPosition = details.localPosition;
-                      },
-                      onDoubleTap: () {
-                        final Offset? position = _doubleTapPosition;
-                        if (position == null ||
-                            painter.timeSignatureMeasureAt(position) != null) {
-                          return;
-                        }
-                        final String? measureId = painter.measureAt(position);
-                        if (measureId == null) return;
-                        ref
-                            .read(editorControllerProvider.notifier)
-                            .selectMeasure(measureId);
-                        ref
-                            .read(editorControllerProvider.notifier)
-                            .clearGridInsertionCursor();
-                        final StaffNotePreview? pointedPreview = painter
-                            .previewAt(
-                              position,
-                              selectedMeasureId: measureId,
-                              visibleInstruments: DrumKit.all,
-                              durationTicks: state.placementDurationTicks,
-                            );
-                        final EditorState updatedState = ref.read(
-                          editorControllerProvider,
-                        );
-                        setState(() {
-                          _editingMeasureId = measureId;
-                          _editPreview = _previewForPosition(
-                            painter,
-                            updatedState,
-                            measureId,
-                            pointedPreview?.instrument.id ?? DrumKit.hiHat.id,
-                            0,
-                          );
-                        });
-                        widget.onStaffEditModeChanged?.call(true);
-                      },
                       behavior: HitTestBehavior.opaque,
                       onPanStart: (details) {
                         ref
@@ -1055,12 +967,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           return;
                         }
 
-                        if (_editingMeasureId != null &&
-                            measureId == _editingMeasureId) {
+                        if (widget.focusedMeasureId != null &&
+                            measureId == widget.focusedMeasureId) {
                           final StaffNotePreview? editPreview = painter
                               .previewAt(
                                 details.localPosition,
-                                selectedMeasureId: _editingMeasureId!,
+                                selectedMeasureId: widget.focusedMeasureId!,
                                 visibleInstruments: DrumKit.all,
                                 durationTicks: state.placementDurationTicks,
                               );
@@ -1104,7 +1016,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             .clearGridInsertionCursor();
                       },
                       child: CustomPaint(
-                        key: _scoreCanvasKey,
                         painter: painter,
                         size: Size(painter.width, StaffPainter.height),
                       ),

@@ -520,6 +520,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                             _focusedMeasureId = null;
                           } else {
                             _focusedMeasureId = state.selectedMeasureId;
+                            _staffEditMode = true;
                           }
                         });
                         if (sheet) controller.clearGridInsertionCursor();
@@ -527,7 +528,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       onEditSelectedMeasure: () => setState(() {
                         _focusedMeasureId = state.selectedMeasureId;
                         _sheetView = false;
-                        _staffEditMode = false;
+                        _staffEditMode = true;
                       }),
                       groupingPaletteKey: _groupingPaletteKey,
                       selectedCount: <NoteSelection>{
@@ -568,7 +569,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         setState(() {
                           _focusedMeasureId = measureId;
                           _sheetView = false;
-                          _staffEditMode = false;
+                          _staffEditMode = true;
                         });
                       },
                       onClearSelection: () {
@@ -578,14 +579,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       grid: EditorWorkspace(
                         state: state,
                         focusedMeasureId: _focusedMeasureId,
-                        onMeasureTap: (measureId) => controller.selectMeasure(
-                          measureId,
-                          preserveRangeSelection:
-                              ref
-                                  .read(editorControllerProvider)
-                                  .selectedMeasureId !=
-                              measureId,
-                        ),
+                        onMeasureTap: (measureId) {
+                          controller.selectMeasure(
+                            measureId,
+                            preserveRangeSelection:
+                                ref
+                                    .read(editorControllerProvider)
+                                    .selectedMeasureId !=
+                                measureId,
+                          );
+                          if (!_sheetView) {
+                            setState(() {
+                              _focusedMeasureId = measureId;
+                              _staffEditMode = true;
+                            });
+                          }
+                        },
                         onCellTap: (NotationCell cell) {
                           unawaited(
                             ref
@@ -602,10 +611,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       ),
                       onMeasureTimeRequest: openMeasureMenu,
                       groupingPaletteKey: _groupingPaletteKey,
-                      onStaffEditModeChanged: (editing) {
-                        if (_staffEditMode == editing) return;
-                        setState(() => _staffEditMode = editing);
-                      },
                     ),
                   ),
                   EditorSelectionBar(
@@ -636,7 +641,6 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.grid,
     required this.onMeasureTimeRequest,
     required this.onClearSelection,
-    required this.onStaffEditModeChanged,
     required this.groupingPaletteKey,
   });
   final DrumPattern pattern;
@@ -649,7 +653,6 @@ class _ScoreAndGrid extends StatefulWidget {
   final ValueChanged<String> onEditMeasure;
   final Widget grid;
   final VoidCallback onClearSelection;
-  final ValueChanged<bool> onStaffEditModeChanged;
   final GlobalKey groupingPaletteKey;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
@@ -680,7 +683,6 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               child: ScoreView(
                 focusedMeasureId: widget.focusedMeasureId,
                 onMeasureTimeRequest: widget.onMeasureTimeRequest,
-                onStaffEditModeChanged: widget.onStaffEditModeChanged,
                 groupingPaletteKey: widget.groupingPaletteKey,
               ),
             ),
