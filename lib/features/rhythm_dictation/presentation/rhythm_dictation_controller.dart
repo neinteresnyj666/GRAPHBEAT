@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../editor/domain/entities/musical_time.dart';
 import '../../editor/domain/entities/time_signature.dart';
 import '../../playback/data/drum_sample_bank.dart';
 import '../../playback/domain/drum_samples.dart';
@@ -10,6 +10,7 @@ import '../../playback/data/web_audio_engine.dart';
 import '../domain/rhythm_evaluator.dart';
 import '../domain/rhythm_exercise.dart';
 import '../domain/rhythm_exercise_generator.dart';
+import '../domain/rhythm_input_window.dart';
 import 'web_midi_input_stub.dart'
     if (dart.library.js_interop) 'web_midi_input.dart';
 import 'midi_calibration_store_stub.dart'
@@ -60,6 +61,10 @@ final class RhythmDictationState {
       phase == RhythmExercisePhase.listening ||
       phase == RhythmExercisePhase.responseCountIn ||
       phase == RhythmExercisePhase.answering;
+
+  int? get suggestedMidiOffset => isPlaying || midiCalibrationAppliedToLastTake
+      ? null
+      : RhythmEvaluator.suggestedMidiOffset(evaluation, midiDeviceId);
 
   RhythmDictationState copyWith({
     RhythmDictationSettings? settings,
@@ -113,6 +118,12 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
   final MidiCalibrationStore _midiCalibrationStore = MidiCalibrationStore();
   final Stopwatch _receiptClock = Stopwatch();
   var _generation = 0;
+  RhythmInputWindow? _answerWindow;
+  final _capturedTaps = <RhythmTap>[];
+  int _pendingMidiActivity = 0;
+  int? _inputFrame;
+  Timer? _closingTimer;
+  static const _deliveryGrace = Duration(milliseconds: 250);
 
   @override
   RhythmDictationState build() {
@@ -121,6 +132,7 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
     unawaited(_warmExerciseSounds());
     ref.onDispose(() {
       _generation++;
+      _resetInput();
       _engine?.dispose();
       _midiInput.disconnect();
       _receiptClock.stop();
@@ -194,6 +206,7 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
   Future<void> startExercise({bool replay = false}) async {
     if (state.phase == RhythmExercisePhase.loading || state.isPlaying) return;
     final int generation = ++_generation;
+    _resetInput();
     final RhythmExercise exercise = replay && state.exercise != null
         ? state.exercise!
         : RhythmExerciseGenerator.generate(state.settings);
@@ -228,6 +241,7 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
       if (!ref.mounted || generation != _generation) return;
       _receiptClock.reset();
       _receiptClock.start();
+      _answerWindow = RhythmInputWindow(exercise);
       await _engine!.play(
         startTick: 0,
         endTick: exercise.endTick,
@@ -248,6 +262,7 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
       );
     } catch (error) {
       if (ref.mounted && generation == _generation) {
+        _resetInput();
         state = state.copyWith(
           phase: RhythmExercisePhase.ready,
           error: 'Could not prepare the exercise: $error',
@@ -256,95 +271,71 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
     }
   }
 
-  /// Records a tap from the browser's original input-event timestamp.
-  /// Returns false outside the answer window and never snaps the captured tick.
-  bool recordSpaceTap({double? performanceTimeMs}) {
-    return _recordTap(performanceTimeMs: performanceTimeMs);
-  }
-
-  void recordSpaceEvent(double performanceTimeMs) {
-    recordSpaceTap(performanceTimeMs: performanceTimeMs);
-  }
-
-  bool recordMidiTap({double? performanceTimeMs}) {
-    final double? eventTimeMs = performanceTimeMs;
-    if (eventTimeMs == null) return _recordTap();
-    final int compensationMs = state.midiInputCompensationMs;
-    return _recordTap(
-      performanceTimeMs: eventTimeMs - compensationMs,
-      admissionPerformanceTimeMs: eventTimeMs,
-    );
-  }
+  /// The audio window, not the last rendered phase, admits a Space press.
+  bool recordSpaceEvent(double performanceTimeMs) =>
+      _recordTap(performanceTimeMs, RhythmTapSource.space);
 
   void _onMidiMessage({
     required bool noteOn,
     required double performanceTimeMs,
   }) {
-    if (!noteOn) return;
-    // Keep the uncorrected event time for answer-window admission. A positive
-    // calibration can move a valid first-beat hit before responseStartTick;
-    // its corrected time must still be scored, without admitting count-in hits.
-    recordMidiTap(performanceTimeMs: performanceTimeMs);
-    if (!ref.mounted) return;
-    state = state.copyWith(midiNoteOnActivity: state.midiNoteOnActivity + 1);
+    if (!noteOn || !ref.mounted || !state.midiConnected) return;
+    _recordTap(performanceTimeMs, RhythmTapSource.midi);
+    _pendingMidiActivity++;
+    _requestInputFrame();
   }
 
-  bool _recordTap({
-    double? performanceTimeMs,
-    double? admissionPerformanceTimeMs,
-  }) {
-    final WebAudioEngine? engine = _engine;
-    final double? audioTick = performanceTimeMs == null
-        ? engine?.currentAudibleTransportTick
-        : engine?.audibleTransportTickAtPerformanceTime(performanceTimeMs);
-    final RhythmExercise? exercise = state.exercise;
-    if (audioTick == null || exercise == null) return false;
-    final double? admissionTick = admissionPerformanceTimeMs == null
-        ? audioTick
-        : engine?.audibleTransportTickAtPerformanceTime(
-            admissionPerformanceTimeMs,
-          );
-    if (admissionTick == null || admissionTick >= exercise.endTick) {
-      return false;
-    }
-    final double toleranceMilliseconds =
-        (exercise.shortestDurationTicks *
-                60000 /
-                (exercise.tempo * MusicalTime.ppq) *
-                .36)
-            .clamp(35.0, 120.0);
-    final double toleranceTicks =
-        toleranceMilliseconds * exercise.tempo * MusicalTime.ppq / 60000;
-    final int beatTicks =
-        exercise.pattern.measures.first.timeSignature.pulseTicks;
-    final double finalCountInClickTick =
-        (exercise.responseStartTick - beatTicks).toDouble();
-
-    double scoredTick = audioTick;
-    final bool hitFinalCountInClick =
-        (admissionTick - finalCountInClickTick).abs() <= toleranceTicks;
-    if (hitFinalCountInClick) {
-      // Treat the last get-ready click as the first answer beat. This gives
-      // the player a valid pickup point while preserving microtiming relative
-      // to that click, including MIDI input compensation.
-      scoredTick += beatTicks;
-    } else if (admissionTick < exercise.responseStartTick - toleranceTicks) {
-      // Keep early hits within the evaluator timing window, while rejecting
-      // taps from the earlier count-in beats.
-      return false;
-    }
-    // The UI phase is updated on a 25 ms timer, so the audio clock is the
-    // authority at the answer boundary. This accepts the first response press
-    // without waiting for another painted frame.
-    final RhythmTap tap = RhythmTap(
-      tick: scoredTick,
-      receivedAt: _receiptClock.elapsed,
+  bool _recordTap(double performanceTimeMs, RhythmTapSource source) {
+    final window = _answerWindow;
+    if (window == null) return false;
+    final midi = source == RhythmTapSource.midi;
+    final ticks = _engine?.audibleTicksForInput(
+      performanceTimeMs,
+      compensationMs: midi ? state.midiInputCompensationMs : 0,
     );
-    // Timestamp is sampled above before notifying listeners or painting.
-    state = state.copyWith(
-      taps: List<RhythmTap>.unmodifiable(<RhythmTap>[...state.taps, tap]),
+    if (ticks == null) return false;
+    final scoredTick = window.scoreTick(
+      raw: ticks.raw,
+      corrected: ticks.corrected,
     );
+    if (scoredTick == null) return false;
+    _capturedTaps.add(
+      RhythmTap(
+        tick: scoredTick,
+        receivedAt: _receiptClock.elapsed,
+        source: source,
+        midiDeviceId: midi ? state.midiDeviceId : null,
+      ),
+    );
+    _requestInputFrame();
     return true;
+  }
+
+  void _requestInputFrame() {
+    _inputFrame ??= SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _inputFrame = null;
+      if (!ref.mounted) return;
+      final activity = _pendingMidiActivity;
+      _pendingMidiActivity = 0;
+      state = state.copyWith(
+        taps: _answerWindow != null && _capturedTaps.length != state.taps.length
+            ? List.unmodifiable(_capturedTaps)
+            : null,
+        midiNoteOnActivity: state.midiNoteOnActivity + activity,
+      );
+    });
+  }
+
+  void _resetInput() {
+    _closingTimer?.cancel();
+    _closingTimer = null;
+    if (_inputFrame case final frame?) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(frame);
+      _inputFrame = null;
+    }
+    _answerWindow = null;
+    _capturedTaps.clear();
+    _pendingMidiActivity = 0;
   }
 
   void adjustMidiInputCompensation(int deltaMilliseconds) {
@@ -352,23 +343,17 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
         .clamp(-250, 250)
         .toInt();
     state = state.copyWith(midiInputCompensationMs: next);
-    _midiCalibrationStore.saveOffsetMilliseconds(next);
+    _midiCalibrationStore.saveOffsetMilliseconds(
+      next,
+      deviceId: state.midiDeviceId,
+    );
   }
 
   /// Uses the median signed error from the last take to calibrate the next
   /// MIDI take. Positive late error advances future MIDI timestamps.
   int? calibrateMidiInputFromLastTake() {
-    if (state.midiCalibrationAppliedToLastTake) return null;
-    final List<RhythmMatch>? matches = state.evaluation?.matches;
-    if (matches == null || matches.length < 4) return null;
-    final List<double> errors =
-        matches.map((RhythmMatch match) => match.errorMilliseconds).toList()
-          ..sort();
-    final int middle = errors.length ~/ 2;
-    final double median = errors.length.isOdd
-        ? errors[middle]
-        : (errors[middle - 1] + errors[middle]) / 2;
-    final int applied = median.round();
+    final applied = state.suggestedMidiOffset;
+    if (applied == null) return null;
     final int next = (state.midiInputCompensationMs + applied)
         .clamp(-250, 250)
         .toInt();
@@ -377,7 +362,10 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
       midiInputCompensationMs: next,
       midiCalibrationAppliedToLastTake: true,
     );
-    _midiCalibrationStore.saveOffsetMilliseconds(next);
+    _midiCalibrationStore.saveOffsetMilliseconds(
+      next,
+      deviceId: state.midiDeviceId,
+    );
     return actualChange;
   }
 
@@ -399,6 +387,7 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
   Future<void> connectMidi({String? deviceId}) async {
     if (state.midiConnected && deviceId == null) {
       await _midiInput.disconnect();
+      if (!ref.mounted) return;
       state = state.copyWith(
         midiConnected: false,
         clearMidiDevice: true,
@@ -409,6 +398,7 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
     try {
       if (state.midiConnected) {
         await _midiInput.disconnect();
+        if (!ref.mounted) return;
         state = state.copyWith(midiConnected: false, clearMidiDevice: true);
       }
       final List<MidiInputDevice> devices = await _midiInput.listInputs();
@@ -426,6 +416,9 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
         midiConnected: true,
         midiDeviceName: device,
         midiDeviceId: selectedId.isEmpty ? null : selectedId,
+        midiInputCompensationMs: _midiCalibrationStore.loadOffsetMilliseconds(
+          deviceId: selectedId.isEmpty ? null : selectedId,
+        ),
         midiDevices: devices,
         clearError: true,
       );
@@ -438,7 +431,12 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
   void stop() {
     _generation++;
     _engine?.stop();
+    final taps = _answerWindow != null
+        ? List<RhythmTap>.unmodifiable(_capturedTaps)
+        : state.taps;
+    _resetInput();
     state = state.copyWith(
+      taps: taps,
       phase: RhythmExercisePhase.ready,
       currentTick: 0,
       clearError: true,
@@ -446,6 +444,8 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
   }
 
   void nextExercise() {
+    if (state.isPlaying || state.phase == RhythmExercisePhase.loading) return;
+    _resetInput();
     final int nextNumber = state.exerciseNumber >= 5
         ? 1
         : state.exerciseNumber + 1;
@@ -477,12 +477,24 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
   }
 
   void _onComplete() {
-    if (!ref.mounted) return;
-    final RhythmExercise? exercise = state.exercise;
+    if (!ref.mounted || _answerWindow == null || _closingTimer != null) return;
+    final generation = _generation;
+    final audibleTail = _engine?.remainingAudibleOutput ?? Duration.zero;
+    _closingTimer = Timer(audibleTail + _deliveryGrace, () {
+      if (!ref.mounted || generation != _generation) return;
+      _finishEvaluation();
+    });
+  }
+
+  void _finishEvaluation() {
+    final exercise = state.exercise;
     if (exercise == null) return;
+    final taps = List<RhythmTap>.unmodifiable(_capturedTaps);
+    final midiActivity = state.midiNoteOnActivity + _pendingMidiActivity;
+    _resetInput();
     final RhythmEvaluation evaluation = RhythmEvaluator.evaluate(
       expectedTicks: exercise.responseOnsets,
-      taps: state.taps,
+      taps: taps,
       tempo: exercise.tempo,
       shortestDurationTicks: exercise.shortestDurationTicks,
     );
@@ -492,6 +504,8 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
     );
     state = state.copyWith(
       phase: RhythmExercisePhase.result,
+      taps: taps,
+      midiNoteOnActivity: midiActivity,
       settings: settings,
       evaluation: evaluation,
       currentTick: exercise.endTick.toDouble(),

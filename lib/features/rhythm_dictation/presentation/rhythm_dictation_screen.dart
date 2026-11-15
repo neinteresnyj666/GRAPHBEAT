@@ -290,7 +290,7 @@ class _RhythmSpaceCapture extends StatefulWidget {
     required this.child,
   });
 
-  final ValueChanged<double> onSpaceDown;
+  final bool Function(double) onSpaceDown;
   final bool captureActive;
   final Widget child;
 
@@ -306,10 +306,8 @@ class _RhythmSpaceCaptureState extends State<_RhythmSpaceCapture> {
     super.initState();
     _spaceInput.listen(
       (time) => widget.onSpaceDown(time),
-      () =>
-          mounted &&
-          widget.captureActive &&
-          ModalRoute.of(context)?.isCurrent != false,
+      () => mounted && ModalRoute.of(context)?.isCurrent != false,
+      () => widget.captureActive,
     );
   }
 
@@ -1934,10 +1932,7 @@ class _MidiTimingCalibration extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool canCalibrate =
-        !state.isPlaying &&
-        !state.midiCalibrationAppliedToLastTake &&
-        (state.evaluation?.matches.length ?? 0) >= 4;
+    final canCalibrate = state.suggestedMidiOffset != null;
     final bool canAdjust = !state.isPlaying;
     return _SettingBlock(
       title: 'MIDI timing',

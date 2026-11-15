@@ -148,9 +148,19 @@ final class RhythmExercise {
   ];
 }
 
+enum RhythmTapSource { space, midi }
+
 @immutable
 final class RhythmTap {
-  const RhythmTap({required this.tick, required this.receivedAt});
+  const RhythmTap({
+    required this.tick,
+    required this.receivedAt,
+    this.source = RhythmTapSource.space,
+    this.midiDeviceId,
+  });
+
+  final RhythmTapSource source;
+  final String? midiDeviceId;
 
   /// Fractional song tick mapped from the input event to audible Web Audio time.
   final double tick;
@@ -163,12 +173,13 @@ final class RhythmTap {
 final class RhythmMatch {
   const RhythmMatch({
     required this.expectedTick,
-    required this.actualTick,
+    required this.tap,
     required this.errorMilliseconds,
   });
 
   final int expectedTick;
-  final double actualTick;
+  final RhythmTap tap;
+  double get actualTick => tap.tick;
   final double errorMilliseconds;
 }
 

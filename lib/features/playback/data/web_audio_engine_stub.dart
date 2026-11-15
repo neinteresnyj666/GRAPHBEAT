@@ -14,9 +14,11 @@ final class WebAudioEngine {
   static const String projectSampleKeyPrefix = 'project-sample:';
   double? get currentTransportTick => null;
   double? get currentVisualTick => null;
-  double? get currentAudibleTransportTick => null;
-  double? audibleTransportTickAtPerformanceTime(double performanceTimeMs) =>
-      null;
+  ({double raw, double corrected})? audibleTicksForInput(
+    double performanceTimeMs, {
+    int compensationMs = 0,
+  }) => null;
+  Duration get remainingAudibleOutput => Duration.zero;
   bool hasSample(String sampleKey) => false;
   static Future<void> unlockFromUserGesture() async {}
   Future<void> activateFromUserGesture() async {}

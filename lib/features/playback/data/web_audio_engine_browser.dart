@@ -1,3 +1,5 @@
+import 'audio_output_clock.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -51,6 +53,7 @@ final class WebAudioEngine {
   List<_PlaybackEvent> _events = <_PlaybackEvent>[];
   Timer? _scheduler;
   bool _playing = false;
+  bool _finishedNaturally = false;
   bool _loop = true;
   bool _metronomeEnabled = false;
   bool _clickOnly = false;
@@ -240,61 +243,72 @@ final class WebAudioEngine {
     return _loop ? _visibleTickAt(tick) : tick;
   }
 
-  /// Tick currently reaching the output device, rather than the render clock.
-  /// Keyboard input is triggered by what the player hears; comparing it to
-  /// [currentTransportTick] can make every press appear late by the device's
-  /// output latency.
-  double? get currentAudibleTransportTick {
-    final web.AudioContext? context = _context;
-    if (!_playing || context == null) return null;
-    return _transportTickAt(
-      _audioTimeAtPerformanceTime(context, web.window.performance.now()),
-    );
-  }
-
-  /// Maps the browser timestamp of an input event to the beat that was
-  /// reaching the speakers at that exact instant. This avoids adding Flutter's
-  /// frame/event-dispatch delay to Space and MIDI timing measurements.
-  double? audibleTransportTickAtPerformanceTime(double performanceTimeMs) {
-    final web.AudioContext? context = _context;
-    if (!_playing || context == null || !performanceTimeMs.isFinite) {
+  /// Map the original event and its compensated time against one observation
+  /// of the output clock. The last transport anchor remains available briefly
+  /// to callers draining events after a natural finish.
+  ({double raw, double corrected})? audibleTicksForInput(
+    double performanceTimeMs, {
+    int compensationMs = 0,
+  }) {
+    final context = _context;
+    if (context == null ||
+        (!_playing && !_finishedNaturally) ||
+        !performanceTimeMs.isFinite ||
+        performanceTimeMs <= 0) {
       return null;
     }
-    return _transportTickAt(
-      _audioTimeAtPerformanceTime(context, performanceTimeMs),
+    final clock = _readOutputClock(context);
+    final raw = _transportTickAt(clock.audioTimeAt(performanceTimeMs));
+    return (
+      raw: raw,
+      corrected: compensationMs == 0
+          ? raw
+          : _transportTickAt(
+              clock.audioTimeAt(performanceTimeMs - compensationMs),
+            ),
     );
   }
 
-  double _audioTimeAtPerformanceTime(
-    web.AudioContext context,
-    double performanceTimeMs,
-  ) {
-    try {
-      final web.AudioTimestamp timestamp = context.getOutputTimestamp();
-      if (timestamp.contextTime.isFinite &&
-          timestamp.performanceTime.isFinite &&
-          timestamp.contextTime >= 0 &&
-          timestamp.performanceTime >= 0) {
-        return math.max(
-          0,
-          timestamp.contextTime +
-              (performanceTimeMs - timestamp.performanceTime) / 1000,
-        );
-      }
-    } catch (_) {
-      // Fall back to the browser's reported output latency below.
-    }
+  /// The render clock can finish before the last portion reaches the output.
+  Duration get remainingAudibleOutput {
+    final context = _context;
+    if (!_finishedNaturally || context == null) return Duration.zero;
+    final now = web.window.performance.now();
+    final clock = _readOutputClock(context, nowMs: now);
+    final remaining =
+        _timeAtTick(_stopAtTransportTick) - clock.audioTimeAt(now);
+    return Duration(milliseconds: (remaining * 1000).ceil().clamp(0, 500));
+  }
 
-    final double performanceNow = web.window.performance.now();
-    final double latency = (context.baseLatency + context.outputLatency)
-        .clamp(0.0, .5)
-        .toDouble();
-    return math.max(
-      0,
-      context.currentTime -
-          latency +
-          (performanceTimeMs - performanceNow) / 1000,
+  AudioOutputClock _readOutputClock(web.AudioContext context, {double? nowMs}) {
+    double? outputPerformanceMs;
+    double? outputAudioTime;
+    try {
+      final output = context.getOutputTimestamp();
+      outputPerformanceMs = output.performanceTime;
+      outputAudioTime = output.contextTime;
+    } catch (_) {
+      // Use the browser latency estimate when timestamp sampling is unavailable.
+    }
+    return AudioOutputClock(
+      nowMs: nowMs ?? web.window.performance.now(),
+      renderTime: context.currentTime,
+      reportedLatency: _reportedOutputLatency(context),
+      outputPerformanceMs: outputPerformanceMs,
+      outputAudioTime: outputAudioTime,
     );
+  }
+
+  double _reportedOutputLatency(web.AudioContext context) {
+    var latency = 0.0;
+    // Older browsers can omit either property.
+    try {
+      latency += context.baseLatency;
+    } catch (_) {}
+    try {
+      latency += context.outputLatency;
+    } catch (_) {}
+    return latency;
   }
 
   /// Plays one sample immediately, so writing and dragging hits is audible
@@ -413,6 +427,7 @@ final class WebAudioEngine {
   }
 
   void stop() {
+    _finishedNaturally = false;
     _playing = false;
     _scheduler?.cancel();
     _scheduler = null;
@@ -1164,6 +1179,7 @@ final class WebAudioEngine {
   }
 
   void _finish() {
+    _finishedNaturally = true;
     _playing = false;
     _scheduler?.cancel();
     _scheduler = null;

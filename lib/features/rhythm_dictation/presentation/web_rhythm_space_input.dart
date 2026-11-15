@@ -2,28 +2,36 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
-typedef SpaceInputHandler = void Function(double performanceTimeMs);
+typedef SpaceInputHandler = bool Function(double performanceTimeMs);
 
 /// Captures Space directly from the browser before Flutter's frame-based
 /// keyboard dispatch, preserving the original high-resolution event time.
 final class WebRhythmSpaceInput {
   JSFunction? _listener;
 
-  void listen(SpaceInputHandler handler, bool Function() enabled) {
+  void listen(
+    SpaceInputHandler handler,
+    bool Function() enabled,
+    bool Function() consumeSpace,
+  ) {
     dispose();
     final JSFunction listener = ((web.Event rawEvent) {
       final web.KeyboardEvent event = rawEvent as web.KeyboardEvent;
-      if (event.code != 'Space' || event.repeat || event.isComposing) return;
-      if (!enabled() || _isTextEntryTarget(event.target)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      handler(event.timeStamp);
+      if (event.code != 'Space' || event.isComposing) return;
+      if (!enabled() || event.composedPath().toDart.any(_isTextEntryTarget)) {
+        return;
+      }
+      final accepted = !event.repeat && handler(event.timeStamp);
+      if (accepted || consumeSpace()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
     }).toJS;
     _listener = listener;
     web.window.addEventListener('keydown', listener, true.toJS);
   }
 
-  bool _isTextEntryTarget(web.EventTarget? target) {
+  bool _isTextEntryTarget(JSAny? target) {
     if (target == null) return false;
     try {
       final web.HTMLElement element = target as web.HTMLElement;

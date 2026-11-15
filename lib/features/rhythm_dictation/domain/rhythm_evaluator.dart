@@ -2,6 +2,31 @@ import '../../editor/domain/entities/musical_time.dart';
 import 'rhythm_exercise.dart';
 
 abstract final class RhythmEvaluator {
+  static double toleranceMilliseconds(int tempo, int shortestDurationTicks) =>
+      (shortestDurationTicks * 60000 / (tempo * MusicalTime.ppq) * .36).clamp(
+        35.0,
+        120.0,
+      );
+
+  static int? suggestedMidiOffset(
+    RhythmEvaluation? evaluation,
+    String? deviceId,
+  ) {
+    if (evaluation == null || deviceId == null) return null;
+    final errors = [
+      for (final match in evaluation.matches)
+        if (match.tap.source == RhythmTapSource.midi &&
+            match.tap.midiDeviceId == deviceId)
+          match.errorMilliseconds,
+    ]..sort();
+    if (errors.length < 4) return null;
+    final middle = errors.length ~/ 2;
+    final median = errors.length.isOdd
+        ? errors[middle]
+        : (errors[middle - 1] + errors[middle]) / 2;
+    return median.round();
+  }
+
   static RhythmEvaluation evaluate({
     required List<int> expectedTicks,
     required List<RhythmTap> taps,
@@ -22,15 +47,12 @@ abstract final class RhythmEvaluator {
 
     final List<int> expected = List<int>.of(expectedTicks)..sort();
     final List<RhythmTap> actual = List<RhythmTap>.of(taps)
-      ..sort((RhythmTap a, RhythmTap b) => a.tick.compareTo(b.tick));
-    final double shortestMilliseconds =
-        shortestDurationTicks * 60000 / (tempo * MusicalTime.ppq);
-    final double toleranceMilliseconds = (shortestMilliseconds * .36).clamp(
-      35.0,
-      120.0,
-    );
-    final double toleranceTicks =
-        toleranceMilliseconds * tempo * MusicalTime.ppq / 60000;
+      ..sort((a, b) {
+        final order = a.tick.compareTo(b.tick);
+        return order != 0 ? order : a.receivedAt.compareTo(b.receivedAt);
+      });
+    final toleranceMs = toleranceMilliseconds(tempo, shortestDurationTicks);
+    final double toleranceTicks = toleranceMs * tempo * MusicalTime.ppq / 60000;
 
     // Sequence alignment ensures one tap cannot be assigned to two target
     // notes and avoids greedy matching errors in dense syncopated phrases.
@@ -88,7 +110,7 @@ abstract final class RhythmEvaluator {
           matches.add(
             RhythmMatch(
               expectedTick: expected[i - 1],
-              actualTick: actual[j - 1].tick,
+              tap: actual[j - 1],
               errorMilliseconds: errorMs,
             ),
           );
@@ -120,8 +142,8 @@ abstract final class RhythmEvaluator {
     missed.sort();
     extra.sort((RhythmTap a, RhythmTap b) => a.tick.compareTo(b.tick));
     final double earned = matches.fold<double>(0, (double total, match) {
-      final double relativeError =
-          (match.errorMilliseconds.abs() / toleranceMilliseconds).clamp(0, 1);
+      final double relativeError = (match.errorMilliseconds.abs() / toleranceMs)
+          .clamp(0, 1);
       return total + 1 - relativeError * .45;
     });
     final double penalty = extra.length * .2;
@@ -135,7 +157,7 @@ abstract final class RhythmEvaluator {
       extraTaps: List<RhythmTap>.unmodifiable(extra),
       earlyCount: early,
       lateCount: late,
-      toleranceMilliseconds: toleranceMilliseconds,
+      toleranceMilliseconds: toleranceMs,
     );
   }
 }

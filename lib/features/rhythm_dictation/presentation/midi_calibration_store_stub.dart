@@ -1,5 +1,5 @@
 final class MidiCalibrationStore {
-  int loadOffsetMilliseconds() => 0;
+  int loadOffsetMilliseconds({String? deviceId}) => 0;
 
-  void saveOffsetMilliseconds(int value) {}
+  void saveOffsetMilliseconds(int value, {String? deviceId}) {}
 }
