@@ -65,6 +65,7 @@ class StaffPainter extends CustomPainter {
     this.highlightedMeasureId,
     this.hoveredMeasureId,
     this.singleMeasureWidth,
+    this.sheetBarWidths,
     this.measureNumberOffset = 0,
     this.showTempoAtStart = true,
     this.firstMeasureContinuesSection = false,
@@ -88,6 +89,9 @@ class StaffPainter extends CustomPainter {
 
   /// Exact pre-scale width for focused editing of one measure.
   final double? singleMeasureWidth;
+
+  /// Pre-scale widths assigned by the paginated score layout.
+  final List<double>? sheetBarWidths;
 
   /// Global one-based measure numbering offset for reflowed score systems.
   final int measureNumberOffset;
@@ -190,16 +194,18 @@ class StaffPainter extends CustomPainter {
   static final _headOffsetsByMeasure =
       Expando<Map<StaffVoicing, Map<String, double>>>();
 
-  late final _barWidths = [
-    for (final bar in pattern.measures)
-      if (pattern.measureCount == 1 && singleMeasureWidth != null)
-        math.max(240.0, singleMeasureWidth!)
-      else
-        math.max(
-          math.max(240, bar.lengthTicks / 960 * 152) * zoom,
-          _spacingByMeasure[bar] ??= _spacingWidth(bar),
-        ),
-  ];
+  late final _barWidths =
+      sheetBarWidths ??
+      [
+        for (final bar in pattern.measures)
+          if (pattern.measureCount == 1 && singleMeasureWidth != null)
+            math.max(240.0, singleMeasureWidth!)
+          else
+            math.max(
+              math.max(240, bar.lengthTicks / 960 * 152) * zoom,
+              _spacingByMeasure[bar] ??= _spacingWidth(bar),
+            ),
+      ];
 
   static double _spacingWidth(Measure bar) {
     final onsetTicks =
@@ -1437,6 +1443,7 @@ class StaffPainter extends CustomPainter {
       highlightedMeasureId != old.highlightedMeasureId ||
       hoveredMeasureId != old.hoveredMeasureId ||
       singleMeasureWidth != old.singleMeasureWidth ||
+      !listEquals(sheetBarWidths, old.sheetBarWidths) ||
       measureNumberOffset != old.measureNumberOffset ||
       showTempoAtStart != old.showTempoAtStart ||
       firstMeasureContinuesSection != old.firstMeasureContinuesSection ||

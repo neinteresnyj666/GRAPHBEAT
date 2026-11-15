@@ -15,6 +15,7 @@ import '../painters/staff_glyphs.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/pattern_variation.dart';
 import '../controllers/editor_state.dart';
+import '../layout/sheet_page_layout.dart';
 import 'zoom_control.dart';
 import 'tempo_control.dart';
 import 'notation_grouping_palette.dart';
@@ -44,6 +45,11 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.selectedCount,
     required this.onGroupingDirective,
     required this.sheetView,
+    required this.paginatedSheet,
+    required this.pageZoomPercent,
+    required this.editingPageLayout,
+    required this.onTogglePageLayoutEditor,
+    required this.onPaginatedSheetChanged,
     required this.onSheetViewChanged,
     required this.onEditSelectedMeasure,
   });
@@ -68,6 +74,11 @@ class EditorScoreHeader extends ConsumerWidget {
   final int selectedCount;
   final ValueChanged<BeamDirective> onGroupingDirective;
   final bool sheetView;
+  final bool paginatedSheet;
+  final int pageZoomPercent;
+  final bool editingPageLayout;
+  final VoidCallback onTogglePageLayoutEditor;
+  final ValueChanged<bool> onPaginatedSheetChanged;
   final ValueChanged<bool> onSheetViewChanged;
   final VoidCallback onEditSelectedMeasure;
 
@@ -88,12 +99,16 @@ class EditorScoreHeader extends ConsumerWidget {
           measureScopeId: playbackMeasureScopeId,
           palette: palette,
         );
+        final showingPages = sheetView && paginatedSheet;
+        final zoomPercent = showingPages ? pageZoomPercent : state.zoomPercent;
+        final minZoom = showingPages ? SheetPageLayout.minZoomPercent : 65;
+        final maxZoom = showingPages ? SheetPageLayout.maxZoomPercent : 160;
         final zoom = showZoom
             ? ZoomControl(
-                zoomPercent: state.zoomPercent,
+                zoomPercent: zoomPercent,
                 gridZoomPercent: gridZoomPercent,
-                onZoomOut: state.zoomPercent > 65 ? onZoomOut : null,
-                onZoomIn: state.zoomPercent < 160 ? onZoomIn : null,
+                onZoomOut: zoomPercent > minZoom ? onZoomOut : null,
+                onZoomIn: zoomPercent < maxZoom ? onZoomIn : null,
                 onReset: onZoomReset,
                 palette: palette,
               )
@@ -182,6 +197,54 @@ class EditorScoreHeader extends ConsumerWidget {
               onChanged: onSheetViewChanged,
               palette: palette,
             ),
+            if (sheetView)
+              SizedBox.square(
+                dimension: 34,
+                child: PopupMenuButton<bool>(
+                  tooltip: 'Sheet layout',
+                  onSelected: onPaginatedSheetChanged,
+                  icon: Icon(
+                    paginatedSheet
+                        ? Icons.description_outlined
+                        : Icons.view_agenda_outlined,
+                    size: 17,
+                  ),
+                  padding: EdgeInsets.zero,
+                  itemBuilder: (_) => [
+                    CheckedPopupMenuItem(
+                      value: false,
+                      checked: !paginatedSheet,
+                      child: const Text('Continuous'),
+                    ),
+                    CheckedPopupMenuItem(
+                      value: true,
+                      checked: paginatedSheet,
+                      child: const Text('Pages'),
+                    ),
+                  ],
+                ),
+              ),
+            if (showingPages)
+              SizedBox.square(
+                dimension: 34,
+                child: IconButton(
+                  tooltip: 'Edit page layout',
+                  isSelected: editingPageLayout,
+                  onPressed: onTogglePageLayoutEditor,
+                  icon: const Icon(Icons.straighten_rounded, size: 17),
+                  selectedIcon: Icon(
+                    Icons.straighten_rounded,
+                    size: 17,
+                    color: palette.accent,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: editingPageLayout
+                        ? palette.selectedOverlay
+                        : null,
+                  ),
+                  padding: EdgeInsets.zero,
+                ),
+              ),
             if (showZoom) zoom,
           ],
         );

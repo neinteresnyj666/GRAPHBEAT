@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/app/ostinato_app.dart';
+import 'package:ostinato/features/editor/domain/entities/measure.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
@@ -36,6 +37,13 @@ Future<ProviderContainer> pumpApp(
 
 Offset measurePoint(WidgetTester tester, int measureIndex) {
   return tester.getCenter(find.byKey(ValueKey('sheet-measure-$measureIndex')));
+}
+
+Future<void> selectSheetLayout(WidgetTester tester, String option) async {
+  await tester.tap(find.byTooltip('Sheet layout'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(CheckedPopupMenuItem<bool>, option));
+  await tester.pumpAndSettle();
 }
 
 Future<void> openMeasureMenu(WidgetTester tester, int measureIndex) async {
@@ -105,13 +113,205 @@ void main() {
     }
   });
 
-  for (final surface in ['Sheet', 'staff editor', 'sequencer grid']) {
+  testWidgets('Sheet Pages keeps paper breaks while zoom changes columns', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    final controller = container.read(editorControllerProvider.notifier);
+    final source = container.read(editorControllerProvider).pattern;
+    final first = source.measures.first;
+    controller.openPattern(source.copyWith(measures: [first]));
+    await tester.pumpAndSettle();
+
+    await selectSheetLayout(tester, 'Pages');
+    final firstPage = find.byKey(const ValueKey('sheet-page-0'));
+    expect(tester.getSize(firstPage), const Size(794, 1123));
+    expect(find.text('1/1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sheet-page-1')), findsNothing);
+
+    controller.openPattern(
+      source.copyWith(
+        measures: [
+          first,
+          for (var i = 1; i < 101; i++)
+            Measure(id: 'page-test-$i', timeSignature: TimeSignature.fourFour),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1/3'), findsOneWidget);
+
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.byTooltip('Zoom out'));
+      await tester.pumpAndSettle();
+    }
+    final secondPage = find.byKey(const ValueKey('sheet-page-1'));
+    final thirdPage = find.byKey(const ValueKey('sheet-page-2'));
+    final firstTopLeft = tester.getTopLeft(firstPage);
+    expect(tester.getSize(firstPage), const Size(397, 561.5));
+    expect(tester.getTopLeft(secondPage).dy, firstTopLeft.dy);
+    expect(tester.getTopLeft(thirdPage).dx, greaterThan(firstTopLeft.dx));
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('2/3'), findsOneWidget);
+    expect(find.text('3/3'), findsOneWidget);
+    expect(container.read(editorControllerProvider).zoomPercent, 100);
+
+    await selectSheetLayout(tester, 'Continuous');
+    expect(firstPage, findsNothing);
+    await selectSheetLayout(tester, 'Pages');
+    expect(tester.getSize(firstPage), const Size(397, 561.5));
+  });
+
+  testWidgets('Pages fills rows and resizes one barline or a whole column', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    final controller = container.read(editorControllerProvider.notifier);
+    final source = container.read(editorControllerProvider).pattern;
+    final first = source.measures.first;
+    await selectSheetLayout(tester, 'Pages');
+    controller.openPattern(source.copyWith(measures: [first]));
+    await tester.pumpAndSettle();
+    final firstPage = find.byKey(const ValueKey('sheet-page-0'));
+    final paper =
+        tester.widget<Container>(firstPage).decoration! as BoxDecoration;
+    final firstPaint =
+        tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+    expect(paper.color!.computeLuminance(), lessThan(.1));
+    expect(firstPaint.palette.textPrimary.computeLuminance(), greaterThan(.7));
+    double width(int bar) =>
+        tester.getRect(find.byKey(ValueKey('sheet-measure-$bar'))).width;
+    final fullWidth = width(0);
+
+    for (var count = 2; count <= 5; count++) {
+      controller.openPattern(
+        source.copyWith(
+          measures: [
+            first,
+            for (var i = 1; i < count; i++)
+              Measure(
+                id: 'layout-test-$i',
+                timeSignature: TimeSignature.fourFour,
+              ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(width(0), closeTo(fullWidth / (count > 4 ? 4 : count), .01));
+    }
+    expect(width(4), closeTo(fullWidth, .01));
+    controller.openPattern(
+      source.copyWith(
+        measures: [
+          first,
+          for (var i = 1; i < 12; i++)
+            Measure(
+              id: 'layout-test-$i',
+              timeSignature: TimeSignature.fourFour,
+            ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit page layout'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add a measure to row 1'));
+    await tester.pumpAndSettle();
+    expect(width(4), closeTo(fullWidth / 5, .01));
+    expect(measurePoint(tester, 0).dy, measurePoint(tester, 4).dy);
+    await tester.tap(
+      find.byTooltip('Move a measure to the next row from row 1'),
+    );
+    await tester.pumpAndSettle();
+    expect(width(4), closeTo(fullWidth / 4, .01));
+    expect(measurePoint(tester, 4).dy, greaterThan(measurePoint(tester, 0).dy));
+
+    Finder handle(int row) => find.byKey(ValueKey('sheet-barline-$row-1'));
+    Future<void> resize(int row, double dx) async {
+      final drag = await tester.startGesture(
+        tester.getCenter(handle(row)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(Offset(dx / 2, 0));
+      await tester.pump();
+      await drag.moveBy(Offset(dx / 2, 0));
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+    }
+
+    await resize(0, 65);
+    expect(width(0), greaterThan(fullWidth / 4 + 30));
+    expect(width(0) + width(1), closeTo(fullWidth / 2, .01));
+    expect(width(4), closeTo(fullWidth / 4, .01));
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await resize(1, -55);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(width(4), lessThan(fullWidth / 4 - 20));
+    expect(width(0), closeTo(width(4), .01));
+    expect(width(8), closeTo(width(4), .01));
+    expect(
+      tester.getCenter(handle(0)).dx,
+      closeTo(tester.getCenter(handle(2)).dx, .01),
+    );
+    final savedWidth = width(0);
+    await selectSheetLayout(tester, 'Continuous');
+    await selectSheetLayout(tester, 'Pages');
+    expect(width(0), closeTo(savedWidth, .01));
+
+    await tester.tap(find.byTooltip('Reset row 1'));
+    await tester.pumpAndSettle();
+    expect(width(0), closeTo(fullWidth / 4, .01));
+    expect(width(4), closeTo(savedWidth, .01));
+
+    for (var i = 0; i < 22; i++) {
+      await tester.tap(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.getSize(firstPage), const Size(3970, 5615));
+  });
+
+  for (final surface in ['Sheet', 'Pages', 'staff editor', 'sequencer grid']) {
     testWidgets('$surface creates a loop from a partial-height drag', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final container = await pumpApp(tester, sequencer: surface != 'Sheet');
+      final container = await pumpApp(
+        tester,
+        sequencer: surface == 'staff editor' || surface == 'sequencer grid',
+      );
+      if (surface == 'Pages') {
+        await selectSheetLayout(tester, 'Pages');
+        final source = container.read(editorControllerProvider).pattern;
+        container
+            .read(editorControllerProvider.notifier)
+            .openPattern(
+              source.copyWith(
+                measures: [
+                  ...source.measures,
+                  Measure(
+                    id: 'resized-loop-test',
+                    timeSignature: TimeSignature.fourFour,
+                  ),
+                ],
+              ),
+            );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Edit page layout'));
+        await tester.pumpAndSettle();
+        await tester.drag(
+          find.byKey(const ValueKey('sheet-barline-0-1')),
+          const Offset(70, 0),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+      }
       final Offset from;
       final Offset to;
       final int buttons;
@@ -122,10 +322,15 @@ void main() {
       } else {
         final paint =
             tester.widget<CustomPaint>(staff).painter! as StaffPainter;
-        final left = tester.getTopLeft(staff);
+        final box = tester.renderObject<RenderBox>(staff);
         final y = (88 - 15) * StaffPainter.scale;
-        from = left + Offset(paint.xForTimelineTick(0) - 32, y - 26);
-        to = left + Offset(paint.xForTimelineTick(480) + 8, y + 15);
+        from = box.localToGlobal(
+          Offset(
+            paint.xForTimelineTick(0) - (surface == 'Pages' ? 90 : 32),
+            y - 26,
+          ),
+        );
+        to = box.localToGlobal(Offset(paint.xForTimelineTick(480) + 8, y + 15));
         buttons = kPrimaryButton;
       }
       final drag = await tester.startGesture(

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utilities/browser_wheel_event.dart';
@@ -13,6 +14,7 @@ import '../../domain/entities/pattern.dart';
 import '../../domain/entities/tempo_region.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
+import '../layout/sheet_page_layout.dart';
 import '../painters/staff_painter.dart';
 import 'staff_playhead.dart';
 
@@ -23,6 +25,10 @@ class NotationSheetView extends ConsumerStatefulWidget {
   const NotationSheetView({
     super.key,
     this.active = true,
+    this.paginated = false,
+    this.pageZoom = 1,
+    required this.pageSettings,
+    this.editingPageLayout = false,
     required this.pattern,
     required this.zoom,
     required this.selectedMeasureId,
@@ -35,6 +41,10 @@ class NotationSheetView extends ConsumerStatefulWidget {
 
   final DrumPattern pattern;
   final bool active;
+  final bool paginated;
+  final double pageZoom;
+  final SheetPageSettings pageSettings;
+  final bool editingPageLayout;
   final double zoom;
   final String selectedMeasureId;
   final ValueChanged<String> onMeasureSelected;
@@ -51,8 +61,10 @@ class NotationSheetView extends ConsumerStatefulWidget {
 
 class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   final GlobalKey _sheetKey = GlobalKey();
+  final _pageScroll = ScrollController();
+  ({int columns, double pitch})? _pageViewport;
   final _hoveredMeasure = ValueNotifier<String?>(null);
-  (DrumPattern, double, double)? _layoutKey;
+  (DrumPattern, bool, double, double)? _layoutKey;
   late List<_SheetSystem> _systems;
   late Map<int, int> _tempoMarks;
   final _fragments = <int, DrumPattern>{};
@@ -124,6 +136,13 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   @override
   void didUpdateWidget(covariant NotationSheetView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.paginated != widget.paginated ||
+        oldWidget.pattern.id != widget.pattern.id) {
+      _selectionStart = null;
+      _selectionCurrent = null;
+      _selectionSystems.clear();
+      _pageViewport = null;
+    }
     if (oldWidget.selectedMeasureId != widget.selectedMeasureId) {
       _measureSelectionCleared = false;
     }
@@ -133,6 +152,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   void dispose() {
     _removeWheelListener?.call();
     _hoveredMeasure.dispose();
+    _pageScroll.dispose();
     super.dispose();
   }
 
@@ -158,15 +178,24 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
           1,
           constraints.maxWidth - horizontalPadding * 2 - contentInset * 2,
         );
-        final layoutKey = (widget.pattern, widget.zoom, availableWidth);
+        final engravingZoom = widget.paginated ? 1.0 : widget.zoom;
+        final engravingWidth = widget.paginated
+            ? SheetPageLayout.engravingWidth
+            : availableWidth;
+        final layoutKey = (
+          widget.pattern,
+          widget.paginated,
+          engravingZoom,
+          engravingWidth,
+        );
         if (_layoutKey != layoutKey) {
           _layoutKey = layoutKey;
           final metrics = StaffPainter(
             pattern: widget.pattern,
             palette: palette,
-            zoom: widget.zoom,
+            zoom: engravingZoom,
           );
-          _systems = _layoutSystems(widget.pattern, metrics, availableWidth);
+          _systems = _layoutSystems(widget.pattern, metrics, engravingWidth);
           _tempoMarks = _displayTempoMarks(widget.pattern);
           _fragments.clear();
           final systemIds = _systems
@@ -209,28 +238,30 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(13),
-              child: ListView.builder(
-                key: PageStorageKey<String>(
-                  'notation-sheet-${widget.pattern.id}',
-                ),
-                padding: EdgeInsets.symmetric(
-                  horizontal: contentInset,
-                  vertical: compact ? 12 : 18,
-                ),
-                itemExtent: staffHeight + systemGap,
-                itemCount: _systems.length,
-                itemBuilder: (context, index) => Padding(
-                  padding: EdgeInsets.only(bottom: systemGap),
-                  child: _buildSystem(
-                    context,
-                    _systems[index],
-                    palette,
-                    staffHeight,
-                    editorState,
-                    availableWidth,
-                  ),
-                ),
-              ),
+              child: widget.paginated
+                  ? _buildPages(editorState, rawStaffHeight)
+                  : ListView.builder(
+                      key: PageStorageKey<String>(
+                        'notation-sheet-${widget.pattern.id}',
+                      ),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: contentInset,
+                        vertical: compact ? 12 : 18,
+                      ),
+                      itemExtent: staffHeight + systemGap,
+                      itemCount: _systems.length,
+                      itemBuilder: (context, index) => Padding(
+                        padding: EdgeInsets.only(bottom: systemGap),
+                        child: _buildSystem(
+                          context,
+                          _systems[index],
+                          palette,
+                          staffHeight,
+                          editorState,
+                          availableWidth,
+                        ),
+                      ),
+                    ),
             ),
           ),
         );
@@ -238,14 +269,267 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     );
   }
 
+  Widget _buildPages(
+    EditorState editorState,
+    double staffHeight,
+  ) => LayoutBuilder(
+    builder: (context, constraints) {
+      final viewportWidth = constraints.maxWidth;
+      const inset = SheetPageLayout.viewportInset;
+      const gap = SheetPageLayout.pageGap;
+      final available = math.max(1.0, viewportWidth - 2 * inset);
+      final fit = math.min(1.0, available / SheetPageLayout.width);
+      final scale = fit * widget.pageZoom;
+      final paperWidth = SheetPageLayout.width * scale;
+      final paperHeight = SheetPageLayout.height * scale;
+      final perPage = SheetPageLayout.systemsPerPage(staffHeight);
+      final pages = (_systems.length / perPage).ceil();
+      final columns = math.max(
+        1,
+        math.min(pages, SheetPageLayout.pagesPerRow(viewportWidth, paperWidth)),
+      );
+      final pitch = paperHeight + gap;
+      _anchorPageScroll(columns, pitch);
+      final documentWidth = math.max(viewportWidth, paperWidth + 2 * inset);
+      final list = SizedBox(
+        width: documentWidth,
+        height: constraints.maxHeight,
+        child: ListView.builder(
+          key: PageStorageKey<String>('notation-pages-${widget.pattern.id}'),
+          controller: _pageScroll,
+          itemExtent: pitch,
+          padding: const EdgeInsets.only(top: inset),
+          itemCount: (pages / columns).ceil(),
+          itemBuilder: (context, row) => Align(
+            alignment: Alignment.topCenter,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: gap,
+              children: [
+                for (var column = 0; column < columns; column++)
+                  if (row * columns + column < pages)
+                    _buildPaper(
+                      context,
+                      page: row * columns + column,
+                      pages: pages,
+                      perPage: perPage,
+                      scale: scale,
+                      staffHeight: staffHeight,
+                      editorState: editorState,
+                    ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return documentWidth > viewportWidth + .01
+          ? _ScrollableSheetSystem(
+              key: const ValueKey('scrollable-sheet-pages'),
+              child: list,
+            )
+          : list;
+    },
+  );
+
+  void _anchorPageScroll(int columns, double pitch) {
+    final previous = _pageViewport;
+    final next = (columns: columns, pitch: pitch);
+    if (previous == next) return;
+    _pageViewport = next;
+    if (previous == null || !_pageScroll.hasClients) return;
+
+    const padding = SheetPageLayout.viewportInset;
+    if (_pageScroll.offset <= padding) return;
+    final oldRow = (_pageScroll.offset - padding) / previous.pitch;
+    final page = oldRow.floor() * previous.columns;
+    final target = padding + (page ~/ columns + oldRow % 1) * pitch;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pageViewport != next || !_pageScroll.hasClients) return;
+      final position = _pageScroll.position;
+      _pageScroll.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    });
+  }
+
+  Widget _buildPaper(
+    BuildContext context, {
+    required int page,
+    required int pages,
+    required int perPage,
+    required double scale,
+    required double staffHeight,
+    required EditorState editorState,
+  }) {
+    final palette = context.studio;
+    final left = SheetPageLayout.sideMargin * scale;
+    final contentWidth =
+        (SheetPageLayout.width - SheetPageLayout.sideMargin * 2) * scale;
+    final first = page * perPage;
+    final end = math.min(first + perPage, _systems.length);
+    return Container(
+      key: ValueKey('sheet-page-$page'),
+      width: SheetPageLayout.width * scale,
+      height: SheetPageLayout.height * scale,
+      decoration: BoxDecoration(
+        color: palette.surface,
+        border: Border.fromBorderSide(BorderSide(color: palette.borderStrong)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 12,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: SheetPageLayout.topMargin * scale,
+            left: left,
+            width: contentWidth + left - 4 * scale,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: SheetPageLayout.systemGap * scale,
+              children: [
+                for (var index = first; index < end; index++)
+                  _buildPageRow(
+                    context,
+                    index,
+                    palette,
+                    staffHeight,
+                    editorState,
+                    contentWidth,
+                    scale,
+                  ),
+              ],
+            ),
+          ),
+          Positioned(
+            bottom: 26 * scale,
+            right: left,
+            child: Text(
+              '${page + 1}/$pages',
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 12 * scale,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPageRow(
+    BuildContext context,
+    int index,
+    StudioPalette palette,
+    double staffHeight,
+    EditorState editorState,
+    double contentWidth,
+    double scale,
+  ) {
+    final system = _systems[index];
+    final count = system.measures.length;
+    final controlSize = math.min(32.0, 22 * scale);
+    return Stack(
+      children: [
+        if (widget.editingPageLayout)
+          SizedBox(width: contentWidth + 2 * scale + controlSize),
+        _buildSystem(
+          context,
+          system,
+          palette,
+          staffHeight,
+          editorState,
+          contentWidth,
+          paperScale: SheetPageLayout.systemScale * scale,
+          pageRowIndex: index,
+        ),
+        if (widget.editingPageLayout)
+          Positioned(
+            key: ValueKey('sheet-row-controls-$index'),
+            top: 0,
+            left: contentWidth + 2 * scale,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _rowLayoutButton(
+                  'Add a measure to row ${index + 1}',
+                  Icons.add_rounded,
+                  controlSize,
+                  count < SheetPageLayout.maxMeasuresPerRow &&
+                          system.firstMeasureIndex + count <
+                              widget.pattern.measureCount
+                      ? () => _setRowCount(index, count + 1)
+                      : null,
+                ),
+                _rowLayoutButton(
+                  'Move a measure to the next row from row ${index + 1}',
+                  Icons.remove_rounded,
+                  controlSize,
+                  count > 1 ? () => _setRowCount(index, count - 1) : null,
+                ),
+                _rowLayoutButton(
+                  'Reset row ${index + 1}',
+                  Icons.restart_alt_rounded,
+                  controlSize,
+                  widget.pageSettings.measuresPerRow.containsKey(index) ||
+                          widget.pageSettings.widthsByRow.containsKey(
+                            system.rowKey,
+                          )
+                      ? () => _setRowCount(index, null)
+                      : null,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _rowLayoutButton(
+    String tooltip,
+    IconData icon,
+    double size,
+    VoidCallback? onPressed,
+  ) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    icon: Icon(icon, size: size * .65),
+    padding: EdgeInsets.zero,
+    constraints: BoxConstraints.tightFor(width: size, height: size),
+    style: IconButton.styleFrom(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+  );
+
+  void _setRowCount(int index, int? count) => setState(() {
+    final settings = widget.pageSettings;
+    if (count == null) {
+      settings.measuresPerRow.remove(index);
+      settings.widthsByRow.remove(_systems[index].rowKey);
+    } else {
+      settings.measuresPerRow[index] = count;
+    }
+    _layoutKey = null;
+  });
+
+  List<double> _widthsFor(_SheetSystem system) =>
+      widget.pageSettings.widthsByRow[system.rowKey] ??
+      List.filled(system.measures.length, 1 / system.measures.length);
+
   Widget _buildSystem(
     BuildContext context,
     _SheetSystem system,
     StudioPalette palette,
     double staffHeight,
     EditorState editorState,
-    double availableWidth,
-  ) {
+    double availableWidth, {
+    double? paperScale,
+    int? pageRowIndex,
+  }) {
     final index = system.firstMeasureIndex;
     final cached = _fragments.remove(index);
     final fragment =
@@ -254,11 +538,16 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     if (_fragments.length > 24) _fragments.remove(_fragments.keys.first);
     final showTempoAtStart =
         system.startTick == 0 || _tempoMarks.containsKey(system.startTick);
+    final fractions = pageRowIndex == null ? null : _widthsFor(system);
+    final barWidths = fractions
+        ?.map((fraction) => fraction * SheetPageLayout.measureAreaWidth)
+        .toList(growable: false);
     final StaffPainter painter = StaffPainter(
       pattern: fragment,
       palette: palette,
       grid: widget.pattern.grid,
-      zoom: widget.zoom,
+      zoom: paperScale == null ? widget.zoom : 1,
+      sheetBarWidths: barWidths,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: editorState.voicing,
       highlightedMeasureId: _measureSelectionCleared
@@ -344,7 +633,8 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                     pattern: fragment,
                     palette: palette,
                     grid: widget.pattern.grid,
-                    zoom: widget.zoom,
+                    zoom: paperScale == null ? widget.zoom : 1,
+                    sheetBarWidths: barWidths,
                     devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
                     voicing: editorState.voicing,
                     selectedNotes: selectedNotes,
@@ -362,7 +652,9 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                 StaffPlayhead(
                   metrics: painter,
                   scoreStartTick: system.startTick,
-                  color: palette.textPrimary,
+                  color: paperScale == null
+                      ? palette.textPrimary
+                      : palette.accent,
                 ),
               RepaintBoundary(
                 child: ValueListenableBuilder<String?>(
@@ -385,11 +677,20 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                 ),
               ),
               ..._measureKeyboardTargets(system, painter, palette),
+              if (widget.editingPageLayout && pageRowIndex != null)
+                ..._barlineHandles(pageRowIndex, painter, palette),
             ],
           ),
         ),
       ),
     );
+    if (paperScale != null) {
+      return SizedBox(
+        width: availableWidth,
+        height: staffHeight * paperScale,
+        child: FittedBox(alignment: Alignment.topLeft, child: score),
+      );
+    }
     if (painterWidth + .01 > availableWidth) {
       return _ScrollableSheetSystem(
         key: ValueKey(system.measures.first.id),
@@ -397,6 +698,69 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
       );
     }
     return Center(child: score);
+  }
+
+  List<Widget> _barlineHandles(
+    int row,
+    StaffPainter painter,
+    StudioPalette palette,
+  ) {
+    var left = 60.0;
+    final handles = <Widget>[];
+    for (
+      var boundary = 1;
+      boundary < painter.pattern.measureCount;
+      boundary++
+    ) {
+      left += painter.barWidth(boundary - 1);
+      handles.add(
+        Positioned(
+          key: ValueKey('sheet-barline-$row-$boundary'),
+          left: (left - 24) * StaffPainter.scale,
+          top: 4 * StaffPainter.scale,
+          width: 48 * StaffPainter.scale,
+          height: 47 * StaffPainter.scale,
+          child: _SheetBarlineHandle(
+            color: palette.accent,
+            onDrag: (delta, align) =>
+                _resizeBoundary(row, boundary, delta, align),
+          ),
+        ),
+      );
+    }
+    return handles;
+  }
+
+  void _resizeBoundary(int row, int boundary, double delta, bool align) {
+    final system = _systems[row];
+    final widths = _widthsFor(system);
+    var target =
+        widths.take(boundary).fold(0.0, (sum, width) => sum + width) +
+        delta / (SheetPageLayout.measureAreaWidth * StaffPainter.scale);
+    final affected = align
+        ? _systems.where((system) => system.measures.length > boundary)
+        : [system];
+    if (align) {
+      const minimum = SheetPageLayout.minMeasureFraction;
+      final largest = affected.fold(
+        0,
+        (count, system) => math.max(count, system.measures.length),
+      );
+      target = target.clamp(
+        boundary * minimum,
+        1 - (largest - boundary) * minimum,
+      );
+    }
+    setState(() {
+      for (final system in affected) {
+        widget.pageSettings.widthsByRow[system.rowKey] = resizeSheetMeasures(
+          _widthsFor(system),
+          boundary,
+          target,
+          align: align,
+        );
+      }
+    });
   }
 
   List<Widget> _measureKeyboardTargets(
@@ -485,7 +849,13 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     while (firstIndex < pattern.measureCount) {
       int endIndex = firstIndex;
       double usedWidth = 72 * StaffPainter.scale;
-      while (endIndex < pattern.measureCount) {
+      if (widget.paginated) {
+        final count =
+            widget.pageSettings.measuresPerRow[systems.length] ??
+            SheetPageLayout.defaultMeasuresPerRow;
+        endIndex = math.min(firstIndex + count, pattern.measureCount);
+      }
+      while (!widget.paginated && endIndex < pattern.measureCount) {
         final double nextWidth =
             metrics.barWidth(endIndex) * StaffPainter.scale;
         if (endIndex > firstIndex && usedWidth + nextWidth > availableWidth) {
@@ -619,6 +989,41 @@ final class _SheetSystem {
   final int endTick;
   final List<Measure> measures;
   final bool continuesSection;
+
+  (String, String, int) get rowKey =>
+      (measures.first.id, measures.last.id, measures.length);
+}
+
+class _SheetBarlineHandle extends StatelessWidget {
+  const _SheetBarlineHandle({required this.color, required this.onDrag});
+
+  final Color color;
+  final void Function(double delta, bool align) onDrag;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'Drag to resize measures · Shift aligns this column',
+    child: MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragUpdate: (details) => onDrag(
+          details.primaryDelta!,
+          HardwareKeyboard.instance.isShiftPressed,
+        ),
+        child: Center(
+          child: Container(
+            width: 6,
+            height: 32,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(3),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _ScrollableSheetSystem extends StatefulWidget {
@@ -739,7 +1144,7 @@ class _MeasureFocusPainter extends CustomPainter {
                   palette,
                   size: 12,
                   color: hovered
-                      ? Colors.white
+                      ? palette.accent
                       : palette.textPrimary.withValues(
                           alpha: selected ? .96 : .84,
                         ),

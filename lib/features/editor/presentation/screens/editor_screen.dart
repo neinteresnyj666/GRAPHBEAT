@@ -25,6 +25,7 @@ import '../../domain/entities/time_signature.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
+import '../layout/sheet_page_layout.dart';
 import '../widgets/editor_masthead.dart';
 import '../widgets/editor_score_header.dart';
 import '../widgets/editor_selection_bar.dart';
@@ -58,6 +59,9 @@ class EditorScreen extends ConsumerStatefulWidget {
 class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _staffEditMode = false;
   bool _sheetView = true;
+  bool _paginatedSheet = false;
+  bool _editingPageLayout = false;
+  int _pageZoomPercent = 100;
   String? _focusedMeasureId;
   bool _projectNameEditing = false;
   bool _toolRouteOpen = false;
@@ -66,6 +70,26 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   final GlobalKey _groupingPaletteKey = GlobalKey(
     debugLabel: 'note-grouping-palette',
   );
+
+  void _zoomSheet(int steps) {
+    if (!_paginatedSheet) {
+      final controller = ref.read(editorControllerProvider.notifier);
+      controller.setZoomPercent(
+        ref.read(editorControllerProvider).zoomPercent + steps * 10,
+      );
+      return;
+    }
+    setState(() {
+      final stepSize =
+          _pageZoomPercent > 200 || (_pageZoomPercent == 200 && steps > 0)
+          ? 25
+          : 10;
+      _pageZoomPercent = (_pageZoomPercent + steps * stepSize).clamp(
+        SheetPageLayout.minZoomPercent,
+        SheetPageLayout.maxZoomPercent,
+      );
+    });
+  }
 
   Future<void> _openTool(WidgetBuilder builder) async {
     if (_toolRouteOpen) return;
@@ -530,6 +554,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       onVariationDelete: controller.deleteVariation,
                       staffEditing: _staffEditMode,
                       sheetView: _sheetView,
+                      paginatedSheet: _paginatedSheet,
+                      pageZoomPercent: _pageZoomPercent,
+                      editingPageLayout: _editingPageLayout,
+                      onTogglePageLayoutEditor: () => setState(
+                        () => _editingPageLayout = !_editingPageLayout,
+                      ),
+                      onPaginatedSheetChanged: (value) =>
+                          setState(() => _paginatedSheet = value),
                       onSheetViewChanged: (bool sheet) {
                         if (_sheetView == sheet) return;
                         setState(() {
@@ -555,10 +587,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       }.length,
                       onGroupingDirective: controller.setBeamDirective,
 
-                      onZoomIn: controller.zoomIn,
-                      onZoomOut: controller.zoomOut,
+                      onZoomIn: _sheetView && _paginatedSheet
+                          ? () => _zoomSheet(1)
+                          : controller.zoomIn,
+                      onZoomOut: _sheetView && _paginatedSheet
+                          ? () => _zoomSheet(-1)
+                          : controller.zoomOut,
                       gridZoomPercent: _sheetView ? 100 : _gridZoomPercent,
                       onZoomReset: () {
+                        if (_sheetView && _paginatedSheet) {
+                          setState(() => _pageZoomPercent = 100);
+                          return;
+                        }
                         controller.setZoomPercent(100);
                         if (!_sheetView && _gridZoomPercent != 100) {
                           setState(() {
@@ -574,10 +614,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       active: widget.active,
                       pattern: state.scorePattern,
                       zoom: state.zoom,
-                      onZoomStep: (int steps) => controller.setZoomPercent(
-                        ref.read(editorControllerProvider).zoomPercent +
-                            steps * 10,
-                      ),
+                      paginatedSheet: _paginatedSheet,
+                      pageZoom: _pageZoomPercent / 100,
+                      editingPageLayout: _editingPageLayout,
+                      onZoomStep: _zoomSheet,
                       selectedMeasureId: state.selectedMeasureId,
                       focusedMeasureId: _focusedMeasureId,
                       sheetView: _sheetView,
@@ -667,6 +707,9 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.pattern,
     required this.zoom,
     required this.onZoomStep,
+    required this.paginatedSheet,
+    required this.pageZoom,
+    required this.editingPageLayout,
     required this.selectedMeasureId,
     required this.focusedMeasureId,
     required this.sheetView,
@@ -682,6 +725,9 @@ class _ScoreAndGrid extends StatefulWidget {
   final bool active;
   final double zoom;
   final ValueChanged<int> onZoomStep;
+  final bool paginatedSheet;
+  final double pageZoom;
+  final bool editingPageLayout;
   final String selectedMeasureId;
   final String? focusedMeasureId;
   final bool sheetView;
@@ -699,6 +745,7 @@ class _ScoreAndGrid extends StatefulWidget {
 }
 
 class _ScoreAndGridState extends State<_ScoreAndGrid> {
+  final _sheetPageSettings = <String, SheetPageSettings>{};
   bool _gridCollapsed = false;
   bool _sequencerOpened = false;
   bool _collapseHandleHovered = false;
@@ -757,6 +804,13 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               pattern: widget.pattern,
               zoom: widget.zoom,
               onZoomStep: widget.onZoomStep,
+              paginated: widget.paginatedSheet,
+              pageZoom: widget.pageZoom,
+              pageSettings: _sheetPageSettings.putIfAbsent(
+                widget.pattern.id,
+                SheetPageSettings.new,
+              ),
+              editingPageLayout: widget.editingPageLayout,
               selectedMeasureId: widget.selectedMeasureId,
               onMeasureSelected: widget.onMeasureSelected,
               onClearSelection: widget.onClearSelection,
