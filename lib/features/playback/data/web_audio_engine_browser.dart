@@ -26,10 +26,26 @@ final class WebAudioEngine {
   static const int _ticksPerQuarter = 960;
   static const String projectSampleKeyPrefix = 'project-sample:';
 
+  // A user gesture unlocks audio for the entire studio. Each transport owns
+  // its own gain graph and scheduled sources on this shared clock.
+  static web.AudioContext? _sharedContext;
   web.AudioContext? _context;
+  web.GainNode? _masterGain;
+
+  static web.AudioContext get _studioContext =>
+      _sharedContext ??= web.AudioContext(
+        web.AudioContextOptions(latencyHint: 'interactive'.toJS),
+      );
+
+  static Future<void> unlockFromUserGesture() async {
+    final context = _studioContext;
+    if (context.state != 'running') await context.resume().toDart;
+  }
+
   web.GainNode? _drumGain;
   web.GainNode? _metronomeGain;
   final Map<String, web.AudioBuffer> _buffers = <String, web.AudioBuffer>{};
+  final _projectSamples = <String, InstrumentSample>{};
   final List<_ScheduledSound> _scheduled = <_ScheduledSound>[];
   final Set<String> _scheduledKeys = <String>{};
   List<_PlaybackEvent> _events = <_PlaybackEvent>[];
@@ -73,17 +89,8 @@ final class WebAudioEngine {
     _ensureAudioGraph();
     _pattern = pattern;
     _instrumentMix = pattern.instrumentMix;
-    _retainProjectSamples(pattern.instrumentSamples.keys.toSet());
     _loadSamples(samples);
-    for (final MapEntry<String, InstrumentSample> entry
-        in pattern.instrumentSamples.entries) {
-      _loadSamples(<String, Float32List>{
-        '$projectSampleKeyPrefix${entry.key}': DrumSamples.decode(
-          entry.value.wavBytes,
-          PatternAudio.sampleRate,
-        ),
-      }, replace: true);
-    }
+    _updateProjectBuffers(pattern.instrumentSamples);
 
     final events = <_PlaybackEvent>[];
     final closeHatTicks = <double>[];
@@ -209,7 +216,7 @@ final class WebAudioEngine {
   /// any asynchronous sample loading can lose the browser activation window.
   Future<void> activateFromUserGesture() async {
     _ensureAudioGraph();
-    await _context!.resume().toDart;
+    await unlockFromUserGesture();
   }
 
   /// Current position read from Web Audio's monotonic clock, independent of
@@ -305,7 +312,7 @@ final class WebAudioEngine {
     final web.GainNode? drumGain = _drumGain;
     if (buffer == null || drumGain == null) return;
     final context = _context!;
-    await context.resume().toDart;
+    if (context.state != 'running') await context.resume().toDart;
     final source = context.createBufferSource();
     source.buffer = buffer;
     final node = context.createGain();
@@ -329,13 +336,29 @@ final class WebAudioEngine {
     }
   }
 
-  void _retainProjectSamples(Set<String> instrumentIds) {
-    _buffers.removeWhere((String key, _) {
-      if (!key.startsWith(projectSampleKeyPrefix)) return false;
-      return !instrumentIds.contains(
-        key.substring(projectSampleKeyPrefix.length),
-      );
-    });
+  /// Copies samples into Web Audio without resuming playback.
+  void prepareSamples(Map<String, Float32List> samples) {
+    if (samples.keys.every(_buffers.containsKey)) return;
+    _ensureAudioGraph();
+    _loadSamples(samples);
+  }
+
+  void _updateProjectBuffers(Map<String, InstrumentSample> samples) {
+    for (final id in _projectSamples.keys.toList()) {
+      if (samples.containsKey(id)) continue;
+      _projectSamples.remove(id);
+      _buffers.remove('$projectSampleKeyPrefix$id');
+    }
+    for (final MapEntry(:key, :value) in samples.entries) {
+      if (_projectSamples[key] == value) continue;
+      _loadSamples({
+        '$projectSampleKeyPrefix$key': DrumSamples.decode(
+          value.wavBytes,
+          PatternAudio.sampleRate,
+        ),
+      }, replace: true);
+      _projectSamples[key] = value;
+    }
   }
 
   Future<void> play({
@@ -350,7 +373,8 @@ final class WebAudioEngine {
     required bool clickOnly,
   }) async {
     _ensureAudioGraph();
-    await _context!.resume().toDart;
+    final context = _context!;
+    if (context.state != 'running') await context.resume().toDart;
     stop();
     _startTick = startTick;
     _endTick = endTick;
@@ -372,7 +396,12 @@ final class WebAudioEngine {
     _metronomeEnabled = metronome;
     final now = _context!.currentTime;
     _anchorTransportTick = startTick.toDouble();
-    _anchorAudioTime = _loopStartAudioTime(now, startTick, loopNotes);
+    _anchorAudioTime = _loopStartAudioTime(
+      now,
+      startTick,
+      loopNotes,
+      lead: .012,
+    );
     _setDrumGain(clickOnly ? 0 : 1, now);
     _setMetronomeGain(metronome ? _metronomeVolume : 0, now);
     _playing = true;
@@ -415,8 +444,15 @@ final class WebAudioEngine {
 
   void dispose() {
     stop();
-    final context = _context;
-    if (context != null) unawaited(context.close().toDart);
+    _drumGain?.disconnect();
+    _metronomeGain?.disconnect();
+    _masterGain?.disconnect();
+    _drumGain = null;
+    _metronomeGain = null;
+    _masterGain = null;
+    _context = null;
+    _buffers.clear();
+    _projectSamples.clear();
   }
 
   void setTempoMap(DrumPattern pattern) {
@@ -519,8 +555,9 @@ final class WebAudioEngine {
   double _loopStartAudioTime(
     double now,
     int startTick,
-    Set<({String measureId, String noteId})>? notes,
-  ) {
+    Set<({String measureId, String noteId})>? notes, {
+    double lead = .04,
+  }) {
     final pickup = _events
         .where(
           (event) =>
@@ -535,7 +572,7 @@ final class WebAudioEngine {
           (lead, event) => math.max(lead, startTick - event.tick),
         );
     return now +
-        .04 +
+        lead +
         _secondsBetweenTicks(startTick - pickup, startTick.toDouble());
   }
 
@@ -605,15 +642,7 @@ final class WebAudioEngine {
     required Map<String, InstrumentSample> samples,
   }) {
     _instrumentMix = Map<String, InstrumentMixSettings>.unmodifiable(mix);
-    _retainProjectSamples(samples.keys.toSet());
-    for (final MapEntry<String, InstrumentSample> entry in samples.entries) {
-      _loadSamples(<String, Float32List>{
-        '$projectSampleKeyPrefix${entry.key}': DrumSamples.decode(
-          entry.value.wavBytes,
-          PatternAudio.sampleRate,
-        ),
-      }, replace: true);
-    }
+    _updateProjectBuffers(samples);
     _events = <_PlaybackEvent>[
       for (final _PlaybackEvent event in _events)
         if (event.metronome)
@@ -760,10 +789,9 @@ final class WebAudioEngine {
 
   void _ensureAudioGraph() {
     if (_context != null) return;
-    final context = web.AudioContext(
-      web.AudioContextOptions(latencyHint: 'interactive'.toJS),
-    );
+    final context = _studioContext;
     final master = context.createGain();
+    _masterGain = master;
     final drums = context.createGain();
     final metronome = context.createGain();
     master.gain.value = 1;

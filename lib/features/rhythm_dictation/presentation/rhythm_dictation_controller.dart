@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../editor/domain/entities/musical_time.dart';
 import '../../editor/domain/entities/time_signature.dart';
 import '../../playback/data/drum_sample_bank.dart';
+import '../../playback/domain/drum_samples.dart';
 import '../../playback/data/web_audio_engine.dart';
 import '../domain/rhythm_evaluator.dart';
 import '../domain/rhythm_exercise.dart';
@@ -117,6 +118,7 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
   RhythmDictationState build() {
     _receiptClock.start();
     _engine ??= WebAudioEngine(onTick: _onTick, onComplete: _onComplete);
+    unawaited(_warmExerciseSounds());
     ref.onDispose(() {
       _generation++;
       _engine?.dispose();
@@ -126,6 +128,18 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
     return RhythmDictationState(
       midiInputCompensationMs: _midiCalibrationStore.loadOffsetMilliseconds(),
     );
+  }
+
+  Future<void> _warmExerciseSounds() async {
+    try {
+      // The generator uses normal and accented snare hits.
+      final samples = await DrumSampleBank.load(
+        keys: {...DrumSamples.metronomeKeys, 'snare', 'snare-accent'},
+      );
+      if (ref.mounted) _engine!.prepareSamples(samples);
+    } catch (_) {
+      // Start exercise retries the required assets.
+    }
   }
 
   void updateSettings(RhythmDictationSettings settings) {
@@ -193,22 +207,13 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
       currentTick: 0,
     );
 
-    // Invoke resume synchronously from the click handler, before awaiting the
-    // bundled samples. Otherwise browsers may reject the later audio start.
-    late final Future<void> activation;
     try {
-      activation = _engine!.activateFromUserGesture();
-    } catch (error) {
-      state = state.copyWith(
-        phase: RhythmExercisePhase.ready,
-        error: 'Audio could not start: $error',
+      await _engine!.activateFromUserGesture();
+      if (!ref.mounted || generation != _generation) return;
+      final keys = DrumSamples.keysForPattern(exercise.pattern);
+      final samples = await DrumSampleBank.load(
+        keys: keys.where((key) => !_engine!.hasSample(key)).toSet(),
       );
-      return;
-    }
-
-    try {
-      final samples = await DrumSampleBank.load();
-      await activation;
       if (!ref.mounted || generation != _generation) return;
       _engine!.configureMetronome(
         pattern: exercise.pattern,

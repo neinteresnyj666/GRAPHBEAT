@@ -5,6 +5,7 @@ import '../widgets/score_view.dart';
 import '../widgets/notation_sheet_view.dart';
 import '../painters/staff_painter.dart';
 import '../../../playback/presentation/playback_controller.dart';
+import '../../../playback/data/web_audio_engine.dart';
 import '../../../playback/presentation/standalone_metronome_screen.dart';
 import '../../../rhythm_dictation/presentation/rhythm_dictation_screen.dart';
 import '../../../practice/presentation/practice_screen.dart';
@@ -69,6 +70,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   Future<void> _openTool(WidgetBuilder builder) async {
     if (_toolRouteOpen) return;
     _toolRouteOpen = true;
+    // The toolbar click can unlock the studio clock before the first Play.
+    unawaited(
+      WebAudioEngine.unlockFromUserGesture().catchError((Object _) {
+        // Play can retry and report an activation failure.
+      }),
+    );
     try {
       await ref.read(playbackProvider.notifier).stop();
       if (!mounted) return;

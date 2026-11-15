@@ -202,16 +202,13 @@ void main() {
   });
   testWidgets('the packaged sample bank loads and is cached', (tester) async {
     await tester.runAsync(() async {
-      final first = await DrumSampleBank.load();
-      expect(
-        first.keys,
-        unorderedEquals(<String>{
-          ...DrumSamples.files.keys,
-          'metronome-up',
-          'metronome',
-        }),
-      );
-      expect(await DrumSampleBank.load(), same(first));
+      final keys = {...DrumSamples.files.keys, ...DrumSamples.metronomeKeys};
+      final first = await DrumSampleBank.load(keys: keys);
+      expect(first.keys, unorderedEquals(keys));
+      final next = await DrumSampleBank.load(keys: keys);
+      for (final key in keys) {
+        expect(next[key], same(first[key]));
+      }
       final subset = await DrumSampleBank.load(
         keys: {'ride-choked', 'ride-bell-choked'},
       );

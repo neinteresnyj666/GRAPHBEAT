@@ -42,16 +42,20 @@ abstract final class DrumSamples {
   static String keyForGrace(GraceHit hit) =>
       _key(hit.instrumentId, hit.articulation, hit.technique);
 
-  static Set<String> keysForPattern(DrumPattern pattern) => {
-    'metronome',
-    'metronome-up',
-    for (final bar in pattern.measures)
-      for (final note in bar.notes) ...[
-        keyFor(note),
-        for (final grace in note.graceGroup?.hits ?? const <GraceHit>[])
-          keyForGrace(grace),
-      ],
-  };
+  static const metronomeKeys = {'metronome', 'metronome-up'};
+
+  static Set<String> keysForPattern(DrumPattern pattern) {
+    final keys = {...metronomeKeys};
+    for (final measure in pattern.measures) {
+      for (final note in measure.notes) {
+        keys.add(keyFor(note));
+        for (final grace in note.graceGroup?.hits ?? const <GraceHit>[]) {
+          keys.add(keyForGrace(grace));
+        }
+      }
+    }
+    return keys;
+  }
 
   static String _key(
     String instrumentId,

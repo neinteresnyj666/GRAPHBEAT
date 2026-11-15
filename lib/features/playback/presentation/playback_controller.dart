@@ -14,6 +14,7 @@ import '../../editor/presentation/controllers/editor_controller.dart';
 import '../../editor/presentation/controllers/editor_state.dart';
 import '../data/drum_sample_bank.dart';
 import '../data/web_audio_engine.dart';
+import '../data/playback_preparation.dart';
 import '../domain/drum_samples.dart';
 import '../domain/pattern_audio.dart';
 
@@ -56,9 +57,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   WebAudioEngine? _engine;
   Timer? _prepareTimer;
   var _generation = 0;
-  var _prepareGeneration = 0;
-  DrumPattern? _preparedPattern;
-  String? _preparedStartMeasureId;
+  late PlaybackPreparation _preparation;
   (int, int)? _activeMeasureScope;
   Duration? _visualFrame;
   double? _visualTick;
@@ -101,10 +100,10 @@ class PlaybackController extends Notifier<PlaybackState> {
       },
     );
 
+    _preparation = PlaybackPreparation(_engine!);
+
     ref.listen(editorControllerProvider, (previous, next) {
       final patternChanged = !identical(previous?.pattern, next.pattern);
-      final startMeasureChanged =
-          previous?.selectedMeasureId != next.selectedMeasureId;
       final tempoOnlyChange =
           previous != null &&
           patternChanged &&
@@ -180,16 +179,16 @@ class PlaybackController extends Notifier<PlaybackState> {
         unawaited(stop());
       }
 
-      if (!state.playing && (patternChanged || startMeasureChanged)) {
-        _schedulePrepare(next.pattern, next.selectedMeasureId);
+      if (!state.playing && patternChanged) {
+        _schedulePrepare(next.pattern);
       }
     });
 
     final editor = ref.read(editorControllerProvider);
-    _schedulePrepare(editor.pattern, editor.selectedMeasureId);
+    _schedulePrepare(editor.pattern);
     ref.onDispose(() {
       _generation++;
-      _prepareGeneration++;
+      _preparation.cancel();
       _prepareTimer?.cancel();
       _engine?.dispose();
     });
@@ -227,17 +226,9 @@ class PlaybackController extends Notifier<PlaybackState> {
     try {
       await _engine!.activateFromUserGesture();
       if (!ref.mounted || token != _generation) return;
-      if (!identical(_preparedPattern, pattern) ||
-          _preparedStartMeasureId != startMeasureId) {
-        _prepareTimer?.cancel();
-        final prepareToken = ++_prepareGeneration;
-        await _prepare(pattern, startMeasureId, prepareToken);
-      }
+      _prepareTimer?.cancel();
+      await _preparation.prepare(pattern);
       if (!ref.mounted || token != _generation) return;
-      if (!identical(_preparedPattern, pattern) ||
-          _preparedStartMeasureId != startMeasureId) {
-        throw StateError(state.error ?? 'Audio could not be prepared.');
-      }
 
       var startTick = measureStartTick;
       final latest = ref.read(editorControllerProvider);
@@ -452,40 +443,12 @@ class PlaybackController extends Notifier<PlaybackState> {
     );
   }
 
-  void _schedulePrepare(DrumPattern pattern, String startMeasureId) {
+  void _schedulePrepare(DrumPattern pattern) {
     _prepareTimer?.cancel();
-    final token = ++_prepareGeneration;
-    _preparedPattern = null;
-    _prepareTimer = Timer(const Duration(milliseconds: 700), () {
-      unawaited(_prepare(pattern, startMeasureId, token));
+    _preparation.cancel();
+    _prepareTimer = Timer(const Duration(milliseconds: 120), () {
+      unawaited(_preparation.warmUp(pattern));
     });
-  }
-
-  Future<void> _prepare(
-    DrumPattern pattern,
-    String startMeasureId,
-    int token,
-  ) async {
-    try {
-      final samples = await DrumSampleBank.load(
-        keys: DrumSamples.keysForPattern(pattern),
-      );
-      if (!ref.mounted || token != _prepareGeneration) return;
-      await _engine!.prepare(pattern, samples);
-      if (!ref.mounted || token != _prepareGeneration) return;
-      _preparedPattern = pattern;
-      _preparedStartMeasureId = startMeasureId;
-    } catch (error) {
-      if (ref.mounted && token == _prepareGeneration) {
-        state = PlaybackState(
-          click: state.click,
-          loop: state.loop,
-          clickOnly: state.clickOnly,
-          metronomeRate: state.metronomeRate,
-          error: 'Audio could not be prepared: $error',
-        );
-      }
-    }
   }
 
   bool _sameMeasures(DrumPattern a, DrumPattern b) {

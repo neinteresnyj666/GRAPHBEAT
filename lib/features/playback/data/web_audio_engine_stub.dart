@@ -18,7 +18,9 @@ final class WebAudioEngine {
   double? audibleTransportTickAtPerformanceTime(double performanceTimeMs) =>
       null;
   bool hasSample(String sampleKey) => false;
+  static Future<void> unlockFromUserGesture() async {}
   Future<void> activateFromUserGesture() async {}
+  void prepareSamples(Map<String, Float32List> samples) {}
   Future<void> prepare(
     DrumPattern pattern,
     Map<String, Float32List> samples,

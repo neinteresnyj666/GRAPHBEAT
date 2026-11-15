@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -35,6 +36,12 @@ class _StandaloneMetronomeScreenState
     vsync: this,
     duration: const Duration(milliseconds: 500),
   );
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(ref.read(standaloneMetronomeProvider.notifier).warmUp());
+  }
 
   @override
   void dispose() {

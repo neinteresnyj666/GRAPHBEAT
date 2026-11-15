@@ -17,7 +17,7 @@ import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/domain/entities/time_signature.dart';
 import '../../editor/domain/entities/tempo_region.dart';
-import '../../playback/data/drum_sample_bank.dart';
+import '../../playback/data/playback_preparation.dart';
 import '../../playback/data/web_audio_engine.dart';
 import '../../projects/data/project_database.dart';
 import '../../projects/presentation/project_actions.dart';
@@ -37,6 +37,9 @@ class PracticeScreen extends ConsumerStatefulWidget {
 
 class _PracticeScreenState extends ConsumerState<PracticeScreen> {
   late final WebAudioEngine _engine;
+  late final PlaybackPreparation _preparation;
+  Timer? _prepareTimer;
+  DrumPattern? _warmPattern;
   late int _firstMeasure;
   late int _lastMeasure;
   late int _tempo;
@@ -80,6 +83,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
         if (mounted) setState(() => _playing = false);
       },
     );
+    _preparation = PlaybackPreparation(_engine);
   }
 
   void _onTick(double tick) {
@@ -142,10 +146,11 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
       _previousTick = null;
     });
     try {
-      final pattern = _practicePattern;
-      final samples = await DrumSampleBank.load();
+      await _engine.activateFromUserGesture();
       if (!mounted || token != _generation) return;
-      await _engine.prepare(pattern, samples);
+      final pattern = _practicePattern;
+      _prepareTimer?.cancel();
+      await _preparation.prepare(pattern);
       if (!mounted || token != _generation) return;
       _engine.setMutedInstruments(_mutedIds);
       await _engine.play(
@@ -263,6 +268,8 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
 
   @override
   void dispose() {
+    _prepareTimer?.cancel();
+    _preparation.cancel();
     _generation++;
     _engine.dispose();
     super.dispose();
@@ -272,6 +279,15 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
   Widget build(BuildContext context) {
     final palette = context.studio;
     final practice = _practicePattern;
+    if (!_playing && !_busy && !identical(_warmPattern, practice)) {
+      _warmPattern = practice;
+      _prepareTimer?.cancel();
+      _prepareTimer = Timer(const Duration(milliseconds: 120), () {
+        if (mounted && !_playing && !_busy) {
+          unawaited(_preparation.warmUp(practice));
+        }
+      });
+    }
     final progress = practice.totalTicks == 0
         ? 0.0
         : (_tick / practice.totalTicks).clamp(0.0, 1.0);

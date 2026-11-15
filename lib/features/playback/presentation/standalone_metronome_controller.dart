@@ -115,6 +115,7 @@ final class StandaloneMetronomeState {
 class StandaloneMetronomeController extends Notifier<StandaloneMetronomeState> {
   WebAudioEngine? _engine;
   DrumPattern? _pattern;
+  MetronomeSound _soundInUse = MetronomeSound.classic;
   List<DateTime> _tapTimes = <DateTime>[];
   var _generation = 0;
 
@@ -167,7 +168,30 @@ class StandaloneMetronomeController extends Notifier<StandaloneMetronomeState> {
       if (state.accentedBeats[index]) index,
   ];
 
+  bool _soundIsReady(MetronomeSound sound) =>
+      _engine!.hasSample(sound.sampleKey) &&
+      _engine!.hasSample(sound.accentSampleKey);
+
+  Future<void> _prepareSound(MetronomeSound sound) async {
+    if (_soundIsReady(sound)) return;
+    final samples = await DrumSampleBank.load(
+      keys: {sound.sampleKey, sound.accentSampleKey},
+    );
+    if (ref.mounted) _engine!.prepareSamples(samples);
+  }
+
+  Future<void> warmUp() async {
+    final sound = state.sound;
+    try {
+      await _prepareSound(sound);
+      if (ref.mounted && state.sound == sound) _configureEngine();
+    } catch (_) {
+      // Play can retry a failed fetch and report the error.
+    }
+  }
+
   void _configureEngine() {
+    if (_soundIsReady(state.sound)) _soundInUse = state.sound;
     final DrumPattern nextPattern = _createPattern(state);
     _pattern = nextPattern;
     _engine?.configureMetronome(
@@ -175,10 +199,10 @@ class StandaloneMetronomeController extends Notifier<StandaloneMetronomeState> {
       tickStep: _tickStep,
       beatTicks: _beatTicks,
       accentedBeats: _accentIndices,
-      sampleKey: state.sound.sampleKey,
-      accentSampleKey: state.sound.accentSampleKey,
+      sampleKey: _soundInUse.sampleKey,
+      accentSampleKey: _soundInUse.accentSampleKey,
       volume: state.volume,
-      normalGain: state.sound == MetronomeSound.classic ? 1 : .62,
+      normalGain: _soundInUse == MetronomeSound.classic ? 1 : .62,
       accentGain: 1,
       soundAccent: state.soundAccent,
     );
@@ -247,7 +271,12 @@ class StandaloneMetronomeController extends Notifier<StandaloneMetronomeState> {
   void setSound(MetronomeSound sound) {
     if (sound == state.sound) return;
     state = state.copyWith(sound: sound);
-    _configureEngine();
+    if (_soundIsReady(sound)) {
+      _configureEngine();
+    } else {
+      // Keep the previous sound playing until its replacement is ready.
+      unawaited(warmUp());
+    }
   }
 
   void setVolume(double volume) {
@@ -293,12 +322,17 @@ class StandaloneMetronomeController extends Notifier<StandaloneMetronomeState> {
     final int token = ++_generation;
     state = state.copyWith(busy: true, clearError: true);
     try {
-      final samples = await DrumSampleBank.load();
+      await _engine!.activateFromUserGesture();
       if (!ref.mounted || token != _generation) return;
+      var sound = state.sound;
+      while (!_soundIsReady(sound)) {
+        await _prepareSound(sound);
+        if (!ref.mounted || token != _generation) return;
+        if (state.sound == sound) break;
+        sound = state.sound;
+      }
       _configureEngine();
       final DrumPattern pattern = _pattern!;
-      await _engine!.prepare(pattern, samples);
-      if (!ref.mounted || token != _generation) return;
       await _engine!.play(
         startTick: state.tick.floor().clamp(0, pattern.totalTicks - 1),
         endTick: pattern.totalTicks,

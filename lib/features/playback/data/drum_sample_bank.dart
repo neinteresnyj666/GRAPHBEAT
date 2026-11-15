@@ -7,7 +7,6 @@ import '../domain/pattern_audio.dart';
 
 abstract final class DrumSampleBank {
   static final _pendingByPath = <String, Future<Float32List>>{};
-  static Future<Map<String, Float32List>>? _fullBank;
   static final _files = {
     for (final MapEntry(:key, :value) in DrumSamples.files.entries)
       key: 'assets/audio/drums/$value',
@@ -15,17 +14,9 @@ abstract final class DrumSampleBank {
     'metronome': 'assets/audio/metronome/metronome.wav',
   };
 
-  static Future<Map<String, Float32List>> load({Set<String>? keys}) {
-    if (keys != null) return _loadKeys(keys);
-    return _fullBank ??= _loadKeys(_files.keys).catchError((Object error) {
-      _fullBank = null;
-      throw error;
-    });
-  }
-
-  static Future<Map<String, Float32List>> _loadKeys(
-    Iterable<String> keys,
-  ) async {
+  static Future<Map<String, Float32List>> load({
+    required Set<String> keys,
+  }) async {
     final entries = await Future.wait([
       for (final key in keys)
         if (_files[key] case final String path) _entry(key, path),
