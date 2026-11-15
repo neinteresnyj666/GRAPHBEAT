@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,7 +13,9 @@ import '../../../../core/utilities/browser_wheel_event.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../controllers/editor_state.dart';
+import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/measure.dart';
+import '../../domain/entities/pattern.dart';
 import '../layout/notation_geometry.dart';
 import 'instrument_rail.dart';
 import 'measure_context_menu.dart';
@@ -64,6 +67,17 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   double _gridZoom = 1;
   double _rowHeightScale = 1;
   NotationGeometry? _geometry;
+  ({
+    DrumPattern pattern,
+    String? focusedMeasureId,
+    GridSubdivision grid,
+    double zoom,
+    bool compact,
+    double rowHeightScale,
+    double viewportWidth,
+  })?
+  _geometryKey;
+  List<String>? _geometryInstrumentIds;
   _ZoomAnchor? _pendingZoomAnchor;
 
   List<Measure> get _visibleMeasures {
@@ -435,18 +449,35 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           rowCount: widget.state.visibleInstrumentIds.length,
           compact: compact,
         );
-        final NotationGeometry geometry = NotationGeometry(
-          measures: _visibleMeasures,
-          instruments: widget.state.visibleInstruments,
+        final geometryKey = (
+          pattern: widget.state.pattern,
+          focusedMeasureId: widget.focusedMeasureId,
           grid: widget.state.grid,
           zoom: geometryZoom,
-          timelineStartTick: _timelineStartTick,
-          isCompact: compact,
+          compact: compact,
           rowHeightScale: rowHeightScale,
           viewportWidth: canvasViewport,
-          maxAutoGrowth: 0,
         );
-        _geometry = geometry;
+        if (_geometryKey != geometryKey ||
+            !listEquals(
+              _geometryInstrumentIds,
+              widget.state.visibleInstrumentIds,
+            )) {
+          _geometry = NotationGeometry(
+            measures: _visibleMeasures,
+            instruments: widget.state.visibleInstruments,
+            grid: widget.state.grid,
+            zoom: geometryZoom,
+            timelineStartTick: _timelineStartTick,
+            isCompact: compact,
+            rowHeightScale: rowHeightScale,
+            viewportWidth: canvasViewport,
+            maxAutoGrowth: 0,
+          );
+          _geometryKey = geometryKey;
+          _geometryInstrumentIds = widget.state.visibleInstrumentIds;
+        }
+        final geometry = _geometry!;
         _canScrollMeasures = geometry.contentWidth > canvasViewport;
         final double canvasWidth = math.max(
           geometry.contentWidth,

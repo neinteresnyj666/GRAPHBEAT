@@ -13,6 +13,7 @@ final class WebAudioEngine {
 
   static const String projectSampleKeyPrefix = 'project-sample:';
   double? get currentTransportTick => null;
+  double? get currentVisualTick => null;
   double? get currentAudibleTransportTick => null;
   double? audibleTransportTickAtPerformanceTime(double performanceTimeMs) =>
       null;

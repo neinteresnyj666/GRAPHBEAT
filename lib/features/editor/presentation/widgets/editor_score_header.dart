@@ -534,12 +534,23 @@ class _PlaybackControls extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playback = ref.watch(playbackProvider);
+    final playback = ref.watch(
+      playbackProvider.select((value) {
+        final pulse = value.playing && value.click;
+        return (
+          playing: value.playing,
+          busy: value.busy,
+          loop: value.loop,
+          pulse: pulse,
+          beat: pulse ? _beatAtTick(state.pattern, value.tick) : (0, 0),
+          tempo: value.playing
+              ? state.pattern.tempoAtTick(value.tick.floor())
+              : tempoDisplayValue ?? state.tempoControlValue,
+        );
+      }),
+    );
     final controller = ref.read(playbackProvider.notifier);
-    final beat = _beatAtTick(state.pattern, playback.tick);
-    final int tempo = playback.playing
-        ? state.pattern.tempoAtTick(playback.tick.floor())
-        : tempoDisplayValue ?? state.tempoControlValue;
+    final beat = playback.beat;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -561,10 +572,10 @@ class _PlaybackControls extends ConsumerWidget {
         ),
         const SizedBox(width: 8),
         _TempoPulse(
-          tempo: tempo,
+          tempo: playback.tempo,
           onTempoChanged: onTempoChanged,
           palette: palette,
-          active: playback.playing && playback.click,
+          active: playback.pulse,
           beatKey: '${beat.$1}:${beat.$2}',
           downbeat: beat.$2 == 0,
         ),
@@ -645,7 +656,15 @@ class _MetronomeSettingsButtonState
 
   @override
   Widget build(BuildContext context) {
-    final playback = ref.watch(playbackProvider);
+    final playback = ref.watch(
+      playbackProvider.select(
+        (value) => (
+          click: value.click,
+          clickOnly: value.clickOnly,
+          metronomeRate: value.metronomeRate,
+        ),
+      ),
+    );
     final controller = ref.read(playbackProvider.notifier);
     final ThemeData theme = Theme.of(context);
     final StudioPalette palette = widget.palette;

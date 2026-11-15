@@ -57,7 +57,6 @@ class StaffPainter extends CustomPainter {
     this.selectionRange,
     this.zoom = 1,
     this.devicePixelRatio = 1,
-    this.playTick,
     this.insertionCursorTick,
     this.voicing = StaffVoicing.handsFeet,
     this.hoveredTimeSignatureMeasureId,
@@ -79,7 +78,6 @@ class StaffPainter extends CustomPainter {
   final TimelineRangeSelection? selectionRange;
   final double zoom;
   final double devicePixelRatio;
-  final double? playTick;
   final int? insertionCursorTick;
   final StaffVoicing voicing;
   final String? hoveredTimeSignatureMeasureId;
@@ -186,11 +184,24 @@ class StaffPainter extends CustomPainter {
 
   /// Keeps measures readable according to actual attack spacing. Engraved
   /// rests and the final note's duration must not stretch the whole measure.
-  double barWidth(int i) {
-    if (pattern.measureCount == 1 && singleMeasureWidth != null) {
-      return singleMeasureWidth!.clamp(240, double.infinity).toDouble();
-    }
-    final bar = pattern.measures[i];
+  double barWidth(int index) => _barWidths[index];
+
+  static final _spacingByMeasure = Expando<double>();
+  static final _headOffsetsByMeasure =
+      Expando<Map<StaffVoicing, Map<String, double>>>();
+
+  late final _barWidths = [
+    for (final bar in pattern.measures)
+      if (pattern.measureCount == 1 && singleMeasureWidth != null)
+        math.max(240.0, singleMeasureWidth!)
+      else
+        math.max(
+          math.max(240, bar.lengthTicks / 960 * 152) * zoom,
+          _spacingByMeasure[bar] ??= _spacingWidth(bar),
+        ),
+  ];
+
+  static double _spacingWidth(Measure bar) {
     final onsetTicks =
         bar.notes
             .map((note) => note.musicalPosition.approximateTicks)
@@ -206,20 +217,30 @@ class StaffPainter extends CustomPainter {
     }
     // Only nearby attacks need extra spacing. A tiny rest or a short note at
     // the end of the bar is not evidence that every beat needs more room.
-    final double denseSpacingWidth = onsetTicks.length < 2
+    return onsetTicks.length < 2
         ? 0
         : bar.lengthTicks / minimumOnsetGap * 18 + 60;
-    return math.max(
-      math.max(240, bar.lengthTicks / 960 * 152) * zoom,
-      denseSpacingWidth,
-    );
+  }
+
+  Map<String, double> _offsetsForMeasure(Measure measure) {
+    final cache = _headOffsetsByMeasure[measure] ??= {};
+    return cache.putIfAbsent(voicing, () {
+      final chords = <(MusicalPosition, int), List<DrumNote>>{};
+      for (final note in measure.notes) {
+        final voice = voicing.voiceOf(DrumKit.requireById(note.instrumentId));
+        (chords[(note.musicalPosition, voice)] ??= []).add(note);
+      }
+      return {
+        for (final entry in chords.entries)
+          ..._headOffsets(entry.value, stemsUp: entry.key.$2 == 0),
+      };
+    });
   }
 
   double get width => layoutWidth * scale;
 
-  double get layoutWidth =>
-      72 +
-      List.generate(pattern.measureCount, barWidth).fold(0.0, (a, b) => a + b);
+  late final double layoutWidth = 72 + _barWidths.fold(0.0, (a, b) => a + b);
+  late final int timelineLength = pattern.totalTicks;
 
   /// Hit-test исходных головок в локальных координатах canvas; радиус выбора 12 px.
   NoteSelection? noteAt(Offset point) {
@@ -230,20 +251,13 @@ class StaffPainter extends CustomPainter {
     for (var i = 0; i < pattern.measureCount; i++) {
       final m = pattern.measures[i];
       final w = barWidth(i);
+      if (point.dx < left - 12 || point.dx > left + w + 12) {
+        left += w;
+        continue;
+      }
+      final offsets = _offsetsForMeasure(m);
       for (final n in m.notes) {
-        final int voice = voicing.voiceOf(DrumKit.requireById(n.instrumentId));
-        final List<DrumNote> chord = m.notes
-            .where(
-              (candidate) =>
-                  candidate.musicalPosition == n.musicalPosition &&
-                  voicing.voiceOf(
-                        DrumKit.requireById(candidate.instrumentId),
-                      ) ==
-                      voice,
-            )
-            .toList();
-        final double headXOffset =
-            _headOffsets(chord, stemsUp: voice == 0)[n.id] ?? 0;
+        final headXOffset = offsets[n.id] ?? 0;
         final center = Offset(
           left +
               42 +
@@ -554,20 +568,13 @@ class StaffPainter extends CustomPainter {
     for (var i = 0; i < pattern.measureCount; i++) {
       final m = pattern.measures[i];
       final w = barWidth(i);
+      if (rect.right < left || rect.left > left + w) {
+        left += w;
+        continue;
+      }
+      final offsets = _offsetsForMeasure(m);
       for (final n in m.notes) {
-        final int voice = voicing.voiceOf(DrumKit.requireById(n.instrumentId));
-        final List<DrumNote> chord = m.notes
-            .where(
-              (candidate) =>
-                  candidate.musicalPosition == n.musicalPosition &&
-                  voicing.voiceOf(
-                        DrumKit.requireById(candidate.instrumentId),
-                      ) ==
-                      voice,
-            )
-            .toList();
-        final double headOffset =
-            _headOffsets(chord, stemsUp: voice == 0)[n.id] ?? 0;
+        final headOffset = offsets[n.id] ?? 0;
         final Offset center = Offset(
           left +
               42 +
@@ -598,21 +605,7 @@ class StaffPainter extends CustomPainter {
         )) {
           continue;
         }
-        final int voice = voicing.voiceOf(
-          DrumKit.requireById(note.instrumentId),
-        );
-        final List<DrumNote> chord = measure.notes
-            .where(
-              (DrumNote candidate) =>
-                  candidate.musicalPosition == note.musicalPosition &&
-                  voicing.voiceOf(
-                        DrumKit.requireById(candidate.instrumentId),
-                      ) ==
-                      voice,
-            )
-            .toList();
-        final double headOffset =
-            _headOffsets(chord, stemsUp: voice == 0)[note.id] ?? 0;
+        final headOffset = _offsetsForMeasure(measure)[note.id] ?? 0;
         final Offset center = Offset(
           (left +
                   42 +
@@ -958,8 +951,7 @@ class StaffPainter extends CustomPainter {
           glow: hoveredTimeSignatureMeasureId == m.id,
         );
       }
-      if (playTick == null &&
-          insertionCursorTick != null &&
+      if (insertionCursorTick != null &&
           insertionCursorTick! >= absolute &&
           insertionCursorTick! < absolute + m.lengthTicks) {
         final int localTick = insertionCursorTick! - absolute;
@@ -1372,30 +1364,6 @@ class StaffPainter extends CustomPainter {
         Offset(left + w - 8, top + 40),
         ink,
       );
-      if (playTick != null &&
-          playTick! >= absolute &&
-          playTick! < absolute + m.lengthTicks) {
-        final double xx = x(playTick! - absolute);
-        final Offset start = Offset(xx, 38);
-        final Offset end = Offset(xx, 185);
-        canvas.drawLine(
-          start,
-          end,
-          Paint()
-            ..color = palette.textPrimary.withValues(alpha: .32)
-            ..strokeWidth = 6
-            ..strokeCap = StrokeCap.round
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-        );
-        canvas.drawLine(
-          start,
-          end,
-          Paint()
-            ..color = palette.textPrimary
-            ..strokeWidth = 1
-            ..strokeCap = StrokeCap.round,
-        );
-      }
       absolute += m.lengthTicks;
       left += w;
     }
@@ -1481,7 +1449,6 @@ class StaffPainter extends CustomPainter {
       zoom != old.zoom ||
       devicePixelRatio != old.devicePixelRatio ||
       palette != old.palette ||
-      playTick != old.playTick ||
       insertionCursorTick != old.insertionCursorTick;
 
   double _snapStaffCoordinate(double coordinate) {

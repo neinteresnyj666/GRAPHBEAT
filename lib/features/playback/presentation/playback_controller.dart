@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../editor/domain/entities/instrument.dart';
@@ -59,6 +60,19 @@ class PlaybackController extends Notifier<PlaybackState> {
   DrumPattern? _preparedPattern;
   String? _preparedStartMeasureId;
   (int, int)? _activeMeasureScope;
+  Duration? _visualFrame;
+  double? _visualTick;
+
+  /// Called by visible playheads from their frame tickers. Multiple Sheet
+  /// systems share one audio-clock read and tempo calculation per frame.
+  double visualTickForFrame() {
+    final frame = SchedulerBinding.instance.currentFrameTimeStamp;
+    if (_visualFrame != frame) {
+      _visualFrame = frame;
+      _visualTick = _engine?.currentVisualTick ?? state.tick;
+    }
+    return _visualTick ?? state.tick;
+  }
 
   @override
   PlaybackState build() {

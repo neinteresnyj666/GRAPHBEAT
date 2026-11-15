@@ -108,41 +108,50 @@ class RhythmDictationScreen extends ConsumerWidget {
       );
     });
 
-    return _RhythmSpaceCapture(
-      onSpaceDown: controller.recordSpaceEvent,
-      captureActive:
-          state.phase == RhythmExercisePhase.responseCountIn ||
-          state.phase == RhythmExercisePhase.answering,
-      child: Scaffold(
-        backgroundColor: palette.background,
-        body: SafeArea(
-          child: StudioBackdrop(
-            child: Column(
-              children: <Widget>[
-                _DictationHeader(
-                  onBack: () => Navigator.of(context).maybePop(),
-                  onHistory: () => _showHistory(context, ref),
-                ),
-                Expanded(
-                  child: compact
-                      ? _buildCompact(context, state, controller)
-                      : _buildWide(context, state, controller),
-                ),
-                if (state.error != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.lg,
-                      0,
-                      AppSpacing.lg,
-                      AppSpacing.md,
-                    ),
-                    child: Text(
-                      state.error!,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: palette.error),
-                    ),
+    return PopScope<void>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) return;
+        final current = ref.read(rhythmDictationProvider);
+        if (current.isPlaying || current.phase == RhythmExercisePhase.loading) {
+          controller.stop();
+        }
+      },
+      child: _RhythmSpaceCapture(
+        onSpaceDown: controller.recordSpaceEvent,
+        captureActive:
+            state.phase == RhythmExercisePhase.responseCountIn ||
+            state.phase == RhythmExercisePhase.answering,
+        child: Scaffold(
+          backgroundColor: palette.background,
+          body: SafeArea(
+            child: StudioBackdrop(
+              child: Column(
+                children: <Widget>[
+                  _DictationHeader(
+                    onBack: () => Navigator.of(context).maybePop(),
+                    onHistory: () => _showHistory(context, ref),
                   ),
-              ],
+                  Expanded(
+                    child: compact
+                        ? _buildCompact(context, state, controller)
+                        : _buildWide(context, state, controller),
+                  ),
+                  if (state.error != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        0,
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                      ),
+                      child: Text(
+                        state.error!,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: palette.error),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -259,6 +268,7 @@ class RhythmDictationScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               _SettingsPanel(
+                useOuterScroll: true,
                 state: state,
                 controller: controller,
                 onChooseMeter: () => _chooseMeter(
@@ -384,11 +394,13 @@ class _SettingsPanel extends StatelessWidget {
     required this.state,
     required this.controller,
     required this.onChooseMeter,
+    this.useOuterScroll = false,
   });
 
   final RhythmDictationState state;
   final RhythmDictationController controller;
   final VoidCallback onChooseMeter;
+  final bool useOuterScroll;
 
   @override
   Widget build(BuildContext context) {
@@ -396,137 +408,133 @@ class _SettingsPanel extends StatelessWidget {
     final bool locked =
         state.phase == RhythmExercisePhase.loading || state.isPlaying;
     final StudioPalette palette = context.studio;
+    final settingsControls = <Widget>[
+      Text('Rhythmic Dictation', style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: AppSpacing.xs),
+      Text(
+        'Listen to the rhythm and repeat it with Space.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      const _PanelDivider(),
+      const _SectionTitle('SETTINGS'),
+      const SizedBox(height: AppSpacing.sm),
+      _SettingsValue(
+        label: 'Time signature',
+        value: settings.timeSignature.label,
+        icon: Icons.expand_more_rounded,
+        onPressed: locked ? null : onChooseMeter,
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _SettingBlock(
+        title: 'Tempo range',
+        trailing: '${settings.minTempo}–${settings.maxTempo} BPM',
+        child: RangeSlider(
+          values: RangeValues(
+            settings.minTempo.toDouble(),
+            settings.maxTempo.toDouble(),
+          ),
+          min: 40,
+          max: 240,
+          divisions: 200,
+          onChanged: locked
+              ? null
+              : (RangeValues values) =>
+                    controller.setTempoRange(values.start, values.end),
+        ),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _SettingBlock(
+        title: 'Durations',
+        child: Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: 0,
+          children: <Widget>[
+            for (final RhythmDuration duration in RhythmDuration.values)
+              _DurationToggle(
+                duration: duration,
+                selected: settings.durations.contains(duration),
+                enabled: !locked,
+                onPressed: () => controller.toggleDuration(duration),
+              ),
+            _DurationToggle(
+              duration: null,
+              label: 'Rests',
+              selected: settings.includeRests,
+              enabled: !locked,
+              onPressed: () => controller.setRests(!settings.includeRests),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _SettingBlock(
+        title: 'Rhythm density',
+        trailing: _densityLabel(settings.density),
+        child: Slider(
+          value: settings.density,
+          min: .15,
+          max: .9,
+          onChanged: locked ? null : controller.setDensity,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.xs),
+      _SwitchSetting(
+        label: 'Accents & syncopation',
+        value: settings.accentsAndSyncopation,
+        enabled: !locked,
+        onChanged: controller.setAccentsAndSyncopation,
+      ),
+      _SwitchSetting(
+        label: 'Adaptive difficulty',
+        value: settings.adaptiveDifficulty,
+        enabled: !locked,
+        onChanged: controller.setAdaptiveDifficulty,
+      ),
+      const SizedBox(height: AppSpacing.xs),
+      _MidiInputSetting(state: state, controller: controller),
+      if (state.midiConnected) ...<Widget>[
+        const SizedBox(height: AppSpacing.xs),
+        _MidiTimingCalibration(state: state, controller: controller),
+      ],
+      const SizedBox(height: AppSpacing.xs),
+      _StepperSetting(
+        label: 'Phrase length',
+        value: '${settings.bars} ${settings.bars == 1 ? 'bar' : 'bars'}',
+        enabled: !locked,
+        onDecrease: () => controller.setBars(settings.bars - 1),
+        onIncrease: () => controller.setBars(settings.bars + 1),
+      ),
+      _StepperSetting(
+        label: 'Listen repeats',
+        value: '${settings.repeats}',
+        enabled: !locked,
+        onDecrease: () => controller.setRepeats(settings.repeats - 1),
+        onIncrease: () => controller.setRepeats(settings.repeats + 1),
+      ),
+      _SettingsValue(
+        label: 'Count-in',
+        value:
+            '${settings.countInBars} ${settings.countInBars == 1 ? 'bar' : 'bars'}',
+        icon: Icons.expand_more_rounded,
+        onPressed: locked
+            ? null
+            : () => _showCountInMenu(context, controller, settings),
+      ),
+    ];
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: <Widget>[
-                Text(
-                  'Rhythmic Dictation',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Listen to the rhythm and repeat it with Space.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const _PanelDivider(),
-                const _SectionTitle('SETTINGS'),
-                const SizedBox(height: AppSpacing.sm),
-                _SettingsValue(
-                  label: 'Time signature',
-                  value: settings.timeSignature.label,
-                  icon: Icons.expand_more_rounded,
-                  onPressed: locked ? null : onChooseMeter,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                _SettingBlock(
-                  title: 'Tempo range',
-                  trailing: '${settings.minTempo}–${settings.maxTempo} BPM',
-                  child: RangeSlider(
-                    values: RangeValues(
-                      settings.minTempo.toDouble(),
-                      settings.maxTempo.toDouble(),
-                    ),
-                    min: 40,
-                    max: 240,
-                    divisions: 200,
-                    onChanged: locked
-                        ? null
-                        : (RangeValues values) => controller.setTempoRange(
-                            values.start,
-                            values.end,
-                          ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                _SettingBlock(
-                  title: 'Durations',
-                  child: Wrap(
-                    spacing: AppSpacing.xs,
-                    runSpacing: 0,
-                    children: <Widget>[
-                      for (final RhythmDuration duration
-                          in RhythmDuration.values)
-                        _DurationToggle(
-                          duration: duration,
-                          selected: settings.durations.contains(duration),
-                          enabled: !locked,
-                          onPressed: () => controller.toggleDuration(duration),
-                        ),
-                      _DurationToggle(
-                        duration: null,
-                        label: 'Rests',
-                        selected: settings.includeRests,
-                        enabled: !locked,
-                        onPressed: () =>
-                            controller.setRests(!settings.includeRests),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                _SettingBlock(
-                  title: 'Rhythm density',
-                  trailing: _densityLabel(settings.density),
-                  child: Slider(
-                    value: settings.density,
-                    min: .15,
-                    max: .9,
-                    onChanged: locked ? null : controller.setDensity,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                _SwitchSetting(
-                  label: 'Accents & syncopation',
-                  value: settings.accentsAndSyncopation,
-                  enabled: !locked,
-                  onChanged: controller.setAccentsAndSyncopation,
-                ),
-                _SwitchSetting(
-                  label: 'Adaptive difficulty',
-                  value: settings.adaptiveDifficulty,
-                  enabled: !locked,
-                  onChanged: controller.setAdaptiveDifficulty,
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                _MidiInputSetting(state: state, controller: controller),
-                if (state.midiConnected) ...<Widget>[
-                  const SizedBox(height: AppSpacing.xs),
-                  _MidiTimingCalibration(state: state, controller: controller),
-                ],
-                const SizedBox(height: AppSpacing.xs),
-                _StepperSetting(
-                  label: 'Phrase length',
-                  value:
-                      '${settings.bars} ${settings.bars == 1 ? 'bar' : 'bars'}',
-                  enabled: !locked,
-                  onDecrease: () => controller.setBars(settings.bars - 1),
-                  onIncrease: () => controller.setBars(settings.bars + 1),
-                ),
-                _StepperSetting(
-                  label: 'Listen repeats',
-                  value: '${settings.repeats}',
-                  enabled: !locked,
-                  onDecrease: () => controller.setRepeats(settings.repeats - 1),
-                  onIncrease: () => controller.setRepeats(settings.repeats + 1),
-                ),
-                _SettingsValue(
-                  label: 'Count-in',
-                  value:
-                      '${settings.countInBars} ${settings.countInBars == 1 ? 'bar' : 'bars'}',
-                  icon: Icons.expand_more_rounded,
-                  onPressed: locked
-                      ? null
-                      : () => _showCountInMenu(context, controller, settings),
-                ),
-              ],
+          if (useOuterScroll)
+            ...settingsControls
+          else
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: settingsControls,
+              ),
             ),
-          ),
           const SizedBox(height: AppSpacing.md),
           AppButton(
             label: switch (state.phase) {

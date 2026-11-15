@@ -91,45 +91,54 @@ class _StandaloneMetronomeScreenState
     final StudioPalette palette = context.studio;
     final bool compact = MediaQuery.sizeOf(context).width < 1080;
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (FocusNode node, KeyEvent event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        if (event.logicalKey == LogicalKeyboardKey.space) {
-          ref.read(standaloneMetronomeProvider.notifier).togglePlayback();
-          return KeyEventResult.handled;
+    return PopScope<void>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) return;
+        final current = ref.read(standaloneMetronomeProvider);
+        if (current.playing || current.busy) {
+          ref.read(standaloneMetronomeProvider.notifier).stop();
         }
-        if (event.logicalKey == LogicalKeyboardKey.escape) {
-          Navigator.of(context).maybePop();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
       },
-      child: Scaffold(
-        backgroundColor: palette.background,
-        body: SafeArea(
-          child: StudioBackdrop(
-            child: Column(
-              children: <Widget>[
-                _MetronomeHeader(
-                  onBack: () => Navigator.of(context).maybePop(),
-                ),
-                Expanded(
-                  child: compact
-                      ? _buildCompactWorkspace(state)
-                      : _buildWideWorkspace(state),
-                ),
-                _buildTransport(state),
-                if (state.error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: Text(
-                      state.error!,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: palette.error),
-                    ),
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: (FocusNode node, KeyEvent event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          if (event.logicalKey == LogicalKeyboardKey.space) {
+            ref.read(standaloneMetronomeProvider.notifier).togglePlayback();
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.escape) {
+            Navigator.of(context).maybePop();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Scaffold(
+          backgroundColor: palette.background,
+          body: SafeArea(
+            child: StudioBackdrop(
+              child: Column(
+                children: <Widget>[
+                  _MetronomeHeader(
+                    onBack: () => Navigator.of(context).maybePop(),
                   ),
-              ],
+                  Expanded(
+                    child: compact
+                        ? _buildCompactWorkspace(state)
+                        : _buildWideWorkspace(state),
+                  ),
+                  _buildTransport(state),
+                  if (state.error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: Text(
+                        state.error!,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: palette.error),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

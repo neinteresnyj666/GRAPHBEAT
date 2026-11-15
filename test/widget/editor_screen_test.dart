@@ -67,6 +67,44 @@ Offset noteCell(WidgetTester tester, {int row = 0, int tick = 0}) {
 }
 
 void main() {
+  testWidgets('tool navigation respects reduced motion and keeps the editor', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    container.read(editorControllerProvider.notifier).setZoomPercent(130);
+    await tester.pumpAndSettle();
+
+    final dispatcher = tester.binding.platformDispatcher;
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+
+    for (final (open, back) in [
+      ('Open standalone metronome', find.byTooltip('Return to groove editor')),
+      ('Open rhythm dictation', find.text('Back to editor')),
+    ]) {
+      await tester.tap(find.byTooltip(open));
+      await tester.pump();
+      final route = ModalRoute.of(tester.element(back));
+      expect(route?.animation?.status, AnimationStatus.completed);
+      expect(route?.transitionDuration, Duration.zero);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+
+      final editor = find.byType(NotationSheetView);
+      expect(editor, findsOneWidget);
+      expect(
+        ProviderScope.containerOf(tester.element(editor), listen: false),
+        same(container),
+      );
+      expect(container.read(editorControllerProvider).zoomPercent, 130);
+    }
+  });
+
   for (final surface in ['Sheet', 'staff editor', 'sequencer grid']) {
     testWidgets('$surface creates a loop from a partial-height drag', (
       tester,

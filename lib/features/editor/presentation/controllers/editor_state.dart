@@ -101,23 +101,41 @@ final class EditorState {
   final int placementDurationTicks;
   final int placementDurationRevision;
 
-  /// The score and its export follow Kit visibility without deleting music.
-  /// Cache per immutable state so playback repaints reuse rhythmic layouts.
-  late final DrumPattern scorePattern = pattern.copyWith(
-    measures: [
-      for (final measure in pattern.measures)
-        measure.notes.every(
-              (note) => visibleInstrumentIds.contains(note.instrumentId),
-            )
-            ? measure
-            : measure.copyWith(
-                notes: [
-                  for (final note in measure.notes)
-                    if (visibleInstrumentIds.contains(note.instrumentId)) note,
-                ],
-              ),
-    ],
-  );
+  static final _scoreProjections =
+      Expando<({Set<String> visible, DrumPattern score})>();
+
+  /// Share the filtered score across selection, zoom and other view changes.
+  late final DrumPattern scorePattern = _projectVisibleScore();
+
+  DrumPattern _projectVisibleScore() {
+    final visible = visibleInstrumentIds.toSet();
+    final cached = _scoreProjections[pattern];
+    if (cached != null &&
+        cached.visible.length == visible.length &&
+        cached.visible.containsAll(visible)) {
+      return cached.score;
+    }
+
+    final measures = <Measure>[];
+    var filtered = false;
+    for (final measure in pattern.measures) {
+      if (measure.notes.every((note) => visible.contains(note.instrumentId))) {
+        measures.add(measure);
+      } else {
+        filtered = true;
+        measures.add(
+          measure.copyWith(
+            notes: measure.notes
+                .where((note) => visible.contains(note.instrumentId))
+                .toList(),
+          ),
+        );
+      }
+    }
+    final score = filtered ? pattern.copyWith(measures: measures) : pattern;
+    _scoreProjections[pattern] = (visible: visible, score: score);
+    return score;
+  }
 
   List<DrumInstrument> get visibleInstruments => <DrumInstrument>[
     for (final String id in visibleInstrumentIds) DrumKit.requireById(id),

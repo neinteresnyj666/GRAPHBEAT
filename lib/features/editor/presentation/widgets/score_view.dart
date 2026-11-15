@@ -20,6 +20,7 @@ import '../controllers/editor_state.dart';
 import '../../domain/services/staff_rhythm.dart';
 import '../painters/staff_painter.dart';
 import '../painters/staff_glyphs.dart';
+import 'staff_playhead.dart';
 
 /// Нотное представление всей партии; выбор головки передаётся общему controller.
 class ScoreView extends ConsumerStatefulWidget {
@@ -84,6 +85,18 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   bool _instrumentCycleModifierHeld = false;
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'score-staff');
   StaffPainter? _currentPainter;
+  (DrumPattern, int)? _focusedScoreKey;
+  DrumPattern? _focusedScore;
+
+  DrumPattern _displayPattern(DrumPattern pattern, int index, int startTick) {
+    if (index < 0) return pattern;
+    final key = (pattern, index);
+    if (_focusedScoreKey != key) {
+      _focusedScoreKey = key;
+      _focusedScore = _singleMeasurePattern(pattern, index, startTick);
+    }
+    return _focusedScore!;
+  }
 
   @override
   void initState() {
@@ -550,9 +563,9 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(editorControllerProvider);
-    final PlaybackState playback = widget.active
-        ? ref.watch(playbackProvider)
-        : const PlaybackState();
+    final playing =
+        widget.active &&
+        ref.watch(playbackProvider.select((state) => state.playing));
     ref.listen<int>(
       editorControllerProvider.select(
         (editor) => editor.placementDurationRevision,
@@ -581,13 +594,11 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         : state.pattern.measures
               .take(focusedMeasureIndex)
               .fold<int>(0, (sum, measure) => sum + measure.lengthTicks);
-    final DrumPattern displayPattern = focusedMeasureIndex < 0
-        ? fullScorePattern
-        : _singleMeasurePattern(
-            fullScorePattern,
-            focusedMeasureIndex,
-            focusedStartTick,
-          );
+    final displayPattern = _displayPattern(
+      fullScorePattern,
+      focusedMeasureIndex,
+      focusedStartTick,
+    );
     final double displayZoom = state.zoom;
     final double? focusedMeasureWidth = focusedMeasureIndex < 0
         ? null
@@ -641,18 +652,8 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       notePreview: activePreview,
       previewDurationTicks: state.placementDurationTicks,
       insertionCursorTick:
-          state.loopRange == null && widget.focusedMeasureId == null
+          !playing && state.loopRange == null && widget.focusedMeasureId == null
           ? state.insertionCursorTick
-          : null,
-      playTick: playback.playing && focusedMeasureIndex >= 0
-          ? (playback.tick >= focusedStartTick &&
-                    playback.tick <
-                        focusedStartTick +
-                            displayPattern.measures.single.lengthTicks
-                ? playback.tick - focusedStartTick
-                : null)
-          : playback.playing
-          ? playback.tick
           : null,
       measureNumberOffset: focusedMeasureIndex < 0 ? 0 : focusedMeasureIndex,
       singleMeasureWidth: focusedMeasureWidth,
@@ -905,9 +906,23 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             .read(editorControllerProvider.notifier)
                             .clearGridInsertionCursor();
                       },
-                      child: CustomPaint(
-                        painter: painter,
-                        size: Size(painter.width, StaffPainter.height),
+                      child: Stack(
+                        children: [
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              painter: painter,
+                              size: Size(painter.width, StaffPainter.height),
+                            ),
+                          ),
+                          if (widget.active)
+                            Positioned.fill(
+                              child: StaffPlayhead(
+                                metrics: painter,
+                                scoreStartTick: focusedStartTick,
+                                color: context.studio.textPrimary,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),

@@ -59,11 +59,51 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _sheetView = true;
   String? _focusedMeasureId;
   bool _projectNameEditing = false;
+  bool _toolRouteOpen = false;
   int _gridZoomPercent = 100;
   int _resetGridZoomSignal = 0;
   final GlobalKey _groupingPaletteKey = GlobalKey(
     debugLabel: 'note-grouping-palette',
   );
+
+  Future<void> _openTool(WidgetBuilder builder) async {
+    if (_toolRouteOpen) return;
+    _toolRouteOpen = true;
+    try {
+      await ref.read(playbackProvider.notifier).stop();
+      if (!mounted) return;
+
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      final route = PageRouteBuilder<void>(
+        fullscreenDialog: true,
+        allowSnapshotting: false,
+        transitionDuration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        reverseTransitionDuration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        pageBuilder: (context, _, _) =>
+            RepaintBoundary(child: Builder(builder: builder)),
+        transitionsBuilder: (context, animation, _, child) {
+          if (reduceMotion) return child;
+          return SlideTransition(
+            position: animation
+                .drive(CurveTween(curve: Curves.easeOutCubic))
+                .drive(Tween(begin: const Offset(1, 0), end: Offset.zero)),
+            textDirection: Directionality.of(context),
+            child: child,
+          );
+        },
+      );
+      await Navigator.of(context, rootNavigator: true).push<void>(route);
+      // push completes when the pop is requested. Keep blocking duplicate
+      // opens until the outgoing transition and overlay removal finish.
+      await route.completed;
+    } finally {
+      _toolRouteOpen = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -334,36 +374,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       }
     }
 
-    Future<void> openStandaloneMetronome() async {
-      await ref.read(playbackProvider.notifier).stop();
-      if (!context.mounted) return;
-      await Navigator.of(context, rootNavigator: true).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              ProviderScope(child: const StandaloneMetronomeScreen()),
-        ),
-      );
-    }
-
-    Future<void> openRhythmDictation() async {
-      await ref.read(playbackProvider.notifier).stop();
-      if (!context.mounted) return;
-      await Navigator.of(context, rootNavigator: true).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => ProviderScope(child: const RhythmDictationScreen()),
-        ),
-      );
-    }
-
-    Future<void> openPractice() async {
-      final DrumPattern source = ref.read(editorControllerProvider).pattern;
-      await ref.read(playbackProvider.notifier).stop();
-      if (!context.mounted) return;
-      await Navigator.of(context, rootNavigator: true).push<void>(
-        MaterialPageRoute<void>(builder: (_) => PracticeScreen(source: source)),
-      );
-    }
-
     return CallbackShortcuts(
       bindings: _projectNameEditing
           ? const <ShortcutActivator, VoidCallback>{}
@@ -453,15 +463,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     onUndo: controller.undo,
                     onRedo: controller.redo,
                     onShowHelp: () => showStudioHelp(context),
-                    onOpenMetronome: () {
-                      unawaited(openStandaloneMetronome());
-                    },
-                    onOpenRhythmDictation: () {
-                      unawaited(openRhythmDictation());
-                    },
-                    onOpenPractice: () {
-                      unawaited(openPractice());
-                    },
+                    onOpenMetronome: () => unawaited(
+                      _openTool(
+                        (_) => const ProviderScope(
+                          child: StandaloneMetronomeScreen(),
+                        ),
+                      ),
+                    ),
+                    onOpenRhythmDictation: () => unawaited(
+                      _openTool(
+                        (_) =>
+                            const ProviderScope(child: RhythmDictationScreen()),
+                      ),
+                    ),
+                    onOpenPractice: () => unawaited(
+                      _openTool((_) => PracticeScreen(source: state.pattern)),
+                    ),
                     onOpenMixer: () {
                       unawaited(
                         showInstrumentMixer(
@@ -512,7 +529,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                           _sheetView = sheet;
                           if (sheet) {
                             _staffEditMode = false;
-                            _focusedMeasureId = null;
                           } else {
                             _focusedMeasureId = state.selectedMeasureId;
                             _staffEditMode = true;
@@ -677,6 +693,7 @@ class _ScoreAndGrid extends StatefulWidget {
 
 class _ScoreAndGridState extends State<_ScoreAndGrid> {
   bool _gridCollapsed = false;
+  bool _sequencerOpened = false;
   bool _collapseHandleHovered = false;
 
   Widget _scorePanel({required double staffVerticalOffset}) => SizedBox(
@@ -709,19 +726,23 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
   );
 
   Widget _bothPanels(double availableHeight) {
+    // Offstage still lays out its child. Mount the sequencer on first use,
+    // then retain its scroll and focus state for subsequent mode changes.
+    if (!widget.sheetView) _sequencerOpened = true;
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        Offstage(
-          offstage: widget.sheetView,
-          child: ExcludeFocus(
-            excluding: widget.sheetView,
-            child: TickerMode(
-              enabled: !widget.sheetView,
-              child: _sequencerPanels(availableHeight),
+        if (_sequencerOpened)
+          Offstage(
+            offstage: widget.sheetView,
+            child: ExcludeFocus(
+              excluding: widget.sheetView,
+              child: TickerMode(
+                enabled: !widget.sheetView,
+                child: _sequencerPanels(availableHeight),
+              ),
             ),
           ),
-        ),
         if (widget.sheetView)
           Positioned.fill(
             child: NotationSheetView(

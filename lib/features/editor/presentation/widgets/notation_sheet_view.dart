@@ -11,10 +11,10 @@ import '../../../../app/theme/app_typography.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/tempo_region.dart';
-import '../../../playback/presentation/playback_controller.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
 import '../painters/staff_painter.dart';
+import 'staff_playhead.dart';
 
 /// Multi-system score overview. It uses the same engraving painter and pattern
 /// snapshot as the editor, while measure selection/editing stays in the shared
@@ -51,7 +51,11 @@ class NotationSheetView extends ConsumerStatefulWidget {
 
 class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   final GlobalKey _sheetKey = GlobalKey();
-  String? _hoveredMeasureId;
+  final _hoveredMeasure = ValueNotifier<String?>(null);
+  (DrumPattern, double, double)? _layoutKey;
+  late List<_SheetSystem> _systems;
+  late Map<int, int> _tempoMarks;
+  final _fragments = <int, DrumPattern>{};
   String? _doubleTapMeasureId;
   VoidCallback? _removeWheelListener;
   double _wheelRemainder = 0;
@@ -128,6 +132,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   @override
   void dispose() {
     _removeWheelListener?.call();
+    _hoveredMeasure.dispose();
     super.dispose();
   }
 
@@ -153,23 +158,22 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
           1,
           constraints.maxWidth - horizontalPadding * 2 - contentInset * 2,
         );
-        final StaffPainter measureMetrics = StaffPainter(
-          pattern: widget.pattern,
-          palette: palette,
-          zoom: widget.zoom,
-          devicePixelRatio: devicePixelRatio,
-          voicing: editorState.voicing,
-        );
-        final List<_SheetSystem> systems = _layoutSystems(
-          widget.pattern,
-          measureMetrics,
-          availableWidth,
-        );
-        final systemIds = systems
-            .map((system) => system.measures.first.id)
-            .toSet();
-        _selectionSystems.removeWhere((id, _) => !systemIds.contains(id));
-        final displayTempoMarks = _displayTempoMarks(widget.pattern);
+        final layoutKey = (widget.pattern, widget.zoom, availableWidth);
+        if (_layoutKey != layoutKey) {
+          _layoutKey = layoutKey;
+          final metrics = StaffPainter(
+            pattern: widget.pattern,
+            palette: palette,
+            zoom: widget.zoom,
+          );
+          _systems = _layoutSystems(widget.pattern, metrics, availableWidth);
+          _tempoMarks = _displayTempoMarks(widget.pattern);
+          _fragments.clear();
+          final systemIds = _systems
+              .map((system) => system.measures.first.id)
+              .toSet();
+          _selectionSystems.removeWhere((id, _) => !systemIds.contains(id));
+        }
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -214,14 +218,13 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                   vertical: compact ? 12 : 18,
                 ),
                 itemExtent: staffHeight + systemGap,
-                itemCount: systems.length,
+                itemCount: _systems.length,
                 itemBuilder: (context, index) => Padding(
                   padding: EdgeInsets.only(bottom: systemGap),
                   child: _buildSystem(
                     context,
-                    systems[index],
+                    _systems[index],
                     palette,
-                    displayTempoMarks,
                     staffHeight,
                     editorState,
                     availableWidth,
@@ -239,19 +242,18 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     BuildContext context,
     _SheetSystem system,
     StudioPalette palette,
-    Map<int, int> displayTempoMarks,
     double staffHeight,
     EditorState editorState,
     double availableWidth,
   ) {
-    final DrumPattern fragment = _fragmentFor(
-      system,
-      widget.pattern,
-      displayTempoMarks,
-    );
-    final bool showTempoAtStart =
-        system.startTick == 0 ||
-        displayTempoMarks.containsKey(system.startTick);
+    final index = system.firstMeasureIndex;
+    final cached = _fragments.remove(index);
+    final fragment =
+        cached ?? _fragmentFor(system, widget.pattern, _tempoMarks);
+    _fragments[index] = fragment;
+    if (_fragments.length > 24) _fragments.remove(_fragments.keys.first);
+    final showTempoAtStart =
+        system.startTick == 0 || _tempoMarks.containsKey(system.startTick);
     final StaffPainter painter = StaffPainter(
       pattern: fragment,
       palette: palette,
@@ -262,7 +264,6 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
       highlightedMeasureId: _measureSelectionCleared
           ? null
           : widget.selectedMeasureId,
-      hoveredMeasureId: _hoveredMeasureId,
       measureNumberOffset: system.firstMeasureIndex,
       showTempoAtStart: showTempoAtStart,
       firstMeasureContinuesSection: system.continuesSection,
@@ -278,6 +279,11 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
               ),
             )
             .toSet();
+    if (_selectionSystems.length > 24) {
+      _selectionSystems.removeWhere(
+        (_, slot) => slot.key.currentContext == null,
+      );
+    }
     final id = system.measures.first.id;
     final key = _selectionSystems[id]?.key ?? GlobalKey();
     _selectionSystems[id] = (key: key, painter: painter);
@@ -289,17 +295,9 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
       width: math.max(painterWidth, 1),
       height: staffHeight,
       child: MouseRegion(
-        onHover: (PointerHoverEvent event) {
-          final String? measureId = painter.measureAtStaff(event.localPosition);
-          if (measureId != _hoveredMeasureId) {
-            setState(() => _hoveredMeasureId = measureId);
-          }
-        },
-        onExit: (_) {
-          if (_hoveredMeasureId != null) {
-            setState(() => _hoveredMeasureId = null);
-          }
-        },
+        onHover: (event) =>
+            _hoveredMeasure.value = painter.measureAtStaff(event.localPosition),
+        onExit: (_) => _hoveredMeasure.value = null,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (TapUpDetails details) {
@@ -354,26 +352,36 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                     highlightedMeasureId: _measureSelectionCleared
                         ? null
                         : widget.selectedMeasureId,
-                    hoveredMeasureId: _hoveredMeasureId,
                     measureNumberOffset: system.firstMeasureIndex,
                     showTempoAtStart: showTempoAtStart,
                     firstMeasureContinuesSection: system.continuesSection,
                   ),
                 ),
               ),
-              _SheetPlayhead(
-                system: system,
-                metrics: painter,
-                color: palette.textPrimary,
-              ),
-              CustomPaint(
-                painter: _MeasureFocusPainter(
-                  measureMetrics: painter,
-                  selectedMeasureId: _measureSelectionCleared
-                      ? ''
-                      : widget.selectedMeasureId,
-                  hoveredMeasureId: _hoveredMeasureId,
-                  palette: palette,
+              if (widget.active)
+                StaffPlayhead(
+                  metrics: painter,
+                  scoreStartTick: system.startTick,
+                  color: palette.textPrimary,
+                ),
+              RepaintBoundary(
+                child: ValueListenableBuilder<String?>(
+                  valueListenable: _hoveredMeasure,
+                  builder: (context, hovered, _) => CustomPaint(
+                    painter: _MeasureFocusPainter(
+                      measureMetrics: painter,
+                      selectedMeasureId: _measureSelectionCleared
+                          ? ''
+                          : widget.selectedMeasureId,
+                      hoveredMeasureId:
+                          system.measures.any(
+                            (measure) => measure.id == hovered,
+                          )
+                          ? hovered
+                          : null,
+                      palette: palette,
+                    ),
+                  ),
                 ),
               ),
               ..._measureKeyboardTargets(system, painter, palette),
@@ -699,74 +707,6 @@ class _MeasureKeyboardTargetState extends State<_MeasureKeyboardTarget> {
   );
 }
 
-class _SheetPlayhead extends ConsumerWidget {
-  const _SheetPlayhead({
-    required this.system,
-    required this.metrics,
-    required this.color,
-  });
-
-  final _SheetSystem system;
-  final StaffPainter metrics;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final x = ref.watch(
-      playbackProvider.select((state) {
-        final tick = state.tick;
-        if (!state.playing ||
-            tick < system.startTick ||
-            tick >= system.endTick) {
-          return null;
-        }
-        return metrics.xForTimelineTick(tick - system.startTick);
-      }),
-    );
-    return IgnorePointer(
-      child: RepaintBoundary(
-        child: CustomPaint(painter: _SheetPlayheadPainter(x, color)),
-      ),
-    );
-  }
-}
-
-class _SheetPlayheadPainter extends CustomPainter {
-  const _SheetPlayheadPainter(this.x, this.color);
-
-  final double? x;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (x case final double position) {
-      final start = Offset(position, 38 * StaffPainter.scale);
-      final end = Offset(position, 185 * StaffPainter.scale);
-      canvas.drawLine(
-        start,
-        end,
-        Paint()
-          ..color = color.withValues(alpha: .32)
-          ..strokeWidth = 6 * StaffPainter.scale
-          ..strokeCap = StrokeCap.round
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-      );
-      canvas.drawLine(
-        start,
-        end,
-        Paint()
-          ..color = color
-          ..strokeWidth = StaffPainter.scale
-          ..strokeCap = StrokeCap.round,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_SheetPlayheadPainter old) =>
-      x != old.x || color != old.color;
-}
-
 class _MeasureFocusPainter extends CustomPainter {
   const _MeasureFocusPainter({
     required this.measureMetrics,
@@ -799,7 +739,7 @@ class _MeasureFocusPainter extends CustomPainter {
                   palette,
                   size: 12,
                   color: hovered
-                      ? Colors.transparent
+                      ? Colors.white
                       : palette.textPrimary.withValues(
                           alpha: selected ? .96 : .84,
                         ),
@@ -837,6 +777,7 @@ class _MeasureFocusPainter extends CustomPainter {
           canvas,
           Offset(left - 5 - number.width / 2, 76 - number.height / 2),
         );
+        number.dispose();
       }
       left += width;
     }
@@ -846,6 +787,7 @@ class _MeasureFocusPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _MeasureFocusPainter oldDelegate) =>
       measureMetrics.pattern != oldDelegate.measureMetrics.pattern ||
+      measureMetrics.zoom != oldDelegate.measureMetrics.zoom ||
       selectedMeasureId != oldDelegate.selectedMeasureId ||
       hoveredMeasureId != oldDelegate.hoveredMeasureId ||
       palette != oldDelegate.palette;

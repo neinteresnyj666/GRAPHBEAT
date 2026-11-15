@@ -220,6 +220,19 @@ final class WebAudioEngine {
     return _transportTickAt(context.currentTime);
   }
 
+  /// Pattern position for painting, including a loop waiting to take effect.
+  double? get currentVisualTick {
+    final tick = currentTransportTick;
+    if (tick == null) return null;
+    final pendingAt = _pendingLoopActivationTick;
+    if (pendingAt != null && tick >= pendingAt) {
+      final start = _pendingLoopStartTick!;
+      final end = _pendingLoopEndTick!;
+      return start + (tick - pendingAt) % (end - start);
+    }
+    return _loop ? _visibleTickAt(tick) : tick;
+  }
+
   /// Tick currently reaching the output device, rather than the render clock.
   /// Keyboard input is triggered by what the player hears; comparing it to
   /// [currentTransportTick] can make every press appear late by the device's
@@ -1008,6 +1021,11 @@ final class WebAudioEngine {
   double _transportTickAt(double audioTime) {
     if (audioTime <= _anchorAudioTime) return _anchorTransportTick;
     final double elapsed = audioTime - _anchorAudioTime;
+    final pattern = _pattern;
+    if (pattern != null && pattern.tempoRegions.isEmpty) {
+      return _anchorTransportTick +
+          elapsed * pattern.tempo * _ticksPerQuarter / 60;
+    }
     var low = _anchorTransportTick;
     var high = low + math.max(1, elapsed * 300 * _ticksPerQuarter / 60);
     while (_timeAtTick(high) < audioTime) {
