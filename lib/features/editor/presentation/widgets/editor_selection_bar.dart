@@ -8,6 +8,7 @@ import '../../../../core/widgets/app_dropdown.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../controllers/editor_controller.dart';
 import 'editor_choices.dart';
+import 'editor_structure_bar.dart';
 
 /// Lower control panel for measure position and grid subdivision.
 class EditorSelectionBar extends ConsumerWidget {
@@ -15,13 +16,20 @@ class EditorSelectionBar extends ConsumerWidget {
     super.key,
     required this.onGridChanged,
     required this.onGridModeChanged,
+    this.sheetView = false,
+    this.onNavigateToSection,
   });
 
   final ValueChanged<GridSubdivision> onGridChanged;
   final ValueChanged<GridMode> onGridModeChanged;
+  final bool sheetView;
+  final ValueChanged<String>? onNavigateToSection;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (sheetView) {
+      return EditorStructureBar(onNavigate: onNavigateToSection ?? (_) {});
+    }
     final StudioPalette palette = context.studio;
     final state = ref.watch(editorControllerProvider);
     final String measure =

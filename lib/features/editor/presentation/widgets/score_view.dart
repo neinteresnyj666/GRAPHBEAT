@@ -30,12 +30,14 @@ class ScoreView extends ConsumerStatefulWidget {
     required this.onMeasureTimeRequest,
     this.groupingPaletteKey,
     this.active = true,
+    this.showTempoMarks = true,
   });
   final String? focusedMeasureId;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
   final GlobalKey? groupingPaletteKey;
   final bool active;
+  final bool showTempoMarks;
 
   @override
   ConsumerState<ScoreView> createState() => _ScoreViewState();
@@ -406,7 +408,11 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
               _gridTickAtX(position.dx, measureId, painter, state);
     final controller = ref.read(editorControllerProvider.notifier);
     controller.selectMeasure(measureId);
-    controller.setGridInsertionCursor(measureId: measureId, tick: tick);
+    controller.setGridInsertionCursor(
+      measureId: measureId,
+      tick: tick,
+      surface: CursorSurface.score,
+    );
     if (note != null) {
       controller.selectNote(measureId: note.measureId, noteId: note.noteId);
     }
@@ -618,6 +624,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       voicing: state.voicing,
       measureNumberOffset: focusedMeasureIndex < 0 ? 0 : focusedMeasureIndex,
       singleMeasureWidth: focusedMeasureWidth,
+      showTempoMarks: widget.showTempoMarks,
     );
     final StaffNotePreview? storedEditPreview = _editPreview;
     final StaffNotePreview? activePreview =
@@ -652,7 +659,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       notePreview: activePreview,
       previewDurationTicks: state.placementDurationTicks,
       insertionCursorTick:
-          !playing && state.loopRange == null && widget.focusedMeasureId == null
+          !playing &&
+              state.loopRange == null &&
+              widget.focusedMeasureId == null &&
+              state.insertionCursorSurface == CursorSurface.score
           ? state.insertionCursorTick
           : null,
       measureNumberOffset: focusedMeasureIndex < 0 ? 0 : focusedMeasureIndex,

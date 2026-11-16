@@ -108,6 +108,29 @@ final class DrumPattern {
 
   int get measureCount => measures.length;
 
+  /// Contiguous named/unnamed blocks used by the Sheet structure navigator.
+  List<MeasureSection> get sections {
+    final List<MeasureSection> result = <MeasureSection>[];
+    var start = 0;
+    while (start < measures.length) {
+      final String? name = measures[start].sectionName;
+      var end = start + 1;
+      while (end < measures.length && measures[end].sectionName == name) {
+        end++;
+      }
+      result.add(
+        MeasureSection(
+          firstMeasureId: measures[start].id,
+          name: name,
+          startIndex: start,
+          endIndex: end,
+        ),
+      );
+      start = end;
+    }
+    return List<MeasureSection>.unmodifiable(result);
+  }
+
   int get totalTicks =>
       measures.fold<int>(0, (int total, Measure m) => total + m.lengthTicks);
 
@@ -237,6 +260,22 @@ final class DrumPattern {
   @override
   String toString() =>
       'DrumPattern($id, "$name", $tempo BPM, $measureCount measures)';
+}
+
+final class MeasureSection {
+  const MeasureSection({
+    required this.firstMeasureId,
+    required this.name,
+    required this.startIndex,
+    required this.endIndex,
+  });
+
+  final String firstMeasureId;
+  final String? name;
+  final int startIndex;
+  final int endIndex;
+  int get measureCount => endIndex - startIndex;
+  String get displayName => name ?? 'Untitled section';
 }
 
 List<String> _resolveKit(

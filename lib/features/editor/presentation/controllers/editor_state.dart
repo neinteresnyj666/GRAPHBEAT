@@ -29,6 +29,8 @@ final class NoteSelection {
 
 enum SelectionOrigin { grid, gridNotes, score, scoreObjects, objects }
 
+enum CursorSurface { score, grid }
+
 final class TimelineRangeSelection {
   const TimelineRangeSelection({
     required this.startTick,
@@ -48,8 +50,11 @@ final class EditorState {
     required this.grid,
     required this.zoomPercent,
     required this.selectedMeasureId,
+    Set<String> selectedMeasureIds = const <String>{},
+    this.measureSelectionAnchorId,
     required this.selection,
     this.insertionCursorTick,
+    this.insertionCursorSurface = CursorSurface.grid,
     Set<NoteSelection> selectedNotes = const <NoteSelection>{},
     this.selectionOrigin,
     this.selectionRange,
@@ -61,6 +66,7 @@ final class EditorState {
     this.placementDurationRevision = 0,
   }) : visibleInstrumentIds = List<String>.unmodifiable(visibleInstrumentIds),
        selectedNotes = Set<NoteSelection>.unmodifiable(selectedNotes),
+       selectedMeasureIds = Set<String>.unmodifiable(selectedMeasureIds),
        assert(
          visibleInstrumentIds.isNotEmpty,
          'At least one instrument row must be visible.',
@@ -73,6 +79,8 @@ final class EditorState {
       grid: pattern.grid,
       zoomPercent: 100,
       selectedMeasureId: pattern.measures.first.id,
+      selectedMeasureIds: <String>{pattern.measures.first.id},
+      measureSelectionAnchorId: pattern.measures.first.id,
       selection: null,
       insertionCursorTick: null,
       selectedNotes: const <NoteSelection>{},
@@ -89,8 +97,11 @@ final class EditorState {
   final GridSubdivision grid;
   final int zoomPercent;
   final String selectedMeasureId;
+  final Set<String> selectedMeasureIds;
+  final String? measureSelectionAnchorId;
   final NoteSelection? selection;
   final int? insertionCursorTick;
+  final CursorSurface insertionCursorSurface;
   final Set<NoteSelection> selectedNotes;
   final SelectionOrigin? selectionOrigin;
   final TimelineRangeSelection? selectionRange;
@@ -194,8 +205,11 @@ final class EditorState {
     GridSubdivision? grid,
     int? zoomPercent,
     String? selectedMeasureId,
+    Set<String>? selectedMeasureIds,
+    String? measureSelectionAnchorId,
     NoteSelection? selection,
     int? insertionCursorTick,
+    CursorSurface? insertionCursorSurface,
     bool clearInsertionCursor = false,
     Set<NoteSelection>? selectedNotes,
     SelectionOrigin? selectionOrigin,
@@ -216,6 +230,9 @@ final class EditorState {
       grid: grid ?? this.grid,
       zoomPercent: zoomPercent ?? this.zoomPercent,
       selectedMeasureId: selectedMeasureId ?? this.selectedMeasureId,
+      selectedMeasureIds: selectedMeasureIds ?? this.selectedMeasureIds,
+      measureSelectionAnchorId:
+          measureSelectionAnchorId ?? this.measureSelectionAnchorId,
       selection: clearSelection
           ? null
           : (selection ??
@@ -225,6 +242,9 @@ final class EditorState {
       insertionCursorTick: clearInsertionCursor
           ? null
           : insertionCursorTick ?? this.insertionCursorTick,
+      insertionCursorSurface: clearInsertionCursor
+          ? CursorSurface.grid
+          : insertionCursorSurface ?? this.insertionCursorSurface,
       selectedNotes: clearSelection
           ? const <NoteSelection>{}
           : selectedNotes ??

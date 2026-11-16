@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../domain/entities/instrument.dart';
@@ -15,10 +17,9 @@ import '../painters/staff_glyphs.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/pattern_variation.dart';
 import '../controllers/editor_state.dart';
-import '../layout/sheet_page_layout.dart';
-import 'zoom_control.dart';
 import 'tempo_control.dart';
 import 'notation_grouping_palette.dart';
+import 'selected_note_tools.dart';
 import '../../../playback/presentation/playback_controller.dart';
 
 /// Secondary header for the score workspace: measure context and view controls.
@@ -36,14 +37,16 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.onVariationRename,
     required this.onVariationDelete,
 
-    required this.onZoomIn,
-    required this.onZoomOut,
-    required this.onZoomReset,
     this.gridZoomPercent = 100,
+    this.zoomIndicatorPercent,
     required this.staffEditing,
     required this.groupingPaletteKey,
     required this.selectedCount,
+    required this.rollEligibleCount,
     required this.onGroupingDirective,
+    required this.onRollChanged,
+    required this.onGraceChanged,
+    required this.onStickingChanged,
     required this.sheetView,
     required this.paginatedSheet,
     required this.pageZoomPercent,
@@ -51,7 +54,6 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.onTogglePageLayoutEditor,
     required this.onPaginatedSheetChanged,
     required this.onSheetViewChanged,
-    required this.onEditSelectedMeasure,
   });
 
   final EditorState state;
@@ -65,14 +67,16 @@ class EditorScoreHeader extends ConsumerWidget {
   final void Function(String id, String name) onVariationRename;
   final ValueChanged<String> onVariationDelete;
 
-  final VoidCallback onZoomIn;
-  final VoidCallback onZoomOut;
-  final VoidCallback onZoomReset;
   final int gridZoomPercent;
+  final int? zoomIndicatorPercent;
   final bool staffEditing;
   final GlobalKey groupingPaletteKey;
   final int selectedCount;
+  final int rollEligibleCount;
   final ValueChanged<BeamDirective> onGroupingDirective;
+  final ValueChanged<bool> onRollChanged;
+  final ValueChanged<bool> onGraceChanged;
+  final ValueChanged<StickingHand?> onStickingChanged;
   final bool sheetView;
   final bool paginatedSheet;
   final int pageZoomPercent;
@@ -80,7 +84,6 @@ class EditorScoreHeader extends ConsumerWidget {
   final VoidCallback onTogglePageLayoutEditor;
   final ValueChanged<bool> onPaginatedSheetChanged;
   final ValueChanged<bool> onSheetViewChanged;
-  final VoidCallback onEditSelectedMeasure;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -99,18 +102,24 @@ class EditorScoreHeader extends ConsumerWidget {
           measureScopeId: playbackMeasureScopeId,
           palette: palette,
         );
-        final showingPages = sheetView && paginatedSheet;
+        final bool showingPages = sheetView && paginatedSheet;
         final zoomPercent = showingPages ? pageZoomPercent : state.zoomPercent;
-        final minZoom = showingPages ? SheetPageLayout.minZoomPercent : 65;
-        final maxZoom = showingPages ? SheetPageLayout.maxZoomPercent : 160;
         final zoom = showZoom
-            ? ZoomControl(
-                zoomPercent: zoomPercent,
-                gridZoomPercent: gridZoomPercent,
-                onZoomOut: zoomPercent > minZoom ? onZoomOut : null,
-                onZoomIn: zoomPercent < maxZoom ? onZoomIn : null,
-                onReset: onZoomReset,
-                palette: palette,
+            ? SizedBox(
+                width: 102,
+                height: 34,
+                child: AnimatedOpacity(
+                  opacity: zoomIndicatorPercent == null ? 0 : 1,
+                  duration: const Duration(milliseconds: 120),
+                  child: Center(
+                    child: Text(
+                      gridZoomPercent == 100
+                          ? '${zoomIndicatorPercent ?? zoomPercent}%'
+                          : '${zoomIndicatorPercent ?? zoomPercent}% · $gridZoomPercent%',
+                      style: StudioTypography.figure(palette, size: 10.5),
+                    ),
+                  ),
+                ),
               )
             : const SizedBox.shrink();
 
@@ -160,6 +169,14 @@ class EditorScoreHeader extends ConsumerWidget {
                       key: ValueKey<String>('hidden-note-grouping-palette'),
                     ),
             ),
+            if (staffEditing)
+              SelectedNoteTools(
+                selectedCount: selectedCount,
+                rollEligibleCount: rollEligibleCount,
+                onRoll: onRollChanged,
+                onGrace: onGraceChanged,
+                onSticking: onStickingChanged,
+              ),
           ],
         );
         final trailing = Wrap(
@@ -167,63 +184,13 @@ class EditorScoreHeader extends ConsumerWidget {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
-            if (sheetView)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: TextButton.icon(
-                  onPressed: onEditSelectedMeasure,
-                  icon: const Icon(Icons.tune_rounded, size: 15),
-                  label: Text(compact ? 'EDIT' : 'EDIT MEASURE'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: palette.textPrimary,
-                    textStyle: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: .35,
-                    ),
-                    minimumSize: const Size(0, 34),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(7),
-                      side: BorderSide(
-                        color: palette.borderStrong.withValues(alpha: .8),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             _ScoreViewModeControl(
               sheetView: sheetView,
               onChanged: onSheetViewChanged,
+              paginatedSheet: paginatedSheet,
+              onPaginatedChanged: onPaginatedSheetChanged,
               palette: palette,
             ),
-            if (sheetView)
-              SizedBox.square(
-                dimension: 34,
-                child: PopupMenuButton<bool>(
-                  tooltip: 'Sheet layout',
-                  onSelected: onPaginatedSheetChanged,
-                  icon: Icon(
-                    paginatedSheet
-                        ? Icons.description_outlined
-                        : Icons.view_agenda_outlined,
-                    size: 17,
-                  ),
-                  padding: EdgeInsets.zero,
-                  itemBuilder: (_) => [
-                    CheckedPopupMenuItem(
-                      value: false,
-                      checked: !paginatedSheet,
-                      child: const Text('Continuous'),
-                    ),
-                    CheckedPopupMenuItem(
-                      value: true,
-                      checked: paginatedSheet,
-                      child: const Text('Pages'),
-                    ),
-                  ],
-                ),
-              ),
             if (showingPages)
               SizedBox.square(
                 dimension: 34,
@@ -274,16 +241,56 @@ class EditorScoreHeader extends ConsumerWidget {
   }
 }
 
-class _ScoreViewModeControl extends StatelessWidget {
+class _ScoreViewModeControl extends StatefulWidget {
   const _ScoreViewModeControl({
     required this.sheetView,
     required this.onChanged,
+    required this.paginatedSheet,
+    required this.onPaginatedChanged,
     required this.palette,
   });
 
   final bool sheetView;
   final ValueChanged<bool> onChanged;
+  final bool paginatedSheet;
+  final ValueChanged<bool> onPaginatedChanged;
   final StudioPalette palette;
+
+  @override
+  State<_ScoreViewModeControl> createState() => _ScoreViewModeControlState();
+}
+
+class _ScoreViewModeControlState extends State<_ScoreViewModeControl> {
+  final GlobalKey _sheetKey = GlobalKey();
+
+  Future<void> _showLayoutMenu() async {
+    final RenderObject? object = _sheetKey.currentContext?.findRenderObject();
+    if (object is! RenderBox) return;
+    final Offset origin = object.localToGlobal(Offset.zero);
+    final Size size = object.size;
+    final bool? value = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        origin.dx,
+        origin.dy + size.height,
+        MediaQuery.sizeOf(context).width - origin.dx - size.width,
+        0,
+      ),
+      items: <PopupMenuEntry<bool>>[
+        CheckedPopupMenuItem<bool>(
+          value: false,
+          checked: !widget.paginatedSheet,
+          child: const Text('Continuous'),
+        ),
+        CheckedPopupMenuItem<bool>(
+          value: true,
+          checked: widget.paginatedSheet,
+          child: const Text('Pages'),
+        ),
+      ],
+    );
+    if (value != null) widget.onPaginatedChanged(value);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -301,7 +308,7 @@ class _ScoreViewModeControl extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 9),
         decoration: BoxDecoration(
           color: selected
-              ? palette.textPrimary.withValues(alpha: .12)
+              ? widget.palette.textPrimary.withValues(alpha: .12)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
         ),
@@ -311,7 +318,9 @@ class _ScoreViewModeControl extends StatelessWidget {
             Icon(
               icon,
               size: 14,
-              color: selected ? palette.textPrimary : palette.textSecondary,
+              color: selected
+                  ? widget.palette.textPrimary
+                  : widget.palette.textSecondary,
             ),
             const SizedBox(width: 5),
             Text(
@@ -319,7 +328,9 @@ class _ScoreViewModeControl extends StatelessWidget {
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                color: selected ? palette.textPrimary : palette.textSecondary,
+                color: selected
+                    ? widget.palette.textPrimary
+                    : widget.palette.textSecondary,
               ),
             ),
           ],
@@ -327,29 +338,47 @@ class _ScoreViewModeControl extends StatelessWidget {
       ),
     );
 
+    final Widget sheetOption = Focus(
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            HardwareKeyboard.instance.isShiftPressed &&
+            event.logicalKey == LogicalKeyboardKey.f10) {
+          _showLayoutMenu();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(
+        key: _sheetKey,
+        onSecondaryTap: _showLayoutMenu,
+        child: option(
+          selected: widget.sheetView,
+          icon: Icons.menu_book_rounded,
+          label: 'SHEET',
+          onTap: () => widget.onChanged(true),
+        ),
+      ),
+    );
     return Container(
       height: 36,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: palette.surface.withValues(alpha: .55),
-        border: Border.all(color: palette.borderStrong.withValues(alpha: .8)),
+        color: widget.palette.surface.withValues(alpha: .55),
+        border: Border.all(
+          color: widget.palette.borderStrong.withValues(alpha: .8),
+        ),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           option(
-            selected: !sheetView,
+            selected: !widget.sheetView,
             icon: Icons.grid_on_rounded,
             label: 'SEQUENCER',
-            onTap: () => onChanged(false),
+            onTap: () => widget.onChanged(false),
           ),
-          option(
-            selected: sheetView,
-            icon: Icons.menu_book_rounded,
-            label: 'SHEET',
-            onTap: () => onChanged(true),
-          ),
+          sheetOption,
         ],
       ),
     );

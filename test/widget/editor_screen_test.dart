@@ -40,7 +40,11 @@ Offset measurePoint(WidgetTester tester, int measureIndex) {
 }
 
 Future<void> selectSheetLayout(WidgetTester tester, String option) async {
-  await tester.tap(find.byTooltip('Sheet layout'));
+  await tester.tap(
+    find.text('SHEET'),
+    buttons: kSecondaryButton,
+    kind: PointerDeviceKind.mouse,
+  );
   await tester.pumpAndSettle();
   await tester.tap(find.widgetWithText(CheckedPopupMenuItem<bool>, option));
   await tester.pumpAndSettle();
@@ -113,7 +117,7 @@ void main() {
     }
   });
 
-  testWidgets('Sheet Pages keeps paper breaks while zoom changes columns', (
+  testWidgets('Sheet Pages keeps paper breaks and configured columns', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
@@ -142,26 +146,22 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('1/3'), findsOneWidget);
-
-    for (var i = 0; i < 5; i++) {
-      await tester.tap(find.byTooltip('Zoom out'));
-      await tester.pumpAndSettle();
-    }
-    final secondPage = find.byKey(const ValueKey('sheet-page-1'));
-    final thirdPage = find.byKey(const ValueKey('sheet-page-2'));
-    final firstTopLeft = tester.getTopLeft(firstPage);
-    expect(tester.getSize(firstPage), const Size(397, 561.5));
-    expect(tester.getTopLeft(secondPage).dy, firstTopLeft.dy);
-    expect(tester.getTopLeft(thirdPage).dx, greaterThan(firstTopLeft.dx));
-    expect(find.text('1/3'), findsOneWidget);
+    // Pages are virtualized: offscreen paper rows are created only while
+    // scrolling to them, so the viewport should expose the current page only.
+    expect(find.byKey(const ValueKey('sheet-page-1')), findsNothing);
+    await tester.drag(firstPage, const Offset(0, -1100));
+    await tester.pumpAndSettle();
     expect(find.text('2/3'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -1100));
+    await tester.pumpAndSettle();
     expect(find.text('3/3'), findsOneWidget);
     expect(container.read(editorControllerProvider).zoomPercent, 100);
 
     await selectSheetLayout(tester, 'Continuous');
     expect(firstPage, findsNothing);
     await selectSheetLayout(tester, 'Pages');
-    expect(tester.getSize(firstPage), const Size(397, 561.5));
+    expect(find.byType(NotationSheetView), findsOneWidget);
+    expect(find.text('3/3'), findsOneWidget);
   });
 
   testWidgets('Pages fills rows and resizes one barline or a whole column', (
@@ -269,11 +269,8 @@ void main() {
     expect(width(0), closeTo(fullWidth / 4, .01));
     expect(width(4), closeTo(savedWidth, .01));
 
-    for (var i = 0; i < 22; i++) {
-      await tester.tap(find.byTooltip('Zoom in'));
-      await tester.pumpAndSettle();
-    }
-    expect(tester.getSize(firstPage), const Size(3970, 5615));
+    expect(find.byTooltip('Zoom in'), findsNothing);
+    expect(tester.getSize(firstPage), const Size(794, 1123));
   });
 
   for (final surface in ['Sheet', 'Pages', 'staff editor', 'sequencer grid']) {
@@ -566,7 +563,7 @@ void main() {
     await addMeasureFromMenu(tester, 1);
 
     expect(container.read(editorControllerProvider).pattern.measureCount, 3);
-    expect(find.text('03 / 03'), findsOneWidget);
+    expect(find.text('3 bars'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.undo_rounded));
     await tester.pumpAndSettle();

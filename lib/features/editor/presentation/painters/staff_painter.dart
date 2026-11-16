@@ -63,11 +63,13 @@ class StaffPainter extends CustomPainter {
     this.notePreview,
     this.previewDurationTicks = 240,
     this.highlightedMeasureId,
+    this.highlightedMeasureIds = const <String>{},
     this.hoveredMeasureId,
     this.singleMeasureWidth,
     this.sheetBarWidths,
     this.measureNumberOffset = 0,
     this.showTempoAtStart = true,
+    this.showTempoMarks = true,
     this.firstMeasureContinuesSection = false,
   });
   final DrumPattern pattern;
@@ -85,6 +87,7 @@ class StaffPainter extends CustomPainter {
   final StaffNotePreview? notePreview;
   final int previewDurationTicks;
   final String? highlightedMeasureId;
+  final Set<String> highlightedMeasureIds;
   final String? hoveredMeasureId;
 
   /// Exact pre-scale width for focused editing of one measure.
@@ -98,6 +101,10 @@ class StaffPainter extends CustomPainter {
 
   /// A new system only repeats its opening tempo when the tempo actually changed.
   final bool showTempoAtStart;
+
+  /// Tempo marks are hidden in the sequencer where the tempo control already
+  /// exposes the active value. Sheet views keep the engraved marks.
+  final bool showTempoMarks;
 
   /// Prevents a section label from being repeated when a system continues it.
   final bool firstMeasureContinuesSection;
@@ -802,7 +809,9 @@ class StaffPainter extends CustomPainter {
       ) {
         final Measure measure = pattern.measures[measureIndex];
         final double segmentEnd = measureLeft + barWidth(measureIndex);
-        final bool highlighted = measure.id == highlightedMeasureId;
+        final bool highlighted =
+            measure.id == highlightedMeasureId ||
+            highlightedMeasureIds.contains(measure.id);
         canvas.drawLine(
           Offset(_snapStaffCoordinate(measureLeft), y),
           Offset(_snapStaffCoordinate(segmentEnd), y),
@@ -883,63 +892,65 @@ class StaffPainter extends CustomPainter {
       final bool showTimeSignature =
           index == 0 ||
           m.timeSignature != pattern.measures[index - 1].timeSignature;
-      for (final TempoMark mark in pattern.tempoMarks) {
-        if (mark.tick == 0 && !showTempoAtStart) continue;
-        if (mark.tick < absolute || mark.tick >= absolute + m.lengthTicks) {
-          continue;
+      if (showTempoMarks) {
+        for (final TempoMark mark in pattern.tempoMarks) {
+          if (mark.tick == 0 && !showTempoAtStart) continue;
+          if (mark.tick < absolute || mark.tick >= absolute + m.lengthTicks) {
+            continue;
+          }
+          final int localTick = mark.tick - absolute;
+          final double markerX = localTick == 0 ? left + 12 : x(localTick);
+          final String noteGlyph = String.fromCharCode(0xE1D5);
+          final TextPainter noteMeasure = TextPainter(
+            text: TextSpan(
+              text: noteGlyph,
+              style: const TextStyle(fontFamily: 'Bravura', fontSize: 24),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          StaffGlyphs.drawCentered(
+            canvas,
+            noteGlyph,
+            Offset(markerX, 33),
+            palette.textPrimary,
+            size: 24,
+          );
+          final TextPainter equals = TextPainter(
+            text: TextSpan(
+              text: '=',
+              style: StudioTypography.figure(
+                palette,
+                size: 14,
+                color: palette.textPrimary,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          final TextPainter bpmDigits = TextPainter(
+            text: TextSpan(
+              text: StaffGlyphs.meter(mark.bpm),
+              style: TextStyle(
+                fontFamily: 'Bravura',
+                fontSize: 22,
+                color: palette.textPrimary,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          const double labelGap = 5;
+          final double equalsLeft = markerX + noteMeasure.width / 2 + labelGap;
+          equals.paint(canvas, Offset(equalsLeft, 28 - equals.height / 2));
+          bpmDigits.paint(
+            canvas,
+            Offset(
+              equalsLeft + equals.width + labelGap,
+              28 - bpmDigits.height / 2,
+            ),
+          );
+          noteMeasure.dispose();
+          equals.dispose();
+          bpmDigits.dispose();
         }
-        final int localTick = mark.tick - absolute;
-        final double markerX = localTick == 0 ? left + 12 : x(localTick);
-        final String noteGlyph = String.fromCharCode(0xE1D5);
-        final TextPainter noteMeasure = TextPainter(
-          text: TextSpan(
-            text: noteGlyph,
-            style: const TextStyle(fontFamily: 'Bravura', fontSize: 24),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        StaffGlyphs.drawCentered(
-          canvas,
-          noteGlyph,
-          Offset(markerX, 33),
-          palette.textPrimary,
-          size: 24,
-        );
-        final TextPainter equals = TextPainter(
-          text: TextSpan(
-            text: '=',
-            style: StudioTypography.figure(
-              palette,
-              size: 14,
-              color: palette.textPrimary,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        final TextPainter bpmDigits = TextPainter(
-          text: TextSpan(
-            text: StaffGlyphs.meter(mark.bpm),
-            style: TextStyle(
-              fontFamily: 'Bravura',
-              fontSize: 22,
-              color: palette.textPrimary,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        const double labelGap = 5;
-        final double equalsLeft = markerX + noteMeasure.width / 2 + labelGap;
-        equals.paint(canvas, Offset(equalsLeft, 28 - equals.height / 2));
-        bpmDigits.paint(
-          canvas,
-          Offset(
-            equalsLeft + equals.width + labelGap,
-            28 - bpmDigits.height / 2,
-          ),
-        );
-        noteMeasure.dispose();
-        equals.dispose();
-        bpmDigits.dispose();
       }
       if (showTimeSignature) {
         StaffGlyphs.draw(
@@ -1441,11 +1452,13 @@ class StaffPainter extends CustomPainter {
       notePreview != old.notePreview ||
       previewDurationTicks != old.previewDurationTicks ||
       highlightedMeasureId != old.highlightedMeasureId ||
+      !setEquals(highlightedMeasureIds, old.highlightedMeasureIds) ||
       hoveredMeasureId != old.hoveredMeasureId ||
       singleMeasureWidth != old.singleMeasureWidth ||
       !listEquals(sheetBarWidths, old.sheetBarWidths) ||
       measureNumberOffset != old.measureNumberOffset ||
       showTempoAtStart != old.showTempoAtStart ||
+      showTempoMarks != old.showTempoMarks ||
       firstMeasureContinuesSection != old.firstMeasureContinuesSection ||
       grid != old.grid ||
       pattern != old.pattern ||

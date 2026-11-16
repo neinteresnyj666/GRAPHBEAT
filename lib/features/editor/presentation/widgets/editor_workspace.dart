@@ -5,8 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/widgets/app_dialog.dart';
-import '../../../../core/widgets/app_button.dart';
 import '../controllers/editor_controller.dart';
 
 import '../../../../core/utilities/browser_wheel_event.dart';
@@ -34,6 +32,7 @@ class EditorWorkspace extends ConsumerStatefulWidget {
     this.resetZoomSignal = 0,
     this.onGridZoomChanged,
     this.focusedMeasureId,
+    this.reservedActionRailWidth = 40,
     required this.onMeasureTap,
     required this.onCellTap,
     required this.onCellContext,
@@ -44,6 +43,7 @@ class EditorWorkspace extends ConsumerStatefulWidget {
   final int resetZoomSignal;
   final ValueChanged<int>? onGridZoomChanged;
   final String? focusedMeasureId;
+  final double reservedActionRailWidth;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
@@ -257,14 +257,11 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
 
   Future<void> _openMeasureContext(String id, Offset globalPosition) async {
     final currentState = ref.read(editorControllerProvider);
-    final int measureIndex = currentState.pattern.indexOfMeasure(id);
-    if (measureIndex < 0) return;
+    if (currentState.pattern.indexOfMeasure(id) < 0) return;
     final MeasureMenuResult? result = await showMeasureContextMenu(
       context: context,
       globalPosition: globalPosition,
       visibleInstrumentIds: currentState.visibleInstrumentIds.toSet(),
-      hasTeacherNote:
-          currentState.pattern.measures[measureIndex].teacherNote != null,
     );
     if (!mounted || result == null) return;
     final controller = ref.read(editorControllerProvider.notifier);
@@ -273,63 +270,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       case MeasureMenuAction.addInstrument:
         final String? instrumentId = result.instrumentId;
         if (instrumentId != null) controller.toggleInstrument(instrumentId);
-      case MeasureMenuAction.editTeacherNote:
-        final String? note = await _editTeacherNote(
-          currentState.pattern.measures[measureIndex].teacherNote,
-        );
-        if (note != null && mounted) {
-          ref
-              .read(editorControllerProvider.notifier)
-              .setMeasureTeacherNote(id, note);
-        }
     }
-  }
-
-  Future<String?> _editTeacherNote(String? initialNote) async {
-    final TextEditingController input = TextEditingController(
-      text: initialNote ?? '',
-    );
-    final String? result = await showDialog<String>(
-      context: context,
-      builder: (BuildContext dialogContext) => AppDialog(
-        eyebrow: 'Measure note',
-        title: initialNote == null ? 'Add teacher note' : 'Edit teacher note',
-        description: 'Keep a reminder or teaching comment with this measure.',
-        maxWidth: 480,
-        content: TextField(
-          controller: input,
-          autofocus: true,
-          minLines: 3,
-          maxLines: 6,
-          maxLength: 1000,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(
-            hintText: 'Write a note for this measure…',
-            alignLabelWithHint: true,
-          ),
-        ),
-        actions: <Widget>[
-          if (initialNote != null)
-            AppButton(
-              label: 'Clear',
-              variant: AppButtonVariant.ghost,
-              onPressed: () => Navigator.of(dialogContext).pop(''),
-            ),
-          AppButton(
-            label: 'Cancel',
-            variant: AppButtonVariant.ghost,
-            onPressed: () => Navigator.of(dialogContext).pop(),
-          ),
-          AppButton(
-            label: 'Save note',
-            variant: AppButtonVariant.primary,
-            onPressed: () => Navigator.of(dialogContext).pop(input.text),
-          ),
-        ],
-      ),
-    );
-    input.dispose();
-    return result;
   }
 
   void _zoomAtPointer(double viewportX, double delta) {
@@ -441,7 +382,13 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         final double railWidth = compact
             ? NotationMetrics.compactRowLabelWidth
             : NotationMetrics.rowLabelWidth;
-        final double canvasViewport = math.max(0, surfaceWidth - railWidth);
+        final double actionRailWidth = compact
+            ? math.min(32, widget.reservedActionRailWidth)
+            : widget.reservedActionRailWidth;
+        final double canvasViewport = math.max(
+          0,
+          surfaceWidth - railWidth - actionRailWidth,
+        );
 
         final double geometryZoom = _geometryZoom(canvasViewport);
         final double rowHeightScale = _fittedRowHeightScale(
@@ -584,7 +531,12 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                                 widget.state.selectionRange,
                                             loopRange: widget.state.loopRange,
                                             insertionCursorTick:
-                                                widget.state.loopRange == null
+                                                widget.state.loopRange ==
+                                                        null &&
+                                                    widget
+                                                            .state
+                                                            .insertionCursorSurface ==
+                                                        CursorSurface.grid
                                                 ? widget
                                                       .state
                                                       .insertionCursorTick
@@ -615,6 +567,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                               ),
                             ),
                           ),
+                          SizedBox(width: actionRailWidth),
                         ],
                       ),
                     ),

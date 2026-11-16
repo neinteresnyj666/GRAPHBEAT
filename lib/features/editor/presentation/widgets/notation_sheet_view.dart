@@ -47,7 +47,8 @@ class NotationSheetView extends ConsumerStatefulWidget {
   final bool editingPageLayout;
   final double zoom;
   final String selectedMeasureId;
-  final ValueChanged<String> onMeasureSelected;
+  final void Function(String measureId, {bool extend, bool toggle})
+  onMeasureSelected;
   final VoidCallback onClearSelection;
   final ValueChanged<String> onEditMeasure;
   final void Function(String measureId, Offset globalPosition) onMeasureContext;
@@ -62,6 +63,12 @@ class NotationSheetView extends ConsumerStatefulWidget {
 class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   final GlobalKey _sheetKey = GlobalKey();
   final _pageScroll = ScrollController();
+  final _continuousScroll = ScrollController();
+  double _continuousPitch = 0;
+  double _continuousTopInset = 0;
+  int _pageColumns = 1;
+  int _pageSystemsPerPage = 1;
+  double _pagePitch = 0;
   ({int columns, double pitch})? _pageViewport;
   final _hoveredMeasure = ValueNotifier<String?>(null);
   (DrumPattern, bool, double, double)? _layoutKey;
@@ -75,6 +82,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
   Offset? _selectionStart;
   Offset? _selectionCurrent;
   final _selectionSystems = <String, ({GlobalKey key, StaffPainter painter})>{};
+  final Map<String, GlobalKey> _systemScrollKeys = <String, GlobalKey>{};
 
   Rect? get _selectionRect {
     final Offset? start = _selectionStart;
@@ -145,6 +153,50 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     }
     if (oldWidget.selectedMeasureId != widget.selectedMeasureId) {
       _measureSelectionCleared = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final int index = _systems.indexWhere(
+          (system) => system.measures.any(
+            (Measure measure) => measure.id == widget.selectedMeasureId,
+          ),
+        );
+        if (index < 0) return;
+        if (widget.paginated && _pageScroll.hasClients && _pagePitch > 0) {
+          final int pageIndex = index ~/ _pageSystemsPerPage;
+          final int row = pageIndex ~/ _pageColumns;
+          final ScrollPosition position = _pageScroll.position;
+          final double target =
+              SheetPageLayout.viewportInset + row * _pagePitch;
+          _pageScroll.animateTo(
+            target.clamp(position.minScrollExtent, position.maxScrollExtent),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
+        } else if (!widget.paginated &&
+            _continuousScroll.hasClients &&
+            _continuousPitch > 0) {
+          final ScrollPosition position = _continuousScroll.position;
+          final double target =
+              _continuousTopInset +
+              index * _continuousPitch -
+              (position.viewportDimension - _continuousPitch) / 2;
+          _continuousScroll.animateTo(
+            target.clamp(position.minScrollExtent, position.maxScrollExtent),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
+        }
+        final GlobalKey? key =
+            _systemScrollKeys[_systems[index].measures.first.id];
+        final BuildContext? targetContext = key?.currentContext;
+        if (targetContext != null) {
+          Scrollable.ensureVisible(
+            targetContext,
+            alignment: .5,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
     }
   }
 
@@ -153,6 +205,7 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
     _removeWheelListener?.call();
     _hoveredMeasure.dispose();
     _pageScroll.dispose();
+    _continuousScroll.dispose();
     super.dispose();
   }
 
@@ -174,6 +227,8 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
             ((rawStaffHeight + preferredSystemGap) * devicePixelRatio).round() /
             devicePixelRatio;
         final double systemGap = systemPitch - staffHeight;
+        _continuousPitch = staffHeight + systemGap;
+        _continuousTopInset = compact ? 12 : 18;
         final double availableWidth = math.max(
           1,
           constraints.maxWidth - horizontalPadding * 2 - contentInset * 2,
@@ -244,23 +299,34 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                       key: PageStorageKey<String>(
                         'notation-sheet-${widget.pattern.id}',
                       ),
+                      controller: _continuousScroll,
                       padding: EdgeInsets.symmetric(
                         horizontal: contentInset,
                         vertical: compact ? 12 : 18,
                       ),
                       itemExtent: staffHeight + systemGap,
                       itemCount: _systems.length,
-                      itemBuilder: (context, index) => Padding(
-                        padding: EdgeInsets.only(bottom: systemGap),
-                        child: _buildSystem(
-                          context,
-                          _systems[index],
-                          palette,
-                          staffHeight,
-                          editorState,
-                          availableWidth,
-                        ),
-                      ),
+                      itemBuilder: (context, index) {
+                        final _SheetSystem system = _systems[index];
+                        final GlobalKey key = _systemScrollKeys.putIfAbsent(
+                          system.measures.first.id,
+                          GlobalKey.new,
+                        );
+                        return Padding(
+                          padding: EdgeInsets.only(bottom: systemGap),
+                          child: KeyedSubtree(
+                            key: key,
+                            child: _buildSystem(
+                              context,
+                              system,
+                              palette,
+                              staffHeight,
+                              editorState,
+                              availableWidth,
+                            ),
+                          ),
+                        );
+                      },
                     ),
             ),
           ),
@@ -289,6 +355,9 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
         math.min(pages, SheetPageLayout.pagesPerRow(viewportWidth, paperWidth)),
       );
       final pitch = paperHeight + gap;
+      _pageColumns = columns;
+      _pageSystemsPerPage = perPage;
+      _pagePitch = pitch;
       _anchorPageScroll(columns, pitch);
       final documentWidth = math.max(viewportWidth, paperWidth + 2 * inset);
       final list = SizedBox(
@@ -437,15 +506,21 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
       children: [
         if (widget.editingPageLayout)
           SizedBox(width: contentWidth + 2 * scale + controlSize),
-        _buildSystem(
-          context,
-          system,
-          palette,
-          staffHeight,
-          editorState,
-          contentWidth,
-          paperScale: SheetPageLayout.systemScale * scale,
-          pageRowIndex: index,
+        KeyedSubtree(
+          key: _systemScrollKeys.putIfAbsent(
+            system.measures.first.id,
+            GlobalKey.new,
+          ),
+          child: _buildSystem(
+            context,
+            system,
+            palette,
+            staffHeight,
+            editorState,
+            contentWidth,
+            paperScale: SheetPageLayout.systemScale * scale,
+            pageRowIndex: index,
+          ),
         ),
         if (widget.editingPageLayout)
           Positioned(
@@ -597,7 +672,14 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
               if (_measureSelectionCleared) {
                 setState(() => _measureSelectionCleared = false);
               }
-              widget.onMeasureSelected(measureId);
+              final bool toggle =
+                  HardwareKeyboard.instance.isControlPressed ||
+                  HardwareKeyboard.instance.isMetaPressed;
+              widget.onMeasureSelected(
+                measureId,
+                extend: !toggle && HardwareKeyboard.instance.isShiftPressed,
+                toggle: toggle,
+              );
             } else {
               _clearSheetSelection();
             }
@@ -642,6 +724,15 @@ class _NotationSheetViewState extends ConsumerState<NotationSheetView> {
                     highlightedMeasureId: _measureSelectionCleared
                         ? null
                         : widget.selectedMeasureId,
+                    highlightedMeasureIds: _measureSelectionCleared
+                        ? const <String>{}
+                        : editorState.selectedMeasureIds
+                              .where(
+                                (String id) => system.measures.any(
+                                  (Measure measure) => measure.id == id,
+                                ),
+                              )
+                              .toSet(),
                     measureNumberOffset: system.firstMeasureIndex,
                     showTempoAtStart: showTempoAtStart,
                     firstMeasureContinuesSection: system.continuesSection,

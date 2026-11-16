@@ -444,6 +444,70 @@ void main() {
     expect(state().canUndo, isFalse);
   });
 
+  test('Sheet measure range selection deletes as one undoable edit', () {
+    controller.addMeasure();
+    controller.addMeasure();
+    final List<String> measureIds = state().pattern.measures
+        .map((Measure measure) => measure.id)
+        .toList();
+    controller.selectMeasures(measureIds[1]);
+    controller.selectMeasures(measureIds[3], extend: true);
+    expect(state().selectedMeasureIds, <String>{
+      measureIds[1],
+      measureIds[2],
+      measureIds[3],
+    });
+
+    controller.deleteSelectedMeasures();
+    expect(state().pattern.measures.map((Measure item) => item.id), <String>[
+      measureIds.first,
+    ]);
+    controller.undo();
+    expect(state().pattern.measureCount, 4);
+    expect(state().pattern.totalNotes, 25);
+  });
+
+  test('moving Sheet sections preserves measure data and local tempo', () {
+    controller.setMeasureSection('measure-1', 'Intro');
+    controller.setMeasureSection('measure-2', 'Verse');
+    controller.createSectionAfter(
+      afterMeasureId: 'measure-2',
+      name: 'Chorus',
+      measureCount: 1,
+      timeSignature: TimeSignature.fourFour,
+    );
+    controller.setTempoForMeasure('measure-2', 100);
+
+    final String originalNoteId = state().pattern
+        .measureById('measure-2')!
+        .notes
+        .first
+        .id;
+    final String chorusId = state().pattern.sections.last.firstMeasureId;
+    controller.moveSection('measure-2', 0);
+
+    expect(state().pattern.measures.map((Measure item) => item.id), <String>[
+      'measure-2',
+      'measure-1',
+      chorusId,
+    ]);
+    expect(
+      state().pattern.measureById('measure-2')!.notes.first.id,
+      originalNoteId,
+    );
+    expect(state().pattern.tempoAtTick(0), 100);
+    expect(state().pattern.tempoAtTick(3840), 90);
+    expect(state().pattern.sections.map((section) => section.name), <String>[
+      'Verse',
+      'Intro',
+      'Chorus',
+    ]);
+
+    controller.undo();
+    expect(state().pattern.measures.first.id, 'measure-1');
+    expect(state().pattern.tempoAtTick(3840), 100);
+  });
+
   test('grid and zoom are view state and clamp at their limits', () {
     controller.setGrid(GridSubdivision.eighthTriplet);
     expect(state().grid, GridSubdivision.eighthTriplet);

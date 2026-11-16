@@ -40,9 +40,6 @@ Future<NoteMenuAction?> showNoteContextMenu({
   bool hasRoll = false,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
-  final bool supportsRoll =
-      instrument.family == InstrumentFamily.snare ||
-      instrument.family == InstrumentFamily.tom;
   final List<AppMenuItem<NoteMenuAction>> items = <AppMenuItem<NoteMenuAction>>[
     AppMenuItem<NoteMenuAction>(
       label: 'Articulation',
@@ -80,72 +77,6 @@ Future<NoteMenuAction?> showNoteContextMenu({
             ),
         ],
       ),
-    if (supportsRoll)
-      AppMenuItem<NoteMenuAction>(
-        label: 'Roll',
-        icon: Icons.multiline_chart_rounded,
-        children: <AppMenuItem<NoteMenuAction>>[
-          AppMenuItem<NoteMenuAction>(
-            value: NoteMenuAction.doubleRoll,
-            label: 'Double-stroke',
-            icon: Icons.multiline_chart_rounded,
-            checked: note.roll?.kind == RollKind.doubleStroke,
-          ),
-          if (hasRoll)
-            const AppMenuItem<NoteMenuAction>(
-              value: NoteMenuAction.clearRoll,
-              label: 'Remove roll',
-              icon: Icons.remove_circle_outline_rounded,
-            ),
-        ],
-      ),
-    AppMenuItem<NoteMenuAction>(
-      label: 'Grace notes',
-      icon: note.graceGroup == null
-          ? Icons.more_horiz_rounded
-          : Icons.link_rounded,
-      children: note.graceGroup == null
-          ? <AppMenuItem<NoteMenuAction>>[
-              AppMenuItem<NoteMenuAction>(
-                value: NoteMenuAction.flam,
-                label: 'Add flam',
-                icon: Icons.more_horiz_rounded,
-              ),
-            ]
-          : const <AppMenuItem<NoteMenuAction>>[
-              AppMenuItem<NoteMenuAction>(
-                value: NoteMenuAction.clearGraceGroup,
-                label: 'Remove grace group',
-                icon: Icons.link_off_rounded,
-              ),
-            ],
-    ),
-    AppMenuItem<NoteMenuAction>(
-      label: 'Sticking',
-      icon: note.sticking == StickingHand.left
-          ? Icons.back_hand_outlined
-          : Icons.front_hand_outlined,
-      children: <AppMenuItem<NoteMenuAction>>[
-        AppMenuItem<NoteMenuAction>(
-          value: NoteMenuAction.stickingRight,
-          label: 'Right hand (R)',
-          icon: Icons.front_hand_outlined,
-          checked: note.sticking == StickingHand.right,
-        ),
-        AppMenuItem<NoteMenuAction>(
-          value: NoteMenuAction.stickingLeft,
-          label: 'Left hand (L)',
-          icon: Icons.back_hand_outlined,
-          checked: note.sticking == StickingHand.left,
-        ),
-        if (note.sticking != null)
-          const AppMenuItem<NoteMenuAction>(
-            value: NoteMenuAction.clearSticking,
-            label: 'Clear sticking',
-            icon: Icons.remove_circle_outline_rounded,
-          ),
-      ],
-    ),
     AppMenuItem<NoteMenuAction>(
       value: NoteMenuAction.teacherComment,
       label: hasTeacherComment ? 'Edit teacher note' : 'Add teacher note',

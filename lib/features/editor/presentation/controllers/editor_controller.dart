@@ -14,6 +14,7 @@ import '../../domain/entities/instrument_sample.dart';
 import '../../domain/entities/pattern_variation.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/time_signature.dart';
+import '../../domain/entities/tempo_region.dart';
 import '../../domain/entities/staff_voicing.dart';
 import '../../domain/services/pattern_editing.dart';
 import '../../domain/services/rhythm_calculator.dart';
@@ -303,9 +304,62 @@ final class EditorController extends Notifier<EditorState> {
     }
     state = state.copyWith(
       selectedMeasureId: measureId,
+      selectedMeasureIds: <String>{measureId},
+      measureSelectionAnchorId: measureId,
       clearSelection: true,
       clearLoopRange: _isLoopSelectionOrigin(state.selectionOrigin),
     );
+  }
+
+  /// Sheet measure selection: Shift extends from the anchor, Ctrl/Cmd toggles.
+  void selectMeasures(
+    String measureId, {
+    bool extend = false,
+    bool toggle = false,
+  }) {
+    final int target = state.pattern.indexOfMeasure(measureId);
+    if (target < 0) return;
+    final Set<String> selected = <String>{...state.selectedMeasureIds};
+    String? anchor = state.measureSelectionAnchorId;
+    if (toggle) {
+      if (!selected.add(measureId)) selected.remove(measureId);
+      if (selected.isEmpty) selected.add(measureId);
+      anchor = measureId;
+    } else if (extend) {
+      final int anchorIndex = state.pattern.indexOfMeasure(
+        anchor ?? state.selectedMeasureId,
+      );
+      final int start = math.min(
+        anchorIndex < 0 ? target : anchorIndex,
+        target,
+      );
+      final int end = math.max(anchorIndex < 0 ? target : anchorIndex, target);
+      selected
+        ..clear()
+        ..addAll(
+          state.pattern.measures
+              .skip(start)
+              .take(end - start + 1)
+              .map((Measure measure) => measure.id),
+        );
+    } else {
+      selected
+        ..clear()
+        ..add(measureId);
+      anchor = measureId;
+    }
+    state = state.copyWith(
+      selectedMeasureId: measureId,
+      selectedMeasureIds: selected,
+      measureSelectionAnchorId: anchor,
+      clearSelection: true,
+      clearLoopRange: _isLoopSelectionOrigin(state.selectionOrigin),
+    );
+  }
+
+  void clearMeasureSelection() {
+    if (state.selectedMeasureIds.isEmpty) return;
+    state = state.copyWith(selectedMeasureIds: const <String>{});
   }
 
   /// Выбирает ноту только при совпадении measureId/noteId; устаревшие ID игнорируются.
@@ -363,7 +417,11 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   /// Moves the grid insertion caret to a measure-local subdivision.
-  void setGridInsertionCursor({required String measureId, required int tick}) {
+  void setGridInsertionCursor({
+    required String measureId,
+    required int tick,
+    CursorSurface surface = CursorSurface.grid,
+  }) {
     final int measureIndex = state.pattern.indexOfMeasure(measureId);
     if (measureIndex < 0) return;
     var timelineTick = 0;
@@ -375,6 +433,7 @@ final class EditorController extends Notifier<EditorState> {
       selectedMeasureId: measureId,
       insertionCursorTick:
           timelineTick + tick.clamp(0, measure.lengthTicks - 1),
+      insertionCursorSurface: surface,
     );
   }
 
@@ -1937,6 +1996,31 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  void addMeasureAfterSelection() {
+    if (state.selectedMeasureIds.isEmpty) {
+      addMeasure();
+      return;
+    }
+    final int lastIndex = state.pattern.measures.indexWhere(
+      (Measure measure) => state.selectedMeasureIds.contains(measure.id),
+    );
+    var targetIndex = lastIndex;
+    for (
+      var index = lastIndex + 1;
+      index < state.pattern.measureCount;
+      index++
+    ) {
+      if (state.selectedMeasureIds.contains(state.pattern.measures[index].id)) {
+        targetIndex = index;
+      }
+    }
+    if (targetIndex < 0) {
+      addMeasure();
+    } else {
+      addMeasureAfter(state.pattern.measures[targetIndex].id);
+    }
+  }
+
   /// Заменяет сессию, очищает Undo/Redo и показывает инструменты загруженной партии.
   void openPattern(DrumPattern pattern) {
     _history.clear();
@@ -2108,6 +2192,172 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  void renameSection(String firstMeasureId, String name) {
+    final MeasureSection? section = state.pattern.sections
+        .where((MeasureSection item) => item.firstMeasureId == firstMeasureId)
+        .firstOrNull;
+    final String normalized = name.trim();
+    if (section == null || normalized.isEmpty || normalized.length > 32) return;
+    if (state.pattern.sections.any(
+      (MeasureSection item) =>
+          item.firstMeasureId != firstMeasureId && item.name == normalized,
+    )) {
+      return;
+    }
+    final List<Measure> measures = <Measure>[
+      for (var i = 0; i < state.pattern.measureCount; i++)
+        if (i >= section.startIndex && i < section.endIndex)
+          state.pattern.measures[i].copyWith(sectionName: normalized)
+        else
+          state.pattern.measures[i],
+    ];
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
+  /// Inserts a new, empty, named section after [afterMeasureId]. Existing
+  /// material remains in place and the new section receives one undo entry.
+  void createSectionAfter({
+    required String afterMeasureId,
+    required String name,
+    required int measureCount,
+    required TimeSignature timeSignature,
+  }) {
+    final int index = state.pattern.indexOfMeasure(afterMeasureId);
+    final String normalized = name.trim();
+    if (index < 0 ||
+        normalized.isEmpty ||
+        normalized.length > 32 ||
+        measureCount < 1 ||
+        state.pattern.sections.any(
+          (MeasureSection s) => s.name == normalized,
+        )) {
+      return;
+    }
+    final String firstId = IdFactory.next('measure');
+    final List<Measure> inserts = <Measure>[
+      for (var i = 0; i < measureCount; i++)
+        Measure(
+          id: i == 0 ? firstId : IdFactory.next('measure'),
+          timeSignature: timeSignature,
+          sectionName: normalized,
+        ),
+    ];
+    final List<Measure> measures = <Measure>[...state.pattern.measures]
+      ..insertAll(index + 1, inserts);
+    final List<PatternVariation> variations = <PatternVariation>[
+      for (final PatternVariation variation in state.pattern.variations)
+        variation.copyWith(
+          notesByMeasureId: <String, List<DrumNote>>{
+            ...variation.notesByMeasureId,
+            for (final Measure measure in inserts)
+              measure.id: const <DrumNote>[],
+          },
+        ),
+    ];
+    _commit(
+      state.pattern.copyWith(
+        measures: measures,
+        variations: variations,
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: firstId,
+      clearSelection: true,
+    );
+  }
+
+  /// Changes a section's displayed measure count by moving the shared boundary.
+  /// No existing measure or musical content is removed.
+  void setSectionMeasureCount(String firstMeasureId, int requestedCount) {
+    final List<MeasureSection> sections = state.pattern.sections;
+    final int sectionIndex = sections.indexWhere(
+      (MeasureSection item) => item.firstMeasureId == firstMeasureId,
+    );
+    if (sectionIndex < 0 || sections.length < 2) return;
+    final MeasureSection section = sections[sectionIndex];
+    final int neighborIndex = sectionIndex + 1 < sections.length
+        ? sectionIndex + 1
+        : sectionIndex - 1;
+    final MeasureSection neighbor = sections[neighborIndex];
+    final bool nextNeighbor = neighborIndex > sectionIndex;
+    final int minimum = nextNeighbor ? 1 : 1;
+    final int maximum = nextNeighbor
+        ? section.measureCount + neighbor.measureCount - minimum
+        : section.measureCount + neighbor.measureCount - minimum;
+    final int count = requestedCount.clamp(minimum, maximum);
+    if (count == section.measureCount) return;
+    final int boundary = nextNeighbor
+        ? section.startIndex + count
+        : section.endIndex - count;
+    final String? sectionName = section.name;
+    final String? neighborName = neighbor.name;
+    final List<Measure> measures = <Measure>[];
+    for (var i = 0; i < state.pattern.measureCount; i++) {
+      final Measure measure = state.pattern.measures[i];
+      final bool belongsToSection = nextNeighbor
+          ? i >= section.startIndex && i < neighbor.endIndex
+          : i >= neighbor.startIndex && i < section.endIndex;
+      if (!belongsToSection) {
+        measures.add(measure);
+        continue;
+      }
+      final bool inSection = nextNeighbor ? i < boundary : i >= boundary;
+      measures.add(
+        measure.copyWith(
+          sectionName: inSection ? sectionName : neighborName,
+          clearSectionName: inSection
+              ? sectionName == null
+              : neighborName == null,
+        ),
+      );
+    }
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
+  /// Reorders whole contiguous sections while retaining measure IDs, notes,
+  /// signatures, measure metadata, variations, and measure-relative tempo marks.
+  void moveSection(String firstMeasureId, int targetSectionIndex) {
+    final List<MeasureSection> sections = state.pattern.sections;
+    final int from = sections.indexWhere(
+      (MeasureSection item) => item.firstMeasureId == firstMeasureId,
+    );
+    if (from < 0 ||
+        targetSectionIndex < 0 ||
+        targetSectionIndex >= sections.length ||
+        from == targetSectionIndex) {
+      return;
+    }
+    final List<Measure> original = state.pattern.measures;
+    final List<List<Measure>> blocks = <List<Measure>>[
+      for (final MeasureSection section in sections)
+        state.pattern.measures.sublist(section.startIndex, section.endIndex),
+    ];
+    final List<Measure> block = blocks.removeAt(from);
+    blocks.insert(targetSectionIndex, block);
+    final List<Measure> reordered = <Measure>[
+      for (final List<Measure> section in blocks) ...section,
+    ];
+    final List<TempoRegion> tempoRegions = _relocateTempoRegions(
+      original,
+      reordered,
+      state.pattern.tempoRegions,
+      defaultTempo: state.pattern.tempo,
+    );
+    _commit(
+      state.pattern.copyWith(
+        measures: reordered,
+        tempoRegions: tempoRegions,
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: firstMeasureId,
+    );
+  }
+
   /// Удаляет выбранный такт, кроме последнего. Выбирает ближайший оставшийся; операция undoable.
   void deleteMeasure([String? measureId]) {
     if (state.pattern.measureCount == 1) return;
@@ -2119,6 +2369,29 @@ final class EditorController extends Notifier<EditorState> {
     _commit(
       state.pattern.copyWith(measures: measures, modifiedAt: _now),
       selectedMeasureId: measures[index.clamp(0, measures.length - 1)].id,
+      clearSelection: true,
+    );
+  }
+
+  /// Removes the selected sheet measures as a single undoable operation.
+  /// The final project measure is always preserved.
+  void deleteSelectedMeasures() {
+    final Set<String> selected = state.selectedMeasureIds;
+    if (selected.isEmpty || state.pattern.measureCount <= 1) return;
+    final List<Measure> remaining = <Measure>[
+      for (final Measure measure in state.pattern.measures)
+        if (!selected.contains(measure.id)) measure,
+    ];
+    if (remaining.isEmpty) remaining.add(state.pattern.measures.last);
+    if (remaining.length == state.pattern.measureCount) return;
+    final int oldSelectedIndex = state.pattern.indexOfMeasure(
+      state.selectedMeasureId,
+    );
+    final String nextSelected =
+        remaining[oldSelectedIndex.clamp(0, remaining.length - 1).toInt()].id;
+    _commit(
+      state.pattern.copyWith(measures: remaining, modifiedAt: _now),
+      selectedMeasureId: nextSelected,
       clearSelection: true,
     );
   }
@@ -2769,6 +3042,8 @@ final class EditorController extends Notifier<EditorState> {
       pattern: next,
       visibleInstrumentIds: visibleInstrumentIds,
       selectedMeasureId: selectedMeasureId,
+      selectedMeasureIds: <String>{selectedMeasureId},
+      measureSelectionAnchorId: selectedMeasureId,
       selection: selection,
       selectedNotes: selectedNotes,
       clearSelection: clearSelection,
@@ -2875,6 +3150,76 @@ GraceGroup? _cloneGraceGroup(GraceGroup? group) {
         ),
     ],
   );
+}
+
+List<TempoRegion> _relocateTempoRegions(
+  List<Measure> before,
+  List<Measure> after,
+  List<TempoRegion> regions, {
+  required int defaultTempo,
+}) {
+  if (before.length != after.length) return regions;
+  final Map<String, int> newStarts = <String, int>{};
+  var nextStart = 0;
+  for (final Measure measure in after) {
+    newStarts[measure.id] = nextStart;
+    nextStart += measure.lengthTicks;
+  }
+  final List<int> oldStarts = <int>[];
+  var oldOffset = 0;
+  for (final Measure measure in before) {
+    oldStarts.add(oldOffset);
+    oldOffset += measure.lengthTicks;
+  }
+  final List<({int tick, int bpm})> moved = <({int tick, int bpm})>[];
+  for (var index = 0; index < before.length; index++) {
+    final Measure measure = before[index];
+    final int oldStart = oldStarts[index];
+    final int oldEnd = oldStart + measure.lengthTicks;
+    final int newStart = newStarts[measure.id] ?? 0;
+
+    // A tempo region can cross a bar boundary. Capture the effective tempo at
+    // every measure start so reordering a section carries the bar's tempo with
+    // it instead of inheriting whichever region happened to precede it.
+    var tempoAtMeasureStart = defaultTempo;
+    for (final TempoRegion region in regions) {
+      if (region.startTick > oldStart) break;
+      tempoAtMeasureStart = region.bpm;
+    }
+    moved.add((tick: newStart, bpm: tempoAtMeasureStart));
+
+    for (final TempoRegion region in regions) {
+      if (region.startTick <= oldStart) continue;
+      if (region.startTick >= oldEnd) break;
+      moved.add((
+        tick: newStart + region.startTick - oldStart,
+        bpm: region.bpm,
+      ));
+    }
+  }
+  moved.sort((a, b) => a.tick.compareTo(b.tick));
+  final List<({int tick, int bpm})> normalized = <({int tick, int bpm})>[];
+  for (final point in moved) {
+    if (normalized.isNotEmpty && normalized.last.tick == point.tick) {
+      normalized[normalized.length - 1] = point;
+    } else if (normalized.isEmpty || normalized.last.bpm != point.bpm) {
+      normalized.add(point);
+    }
+  }
+  final List<TempoRegion> result = <TempoRegion>[];
+  for (var index = 0; index < normalized.length; index++) {
+    final point = normalized[index];
+    if (point.tick == 0 && point.bpm == defaultTempo) continue;
+    final int end = index + 1 < normalized.length
+        ? normalized[index + 1].tick
+        : nextStart;
+    if (end > point.tick) {
+      result.add(
+        TempoRegion(startTick: point.tick, endTick: end, bpm: point.bpm),
+      );
+    }
+  }
+  return result;
 }
 
 final class _ClipboardNote {
