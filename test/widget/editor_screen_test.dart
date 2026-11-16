@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/app/ostinato_app.dart';
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
+import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
@@ -12,7 +13,9 @@ import 'package:ostinato/features/editor/domain/entities/staff_voicing.dart';
 import 'package:ostinato/features/editor/presentation/painters/staff_painter.dart';
 import 'package:ostinato/features/editor/presentation/widgets/notation_canvas.dart';
 import 'package:ostinato/features/editor/presentation/widgets/notation_sheet_view.dart';
+import 'package:ostinato/features/editor/presentation/widgets/tempo_control.dart';
 import 'package:ostinato/features/projects/data/pattern_codec.dart';
+import 'package:ostinato/features/projects/presentation/project_tabs.dart';
 
 Future<ProviderContainer> pumpApp(
   WidgetTester tester, {
@@ -79,6 +82,404 @@ Offset noteCell(WidgetTester tester, {int row = 0, int tick = 0}) {
 }
 
 void main() {
+  testWidgets(
+    'Project tabs reorder without replacing documents and close blank tabs immediately',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await pumpApp(tester);
+      final hover = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await hover.addPointer(location: const Offset(100, 101));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('New project'));
+      await tester.pumpAndSettle();
+      final barFinder = find.byType(ProjectTabsBar);
+      ProjectTabsBar bar() => tester.widget<ProjectTabsBar>(barFinder);
+      final initial = bar().tabs.toList();
+      expect(initial, hasLength(2));
+      final activeId = bar().activeTabId;
+      final tabTitle = find.descendant(
+        of: barFinder,
+        matching: find.text('Untitled'),
+      );
+      final firstTitle = find.descendant(
+        of: barFinder,
+        matching: find.text('New Groove'),
+      );
+      final drag = await tester.startGesture(
+        tester.getCenter(tabTitle),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(-24, 0));
+      await tester.pump();
+      await drag.moveTo(tester.getTopLeft(firstTitle) + const Offset(5, 7));
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(bar().tabs, [initial[1], initial[0]]);
+      expect(bar().activeTabId, activeId);
+      await tester.tap(
+        find
+            .descendant(of: barFinder, matching: find.byTooltip('Close tab'))
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Close project tab?'), findsNothing);
+      expect(bar().tabs, [initial.first]);
+    },
+  );
+
+  testWidgets('Dragging the lower structure chips reorders the score', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    final editor = container.read(editorControllerProvider.notifier);
+    editor.setMeasureSection('measure-1', 'Intro');
+    editor.setMeasureSection('measure-2', 'Verse');
+    await tester.pumpAndSettle();
+    final drag = await tester.startGesture(
+      tester.getCenter(find.text('Verse')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(const Duration(milliseconds: 590));
+    await drag.moveBy(const Offset(-25, 0));
+    await tester.pump();
+    await drag.moveTo(
+      tester.getTopLeft(find.text('Intro')) + const Offset(2, 6),
+    );
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(
+      container
+          .read(editorControllerProvider)
+          .pattern
+          .measures
+          .map((m) => m.id),
+      ['measure-2', 'measure-1'],
+    );
+    editor.undo();
+    expect(
+      container.read(editorControllerProvider).pattern.measures.first.id,
+      'measure-1',
+    );
+  });
+
+  testWidgets(
+    'Focused staff and grid share the caret and both assign sticking',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = await pumpApp(tester);
+      final editor = container.read(editorControllerProvider.notifier);
+      EditorState state() => container.read(editorControllerProvider);
+      final target = state().pattern.measures[1];
+      final point = measurePoint(tester, 1);
+      await tester.tapAt(point, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(point, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      final painter =
+          tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+      final box = tester.renderObject<RenderBox>(staff);
+      final totalNotes = state().pattern.totalNotes;
+      await tester.tapAt(
+        box.localToGlobal(Offset(painter.xForTimelineTick(720), 110)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        state().insertionCursorTick,
+        state().pattern.measures.first.lengthTicks + 720,
+      );
+      expect(state().insertionCursorSurface, CursorSurface.score);
+      expect(state().pattern.totalNotes, totalNotes);
+
+      final gridFinder = find.byType(NotationCanvas);
+      final grid = tester.widget<NotationCanvas>(gridFinder);
+      final gridBox = tester.renderObject<RenderBox>(gridFinder);
+      final row = grid.geometry.instruments.indexWhere(
+        (item) => item.id == 'hi-hat',
+      );
+      final cell = grid.geometry
+          .cellRectFor(measureIndex: 0, rowIndex: row, tick: 0)
+          .center;
+      await tester.tapAt(
+        gridBox.localToGlobal(Offset(cell.dx, 12)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(state().insertionCursorSurface, CursorSurface.grid);
+      expect(
+        (tester.widget<CustomPaint>(staff).painter! as StaffPainter)
+            .insertionCursorTick,
+        isNull,
+      );
+
+      await tester.tap(
+        find.byTooltip(
+          'Sticking: click a note head to set L or right-click to set R',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tapAt(
+        gridBox.localToGlobal(cell),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        state().pattern.measureById(target.id)!.noteAt('hi-hat', 0)?.sticking,
+        StickingHand.right,
+      );
+      final position = box.localToGlobal(
+        Offset(painter.xForTimelineTick(0), 73 * StaffPainter.scale),
+      );
+      await tester.tapAt(position, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(
+        state().pattern.measureById(target.id)!.noteAt('hi-hat', 0)?.sticking,
+        StickingHand.left,
+      );
+      expect(state().pattern.totalNotes, totalNotes);
+      editor.undo();
+      expect(
+        state().pattern.measureById(target.id)!.noteAt('hi-hat', 0)?.sticking,
+        StickingHand.right,
+      );
+    },
+  );
+
+  testWidgets('Pages arrows select visual rows and Shift swaps their bars', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    final editor = container.read(editorControllerProvider.notifier);
+    EditorState state() => container.read(editorControllerProvider);
+    final before = state().pattern;
+    editor.openPattern(
+      before.copyWith(
+        measures: [
+          ...before.measures,
+          for (var i = 3; i <= 8; i++)
+            Measure(id: 'visual-bar-$i', timeSignature: TimeSignature.fourFour),
+        ],
+      ),
+    );
+    editor.setTempoForMeasure('visual-bar-6', 120);
+    final ids = state().pattern.measures.map((measure) => measure.id).toList();
+    await tester.pumpAndSettle();
+    await selectSheetLayout(tester, 'Pages');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(state().selectedMeasureId, ids[1]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(state().selectedMeasureId, ids[5]);
+    expect(tester.widget<TempoControl>(find.byType(TempoControl)).tempo, 120);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    final expected = [...ids];
+    expected[1] = ids[5];
+    expected[5] = ids[1];
+    expect(state().pattern.measures.map((measure) => measure.id), expected);
+    expect(state().pattern.tempoAtTick(3840), 120);
+    expect(state().selectedMeasureId, ids[5]);
+    editor.undo();
+    expect(state().pattern.measures.map((measure) => measure.id), ids);
+  });
+
+  for (final pages in [false, true]) {
+    testWidgets(
+      'Sheet ${pages ? 'Pages' : 'Continuous'} keeps a silent loop and caret',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final container = await pumpApp(tester);
+        final editor = container.read(editorControllerProvider.notifier);
+        EditorState state() => container.read(editorControllerProvider);
+        editor.openPattern(
+          state().pattern.copyWith(
+            measures: [
+              Measure(id: 'empty-chart', timeSignature: TimeSignature.fourFour),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (pages) await selectSheetLayout(tester, 'Pages');
+        final box = tester.renderObject<RenderBox>(staff);
+        final painter =
+            tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+        final gesture = await tester.startGesture(
+          box.localToGlobal(Offset(painter.xForTimelineTick(492), 110)),
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveTo(
+          box.localToGlobal(Offset(painter.xForTimelineTick(1280), 130)),
+        );
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(state().selectionOrigin, SelectionOrigin.scoreTime);
+        expect(state().selectedNotes, isEmpty);
+        expect(state().loopRange?.startTick, 480);
+        expect(state().loopRange?.endTick, 1440);
+        expect(
+          (tester.widget<CustomPaint>(staff).painter! as StaffPainter)
+              .selectionRange,
+          isNotNull,
+        );
+
+        final caret = box.localToGlobal(
+          Offset(painter.xForTimelineTick(1920), 108),
+        );
+        await tester.tapAt(caret, kind: PointerDeviceKind.mouse);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        expect(state().insertionCursorTick, 1920);
+        expect(state().loopRange, isNotNull);
+        editor.clearSelection();
+        expect(state().insertionCursorTick, 1920);
+      },
+    );
+  }
+
+  testWidgets('section double-click renames without navigating first', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    final chip = find.text('Untitled section');
+
+    await tester.tap(chip);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rename section'), findsOneWidget);
+    expect(
+      container.read(editorControllerProvider).pattern.sections.first.name,
+      isNull,
+    );
+    await tester.enterText(find.byType(TextField).last, 'Test section');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).pattern.sections.first.name,
+      'Test section',
+    );
+
+    container.read(editorControllerProvider.notifier).undo();
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).pattern.sections.first.name,
+      isNull,
+    );
+  });
+
+  testWidgets('Structure stages palette drops, reordering, reset and apply', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    final before = container.read(editorControllerProvider).pattern;
+
+    Future<void> open() async {
+      await tester.tap(find.text('Structure'));
+      await tester.pumpAndSettle();
+    }
+
+    final zone = find.text('Drop parts here or add a part');
+    Future<void> drop(String name) async {
+      final origin = tester.getCenter(find.byTooltip('Drag $name').first);
+      final gesture = await tester.startGesture(
+        origin,
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(15, 8));
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(zone));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await drop('Intro');
+    expect(find.byTooltip('Drag Intro'), findsNWidgets(2));
+    expect(container.read(editorControllerProvider).pattern, same(before));
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Drag Intro'), findsOneWidget);
+
+    await drop('Verse');
+    await tester.tap(find.text('LIST'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Move selected part earlier'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    final applied = container.read(editorControllerProvider).pattern;
+    expect(applied.sections.first.name, 'Verse');
+    expect(applied.sections.first.measureCount, 4);
+    expect(
+      applied.measures.skip(4).map((measure) => measure.id),
+      before.measures.map((measure) => measure.id),
+    );
+    expect(applied.totalNotes, before.totalNotes);
+
+    await open();
+    await drop('Bridge');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(container.read(editorControllerProvider).pattern, same(applied));
+    container.read(editorControllerProvider.notifier).undo();
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).pattern.measures,
+      before.measures,
+    );
+  });
+
+  testWidgets('Structure custom part form is usable in a compact viewport', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    await tester.tap(find.byTooltip('Add section'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Part name'),
+      'Fill',
+    );
+    await tester.enterText(find.widgetWithText(TextFormField, 'Length'), '3');
+    await tester.tap(find.text('4/4').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('7/8').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    final pattern = container.read(editorControllerProvider).pattern;
+    expect(pattern.sections.last.name, 'Fill');
+    expect(
+      pattern.measures.skip(2).map((measure) => measure.timeSignature),
+      List.filled(3, TimeSignature.sevenEight),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('tool navigation respects reduced motion and keeps the editor', (
     tester,
   ) async {

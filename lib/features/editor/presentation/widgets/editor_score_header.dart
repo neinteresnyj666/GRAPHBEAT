@@ -37,7 +37,6 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.onVariationRename,
     required this.onVariationDelete,
 
-    this.gridZoomPercent = 100,
     this.zoomIndicatorPercent,
     required this.staffEditing,
     required this.groupingPaletteKey,
@@ -46,10 +45,10 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.onGroupingDirective,
     required this.onRollChanged,
     required this.onGraceChanged,
-    required this.onStickingChanged,
+    required this.stickingMode,
+    required this.onStickingModeChanged,
     required this.sheetView,
     required this.paginatedSheet,
-    required this.pageZoomPercent,
     required this.editingPageLayout,
     required this.onTogglePageLayoutEditor,
     required this.onPaginatedSheetChanged,
@@ -67,7 +66,6 @@ class EditorScoreHeader extends ConsumerWidget {
   final void Function(String id, String name) onVariationRename;
   final ValueChanged<String> onVariationDelete;
 
-  final int gridZoomPercent;
   final int? zoomIndicatorPercent;
   final bool staffEditing;
   final GlobalKey groupingPaletteKey;
@@ -76,10 +74,10 @@ class EditorScoreHeader extends ConsumerWidget {
   final ValueChanged<BeamDirective> onGroupingDirective;
   final ValueChanged<bool> onRollChanged;
   final ValueChanged<bool> onGraceChanged;
-  final ValueChanged<StickingHand?> onStickingChanged;
+  final bool stickingMode;
+  final ValueChanged<bool> onStickingModeChanged;
   final bool sheetView;
   final bool paginatedSheet;
-  final int pageZoomPercent;
   final bool editingPageLayout;
   final VoidCallback onTogglePageLayoutEditor;
   final ValueChanged<bool> onPaginatedSheetChanged;
@@ -93,7 +91,6 @@ class EditorScoreHeader extends ConsumerWidget {
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compact = constraints.maxWidth < 600;
         final bool short = MediaQuery.sizeOf(context).height < 440;
-        final bool showZoom = short || constraints.maxWidth >= 300;
 
         final controls = _PlaybackControls(
           state: state,
@@ -103,25 +100,6 @@ class EditorScoreHeader extends ConsumerWidget {
           palette: palette,
         );
         final bool showingPages = sheetView && paginatedSheet;
-        final zoomPercent = showingPages ? pageZoomPercent : state.zoomPercent;
-        final zoom = showZoom
-            ? SizedBox(
-                width: 102,
-                height: 34,
-                child: AnimatedOpacity(
-                  opacity: zoomIndicatorPercent == null ? 0 : 1,
-                  duration: const Duration(milliseconds: 120),
-                  child: Center(
-                    child: Text(
-                      gridZoomPercent == 100
-                          ? '${zoomIndicatorPercent ?? zoomPercent}%'
-                          : '${zoomIndicatorPercent ?? zoomPercent}% · $gridZoomPercent%',
-                      style: StudioTypography.figure(palette, size: 10.5),
-                    ),
-                  ),
-                ),
-              )
-            : const SizedBox.shrink();
 
         final leading = Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -175,7 +153,8 @@ class EditorScoreHeader extends ConsumerWidget {
                 rollEligibleCount: rollEligibleCount,
                 onRoll: onRollChanged,
                 onGrace: onGraceChanged,
-                onSticking: onStickingChanged,
+                stickingMode: stickingMode,
+                onStickingModeChanged: onStickingModeChanged,
               ),
           ],
         );
@@ -212,29 +191,68 @@ class EditorScoreHeader extends ConsumerWidget {
                   padding: EdgeInsets.zero,
                 ),
               ),
-            if (showZoom) zoom,
           ],
         );
+        final Widget header;
         if (short && constraints.maxWidth < 1200) {
-          return SingleChildScrollView(
+          header = SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(spacing: 12, children: [controls, trailing, leading]),
           );
-        }
-        if (constraints.maxWidth < 1200) {
-          return Wrap(
+        } else if (constraints.maxWidth < 1200) {
+          header = Wrap(
             spacing: 12,
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [leading, controls, trailing],
           );
+        } else {
+          header = SizedBox(
+            height: 40,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [leading, controls, trailing],
+            ),
+          );
         }
-        return SizedBox(
-          height: 40,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [leading, controls, trailing],
-          ),
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            SizedBox(width: double.infinity, child: header),
+            Positioned(
+              right: 0,
+              bottom: -14,
+              child: IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 120),
+                  child: zoomIndicatorPercent == null
+                      ? const SizedBox.shrink()
+                      : DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: palette.surfaceElevated,
+                            border: Border.all(color: palette.borderStrong),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            child: Text(
+                              '$zoomIndicatorPercent%',
+                              style: StudioTypography.figure(
+                                palette,
+                                size: 10.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -635,9 +653,6 @@ class _PlaybackControls extends ConsumerWidget {
           loop: value.loop,
           pulse: pulse,
           beat: pulse ? _beatAtTick(state.pattern, value.tick) : (0, 0),
-          tempo: value.playing
-              ? state.pattern.tempoAtTick(value.tick.floor())
-              : tempoDisplayValue ?? state.tempoControlValue,
         );
       }),
     );
@@ -664,7 +679,7 @@ class _PlaybackControls extends ConsumerWidget {
         ),
         const SizedBox(width: 8),
         _TempoPulse(
-          tempo: playback.tempo,
+          tempo: tempoDisplayValue ?? state.tempoControlValue,
           onTempoChanged: onTempoChanged,
           palette: palette,
           active: playback.pulse,

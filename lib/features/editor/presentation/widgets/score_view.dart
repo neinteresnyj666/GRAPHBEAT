@@ -27,12 +27,14 @@ class ScoreView extends ConsumerStatefulWidget {
   const ScoreView({
     super.key,
     this.focusedMeasureId,
+    this.stickingMode = false,
     required this.onMeasureTimeRequest,
     this.groupingPaletteKey,
     this.active = true,
     this.showTempoMarks = true,
   });
   final String? focusedMeasureId;
+  final bool stickingMode;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
   final GlobalKey? groupingPaletteKey;
@@ -370,52 +372,23 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     );
   }
 
-  int _gridTickAtX(
-    double screenX,
-    String measureId,
-    StaffPainter painter,
-    EditorState state,
-  ) {
-    final int measureIndex = state.pattern.indexOfMeasure(measureId);
-    if (measureIndex < 0) return 0;
-    final measure = state.pattern.measures[measureIndex];
-    double left = 60;
-    for (var index = 0; index < measureIndex; index++) {
-      left += painter.barWidth(index);
-    }
-    final double usableWidth = painter.barWidth(measureIndex) - 60;
-    final double rawTick =
-        ((screenX / StaffPainter.scale - (left + 42)) / usableWidth) *
-        measure.lengthTicks;
-    final int step = state.grid.tickStep;
-    final int maxOnset = ((measure.lengthTicks - 1) ~/ step) * step;
-    return ((rawTick / step).round() * step).clamp(0, maxOnset).toInt();
-  }
-
   void _placeScoreCursor(
     Offset position,
     String measureId,
-    NoteSelection? note,
     StaffPainter painter,
     EditorState state,
   ) {
-    final int tick = note == null
-        ? _gridTickAtX(position.dx, measureId, painter, state)
-        : state.pattern
-                  .measureById(note.measureId)
-                  ?.noteById(note.noteId)
-                  ?.tick ??
-              _gridTickAtX(position.dx, measureId, painter, state);
     final controller = ref.read(editorControllerProvider.notifier);
-    controller.selectMeasure(measureId);
+    if (state.loopRange == null) controller.clearSelection();
     controller.setGridInsertionCursor(
       measureId: measureId,
-      tick: tick,
+      tick: painter.snappedMeasureTickForX(
+        measureId,
+        position.dx,
+        state.grid.tickStep,
+      ),
       surface: CursorSurface.score,
     );
-    if (note != null) {
-      controller.selectNote(measureId: note.measureId, noteId: note.noteId);
-    }
   }
 
   Rect? _activeSelectionRect(StaffPainter painter, EditorState state) {
@@ -660,13 +633,18 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       previewDurationTicks: state.placementDurationTicks,
       insertionCursorTick:
           !playing &&
-              state.loopRange == null &&
-              widget.focusedMeasureId == null &&
+              (widget.focusedMeasureId == null ||
+                  widget.focusedMeasureId == state.selectedMeasureId) &&
               state.insertionCursorSurface == CursorSurface.score
-          ? state.insertionCursorTick
+          ? widget.focusedMeasureId == null
+                ? state.insertionCursorTick
+                : state.insertionCursorTick == null
+                ? null
+                : state.insertionCursorTick! - focusedStartTick
           : null,
       measureNumberOffset: focusedMeasureIndex < 0 ? 0 : focusedMeasureIndex,
       singleMeasureWidth: focusedMeasureWidth,
+      showTempoMarks: widget.showTempoMarks,
     );
     _currentPainter = painter;
     return Focus(
@@ -721,6 +699,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                       }
                     },
                     child: GestureDetector(
+                      excludeFromSemantics: true,
                       behavior: HitTestBehavior.opaque,
                       dragStartBehavior: DragStartBehavior.down,
                       onPanStart: (details) {
@@ -810,6 +789,16 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                         final NoteSelection? note = painter.noteAt(
                           details.localPosition,
                         );
+                        if (widget.stickingMode && note != null) {
+                          ref
+                              .read(editorControllerProvider.notifier)
+                              .setNoteSticking(
+                                note.measureId,
+                                note.noteId,
+                                StickingHand.right,
+                              );
+                          return;
+                        }
                         final String? measureId = painter.measureAt(
                           details.localPosition,
                         );
@@ -839,26 +828,19 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                         final NoteSelection? note = painter.noteAt(
                           details.localPosition,
                         );
+                        if (widget.stickingMode && note != null) {
+                          ref
+                              .read(editorControllerProvider.notifier)
+                              .setNoteSticking(
+                                note.measureId,
+                                note.noteId,
+                                StickingHand.left,
+                              );
+                          return;
+                        }
                         final String? measureId = painter.measureAt(
                           details.localPosition,
                         );
-                        final bool preserveRangeSelection = note != null
-                            ? state.selectedNotes.contains(note) ||
-                                  insideSelection ||
-                                  note.measureId != state.selectedMeasureId
-                            : (timeSignatureMeasureId != null &&
-                                      timeSignatureMeasureId !=
-                                          state.selectedMeasureId) ||
-                                  (measureId != null &&
-                                      measureId != state.selectedMeasureId);
-                        final bool dismissRangeSelection =
-                            state.selectionOrigin != null &&
-                            !preserveRangeSelection;
-                        if (dismissRangeSelection) {
-                          ref
-                              .read(editorControllerProvider.notifier)
-                              .clearSelection();
-                        }
                         if (timeSignatureMeasureId != null &&
                             timeSignatureMeasureId == widget.focusedMeasureId) {
                           widget.onMeasureTimeRequest(
@@ -867,54 +849,40 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           );
                           return;
                         }
-
-                        if (widget.focusedMeasureId != null &&
-                            measureId == widget.focusedMeasureId) {
-                          final StaffNotePreview? editPreview = painter
-                              .previewAt(
-                                details.localPosition,
-                                selectedMeasureId: widget.focusedMeasureId!,
-                                visibleInstruments: DrumKit.all,
-                                durationTicks: state.placementDurationTicks,
-                              );
-                          if (editPreview == null) return;
-                          setState(() => _editPreview = editPreview);
-                          final String? existingNoteId =
-                              editPreview.existingNoteId;
-                          if (existingNoteId != null) {
-                            ref
-                                .read(editorControllerProvider.notifier)
-                                .removeNote(
-                                  measureId: editPreview.measureId,
-                                  noteId: existingNoteId,
-                                );
-                          } else {
-                            _auditionInstrument(editPreview.instrument);
-                            ref
-                                .read(editorControllerProvider.notifier)
-                                .addScoreNote(
-                                  measureId: editPreview.measureId,
-                                  instrument: editPreview.instrument,
-                                  tick: editPreview.tick,
-                                  durationTicks: state.placementDurationTicks,
-                                );
+                        final editor = ref.read(
+                          editorControllerProvider.notifier,
+                        );
+                        if (note != null) {
+                          if (!insideSelection ||
+                              !state.selectedNotes.contains(note)) {
+                            editor.selectNote(
+                              measureId: note.measureId,
+                              noteId: note.noteId,
+                            );
                           }
                           return;
                         }
-
-                        if (measureId != null) {
-                          _placeScoreCursor(
-                            details.localPosition,
-                            measureId,
-                            note,
-                            painter,
-                            state,
-                          );
+                        if (measureId == null) {
+                          editor.clearGridInsertionCursor();
                           return;
                         }
-                        ref
-                            .read(editorControllerProvider.notifier)
-                            .clearGridInsertionCursor();
+                        if (measureId == widget.focusedMeasureId) {
+                          final preview = painter.previewAt(
+                            details.localPosition,
+                            selectedMeasureId: measureId,
+                            visibleInstruments: DrumKit.all,
+                            durationTicks: state.placementDurationTicks,
+                          );
+                          if (preview != null) {
+                            setState(() => _editPreview = preview);
+                          }
+                        }
+                        _placeScoreCursor(
+                          details.localPosition,
+                          measureId,
+                          painter,
+                          state,
+                        );
                       },
                       child: Stack(
                         children: [

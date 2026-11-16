@@ -32,7 +32,7 @@ class EditorWorkspace extends ConsumerStatefulWidget {
     this.resetZoomSignal = 0,
     this.onGridZoomChanged,
     this.focusedMeasureId,
-    this.reservedActionRailWidth = 40,
+    this.stickingMode = false,
     required this.onMeasureTap,
     required this.onCellTap,
     required this.onCellContext,
@@ -43,7 +43,7 @@ class EditorWorkspace extends ConsumerStatefulWidget {
   final int resetZoomSignal;
   final ValueChanged<int>? onGridZoomChanged;
   final String? focusedMeasureId;
-  final double reservedActionRailWidth;
+  final bool stickingMode;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
@@ -382,13 +382,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         final double railWidth = compact
             ? NotationMetrics.compactRowLabelWidth
             : NotationMetrics.rowLabelWidth;
-        final double actionRailWidth = compact
-            ? math.min(32, widget.reservedActionRailWidth)
-            : widget.reservedActionRailWidth;
-        final double canvasViewport = math.max(
-          0,
-          surfaceWidth - railWidth - actionRailWidth,
-        );
+        final double canvasViewport = math.max(0, surfaceWidth - railWidth);
 
         final double geometryZoom = _geometryZoom(canvasViewport);
         final double rowHeightScale = _fittedRowHeightScale(
@@ -522,6 +516,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                             pattern: widget.state.pattern,
                                             selectedMeasureId:
                                                 widget.state.selectedMeasureId,
+                                            stickingMode: widget.stickingMode,
                                             selection: widget.state.selection,
                                             selectedNotes:
                                                 widget.state.selectedNotes,
@@ -531,12 +526,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                                 widget.state.selectionRange,
                                             loopRange: widget.state.loopRange,
                                             insertionCursorTick:
-                                                widget.state.loopRange ==
-                                                        null &&
-                                                    widget
-                                                            .state
-                                                            .insertionCursorSurface ==
-                                                        CursorSurface.grid
+                                                widget
+                                                        .state
+                                                        .insertionCursorSurface ==
+                                                    CursorSurface.grid
                                                 ? widget
                                                       .state
                                                       .insertionCursorTick
@@ -567,7 +560,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                               ),
                             ),
                           ),
-                          SizedBox(width: actionRailWidth),
                         ],
                       ),
                     ),

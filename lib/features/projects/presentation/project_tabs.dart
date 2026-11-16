@@ -1,11 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../app/widgets/studio_backdrop.dart';
 import '../../../core/utilities/id_factory.dart';
+import '../../../core/widgets/horizontal_drag_scroll.dart';
+import '../../../core/widgets/app_button.dart';
 import '../../editor/data/initial_pattern.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/presentation/controllers/editor_controller.dart';
@@ -13,6 +19,7 @@ import '../../editor/presentation/controllers/editor_state.dart';
 import '../../editor/presentation/screens/editor_screen.dart';
 import '../../playback/presentation/playback_controller.dart';
 import '../data/session_draft.dart';
+import '../data/pattern_codec.dart';
 import 'project_actions.dart';
 import 'project_tab_scope.dart';
 
@@ -21,11 +28,13 @@ final class ProjectTabSession {
     required this.id,
     required this.container,
     required this.focusNode,
+    this.blankPattern,
   });
 
   final String id;
   final ProviderContainer container;
   final FocusNode focusNode;
+  final DrumPattern? blankPattern;
   late final ProviderSubscription<DrumPattern> edits;
   late final ProviderSubscription<DrumPattern?> saves;
   String? draftId;
@@ -93,6 +102,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     DrumPattern pattern, {
     DrumPattern? savedPattern,
     int? revision,
+    bool newBlank = false,
   }) {
     final ProviderContainer container = ProviderContainer(
       parent: _parent,
@@ -114,6 +124,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
       id: IdFactory.next('tab'),
       container: container,
       focusNode: FocusNode(debugLabel: 'Project editor tab'),
+      blankPattern: newBlank ? pattern : null,
     );
     tab.edits = container.listen(
       editorControllerProvider.select((state) => state.pattern),
@@ -132,9 +143,21 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     return tab;
   }
 
-  bool _dirty(ProjectTabSession tab) =>
-      tab.container.read(editorControllerProvider).pattern !=
-      tab.container.read(savedPatternProvider);
+  bool _dirty(ProjectTabSession tab) {
+    final current = tab.container.read(editorControllerProvider).pattern;
+    final saved = tab.container.read(savedPatternProvider);
+    if (saved != null) return current != saved;
+    final blank = tab.blankPattern;
+    if (blank == null) return true;
+    if (identical(current, blank)) return false;
+    return current.id != blank.id ||
+        current.name != blank.name ||
+        current.measureCount != blank.measureCount ||
+        current.instrumentSamples.isNotEmpty ||
+        current.totalNotes != 0 ||
+        PatternCodec.encode(current, pretty: false) !=
+            PatternCodec.encode(blank, pretty: false);
+  }
 
   void _updateExitGuard() => _exit.guard(
     _tabs.any(
@@ -185,6 +208,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     DrumPattern pattern, {
     int? revision,
     TimelineRangeSelection? loopRange,
+    bool newBlank = false,
   }) {
     for (final tab in _tabs) {
       if (tab.container.read(editorControllerProvider).pattern.id ==
@@ -197,6 +221,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
       pattern,
       savedPattern: revision == null ? null : pattern,
       revision: revision,
+      newBlank: newBlank,
     );
     if (loopRange != null) {
       tab.container
@@ -244,6 +269,18 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     }
   }
 
+  void _newBlankProject() =>
+      _openProject(createEmptyPattern('Untitled'), newBlank: true);
+
+  void _reorderTab(String sourceId, String targetId, bool after) {
+    final source = _tabs.indexWhere((tab) => tab.id == sourceId);
+    final target = _tabs.indexWhere((tab) => tab.id == targetId);
+    if (source < 0 || target < 0 || source == target) return;
+    final destination = target + (after ? 1 : 0) - (source < target ? 1 : 0);
+    if (source == destination) return;
+    setState(() => _tabs.insert(destination, _tabs.removeAt(source)));
+  }
+
   Future<void> _closeTab(ProjectTabSession tab) async {
     if (!_tabs.contains(tab) || tab.container.read(savingProjectProvider)) {
       return;
@@ -251,8 +288,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     final DrumPattern pattern = tab.container
         .read(editorControllerProvider)
         .pattern;
-    final DrumPattern? saved = tab.container.read(savedPatternProvider);
-    if (saved != pattern) {
+    if (_dirty(tab)) {
       final bool discard =
           await showDialog<bool>(
             context: context,
@@ -285,14 +321,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     setState(() {
       _tabs.remove(tab);
       if (_tabs.isEmpty) {
-        final ProjectTabSession replacement = _createSession(
-          createEmptyPattern('Untitled groove'),
-        );
-        _tabs.add(replacement);
-        _activeTabId = replacement.id;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) replacement.focusNode.requestFocus();
-        });
+        _activeTabId = null;
       } else if (wasActive) {
         final int nextIndex = oldIndex.clamp(0, _tabs.length - 1);
         _activeTabId = _tabs[nextIndex].id;
@@ -326,7 +355,35 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   @override
   Widget build(BuildContext context) {
     final ProjectTabSession? active = _activeTab;
-    if (active == null) return const SizedBox.shrink();
+    if (active == null) {
+      if (!_initialTabScheduled) return const SizedBox.shrink();
+      return ProjectTabsScope(
+        openProject: _openProject,
+        child: Scaffold(
+          body: SafeArea(
+            child: StudioBackdrop(
+              child: Stack(
+                children: [
+                  const Positioned(
+                    top: 14,
+                    right: 20,
+                    child: ProjectActions(hasProject: false),
+                  ),
+                  Center(
+                    child: AppButton(
+                      label: 'New project',
+                      icon: Icons.add_rounded,
+                      variant: AppButtonVariant.primary,
+                      onPressed: _newBlankProject,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return IndexedStack(
       index: _tabs.indexWhere((tab) => tab.id == active.id),
       children: <Widget>[
@@ -345,9 +402,12 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
                     focusNode: tab.focusNode,
                     tabsBar: ProjectTabsBar(
                       tabs: List<ProjectTabSession>.unmodifiable(_tabs),
+                      visible: tab.id == active.id,
                       activeTabId: active.id,
                       onSelect: _selectTab,
                       onClose: _closeTab,
+                      onReorder: _reorderTab,
+                      onCreateUntitled: _newBlankProject,
                     ),
                   ),
                 ),
@@ -359,73 +419,310 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   }
 }
 
-final class ProjectTabsBar extends ConsumerWidget {
+final class ProjectTabsBar extends ConsumerStatefulWidget {
   const ProjectTabsBar({
     super.key,
     required this.tabs,
+    required this.visible,
     required this.activeTabId,
     required this.onSelect,
     required this.onClose,
+    required this.onReorder,
+    required this.onCreateUntitled,
   });
 
   final List<ProjectTabSession> tabs;
+  final bool visible;
   final String activeTabId;
   final ValueChanged<String> onSelect;
   final ValueChanged<ProjectTabSession> onClose;
+  final void Function(String sourceId, String targetId, bool after) onReorder;
+  final VoidCallback onCreateUntitled;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProjectTabsBar> createState() => _ProjectTabsBarState();
+}
+
+final class _ProjectTabsBarState extends ConsumerState<ProjectTabsBar> {
+  final ScrollController _scroll = ScrollController();
+  final _dragScroll = HorizontalDragScroll();
+  bool _hovered = false;
+  bool _addButtonFocused = false;
+  (String, bool)? _dropHint;
+  String? _revealedTab;
+
+  @override
+  void dispose() {
+    _dragScroll.stop();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onPointerSignal(PointerSignalEvent event, bool overflow) {
+    if (!overflow || event is! PointerScrollEvent) return;
+    final HardwareKeyboard keyboard = HardwareKeyboard.instance;
+    if (keyboard.isAltPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isShiftPressed ||
+        keyboard.isMetaPressed) {
+      return;
+    }
+    GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
+      if (resolved is! PointerScrollEvent || !_scroll.hasClients) return;
+      final double delta =
+          resolved.scrollDelta.dx.abs() > resolved.scrollDelta.dy.abs()
+          ? resolved.scrollDelta.dx
+          : resolved.scrollDelta.dy;
+      if (delta == 0) return;
+      _scroll.jumpTo(
+        (_scroll.offset + delta).clamp(0.0, _scroll.position.maxScrollExtent),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final StudioPalette palette = context.studio;
     final activeState = ref.watch(editorControllerProvider);
     final DrumPattern? activeSavedPattern = ref.watch(savedPatternProvider);
-    return Container(
-      height: 36,
-      decoration: BoxDecoration(
-        color: palette.background.withValues(alpha: .72),
-        border: Border(
-          bottom: BorderSide(color: palette.border.withValues(alpha: .7)),
-        ),
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        const double tabWidth = 190;
+        const double separatorSpace = 15;
+        const double addWidth = 40;
+        final double tabsWidth =
+            widget.tabs.length * tabWidth +
+            math.max(0, widget.tabs.length - 1) * separatorSpace;
+        final bool overflow = tabsWidth + addWidth > constraints.maxWidth;
+        if (!widget.visible || !overflow) {
+          _revealedTab = null;
+        } else if (_revealedTab != widget.activeTabId) {
+          final activeId = widget.activeTabId;
+          _revealedTab = activeId;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted ||
+                !widget.visible ||
+                widget.activeTabId != activeId ||
+                !_scroll.hasClients) {
+              return;
+            }
+            final index = widget.tabs.indexWhere((tab) => tab.id == activeId);
+            if (index < 0) return;
+            final position = _scroll.position;
+            final start = index * (tabWidth + separatorSpace);
+            final end = start + tabWidth;
+            if (start < position.pixels ||
+                end > position.pixels + position.viewportDimension) {
+              final target = start < position.pixels
+                  ? start
+                  : end - position.viewportDimension;
+              _scroll.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+            }
+          });
+        }
+        final double viewportWidth = overflow
+            ? math.max(0, constraints.maxWidth - addWidth)
+            : constraints.maxWidth;
+        final Widget addButton = _NewProjectTabButton(
+          palette: palette,
+          visible: overflow || _hovered || _addButtonFocused,
+          onFocusChange: (bool focused) {
+            if (_addButtonFocused != focused) {
+              setState(() => _addButtonFocused = focused);
+            }
+          },
+          onPressed: widget.onCreateUntitled,
+        );
+        return MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: Listener(
+            onPointerSignal: (event) => _onPointerSignal(event, overflow),
+            child: Container(
+              height: 36,
+              decoration: BoxDecoration(
+                color: palette.background.withValues(alpha: .72),
+                border: Border(
+                  bottom: BorderSide(
+                    color: palette.border.withValues(alpha: .7),
+                  ),
+                ),
+              ),
               child: Row(
                 children: <Widget>[
-                  for (var index = 0; index < tabs.length; index++) ...<Widget>[
-                    if (index > 0)
-                      ExcludeSemantics(
-                        child: Container(
-                          width: 1,
-                          height: 18,
-                          margin: const EdgeInsets.symmetric(horizontal: 7),
-                          color: palette.borderStrong.withValues(alpha: .72),
-                        ),
+                  SizedBox(
+                    width: viewportWidth,
+                    child: SingleChildScrollView(
+                      controller: _scroll,
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          for (
+                            var index = 0;
+                            index < widget.tabs.length;
+                            index++
+                          ) ...<Widget>[
+                            if (index > 0)
+                              ExcludeSemantics(
+                                child: Container(
+                                  width: 1,
+                                  height: 18,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                  ),
+                                  color: palette.borderStrong.withValues(
+                                    alpha: .72,
+                                  ),
+                                ),
+                              ),
+                            _draggableTab(
+                              widget.tabs[index].id,
+                              palette,
+                              _ProjectTabButton(
+                                tab: widget.tabs[index],
+                                active:
+                                    widget.tabs[index].id == widget.activeTabId,
+                                currentPattern:
+                                    widget.tabs[index].id == widget.activeTabId
+                                    ? activeState.pattern
+                                    : widget.tabs[index].container
+                                          .read(editorControllerProvider)
+                                          .pattern,
+                                currentSaved:
+                                    widget.tabs[index].id == widget.activeTabId
+                                    ? activeSavedPattern
+                                    : widget.tabs[index].container.read(
+                                        savedPatternProvider,
+                                      ),
+                                onSelect: () =>
+                                    widget.onSelect(widget.tabs[index].id),
+                                onClose: () =>
+                                    widget.onClose(widget.tabs[index]),
+                              ),
+                            ),
+                          ],
+                          if (!overflow) addButton,
+                        ],
                       ),
-                    _ProjectTabButton(
-                      tab: tabs[index],
-                      active: tabs[index].id == activeTabId,
-                      currentPattern: tabs[index].id == activeTabId
-                          ? activeState.pattern
-                          : tabs[index].container
-                                .read(editorControllerProvider)
-                                .pattern,
-                      currentSaved: tabs[index].id == activeTabId
-                          ? activeSavedPattern
-                          : tabs[index].container.read(savedPatternProvider),
-                      onSelect: () => onSelect(tabs[index].id),
-                      onClose: () => onClose(tabs[index]),
                     ),
-                  ],
+                  ),
+                  if (overflow) addButton,
                 ],
               ),
             ),
           ),
-        ],
+        );
+      },
+    );
+  }
+
+  Widget _draggableTab(String id, StudioPalette palette, Widget tab) {
+    return Builder(
+      key: ValueKey(id),
+      builder: (context) => DragTarget<String>(
+        onWillAcceptWithDetails: (details) => details.data != id,
+        onMove: (details) {
+          final box = context.findRenderObject()! as RenderBox;
+          final after =
+              box.globalToLocal(details.offset).dx >= box.size.width / 2;
+          if (_dropHint != (id, after)) setState(() => _dropHint = (id, after));
+        },
+        onLeave: (_) {
+          if (_dropHint?.$1 == id) setState(() => _dropHint = null);
+        },
+        onAcceptWithDetails: (details) {
+          final box = context.findRenderObject()! as RenderBox;
+          final position = box.globalToLocal(details.offset);
+          widget.onReorder(details.data, id, position.dx >= box.size.width / 2);
+          if (_dropHint != null) setState(() => _dropHint = null);
+        },
+        builder: (context, candidates, _) => Draggable<String>(
+          data: id,
+          affinity: Axis.horizontal,
+          dragAnchorStrategy: pointerDragAnchorStrategy,
+          maxSimultaneousDrags: 1,
+          onDragUpdate: (details) =>
+              _dragScroll.update(context, details.globalPosition),
+          onDragEnd: (_) {
+            _dragScroll.stop();
+            if (mounted && _dropHint != null) setState(() => _dropHint = null);
+          },
+          feedback: Material(
+            color: palette.surfaceElevated,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Text(
+                widget.tabs
+                    .firstWhere((tab) => tab.id == id)
+                    .container
+                    .read(editorControllerProvider)
+                    .pattern
+                    .name,
+              ),
+            ),
+          ),
+          childWhenDragging: Opacity(opacity: .35, child: tab),
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: candidates.isEmpty || _dropHint?.$1 != id
+                  ? null
+                  : _dropHint!.$2
+                  ? Border(
+                      right: BorderSide(color: palette.textPrimary, width: 2),
+                    )
+                  : Border(
+                      left: BorderSide(color: palette.textPrimary, width: 2),
+                    ),
+            ),
+            child: tab,
+          ),
+        ),
       ),
     );
   }
+}
+
+class _NewProjectTabButton extends StatelessWidget {
+  const _NewProjectTabButton({
+    required this.palette,
+    required this.visible,
+    required this.onFocusChange,
+    required this.onPressed,
+  });
+
+  final StudioPalette palette;
+  final bool visible;
+  final ValueChanged<bool> onFocusChange;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 40,
+    height: 36,
+    child: Focus(
+      canRequestFocus: false,
+      onFocusChange: onFocusChange,
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
+        child: IgnorePointer(
+          ignoring: !visible,
+          child: IconButton(
+            tooltip: 'New project',
+            onPressed: onPressed,
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            color: palette.textSecondary,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 final class _ProjectTabButton extends StatefulWidget {

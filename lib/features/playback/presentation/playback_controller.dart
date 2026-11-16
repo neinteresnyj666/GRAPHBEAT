@@ -240,6 +240,14 @@ class PlaybackController extends Notifier<PlaybackState> {
         loopStartTick = bounds.$1;
         loopEndTick = bounds.$2;
         startTick = loopStartTick;
+        if (activeLoopRange == null && _activeMeasureScope != null) {
+          final int? cursor = latest.insertionCursorTick;
+          if (cursor != null &&
+              cursor >= loopStartTick &&
+              cursor < loopEndTick) {
+            startTick = cursor;
+          }
+        }
       } else if (latest.insertionCursorTick != null) {
         // An explicit ruler or score caret starts playback at its chosen tick.
         startTick = latest.insertionCursorTick!
@@ -513,7 +521,11 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Set<({String measureId, String noteId})>? _loopNotes(EditorState editor) {
-    if (editor.loopRange == null || editor.selectedNotes.isEmpty) return null;
+    if (editor.loopRange == null ||
+        (editor.selectedNotes.isEmpty &&
+            editor.selectionOrigin != SelectionOrigin.scoreTime)) {
+      return null;
+    }
     return {
       for (final note in editor.selectedNotes)
         (measureId: note.measureId, noteId: note.noteId),

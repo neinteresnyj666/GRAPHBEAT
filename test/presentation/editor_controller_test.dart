@@ -6,6 +6,7 @@ import 'package:ostinato/features/editor/domain/entities/instrument_mix.dart';
 import 'package:ostinato/features/editor/domain/entities/instrument_sample.dart';
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
+import 'package:ostinato/features/editor/domain/entities/pattern.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
@@ -517,6 +518,134 @@ void main() {
     expect(state().zoomPercent, 160);
     controller.setZoomPercent(0);
     expect(state().zoomPercent, 65);
+  });
+
+  test(
+    'structure apply preserves variation data and tempo across insert and move',
+    () {
+      controller.createVariation();
+      controller.setMeasureTeacherNote('measure-2', 'Keep this');
+      controller.setTempoForMeasure('measure-2', 110);
+      final before = state().pattern;
+      final first = before.measures.first;
+      final second = before.measures.last;
+      final inserted = Measure(
+        id: 'draft-intro',
+        sectionName: 'Intro',
+        timeSignature: TimeSignature.threeFour,
+      );
+      final accepted = controller.applyStructure(before, [
+        inserted,
+        second.copyWith(sectionName: 'Verse'),
+        first,
+      ], selectedMeasureId: inserted.id);
+      expect(accepted, isTrue);
+      final applied = state().pattern;
+      expect(applied.tempoAtTick(0), before.tempo);
+      expect(applied.tempoAtTick(inserted.lengthTicks), 110);
+      expect(
+        applied.tempoAtTick(inserted.lengthTicks + second.lengthTicks),
+        before.tempo,
+      );
+      expect(applied.measures[1].teacherNote, 'Keep this');
+      expect(applied.measures[1].notes, second.notes);
+      expect(
+        applied.variations.map((v) => v.notesFor(second)),
+        before.variations.map((v) => v.notesFor(second)),
+      );
+      expect(
+        applied.variations.every((v) => v.notesFor(inserted).isEmpty),
+        isTrue,
+      );
+      expect(
+        controller.applyStructure(
+          before,
+          before.measures,
+          selectedMeasureId: first.id,
+        ),
+        isFalse,
+      );
+      controller.undo();
+      expect(state().pattern.measures, before.measures);
+    },
+  );
+
+  test('duplicating a section copies variations and local tempos', () {
+    controller.setMeasureSection('measure-1', 'Verse');
+    controller.setTempoForMeasure('measure-1', 100);
+    controller.setTempoForMeasure('measure-2', 80);
+    controller.createVariation();
+    final DrumNote original = state().pattern.measures.first.notes.first;
+    final String variationId = state().pattern.activeVariationId!;
+
+    controller.duplicateSection('measure-1');
+
+    final applied = state().pattern;
+    expect(applied.measureCount, 3);
+    final Measure copy = applied.measures[1];
+    expect(copy.sectionName, 'Verse Copy');
+    expect(copy.notes.map((note) => note.instrumentId), <String>[
+      for (final DrumNote note in applied.measures.first.notes)
+        note.instrumentId,
+    ]);
+    expect(copy.notes.first.id, isNot(original.id));
+    final variation = applied.variations.firstWhere(
+      (item) => item.id == variationId,
+    );
+    expect(variation.notesByMeasureId.length, 3);
+    expect(
+      variation.notesFor(copy).first.id,
+      isNot(variation.notesFor(applied.measures.first).first.id),
+    );
+    expect(applied.activeVariationId, variationId);
+    expect(applied.tempoAtTick(0), 100);
+    expect(applied.tempoAtTick(copy.lengthTicks), 100);
+    expect(applied.tempoAtTick(copy.lengthTicks * 2), 80);
+
+    controller.undo();
+    expect(state().pattern.measureCount, 2);
+    expect(state().pattern.activeVariationId, variationId);
+  });
+
+  test('deleting a section removes it from variations and is one undo', () {
+    controller.setMeasureSection('measure-1', 'Intro');
+    controller.setMeasureSection('measure-2', 'Verse');
+    controller.createVariation();
+    final DrumPattern before = state().pattern;
+
+    controller.deleteSection('measure-1');
+
+    expect(state().pattern.measureCount, 1);
+    expect(state().pattern.measures.single.id, 'measure-2');
+    expect(
+      state().pattern.variations.every(
+        (variation) =>
+            variation.notesByMeasureId.length == 1 &&
+            variation.notesByMeasureId.containsKey('measure-2'),
+      ),
+      isTrue,
+    );
+    controller.undo();
+    expect(state().pattern.measures, before.measures);
+    expect(state().pattern.variations, before.variations);
+  });
+
+  test('section from a selection covers the intersecting whole measures', () {
+    controller.createSectionFromRange(
+      'Bridge',
+      const TimelineRangeSelection(startTick: 3500, endTick: 4100),
+    );
+
+    expect(state().pattern.measures.map((measure) => measure.sectionName), [
+      'Bridge',
+      'Bridge',
+    ]);
+    expect(state().pattern.sections, hasLength(1));
+    controller.undo();
+    expect(
+      state().pattern.measures.every((measure) => measure.sectionName == null),
+      isTrue,
+    );
   });
 
   test('selecting an existing cell selects rather than duplicates', () {

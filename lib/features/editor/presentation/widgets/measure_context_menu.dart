@@ -13,7 +13,6 @@ enum SheetMeasureActionType {
   setSection,
   duplicateSection,
   clearSection,
-  teacherNote,
 }
 
 class SheetMeasureAction {
@@ -37,7 +36,6 @@ Future<SheetMeasureAction?> showSheetMeasureContextMenu({
   required Offset globalPosition,
   required bool canDelete,
   required String? currentSection,
-  required bool hasTeacherNote,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
   return showAppContextMenu<SheetMeasureAction>(
@@ -65,11 +63,6 @@ Future<SheetMeasureAction?> showSheetMeasureContextMenu({
         label: 'Section',
         icon: Icons.segment_rounded,
         children: <AppMenuItem<SheetMeasureAction>>[
-          AppMenuItem<SheetMeasureAction>(
-            value: const SheetMeasureAction(SheetMeasureActionType.teacherNote),
-            label: hasTeacherNote ? 'Edit teacher note' : 'Add teacher note',
-            icon: Icons.sticky_note_2_outlined,
-          ),
           if (currentSection != null)
             const AppMenuItem<SheetMeasureAction>(
               value: SheetMeasureAction.duplicateSection,

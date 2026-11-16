@@ -439,6 +439,25 @@ class StaffPainter extends CustomPainter {
     return width;
   }
 
+  /// Inverts the same spacing used to paint notes in this measure.
+  double measureTickForX(int index, double screenX) {
+    var left = 60.0;
+    for (var i = 0; i < index; i++) {
+      left += barWidth(i);
+    }
+    final length = pattern.measures[index].lengthTicks.toDouble();
+    return ((screenX / scale - left - 42) / (barWidth(index) - 60) * length)
+        .clamp(0.0, length);
+  }
+
+  int snappedMeasureTickForX(String measureId, double screenX, int step) {
+    final index = pattern.indexOfMeasure(measureId);
+    if (index < 0) return 0;
+    final lastStep = (pattern.measures[index].lengthTicks - 1) ~/ step;
+    final stepIndex = (measureTickForX(index, screenX) / step).round();
+    return stepIndex.clamp(0, lastStep) * step;
+  }
+
   double _cursorXBeforeNote(int measureIndex, int localTick, double onsetX) {
     final Measure measure = pattern.measures[measureIndex];
     final List<DrumNote> notesAtTick = measure.notes
@@ -865,30 +884,6 @@ class StaffPainter extends CustomPainter {
         76,
         color: m.id == hoveredMeasureId ? Colors.white : palette.textSecondary,
       );
-      if (m.teacherNote != null) {
-        final Offset noteCenter = Offset(left + w - 17, 76);
-        final Paint noteMark = Paint()
-          ..color = palette.textSecondary
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1;
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(center: noteCenter, width: 9, height: 7),
-            const Radius.circular(2),
-          ),
-          noteMark,
-        );
-        canvas.drawLine(
-          Offset(noteCenter.dx - 1.5, noteCenter.dy - 1),
-          Offset(noteCenter.dx + 1.5, noteCenter.dy - 1),
-          noteMark,
-        );
-        canvas.drawLine(
-          Offset(noteCenter.dx - 1.5, noteCenter.dy + 1),
-          Offset(noteCenter.dx + .5, noteCenter.dy + 1),
-          noteMark,
-        );
-      }
       final bool showTimeSignature =
           index == 0 ||
           m.timeSignature != pattern.measures[index - 1].timeSignature;
@@ -1160,13 +1155,6 @@ class StaffPainter extends CustomPainter {
                     size: 25,
                   );
                 }
-              }
-              if (n.teacherComment != null) {
-                canvas.drawCircle(
-                  Offset(headX + 10, yy - 7),
-                  2.2,
-                  Paint()..color = palette.textSecondary,
-                );
               }
             }
             final double stemWidth = _staffStrokeWidth(1.1);

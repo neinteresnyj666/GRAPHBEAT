@@ -83,7 +83,8 @@ class ProjectSave extends Notifier<bool> {
 
 /// Диалоги библиотеки/обмена и файловые побочные эффекты, отделённые от музыки.
 class ProjectActions extends ConsumerStatefulWidget {
-  const ProjectActions({super.key});
+  const ProjectActions({super.key, this.hasProject = true});
+  final bool hasProject;
   @override
   ConsumerState<ProjectActions> createState() => _ProjectActionsState();
 }
@@ -542,7 +543,10 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         );
         final ProjectTabsScope? tabs = ProjectTabsScope.maybeOf(context);
         if (tabs != null) {
-          tabs.openProject(newProject);
+          tabs.openProject(
+            newProject,
+            newBlank: creation.template == ProjectTemplate.blank,
+          );
         } else {
           controller.openPattern(newProject);
         }
@@ -1151,38 +1155,43 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          tooltip: 'Save project',
-          style: IconButton.styleFrom(
-            shape: const CircleBorder(),
-            side: BorderSide(color: context.studio.borderStrong),
+        if (widget.hasProject)
+          IconButton(
+            tooltip: 'Save project',
+            style: IconButton.styleFrom(
+              shape: const CircleBorder(),
+              side: BorderSide(color: context.studio.borderStrong),
+            ),
+            onPressed: busy || saving ? null : () => run(() => action('save')),
+            icon: const Icon(Icons.save_outlined, size: 20),
           ),
-          onPressed: busy || saving ? null : () => run(() => action('save')),
-          icon: const Icon(Icons.save_outlined, size: 20),
-        ),
         PopupMenuButton<String>(
           tooltip: 'Projects and export',
           enabled: !busy,
           onSelected: (v) => run(() => action(v)),
           icon: const Icon(Icons.folder_open_outlined, size: 20),
           itemBuilder: (_) => [
-            PopupMenuItem(
-              enabled: false,
-              child: Text(
-                pattern == saved ? 'Saved locally' : 'Unsaved changes',
+            if (widget.hasProject)
+              PopupMenuItem(
+                enabled: false,
+                child: Text(
+                  pattern == saved ? 'Saved locally' : 'Unsaved changes',
+                ),
               ),
-            ),
             for (final item in [
               ('new', 'New project'),
               ('open', 'Open library'),
-              ('rename', 'Rename'),
+              if (widget.hasProject) ('rename', 'Rename'),
               ('import', 'Import project file'),
-              ('project-file', 'Export project file (.ost)'),
+              if (widget.hasProject)
+                ('project-file', 'Export project file (.ost)'),
               ('assignment-import', 'Open practice assignment (.osttask)'),
-              ('assignment-export', 'Create practice assignment (.osttask)'),
-              ('wav', 'Export WAV'),
-              ('png', 'Export score PNG'),
-              ('pdf', 'Export score PDF'),
+              if (widget.hasProject) ...[
+                ('assignment-export', 'Create practice assignment (.osttask)'),
+                ('wav', 'Export WAV'),
+                ('png', 'Export score PNG'),
+                ('pdf', 'Export score PDF'),
+              ],
             ])
               PopupMenuItem(
                 value: item.$1,

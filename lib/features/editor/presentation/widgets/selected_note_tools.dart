@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
-import '../../domain/entities/note.dart';
 
 /// Compact selection tools for editorial marks; command behavior stays in the
 /// editor controller so each multi-note action remains one undoable edit.
@@ -13,19 +12,21 @@ class SelectedNoteTools extends StatelessWidget {
     required this.rollEligibleCount,
     required this.onRoll,
     required this.onGrace,
-    required this.onSticking,
+    required this.stickingMode,
+    required this.onStickingModeChanged,
   });
 
   final int selectedCount;
   final int rollEligibleCount;
   final ValueChanged<bool> onRoll;
   final ValueChanged<bool> onGrace;
-  final ValueChanged<StickingHand?> onSticking;
+  final bool stickingMode;
+  final ValueChanged<bool> onStickingModeChanged;
 
   @override
   Widget build(BuildContext context) {
-    if (selectedCount == 0) return const SizedBox.shrink();
     final StudioPalette palette = context.studio;
+    final bool hasSelection = selectedCount > 0;
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -70,6 +71,8 @@ class SelectedNoteTools extends StatelessWidget {
                 () => onRoll(false),
               ),
             ],
+            enabled: hasSelection && rollEligibleCount > 0,
+            disabledMessage: 'Select a snare or tom note to edit its roll.',
           ),
           _ToolMenu(
             icon: Icons.more_horiz_rounded,
@@ -87,28 +90,13 @@ class SelectedNoteTools extends StatelessWidget {
                 () => onGrace(false),
               ),
             ],
+            enabled: hasSelection,
+            disabledMessage: 'Select one or more notes to add or remove flams.',
           ),
-          _ToolMenu(
-            icon: Icons.front_hand_outlined,
-            label: 'Sticking',
+          _StickingModeButton(
             palette: palette,
-            items: <_ToolOption>[
-              _ToolOption(
-                'Right hand (R)',
-                Icons.front_hand_outlined,
-                () => onSticking(StickingHand.right),
-              ),
-              _ToolOption(
-                'Left hand (L)',
-                Icons.back_hand_outlined,
-                () => onSticking(StickingHand.left),
-              ),
-              _ToolOption(
-                'Clear sticking',
-                Icons.remove_circle_outline_rounded,
-                () => onSticking(null),
-              ),
-            ],
+            selected: stickingMode,
+            onPressed: () => onStickingModeChanged(!stickingMode),
           ),
         ],
       ),
@@ -129,15 +117,20 @@ class _ToolMenu extends StatelessWidget {
     required this.label,
     required this.palette,
     required this.items,
+    this.enabled = true,
+    this.disabledMessage,
   });
   final IconData icon;
   final String label;
   final StudioPalette palette;
   final List<_ToolOption> items;
+  final bool enabled;
+  final String? disabledMessage;
 
   @override
   Widget build(BuildContext context) => PopupMenuButton<_ToolOption>(
     tooltip: label,
+    enabled: enabled,
     onSelected: (option) => option.onSelected(),
     color: palette.surfaceElevated,
     itemBuilder: (context) => <PopupMenuEntry<_ToolOption>>[
@@ -158,9 +151,47 @@ class _ToolMenu extends StatelessWidget {
           ),
         ),
     ],
-    child: SizedBox.square(
-      dimension: 36,
-      child: Icon(icon, size: 18, color: palette.textPrimary),
+    child: Tooltip(
+      message: enabled ? label : disabledMessage ?? label,
+      child: SizedBox.square(
+        dimension: 36,
+        child: Icon(
+          icon,
+          size: 18,
+          color: enabled ? palette.textPrimary : palette.textDisabled,
+        ),
+      ),
+    ),
+  );
+}
+
+class _StickingModeButton extends StatelessWidget {
+  const _StickingModeButton({
+    required this.palette,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final StudioPalette palette;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: selected
+        ? 'Sticking mode: left click sets L, right click sets R'
+        : 'Sticking: click a note head to set L or right-click to set R',
+    child: IconButton(
+      onPressed: onPressed,
+      isSelected: selected,
+      visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(
+        foregroundColor: selected ? palette.textPrimary : palette.textSecondary,
+        backgroundColor: selected
+            ? palette.surfaceInteractive
+            : Colors.transparent,
+      ),
+      icon: const Icon(Icons.front_hand_outlined, size: 18),
     ),
   );
 }

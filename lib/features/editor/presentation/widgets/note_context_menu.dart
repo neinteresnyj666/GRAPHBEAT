@@ -25,7 +25,6 @@ enum NoteMenuAction {
   stickingRight,
   stickingLeft,
   clearSticking,
-  teacherComment,
   delete,
 }
 
@@ -36,7 +35,6 @@ Future<NoteMenuAction?> showNoteContextMenu({
   required Offset globalPosition,
   required DrumNote note,
   required DrumInstrument instrument,
-  bool hasTeacherComment = false,
   bool hasRoll = false,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
@@ -77,12 +75,6 @@ Future<NoteMenuAction?> showNoteContextMenu({
             ),
         ],
       ),
-    AppMenuItem<NoteMenuAction>(
-      value: NoteMenuAction.teacherComment,
-      label: hasTeacherComment ? 'Edit teacher note' : 'Add teacher note',
-      icon: Icons.sticky_note_2_outlined,
-      checked: hasTeacherComment,
-    ),
     AppMenuItem<NoteMenuAction>(
       value: NoteMenuAction.delete,
       label: 'Delete hit',

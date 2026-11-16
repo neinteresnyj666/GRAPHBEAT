@@ -16,6 +16,7 @@ final class ProjectTabsScope extends InheritedWidget {
     DrumPattern pattern, {
     int? revision,
     TimelineRangeSelection? loopRange,
+    bool newBlank,
   })
   openProject;
 

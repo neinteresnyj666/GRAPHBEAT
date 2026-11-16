@@ -27,7 +27,14 @@ final class NoteSelection {
   String toString() => 'NoteSelection($measureId/$noteId)';
 }
 
-enum SelectionOrigin { grid, gridNotes, score, scoreObjects, objects }
+enum SelectionOrigin {
+  grid,
+  gridNotes,
+  score,
+  scoreTime,
+  scoreObjects,
+  objects,
+}
 
 enum CursorSurface { score, grid }
 
@@ -162,16 +169,11 @@ final class EditorState {
 
   TimeSignature get selectedTimeSignature => selectedMeasure.timeSignature;
 
-  int get tempoControlValue {
-    if ((selectionOrigin == SelectionOrigin.score ||
-            selectionOrigin == SelectionOrigin.scoreObjects) &&
-        selectionRange != null) {
-      return pattern.tempoAtTick(
-        math.min(selectionRange!.startTick, selectionRange!.endTick).floor(),
-      );
-    }
-    return pattern.tempo;
-  }
+  int get tempoControlValue => pattern.tempoAtTick(
+    pattern.measures
+        .take(math.max(0, selectedMeasureIndex))
+        .fold(0, (int ticks, measure) => ticks + measure.lengthTicks),
+  );
 
   Measure? get selectionMeasure {
     final NoteSelection? current = selection;

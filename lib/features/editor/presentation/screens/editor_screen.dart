@@ -59,6 +59,7 @@ class EditorScreen extends ConsumerStatefulWidget {
 
 class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _staffEditMode = false;
+  bool _stickingMode = false;
   bool _sheetView = true;
   bool _paginatedSheet = false;
   bool _editingPageLayout = false;
@@ -66,38 +67,62 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   String? _focusedMeasureId;
   bool _projectNameEditing = false;
   bool _toolRouteOpen = false;
-  int _gridZoomPercent = 100;
   int? _zoomIndicatorPercent;
   Timer? _zoomIndicatorTimer;
   final int _resetGridZoomSignal = 0;
   final GlobalKey _groupingPaletteKey = GlobalKey(
     debugLabel: 'note-grouping-palette',
   );
+  final _sheetKey = GlobalKey<NotationSheetViewState>();
+
+  void _handleArrow({int horizontal = 0, int vertical = 0, bool swap = false}) {
+    if (_keyboardIsInTextField) return;
+    final editor = ref.read(editorControllerProvider.notifier);
+    if (!_sheetView) {
+      if (!swap) {
+        if (horizontal != 0) {
+          editor.moveSelectedNote(horizontal);
+        } else {
+          editor.moveSelectedNoteRow(vertical);
+        }
+      }
+      return;
+    }
+    final id = ref.read(editorControllerProvider).selectedMeasureId;
+    final target = _sheetKey.currentState?.adjacentMeasure(
+      id,
+      horizontal: horizontal,
+      vertical: vertical,
+    );
+    if (target == null) return;
+    if (swap) {
+      editor.swapMeasures(id, target);
+    } else {
+      editor.selectMeasures(target);
+      editor.clearGridInsertionCursor();
+    }
+  }
 
   void _zoomSheet(int steps) {
     if (!_paginatedSheet) {
       final controller = ref.read(editorControllerProvider.notifier);
-      controller.setZoomPercent(
-        ref.read(editorControllerProvider).zoomPercent + steps * 10,
-      );
-      _showZoomIndicator(ref.read(editorControllerProvider).zoomPercent);
+      final previous = ref.read(editorControllerProvider).zoomPercent;
+      controller.setZoomPercent(previous + steps * 10);
+      final next = ref.read(editorControllerProvider).zoomPercent;
+      if (next != previous) _showZoomIndicator(next);
       return;
     }
-    setState(() {
-      final stepSize =
-          _pageZoomPercent > 200 || (_pageZoomPercent == 200 && steps > 0)
-          ? 25
-          : 10;
-      _pageZoomPercent = (_pageZoomPercent + steps * stepSize).clamp(
-        SheetPageLayout.minZoomPercent,
-        SheetPageLayout.maxZoomPercent,
-      );
-      _zoomIndicatorPercent = _pageZoomPercent;
-    });
-    _zoomIndicatorTimer?.cancel();
-    _zoomIndicatorTimer = Timer(const Duration(milliseconds: 850), () {
-      if (mounted) setState(() => _zoomIndicatorPercent = null);
-    });
+    final stepSize =
+        _pageZoomPercent > 200 || (_pageZoomPercent == 200 && steps > 0)
+        ? 25
+        : 10;
+    final next = (_pageZoomPercent + steps * stepSize).clamp(
+      SheetPageLayout.minZoomPercent,
+      SheetPageLayout.maxZoomPercent,
+    );
+    if (next == _pageZoomPercent) return;
+    _pageZoomPercent = next;
+    _showZoomIndicator(next);
   }
 
   void _showZoomIndicator(int percent) {
@@ -224,16 +249,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     );
     final StudioPalette palette = context.studio;
     final String? playbackScopeId = _staffEditMode ? _focusedMeasureId : null;
-    int? focusedMeasureTempo;
-    if (playbackScopeId != null) {
-      final int focusedIndex = state.pattern.indexOfMeasure(playbackScopeId);
-      if (focusedIndex >= 0) {
-        final int focusedStart = state.pattern.measures
-            .take(focusedIndex)
-            .fold<int>(0, (int total, measure) => total + measure.lengthTicks);
-        focusedMeasureTempo = state.pattern.tempoAtTick(focusedStart);
-      }
-    }
     final Set<NoteSelection> selectedNoteRefs = <NoteSelection>{
       ...state.selectedNotes,
       if (state.selection != null) state.selection!,
@@ -319,7 +334,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         globalPosition: globalPosition,
         note: note,
         instrument: instrument,
-        hasTeacherComment: note.teacherComment != null,
         hasRoll: note.roll != null,
       );
       if (action == null) return;
@@ -366,56 +380,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           controller.setSticking(null);
         case NoteMenuAction.delete:
           controller.removeNote(measureId: cell.measure.id, noteId: note.id);
-        case NoteMenuAction.teacherComment:
-          final TextEditingController input = TextEditingController(
-            text: note.teacherComment ?? '',
-          );
-          final String? comment = await showDialog<String>(
-            context: context,
-            builder: (BuildContext dialogContext) => AlertDialog(
-              title: Text(
-                note.teacherComment == null
-                    ? 'Add note comment'
-                    : 'Edit note comment',
-              ),
-              content: SizedBox(
-                width: 380,
-                child: TextField(
-                  controller: input,
-                  autofocus: true,
-                  maxLength: 1000,
-                  minLines: 3,
-                  maxLines: 8,
-                  decoration: const InputDecoration(
-                    hintText: 'Feedback for this hit',
-                  ),
-                ),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel'),
-                ),
-                if (note.teacherComment != null)
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialogContext, ''),
-                    child: const Text('Clear'),
-                  ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(dialogContext, input.text),
-                  child: const Text('Save'),
-                ),
-              ],
-            ),
-          );
-          input.dispose();
-          if (comment != null && context.mounted) {
-            controller.setNoteTeacherComment(
-              measureId: cell.measure.id,
-              noteId: note.id,
-              comment: comment,
-            );
-          }
       }
     }
 
@@ -453,7 +417,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         globalPosition: globalPosition,
         canDelete: currentState.pattern.measureCount > 1,
         currentSection: measure.sectionName,
-        hasTeacherNote: measure.teacherNote != null,
       );
       if (!context.mounted || action == null) return;
       final EditorController editor = ref.read(
@@ -480,52 +443,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           editor.duplicateSection(measureId);
         case SheetMeasureActionType.clearSection:
           editor.setMeasureSection(measureId, null);
-        case SheetMeasureActionType.teacherNote:
-          final TextEditingController input = TextEditingController(
-            text: measure.teacherNote ?? '',
-          );
-          final String? note = await showDialog<String>(
-            context: context,
-            builder: (BuildContext dialogContext) => AlertDialog(
-              title: Text(
-                measure.teacherNote == null
-                    ? 'Add teacher note'
-                    : 'Edit teacher note',
-              ),
-              content: SizedBox(
-                width: 380,
-                child: TextField(
-                  controller: input,
-                  autofocus: true,
-                  maxLength: 1000,
-                  minLines: 3,
-                  maxLines: 8,
-                  decoration: const InputDecoration(
-                    hintText: 'Note for this measure',
-                  ),
-                ),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel'),
-                ),
-                if (measure.teacherNote != null)
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialogContext, ''),
-                    child: const Text('Clear'),
-                  ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(dialogContext, input.text),
-                  child: const Text('Save'),
-                ),
-              ],
-            ),
-          );
-          input.dispose();
-          if (note != null && context.mounted) {
-            editor.setMeasureTeacherNote(measureId, note);
-          }
       }
     }
 
@@ -545,7 +462,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           final DrumPattern pattern = createEmptyPattern(name);
           final ProjectTabsScope? tabs = ProjectTabsScope.maybeOf(context);
           if (tabs != null) {
-            tabs.openProject(pattern);
+            tabs.openProject(pattern, newBlank: true);
           } else {
             controller.openPattern(pattern);
           }
@@ -573,19 +490,45 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                 LogicalKeyboardKey.keyD,
                 control: true,
               ): () {
-                if (_sheetView) controller.addMeasureAfterSelection();
+                if (_sheetView && !_keyboardIsInTextField) {
+                  controller.addMeasureAfterSelection();
+                }
               },
               const SingleActivator(LogicalKeyboardKey.keyD, meta: true): () {
-                if (_sheetView) controller.addMeasureAfterSelection();
+                if (_sheetView && !_keyboardIsInTextField) {
+                  controller.addMeasureAfterSelection();
+                }
               },
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-                  controller.moveSelectedNote(-1),
+                  _handleArrow(horizontal: -1),
               const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-                  controller.moveSelectedNote(1),
+                  _handleArrow(horizontal: 1),
               const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-                  controller.moveSelectedNoteRow(-1),
+                  _handleArrow(vertical: -1),
               const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-                  controller.moveSelectedNoteRow(1),
+                  _handleArrow(vertical: 1),
+              if (_sheetView) ...{
+                const SingleActivator(
+                  LogicalKeyboardKey.arrowLeft,
+                  shift: true,
+                ): () =>
+                    _handleArrow(horizontal: -1, swap: true),
+                const SingleActivator(
+                  LogicalKeyboardKey.arrowRight,
+                  shift: true,
+                ): () =>
+                    _handleArrow(horizontal: 1, swap: true),
+                const SingleActivator(
+                  LogicalKeyboardKey.arrowUp,
+                  shift: true,
+                ): () =>
+                    _handleArrow(vertical: -1, swap: true),
+                const SingleActivator(
+                  LogicalKeyboardKey.arrowDown,
+                  shift: true,
+                ): () =>
+                    _handleArrow(vertical: 1, swap: true),
+              },
               const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
                   controller.undo,
               const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
@@ -703,14 +646,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     ),
                     child: EditorScoreHeader(
                       state: state,
-                      tempoDisplayValue: focusedMeasureTempo,
+                      tempoDisplayValue: state.tempoControlValue,
                       playbackMeasureScopeId: playbackScopeId,
                       onTempoChanged: (int bpm) {
-                        final String? measureId = playbackScopeId;
-                        if (measureId == null) {
+                        if (playbackScopeId == null &&
+                            (state.selectionRange != null ||
+                                (state.selectedMeasureIndex == 0 &&
+                                    state.pattern.tempoRegions.isEmpty))) {
                           controller.setTempo(bpm);
                         } else {
-                          controller.setTempoForMeasure(measureId, bpm);
+                          controller.setTempoForMeasure(
+                            state.selectedMeasureId,
+                            bpm,
+                          );
                         }
                       },
                       onVoicingChanged: controller.setVoicing,
@@ -723,7 +671,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       staffEditing: _staffEditMode,
                       sheetView: _sheetView,
                       paginatedSheet: _paginatedSheet,
-                      pageZoomPercent: _pageZoomPercent,
                       editingPageLayout: _editingPageLayout,
                       onTogglePageLayoutEditor: () => setState(
                         () => _editingPageLayout = !_editingPageLayout,
@@ -765,14 +712,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       },
                       onGraceChanged: (bool enabled) => controller
                           .setGraceGroup(enabled ? GraceGroupKind.flam : null),
-                      onStickingChanged: controller.setSticking,
+                      stickingMode: _stickingMode,
+                      onStickingModeChanged: (bool enabled) =>
+                          setState(() => _stickingMode = enabled),
 
-                      gridZoomPercent: _sheetView ? 100 : _gridZoomPercent,
                       zoomIndicatorPercent: _zoomIndicatorPercent,
                     ),
                   ),
                   Expanded(
                     child: _ScoreAndGrid(
+                      sheetKey: _sheetKey,
                       active: widget.active,
                       pattern: state.scorePattern,
                       zoom: state.zoom,
@@ -782,6 +731,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       onZoomStep: _zoomSheet,
                       selectedMeasureId: state.selectedMeasureId,
                       focusedMeasureId: _focusedMeasureId,
+                      stickingMode: _stickingMode && _staffEditMode,
                       sheetView: _sheetView,
                       onSheetMeasureContext: openSheetMeasureMenu,
                       onMeasureSelected:
@@ -789,13 +739,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                             String measureId, {
                             bool extend = false,
                             bool toggle = false,
+                            bool preserveRange = false,
                           }) {
                             controller.selectMeasures(
                               measureId,
                               extend: extend,
                               toggle: toggle,
+                              preserveRangeSelection:
+                                  preserveRange &&
+                                  ref
+                                          .read(editorControllerProvider)
+                                          .loopRange !=
+                                      null,
                             );
-                            controller.clearGridInsertionCursor();
+                            if (!preserveRange) {
+                              controller.clearGridInsertionCursor();
+                            }
                           },
                       onEditMeasure: (String measureId) {
                         controller.selectMeasure(
@@ -816,12 +775,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       },
                       grid: EditorWorkspace(
                         state: state,
+                        stickingMode: _stickingMode && _staffEditMode,
                         wheelInputEnabled: widget.active && !_sheetView,
                         resetZoomSignal: _resetGridZoomSignal,
-                        onGridZoomChanged: (percent) {
-                          setState(() => _gridZoomPercent = percent);
-                          _showZoomIndicator(state.zoomPercent);
-                        },
+                        onGridZoomChanged: _showZoomIndicator,
                         focusedMeasureId: _focusedMeasureId,
                         onMeasureTap: (measureId) {
                           controller.selectMeasure(
@@ -862,6 +819,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     onGridModeChanged: controller.setGridMode,
                     sheetView: _sheetView,
                     onNavigateToSection: (String measureId) {
+                      if (ref
+                              .read(editorControllerProvider)
+                              .selectedMeasureId ==
+                          measureId) {
+                        _sheetKey.currentState?.revealMeasure(measureId);
+                      }
                       controller.selectMeasure(measureId);
                       controller.clearGridInsertionCursor();
                     },
@@ -879,6 +842,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
 class _ScoreAndGrid extends StatefulWidget {
   const _ScoreAndGrid({
+    required this.sheetKey,
     required this.active,
     required this.pattern,
     required this.zoom,
@@ -896,8 +860,10 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.onMeasureTimeRequest,
     required this.onClearSelection,
     required this.groupingPaletteKey,
+    required this.stickingMode,
   });
   final DrumPattern pattern;
+  final GlobalKey<NotationSheetViewState> sheetKey;
   final bool active;
   final double zoom;
   final ValueChanged<int> onZoomStep;
@@ -909,12 +875,18 @@ class _ScoreAndGrid extends StatefulWidget {
   final bool sheetView;
   final void Function(String measureId, Offset globalPosition)
   onSheetMeasureContext;
-  final void Function(String measureId, {bool extend, bool toggle})
+  final void Function(
+    String measureId, {
+    bool extend,
+    bool toggle,
+    bool preserveRange,
+  })
   onMeasureSelected;
   final ValueChanged<String> onEditMeasure;
   final Widget grid;
   final VoidCallback onClearSelection;
   final GlobalKey groupingPaletteKey;
+  final bool stickingMode;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
   @override
@@ -946,6 +918,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               child: ScoreView(
                 active: widget.active && !widget.sheetView,
                 focusedMeasureId: widget.focusedMeasureId,
+                stickingMode: widget.stickingMode,
                 showTempoMarks: false,
                 onMeasureTimeRequest: widget.onMeasureTimeRequest,
                 groupingPaletteKey: widget.groupingPaletteKey,
@@ -978,6 +951,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
         if (widget.sheetView)
           Positioned.fill(
             child: NotationSheetView(
+              key: widget.sheetKey,
               active: widget.active,
               pattern: widget.pattern,
               zoom: widget.zoom,

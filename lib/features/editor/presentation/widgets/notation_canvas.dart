@@ -35,6 +35,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
     required this.selectionRange,
     required this.loopRange,
     required this.insertionCursorTick,
+    this.stickingMode = false,
     required this.onMeasureTap,
     required this.onCellTap,
     required this.onCellContext,
@@ -52,6 +53,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
   final TimelineRangeSelection? selectionRange;
   final TimelineRangeSelection? loopRange;
   final int? insertionCursorTick;
+  final bool stickingMode;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
@@ -672,10 +674,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (_isRulerPosition(position)) {
       _lastTappedCell = null;
       _lastCellTapTime = null;
-      if (widget.selectionOrigin != null &&
-          !_isInsideRangeSelection(position)) {
-        ref.read(editorControllerProvider.notifier).clearSelection();
-      }
       final int? timelineTick = _rulerTickAt(position);
       final MeasureLayout? layout = widget.geometry.measureAtX(position.dx);
       if (layout == null || timelineTick == null) {
@@ -690,10 +688,16 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
         measureStartTick += widget.geometry.measures[index].measure.lengthTicks;
       }
       final controller = ref.read(editorControllerProvider.notifier);
+      if (widget.loopRange == null) controller.clearSelection();
       controller.setGridInsertionCursor(
         measureId: layout.measure.id,
         tick: timelineTick - measureStartTick,
       );
+      return;
+    }
+
+    if (widget.stickingMode) {
+      _assignSticking(position, StickingHand.left);
       return;
     }
 
@@ -767,6 +771,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handleSecondaryTap(TapUpDetails details) {
+    if (widget.stickingMode) {
+      _assignSticking(details.localPosition, StickingHand.right);
+      return;
+    }
     final NotationCell? cell = _cellFor(details.localPosition);
     final DrumNote? note = cell?.existingNote;
     final bool preserveRangeSelection =
@@ -792,6 +800,15 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (measure != null) {
       widget.onMeasureContext(measure.measure.id, details.globalPosition);
     }
+  }
+
+  void _assignSticking(Offset position, StickingHand hand) {
+    final cell = _cellFor(position);
+    final note = cell?.existingNote;
+    if (cell == null || note == null) return;
+    ref
+        .read(editorControllerProvider.notifier)
+        .setNoteSticking(cell.measure.id, note.id, hand);
   }
 
   void _handleMiddleTap(TapUpDetails details) {
