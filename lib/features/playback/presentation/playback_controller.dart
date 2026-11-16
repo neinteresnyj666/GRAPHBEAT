@@ -22,6 +22,38 @@ final playbackProvider = NotifierProvider<PlaybackController, PlaybackState>(
   PlaybackController.new,
 );
 
+final playbackPreferencesProvider = Provider<PlaybackPreferences>(
+  (ref) => PlaybackPreferences(),
+);
+
+/// Transport switches are studio-wide; the audio clock and playhead remain
+/// local to the active project tab.
+class PlaybackPreferences extends ChangeNotifier {
+  bool click = false;
+  bool loop = true;
+  bool clickOnly = false;
+  MetronomeRate metronomeRate = MetronomeRate.quarter;
+
+  void update({
+    bool? click,
+    bool? loop,
+    bool? clickOnly,
+    MetronomeRate? metronomeRate,
+  }) {
+    final bool changed =
+        (click != null && this.click != click) ||
+        (loop != null && this.loop != loop) ||
+        (clickOnly != null && this.clickOnly != clickOnly) ||
+        (metronomeRate != null && this.metronomeRate != metronomeRate);
+    if (!changed) return;
+    if (click != null) this.click = click;
+    if (loop != null) this.loop = loop;
+    if (clickOnly != null) this.clickOnly = clickOnly;
+    if (metronomeRate != null) this.metronomeRate = metronomeRate;
+    notifyListeners();
+  }
+}
+
 enum MetronomeRate {
   quarter(tickStep: 960, label: 'Quarter notes (1/4)'),
   eighth(tickStep: 480, label: 'Eighth notes (1/8)'),
@@ -73,8 +105,49 @@ class PlaybackController extends Notifier<PlaybackState> {
     return _visualTick ?? state.tick;
   }
 
+  void _syncSharedPreferences() {
+    if (!ref.mounted) return;
+    final PlaybackPreferences preferences = ref.read(
+      playbackPreferencesProvider,
+    );
+    final PlaybackState current = state;
+    if (current.click != preferences.click) {
+      _engine?.setMetronome(preferences.click);
+    }
+    if (current.clickOnly != preferences.clickOnly) {
+      _engine?.setClickOnly(preferences.clickOnly);
+    }
+    if (current.metronomeRate != preferences.metronomeRate) {
+      _engine?.setMetronomeRate(preferences.metronomeRate.tickStep);
+    }
+    if (current.loop != preferences.loop) {
+      final editor = ref.read(editorControllerProvider);
+      final bounds = _loopBounds(editor, useSelection: preferences.loop);
+      _engine?.setLoop(
+        preferences.loop,
+        loopStartTick: bounds.$1,
+        loopEndTick: bounds.$2,
+        loopNotes: preferences.loop ? _loopNotes(editor) : null,
+        restart: preferences.loop && editor.loopRange != null,
+      );
+    }
+    state = PlaybackState(
+      playing: current.playing,
+      busy: current.busy,
+      click: preferences.click,
+      loop: preferences.loop,
+      clickOnly: preferences.clickOnly,
+      metronomeRate: preferences.metronomeRate,
+      tick: current.tick,
+      error: current.error,
+    );
+  }
+
   @override
   PlaybackState build() {
+    final PlaybackPreferences preferences = ref.read(
+      playbackPreferencesProvider,
+    );
     _engine ??= WebAudioEngine(
       onTick: (tick) {
         if (!ref.mounted || !state.playing) return;
@@ -101,6 +174,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     );
 
     _preparation = PlaybackPreparation(_engine!);
+    preferences.addListener(_syncSharedPreferences);
 
     ref.listen(editorControllerProvider, (previous, next) {
       final patternChanged = !identical(previous?.pattern, next.pattern);
@@ -144,26 +218,17 @@ class PlaybackController extends Notifier<PlaybackState> {
       if (!patternChanged &&
           (selectionCommitted || (state.loop && loopRangeChanged))) {
         final bounds = _loopBounds(next);
-        if (state.playing) {
+        if (!state.loop) {
+          // Selection-created loops are global transport state too, so keep
+          // every project tab in sync when selection enables looping.
+          ref.read(playbackPreferencesProvider).update(loop: true);
+        } else if (state.playing) {
           _engine?.setLoop(
             true,
             loopStartTick: bounds.$1,
             loopEndTick: bounds.$2,
             loopNotes: _loopNotes(next),
             restart: next.loopRange != null,
-          );
-        }
-        if (!state.loop) {
-          final current = state;
-          state = PlaybackState(
-            playing: current.playing,
-            busy: current.busy,
-            click: current.click,
-            loop: true,
-            clickOnly: current.clickOnly,
-            metronomeRate: current.metronomeRate,
-            tick: current.tick,
-            error: current.error,
           );
         }
       }
@@ -187,12 +252,18 @@ class PlaybackController extends Notifier<PlaybackState> {
     final editor = ref.read(editorControllerProvider);
     _schedulePrepare(editor.pattern);
     ref.onDispose(() {
+      preferences.removeListener(_syncSharedPreferences);
       _generation++;
       _preparation.cancel();
       _prepareTimer?.cancel();
       _engine?.dispose();
     });
-    return const PlaybackState();
+    return PlaybackState(
+      click: preferences.click,
+      loop: preferences.loop,
+      clickOnly: preferences.clickOnly,
+      metronomeRate: preferences.metronomeRate,
+    );
   }
 
   Future<void> toggle({String? measureScopeId}) async {
@@ -380,75 +451,21 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> toggleClick() async {
-    final current = state;
-    final enabled = !current.click;
-    _engine?.setMetronome(enabled);
-    state = PlaybackState(
-      playing: current.playing,
-      busy: current.busy,
-      click: enabled,
-      loop: current.loop,
-      clickOnly: current.clickOnly,
-      metronomeRate: current.metronomeRate,
-      tick: current.tick,
-      error: current.error,
-    );
+    ref.read(playbackPreferencesProvider).update(click: !state.click);
   }
 
   void setClickOnly(bool enabled) {
-    final current = state;
-    final bool clickEnabled = enabled || current.click;
-    _engine?.setClickOnly(enabled);
-    if (clickEnabled != current.click) _engine?.setMetronome(clickEnabled);
-    state = PlaybackState(
-      playing: current.playing,
-      busy: current.busy,
-      click: clickEnabled,
-      loop: current.loop,
-      clickOnly: enabled,
-      metronomeRate: current.metronomeRate,
-      tick: current.tick,
-      error: current.error,
-    );
+    ref
+        .read(playbackPreferencesProvider)
+        .update(click: enabled || state.click, clickOnly: enabled);
   }
 
   void setMetronomeRate(MetronomeRate rate) {
-    if (rate == state.metronomeRate) return;
-    _engine?.setMetronomeRate(rate.tickStep);
-    state = PlaybackState(
-      playing: state.playing,
-      busy: state.busy,
-      click: state.click,
-      loop: state.loop,
-      clickOnly: state.clickOnly,
-      metronomeRate: rate,
-      tick: state.tick,
-      error: state.error,
-    );
+    ref.read(playbackPreferencesProvider).update(metronomeRate: rate);
   }
 
   Future<void> toggleLoop() async {
-    final current = state;
-    final enabled = !current.loop;
-    final editor = ref.read(editorControllerProvider);
-    final bounds = _loopBounds(editor, useSelection: enabled);
-    _engine?.setLoop(
-      enabled,
-      loopStartTick: bounds.$1,
-      loopEndTick: bounds.$2,
-      loopNotes: enabled ? _loopNotes(editor) : null,
-      restart: enabled && editor.loopRange != null,
-    );
-    state = PlaybackState(
-      playing: current.playing,
-      busy: current.busy,
-      click: current.click,
-      loop: enabled,
-      clickOnly: current.clickOnly,
-      metronomeRate: current.metronomeRate,
-      tick: current.tick,
-      error: current.error,
-    );
+    ref.read(playbackPreferencesProvider).update(loop: !state.loop);
   }
 
   void _schedulePrepare(DrumPattern pattern) {

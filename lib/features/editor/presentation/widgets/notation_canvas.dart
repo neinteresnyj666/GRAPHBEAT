@@ -18,6 +18,7 @@ import '../controllers/editor_state.dart';
 import '../layout/notation_geometry.dart';
 import '../painters/notation_painter.dart';
 import '../../../playback/presentation/playback_controller.dart';
+import 'sticking_pattern_menu.dart';
 
 /// Interactive canvas for the notation surface.
 ///
@@ -443,6 +444,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _cancelRangeSelection() {
+    _secondaryPaintActive = false;
+    _secondaryMarquee = false;
+    _paintedCellKeys.clear();
+    _lastPaintPosition = null;
     _finishGraceHitDrag();
     _finishNoteDrag();
     if (_selectionStart == null) return;
@@ -770,9 +775,75 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     }
   }
 
+  bool _secondaryPaintActive = false;
+  final Set<String> _paintedCellKeys = <String>{};
+  Offset? _lastPaintPosition;
+
+  Set<NoteSelection> get _currentNoteSelection => <NoteSelection>{
+    ...widget.selectedNotes,
+    if (widget.selection != null) widget.selection!,
+  };
+
+  void _paintNoteAt(Offset position) {
+    if (!_secondaryPaintActive || _isRulerPosition(position)) return;
+    final NotationCell? cell = _cellFor(position);
+    if (cell == null || cell.existingNote != null) return;
+    final String key = '${cell.measure.id}:${cell.instrument.id}:${cell.tick}';
+    if (!_paintedCellKeys.add(key)) return;
+    if (cell.measure.id != widget.selectedMeasureId) {
+      widget.onMeasureTap(cell.measure.id);
+    }
+    ref
+        .read(editorControllerProvider.notifier)
+        .addNote(
+          measureId: cell.measure.id,
+          instrument: cell.instrument,
+          tick: cell.tick,
+        );
+  }
+
+  void _paintAlongTo(Offset position) {
+    final Offset? previous = _lastPaintPosition;
+    if (previous == null) {
+      _paintNoteAt(position);
+      _lastPaintPosition = position;
+      return;
+    }
+    final double distance = (position - previous).distance;
+    final MeasureLayout? layout =
+        widget.geometry.measureAtX(position.dx) ??
+        widget.geometry.measureAtX(previous.dx);
+    final double stepSpacing = layout?.cellWidth ?? widget.geometry.rowHeight;
+    final int samples = math.max(1, (distance / (stepSpacing * .45)).ceil());
+    for (var sample = 1; sample <= samples; sample++) {
+      final double progress = sample / samples;
+      _paintNoteAt(Offset.lerp(previous, position, progress)!);
+    }
+    _lastPaintPosition = position;
+  }
+
+  Future<void> _applyStickingPreset(Offset globalPosition) async {
+    final StickingPatternPreset? preset = await showStickingPatternMenu(
+      context: context,
+      globalPosition: globalPosition,
+    );
+    if (!mounted || preset == null) return;
+    ref
+        .read(editorControllerProvider.notifier)
+        .setStickingPattern(preset.hands);
+  }
+
   void _handleSecondaryTap(TapUpDetails details) {
     if (widget.stickingMode) {
-      _assignSticking(details.localPosition, StickingHand.right);
+      final NotationCell? cell = _cellFor(details.localPosition);
+      final DrumNote? note = cell?.existingNote;
+      if (_currentNoteSelection.length > 1) {
+        unawaited(_applyStickingPreset(details.globalPosition));
+      } else if (cell != null && note != null) {
+        ref
+            .read(editorControllerProvider.notifier)
+            .setNoteSticking(cell.measure.id, note.id, StickingHand.right);
+      }
       return;
     }
     final NotationCell? cell = _cellFor(details.localPosition);
@@ -812,6 +883,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handleMiddleTap(TapUpDetails details) {
+    if (widget.stickingMode && _currentNoteSelection.length > 1) {
+      ref.read(editorControllerProvider.notifier).setSticking(null);
+      return;
+    }
     final _GraceHitTarget? graceHit = _graceHitAt(details.localPosition);
     if (graceHit != null) {
       setState(() => _selectedGraceHit = graceHit);
@@ -821,6 +896,15 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (cell == null) return;
     final DrumNote? note = cell.existingNote;
     if (note == null) return;
+    if (widget.stickingMode) {
+      final controller = ref.read(editorControllerProvider.notifier);
+      if (_currentNoteSelection.length > 1) {
+        controller.setSticking(null);
+      } else {
+        controller.setNoteSticking(cell.measure.id, note.id, null);
+      }
+      return;
+    }
     ref
         .read(editorControllerProvider.notifier)
         .selectNote(measureId: cell.measure.id, noteId: note.id);
@@ -850,7 +934,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _handlePanStart(DragStartDetails details) {
     if (_secondaryMarquee) {
-      _beginFreeSelection(details.localPosition);
+      if (widget.stickingMode) return;
+      _secondaryPaintActive = true;
+      _paintedCellKeys.clear();
+      _lastPaintPosition = details.localPosition;
+      _paintNoteAt(details.localPosition);
       return;
     }
     if (_beginGraceHitDrag(details.localPosition)) {
@@ -866,6 +954,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   bool _secondaryMarquee = false;
 
   void _handlePanUpdate(DragUpdateDetails details) {
+    if (_secondaryPaintActive) {
+      _paintAlongTo(details.localPosition);
+      return;
+    }
     if (_selectionStart != null) {
       setState(() {
         _selectionCurrent = Offset(
@@ -887,13 +979,18 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handlePanEnd() {
-    if (_selectionStart != null) {
+    if (_secondaryPaintActive) {
+      _secondaryPaintActive = false;
+      _paintedCellKeys.clear();
+      _lastPaintPosition = null;
+    } else if (_selectionStart != null) {
       _finishFreeSelection();
     } else if (_draggedGraceHit != null) {
       _finishGraceHitDrag();
     } else {
       _finishNoteDrag();
     }
+    _secondaryMarquee = false;
   }
 
   bool _hasNoteAt(Offset position) {

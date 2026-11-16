@@ -84,8 +84,11 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
               (saved != null && !restored.any((d) => d.pattern.id == saved.id)))
             _createSession(initial, savedPattern: saved, revision: revision),
           for (final draft in restored)
-            _createSession(draft.pattern, revision: draft.revision)
-              ..draftId = draft.pattern.id,
+            _createSession(
+              draft.pattern,
+              revision: draft.revision,
+              newBlank: draft.pattern.name == 'Untitled',
+            )..draftId = draft.pattern.id,
         ];
         final tab = sessions.last;
         setState(() {
@@ -104,11 +107,17 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     int? revision,
     bool newBlank = false,
   }) {
+    final sharedPlaybackPreferences = _parent!.read(
+      playbackPreferencesProvider,
+    );
     final ProviderContainer container = ProviderContainer(
       parent: _parent,
       overrides: [
         editorControllerProvider.overrideWith(EditorController.new),
         playbackProvider.overrideWith(PlaybackController.new),
+        playbackPreferencesProvider.overrideWithValue(
+          sharedPlaybackPreferences,
+        ),
         savedPatternProvider.overrideWith(SavedPattern.new),
         savingProjectProvider.overrideWith(ProjectSave.new),
       ],
@@ -288,7 +297,9 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     final DrumPattern pattern = tab.container
         .read(editorControllerProvider)
         .pattern;
-    if (_dirty(tab)) {
+    final bool isEmptyUntitledTab =
+        tab.blankPattern != null && pattern.totalNotes == 0;
+    if (_dirty(tab) && !isEmptyUntitledTab) {
       final bool discard =
           await showDialog<bool>(
             context: context,

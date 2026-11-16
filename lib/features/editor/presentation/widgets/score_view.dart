@@ -21,6 +21,7 @@ import '../../domain/services/staff_rhythm.dart';
 import '../painters/staff_painter.dart';
 import '../painters/staff_glyphs.dart';
 import 'staff_playhead.dart';
+import 'sticking_pattern_menu.dart';
 
 /// Нотное представление всей партии; выбор головки передаётся общему controller.
 class ScoreView extends ConsumerStatefulWidget {
@@ -790,6 +791,25 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           details.localPosition,
                         );
                         if (widget.stickingMode && note != null) {
+                          final Set<NoteSelection> selected = <NoteSelection>{
+                            ...state.selectedNotes,
+                            if (state.selection != null) state.selection!,
+                          };
+                          if (selected.length > 1) {
+                            unawaited(
+                              showStickingPatternMenu(
+                                context: context,
+                                globalPosition: details.globalPosition,
+                              ).then((preset) {
+                                if (preset != null && context.mounted) {
+                                  ref
+                                      .read(editorControllerProvider.notifier)
+                                      .setStickingPattern(preset.hands);
+                                }
+                              }),
+                            );
+                            return;
+                          }
                           ref
                               .read(editorControllerProvider.notifier)
                               .setNoteSticking(
@@ -816,6 +836,29 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               .read(editorControllerProvider.notifier)
                               .clearSelection();
                         }
+                      },
+                      onTertiaryTapUp: (details) {
+                        if (!widget.stickingMode) return;
+                        final Set<NoteSelection> selected = <NoteSelection>{
+                          ...state.selectedNotes,
+                          if (state.selection != null) state.selection!,
+                        };
+                        final controller = ref.read(
+                          editorControllerProvider.notifier,
+                        );
+                        if (selected.length > 1) {
+                          controller.setSticking(null);
+                          return;
+                        }
+                        final NoteSelection? note = painter.noteAt(
+                          details.localPosition,
+                        );
+                        if (note == null) return;
+                        controller.setNoteSticking(
+                          note.measureId,
+                          note.noteId,
+                          null,
+                        );
                       },
                       onTapUp: (details) {
                         final bool insideSelection = _isInsideSelection(

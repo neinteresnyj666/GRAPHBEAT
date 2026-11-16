@@ -1488,9 +1488,83 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Applies a repeating rudiment pattern across selected note times.
+  /// Simultaneous hits receive the same hand and advance the pattern once.
+  void setStickingPattern(List<StickingHand> hands) {
+    if (hands.isEmpty) return;
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+    final Map<String, int> measureOrder = <String, int>{
+      for (var index = 0; index < state.pattern.measures.length; index++)
+        state.pattern.measures[index].id: index,
+    };
+    final List<({NoteSelection selection, DrumNote note, int tick})> ordered =
+        <({NoteSelection selection, DrumNote note, int tick})>[];
+    for (final NoteSelection selection in selections) {
+      final Measure? measure = state.pattern.measureById(selection.measureId);
+      final DrumNote? note = measure?.noteById(selection.noteId);
+      if (measure == null || note == null) continue;
+      ordered.add((
+        selection: selection,
+        note: note,
+        tick: _absoluteTickFor(selection.measureId, note.tick),
+      ));
+    }
+    ordered.sort((a, b) {
+      final int time = a.tick.compareTo(b.tick);
+      if (time != 0) return time;
+      final int measure = (measureOrder[a.selection.measureId] ?? 0).compareTo(
+        measureOrder[b.selection.measureId] ?? 0,
+      );
+      if (measure != 0) return measure;
+      return a.note.instrumentId.compareTo(b.note.instrumentId);
+    });
+    if (ordered.isEmpty) return;
+
+    final Map<String, Map<String, StickingHand>> assignments =
+        <String, Map<String, StickingHand>>{};
+    var patternIndex = -1;
+    int? previousTick;
+    for (final item in ordered) {
+      if (item.tick != previousTick) {
+        patternIndex++;
+        previousTick = item.tick;
+      }
+      assignments.putIfAbsent(
+        item.selection.measureId,
+        () => <String, StickingHand>{},
+      )[item.selection.noteId] = hands[patternIndex % hands.length];
+    }
+
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!assignments.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!assignments[measure.id]!.containsKey(note.id))
+                    note
+                  else
+                    note.copyWith(sticking: assignments[measure.id]![note.id]),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
   /// Applies sticking to one clicked note even if a larger note selection is
   /// active. This is used by the per-note L/R sticking tool mode.
-  void setNoteSticking(String measureId, String noteId, StickingHand hand) {
+  void setNoteSticking(String measureId, String noteId, StickingHand? hand) {
     final Measure? measure = state.pattern.measureById(measureId);
     final DrumNote? note = measure?.noteById(noteId);
     if (measure == null || note == null || note.sticking == hand) return;
@@ -1504,7 +1578,10 @@ final class EditorController extends Notifier<EditorState> {
               notes: [
                 for (final DrumNote existing in item.notes)
                   if (existing.id == noteId)
-                    existing.copyWith(sticking: hand)
+                    existing.copyWith(
+                      sticking: hand,
+                      clearSticking: hand == null,
+                    )
                   else
                     existing,
               ],

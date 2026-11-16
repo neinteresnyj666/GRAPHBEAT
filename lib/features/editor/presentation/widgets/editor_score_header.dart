@@ -90,7 +90,6 @@ class EditorScoreHeader extends ConsumerWidget {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compact = constraints.maxWidth < 600;
-        final bool short = MediaQuery.sizeOf(context).height < 440;
 
         final controls = _PlaybackControls(
           state: state,
@@ -194,24 +193,55 @@ class EditorScoreHeader extends ConsumerWidget {
           ],
         );
         final Widget header;
-        if (short && constraints.maxWidth < 1200) {
-          header = SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(spacing: 12, children: [controls, trailing, leading]),
-          );
-        } else if (constraints.maxWidth < 1200) {
-          header = Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [leading, controls, trailing],
+        if (compact || constraints.maxWidth < 1200) {
+          header = Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              SizedBox(height: 40, child: Center(child: controls)),
+              SizedBox(
+                height: 40,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      leading,
+                      const SizedBox(width: 12),
+                      trailing,
+                    ],
+                  ),
+                ),
+              ),
+            ],
           );
         } else {
           header = SizedBox(
             height: 40,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [leading, controls, trailing],
+            child: LayoutBuilder(
+              builder:
+                  (BuildContext context, BoxConstraints headerConstraints) =>
+                      Stack(
+                        alignment: Alignment.center,
+                        children: <Widget>[
+                          Positioned(
+                            left: 0,
+                            width: headerConstraints.maxWidth * .36,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: leading,
+                            ),
+                          ),
+                          Center(child: controls),
+                          Positioned(
+                            right: 0,
+                            width: headerConstraints.maxWidth * .2,
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: trailing,
+                            ),
+                          ),
+                        ],
+                      ),
             ),
           );
         }
