@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/entities/note_duration.dart';
 import '../painters/staff_glyphs.dart';
 
 /// Editing commands shown in the existing empty gutter left of the instrument
@@ -17,7 +18,7 @@ class NotationToolsDock extends StatelessWidget {
     required this.restSelected,
     required this.rollEnabled,
     required this.onDuration,
-    required this.onAutomaticDuration,
+    required this.onToggleDot,
     required this.canSetDuration,
     required this.onArticulation,
     required this.onStrongAccent,
@@ -36,7 +37,7 @@ class NotationToolsDock extends StatelessWidget {
   final bool restSelected;
   final bool rollEnabled;
   final ValueChanged<int> onDuration;
-  final VoidCallback onAutomaticDuration;
+  final VoidCallback onToggleDot;
   final bool Function(int ticks) canSetDuration;
   final ValueChanged<NoteArticulation> onArticulation;
   final VoidCallback onStrongAccent;
@@ -74,8 +75,12 @@ class NotationToolsDock extends StatelessWidget {
                     ])
                   _ToolButton(
                     label: label,
-                    selected: ticks == durationTicks,
-                    enabled: canSetDuration(ticks),
+                    selected: ticks == NoteDuration.base(durationTicks),
+                    enabled: canSetDuration(
+                      NoteDuration.isDotted(durationTicks)
+                          ? ticks * 3 ~/ 2
+                          : ticks,
+                    ),
                     palette: p,
                     child: SizedBox(
                       width: 24,
@@ -84,7 +89,11 @@ class NotationToolsDock extends StatelessWidget {
                         painter: _DurationPainter(p.textPrimary, flags, open),
                       ),
                     ),
-                    onTap: () => onDuration(ticks),
+                    onTap: () => onDuration(
+                      NoteDuration.isDotted(durationTicks)
+                          ? ticks * 3 ~/ 2
+                          : ticks,
+                    ),
                   ),
                 _ToolButton(
                   label: 'Rest',
@@ -96,19 +105,31 @@ class NotationToolsDock extends StatelessWidget {
                     width: 24,
                     height: 24,
                     child: CustomPaint(
-                      painter: _RestPainter(p.textPrimary, durationTicks),
+                      painter: _RestPainter(p.textPrimary, 960),
                     ),
                   ),
                 ),
                 _ToolButton(
-                  label: 'Automatic note duration',
-                  selected: false,
-                  enabled: hasSelection,
+                  label: 'Dotted duration',
+                  selected: NoteDuration.isDotted(durationTicks),
+                  enabled: canSetDuration(
+                    NoteDuration.toggleDot(durationTicks),
+                  ),
                   palette: p,
-                  onTap: onAutomaticDuration,
-                  child: Text(
-                    'Auto',
-                    style: TextStyle(fontSize: 10, color: p.textPrimary),
+                  onTap: onToggleDot,
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: Center(
+                      child: Container(
+                        width: 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: p.textPrimary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],

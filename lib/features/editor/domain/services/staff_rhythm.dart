@@ -1,6 +1,7 @@
 import '../entities/measure.dart';
 import '../entities/musical_position.dart';
 import '../entities/note.dart';
+import '../entities/note_duration.dart';
 import '../entities/instrument.dart';
 import '../entities/staff_voicing.dart';
 import '../entities/time_signature.dart';
@@ -38,7 +39,7 @@ class StaffToken {
   double get positionTicks => position.approximateTicks;
   bool get isRest => notes.isEmpty;
   bool get triplet => tupletId != null;
-  bool get dotted => [2880, 1440, 720, 360, 180, 90].contains(
+  bool get dotted => NoteDuration.isDotted(
     tupletBaseDuration ?? (length.isWholeTick ? length.wholeTicks : -1),
   );
   int get baseDuration {
@@ -116,6 +117,7 @@ abstract final class StaffRhythm {
   static final _plans = Expando<Map<StaffVoicing, NotationPlan>>();
   static final _zero = MusicalPosition.fromTicks(0);
   static final _binaryValues = [
+    5760,
     3840,
     2880,
     1920,
@@ -198,14 +200,35 @@ abstract final class StaffRhythm {
         }
       }
       for (final rest in rests) {
-        events.add(
-          _NotationEvent(
+        // Old/imported files can contain a rest and an attack on the same
+        // instrument. Notes own their occupied interval. Preserve the silent
+        // pieces, the original data, and rests belonging to other instruments.
+        var spans = [
+          (
             MusicalPosition.fromTicks(rest.tick),
             MusicalPosition.fromTicks(rest.tick + rest.durationTicks),
-            const [],
-            sustained: true,
           ),
-        );
+        ];
+        for (final event in events.where(
+          (e) => e.notes.any((n) => n.instrumentId == rest.instrumentId),
+        )) {
+          final next = <(MusicalPosition, MusicalPosition)>[];
+          for (final (start, end) in spans) {
+            if (event.end.compareTo(start) <= 0 ||
+                event.start.compareTo(end) >= 0) {
+              next.add((start, end));
+              continue;
+            }
+            if (start.compareTo(event.start) < 0) {
+              next.add((start, event.start));
+            }
+            if (event.end.compareTo(end) < 0) next.add((event.end, end));
+          }
+          spans = next;
+        }
+        for (final (start, end) in spans) {
+          events.add(_NotationEvent(start, end, const [], sustained: true));
+        }
       }
       events.sort((a, b) {
         final c = a.start.compareTo(b.start);
@@ -459,6 +482,7 @@ abstract final class StaffRhythm {
     List<NotationTuplet> groups, {
     required bool isRest,
     bool allowLongNotes = false,
+    bool allowDottedCrossings = false,
   }) {
     final g = _groupAt(start, groups);
     if (g != null) {
@@ -482,7 +506,7 @@ abstract final class StaffRhythm {
       }
       final v = MusicalPosition.fromTicks(value);
       if (v.compareTo(remaining) > 0) continue;
-      final dotted = [2880, 1440, 720, 360, 180, 90].contains(value);
+      final dotted = NoteDuration.isDotted(value);
       final base = MusicalPosition.fromTicks(dotted ? value * 2 ~/ 3 : value);
       final groupStart = meter.boundaries[meter.groupAt(start)];
       // Notes may begin halfway through their written base value: an eighth
@@ -506,6 +530,10 @@ abstract final class StaffRhythm {
       if (isRest && dotted && crosses) continue;
       if (crosses &&
           !((isRest || allowLongNotes) && !dotted && _multiple(start, v)) &&
+          !(allowDottedCrossings &&
+              dotted &&
+              v == remaining &&
+              _multiple(start, base)) &&
           !(meter.isBoundary(start) && value <= 1440)) {
         continue;
       }
@@ -534,6 +562,11 @@ abstract final class StaffRhythm {
         groups,
         isRest: notes.isEmpty,
         allowLongNotes: sustained,
+        allowDottedCrossings:
+            sustained &&
+            p == start &&
+            (end - start).isWholeTick &&
+            NoteDuration.isDotted((end - start).wholeTicks),
       );
       final g = _groupAt(p, groups);
       final next = p + value;

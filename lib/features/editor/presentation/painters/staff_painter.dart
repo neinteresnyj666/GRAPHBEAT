@@ -1,4 +1,5 @@
 import 'staff_measure_layout.dart';
+import 'staff_rest_layout.dart';
 
 import 'dart:math' as math;
 
@@ -12,6 +13,7 @@ import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/entities/note_duration.dart';
 import '../../domain/entities/time_signature.dart';
 import '../../domain/entities/tempo_region.dart';
 import '../../domain/services/staff_rhythm.dart';
@@ -110,6 +112,7 @@ class StaffPainter extends CustomPainter {
 
   /// Prevents a section label from being repeated when a system continues it.
   final bool firstMeasureContinuesSection;
+  final _restLayouts = <int, Map<StaffToken, Offset>>{};
   static const scale = 1.2;
   static const height = 272.0;
   static const staffLinesTop = 88.0;
@@ -342,7 +345,7 @@ class StaffPainter extends CustomPainter {
     required int durationTicks,
     bool isRest = false,
   }) {
-    if (![3840, 1920, 960, 480, 240, 120, 60].contains(durationTicks)) {
+    if (!NoteDuration.isSupported(durationTicks)) {
       return null;
     }
     final int measureIndex = pattern.indexOfMeasure(selectedMeasureId);
@@ -1050,7 +1053,12 @@ class StaffPainter extends CustomPainter {
             ..strokeCap = StrokeCap.round,
         );
       }
-      for (final notationVoice in StaffRhythm.plan(m, voicing).voices) {
+      final notationPlan = StaffRhythm.plan(m, voicing);
+      final restPositions = _restLayouts.putIfAbsent(
+        index,
+        () => StaffRestLayout.positions(notationPlan, x),
+      );
+      for (final notationVoice in notationPlan.voices) {
         final voiceUp = notationVoice.defaultUp;
         if (m.notes.isEmpty && m.rests.isEmpty) {
           text(
@@ -1092,8 +1100,8 @@ class StaffPainter extends CustomPainter {
             text(
               canvas,
               glyph,
-              xx,
-              up ? 77 : 143,
+              restPositions[t]?.dx ?? xx,
+              restPositions[t]?.dy ?? (up ? 77 : 143),
               size: 31,
               music: true,
               color: palette.textPrimary,
@@ -1362,7 +1370,8 @@ class StaffPainter extends CustomPainter {
           }
           if (t.dotted) {
             if (t.isRest) {
-              canvas.drawCircle(Offset(xx + 11, up ? 76 : 142), 1.6, ink);
+              final restOrigin = restPositions[t] ?? Offset(xx, up ? 77 : 143);
+              canvas.drawCircle(restOrigin + const Offset(11, -1), 1.6, ink);
             } else {
               final headOffsets = _headOffsets(t.notes, stemsUp: up);
               for (final note in t.notes) {
@@ -1469,9 +1478,16 @@ class StaffPainter extends CustomPainter {
           canvas,
           preview.center,
           preview.instrument,
-          previewDurationTicks,
+          NoteDuration.base(previewDurationTicks),
           NoteArticulation.normal,
           previewColor,
+        );
+      }
+      if (NoteDuration.isDotted(previewDurationTicks)) {
+        canvas.drawCircle(
+          preview.center + const Offset(10, -2),
+          1.6,
+          Paint()..color = previewColor,
         );
       }
     }

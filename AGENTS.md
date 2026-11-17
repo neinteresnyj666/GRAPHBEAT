@@ -29,8 +29,10 @@ from house-style choices, and preserve explicit user intent.
   articulations, techniques, dynamics, sticking, grace notes, and measured rolls.
 - Choosing a value for new score/piano-roll input does not make its written
   duration explicit. Only resizing an already selected note fixes its duration.
-  Preserve this distinction on movement and Undo/Redo. `Auto` is an opt-in reset
-  for selected fixed durations; never silently clear ambiguous legacy flags.
+  Preserve this distinction on movement and Undo/Redo; never silently clear
+  ambiguous legacy flags. The duration dock uses a dot modifier, with no Auto
+  button. Its rest button always shows a quarter-rest icon independently of
+  the actual input duration.
 - Distinguish a drum attack's inferred written duration from an explicit musical
   duration and from sample/MIDI playback length. Splitting notation must not create
   another attack or replace the continuation of a sustained event with a rest.
@@ -72,6 +74,15 @@ appropriate; maintain compatible loading of older projects and explicit migratio
 Screen, Pages, and PDF must agree musically, although layout may differ. Coordinate
 mapping for selection, hit-testing, and playhead movement must match the rendered
 view, including non-proportional notation spacing.
+
+Notes and entered rests must not occupy the same instrument interval. Editing
+clips overlapping rests while preserving their silent tails and Undo history;
+notation also resolves legacy conflicts using exact positions without rewriting
+loaded source events. Independent voices may legitimately contain a rest and
+another instrument's note at the same time: do not globally hide such rests.
+Use the shared cached screen/PDF rest layout to prevent visual overlap with
+noteheads, stems and beams. The dot toolbar control is a centered geometric
+5-by-5 circle rather than a font glyph.
 
 ## Notation implementation and regression checks
 

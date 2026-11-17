@@ -12,6 +12,7 @@ import '../../../playback/presentation/playback_controller.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/entities/note_duration.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/tempo_region.dart';
 import '../../domain/entities/grid_subdivision.dart';
@@ -145,7 +146,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         case LogicalKeyboardKey.arrowDown:
           const List<int> durations = <int>[960, 480, 240, 120, 60];
           final int currentIndex = durations.indexOf(
-            state.placementDurationTicks,
+            NoteDuration.base(state.placementDurationTicks),
           );
           final int direction = event.logicalKey == LogicalKeyboardKey.arrowUp
               ? 1
@@ -155,7 +156,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
             durations.length - 1,
           );
           if (nextIndex != currentIndex) {
-            editor.setPlacementDuration(durations[nextIndex]);
+            final next = durations[nextIndex];
+            editor.setPlacementDuration(
+              NoteDuration.isDotted(state.placementDurationTicks)
+                  ? next * 3 ~/ 2
+                  : next,
+            );
           }
           return KeyEventResult.handled;
         case LogicalKeyboardKey.arrowLeft:

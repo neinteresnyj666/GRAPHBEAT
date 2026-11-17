@@ -11,6 +11,7 @@ import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/note.dart';
+import '../../domain/entities/note_duration.dart';
 import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/instrument_mix.dart';
 import '../../domain/entities/instrument_sample.dart';
@@ -304,7 +305,7 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   void setPlacementDuration(int ticks) {
-    if (![3840, 1920, 960, 480, 240, 120, 60, 30].contains(ticks)) return;
+    if (!NoteDuration.isSupported(ticks)) return;
     final Set<NoteSelection> selections = _selectedNoteRefs();
     if (selections.isEmpty) {
       state = state.copyWith(
@@ -362,6 +363,10 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  void togglePlacementDot() {
+    setPlacementDuration(NoteDuration.toggleDot(state.placementDurationTicks));
+  }
+
   /// Return selected hits to inferred spelling, preserving stored event gates
   /// and all source data. Rolls retain their explicit rhythmic duration.
   void useAutomaticNoteDurations() {
@@ -398,7 +403,7 @@ final class EditorController extends Notifier<EditorState> {
   /// Whether every selected note can take this written duration without
   /// crossing a barline or colliding with another attack in the same voice.
   bool canSetPlacementDuration(int ticks) {
-    if (![3840, 1920, 960, 480, 240, 120, 60, 30].contains(ticks)) {
+    if (!NoteDuration.isSupported(ticks)) {
       return false;
     }
     final Set<NoteSelection> selections = _selectedNoteRefs();
@@ -1160,8 +1165,7 @@ final class EditorController extends Notifier<EditorState> {
     required int durationTicks,
   }) {
     final Measure? measure = state.pattern.measureById(measureId);
-    if (measure == null ||
-        ![3840, 1920, 960, 480, 240, 120, 60, 30].contains(durationTicks)) {
+    if (measure == null || !NoteDuration.isSupported(durationTicks)) {
       return;
     }
     final int snapped =

@@ -128,7 +128,11 @@ void main() {
       expect(span!.loop.endTick, 3840);
     }
   });
-  for (final p in [syncopatedIntro(), elevenEightGroove()]) {
+  for (final p in [
+    syncopatedIntro(),
+    elevenEightGroove(),
+    restCollisionGroove(),
+  ]) {
     test('${p.id} is stable on all grids and voicings', () async {
       final directory = const bool.fromEnvironment('NOTATION_REVIEW')
           ? (Directory('build/syncopation-review/${p.id}')
@@ -139,6 +143,7 @@ void main() {
         final image = await render.raster(p, mode);
         final pixels = (await image.toByteData())!.buffer.asUint8List();
         if (directory != null) {
+          File('${directory.path}/${mode.name}.svg').writeAsStringSync(svg);
           File('${directory.path}/${mode.name}.png').writeAsBytesSync(
             (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
                 .asUint8List(),

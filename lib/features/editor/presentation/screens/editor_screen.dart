@@ -815,8 +815,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                 restSelected: state.placementIsRest,
                                 rollEnabled: rollEligibleNotes.isNotEmpty,
                                 onDuration: controller.setPlacementDuration,
-                                onAutomaticDuration:
-                                    controller.useAutomaticNoteDurations,
+                                onToggleDot: controller.togglePlacementDot,
                                 canSetDuration:
                                     controller.canSetPlacementDuration,
                                 onRest: () => controller.setPlacementRest(

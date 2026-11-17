@@ -1,4 +1,5 @@
 import '../../editor/presentation/painters/staff_measure_layout.dart';
+import '../../editor/presentation/painters/staff_rest_layout.dart';
 
 import 'dart:convert';
 
@@ -352,6 +353,7 @@ class _ScoreSvgPainter {
     Measure measure,
     NotationVoice lane,
     double Function(num tick) x,
+    Map<StaffToken, Offset> restPositions,
   ) {
     final tokens = lane.tokens;
     final beamLinks = lane.beams;
@@ -367,8 +369,12 @@ class _ScoreSvgPainter {
       final double xx = x(token.positionTicks);
       if (token.isRest) {
         _rest(
-          token.isMeasureRest ? x(measure.lengthTicks / 2) - 12 : xx,
-          token.isMeasureRest ? _top + 20 : (up ? 77 : 143) + lane.lane * 14,
+          token.isMeasureRest
+              ? x(measure.lengthTicks / 2) - 12
+              : (restPositions[token]?.dx ?? xx),
+          token.isMeasureRest
+              ? _top + 20
+              : (restPositions[token]?.dy ?? (up ? 77 : 143)),
           token.isMeasureRest ? 3840 : token.baseDuration,
         );
       } else {
@@ -565,7 +571,8 @@ class _ScoreSvgPainter {
       }
       if (token.dotted) {
         if (token.isRest) {
-          _circle(xx + 11, up ? 76 : 142, 1.6);
+          final origin = restPositions[token] ?? Offset(xx, up ? 77 : 143);
+          _circle(origin.dx + 11, origin.dy - 1, 1.6);
         } else {
           final headOffsets = _headOffsets(token.notes, stemsUp: up);
           for (final note in token.notes) {
@@ -640,10 +647,11 @@ class _ScoreSvgPainter {
         _drawMeter(meterTop, left + 13, 98);
         _drawMeter(meterBottom, left + 13, 118);
       }
-      for (final lane in StaffRhythm.plan(measure, voicing).voices) {
-        _drawVoice(measure, lane, x);
-      }
       final plan = StaffRhythm.plan(measure, voicing);
+      final restPositions = StaffRestLayout.positions(plan, x);
+      for (final lane in plan.voices) {
+        _drawVoice(measure, lane, x, restPositions);
+      }
       for (final accent in plan.accents) {
         final ax = x(accent.position.approximateTicks);
         _poly(

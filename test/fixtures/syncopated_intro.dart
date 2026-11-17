@@ -64,3 +64,43 @@ DrumPattern elevenEightGroove() {
     modifiedAt: DateTime.utc(2026),
   );
 }
+
+DrumPattern restCollisionGroove() {
+  final p = syncopatedIntro();
+  return DrumPattern(
+    id: 'rest-collision',
+    name: 'Independent voice rests',
+    tempo: p.tempo,
+    createdAt: p.createdAt,
+    modifiedAt: p.modifiedAt,
+    measures: [
+      Measure(
+        id: 'collision',
+        timeSignature: TimeSignature.fourFour,
+        notes: [
+          for (final t in [0, 480, 960, 1440, 1920, 2400, 2880, 3360])
+            DrumNote(
+              id: 'h$t',
+              instrumentId: 'hi-hat',
+              tick: t,
+              durationTicks: 40,
+            ),
+          const DrumNote(
+            id: 'kick',
+            instrumentId: 'kick',
+            tick: 0,
+            durationTicks: 1920,
+            durationIsExplicit: true,
+          ),
+          const DrumNote(
+            id: 'pedal',
+            instrumentId: 'pedal-hi-hat',
+            tick: 960,
+            durationTicks: 480,
+            durationIsExplicit: true,
+          ),
+        ],
+      ),
+    ],
+  );
+}

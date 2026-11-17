@@ -29,7 +29,10 @@ abstract final class PatternEditing {
             ),
             note,
           ];
-          return measure.copyWith(notes: _trimOverlaps(notes));
+          return measure.copyWith(
+            notes: _trimOverlaps(notes),
+            rests: _trimRestsForNote(measure.rests, note),
+          );
         })
         .toList(growable: false);
     return pattern.copyWith(measures: measures, modifiedAt: now);
@@ -79,7 +82,10 @@ abstract final class PatternEditing {
           }
           final List<DrumNote> notes = List<DrumNote>.of(measure.notes);
           notes[index] = note;
-          return measure.copyWith(notes: _trimOverlaps(notes));
+          return measure.copyWith(
+            notes: _trimOverlaps(notes),
+            rests: _trimRestsForNote(measure.rests, note),
+          );
         })
         .toList(growable: false);
     return pattern.copyWith(measures: measures, modifiedAt: now);
@@ -106,6 +112,7 @@ abstract final class PatternEditing {
           if (sourceMeasureId == destinationMeasureId &&
               measure.id == sourceMeasureId) {
             return measure.copyWith(
+              rests: _trimRestsForNote(measure.rests, moved),
               notes: _trimOverlaps(<DrumNote>[
                 ...measure.notes.where((DrumNote item) => item.id != note.id),
                 moved,
@@ -121,6 +128,7 @@ abstract final class PatternEditing {
           }
           if (measure.id == destinationMeasureId) {
             return measure.copyWith(
+              rests: _trimRestsForNote(measure.rests, moved),
               notes: _trimOverlaps(<DrumNote>[...measure.notes, moved]),
             );
           }
@@ -430,6 +438,58 @@ abstract final class PatternEditing {
       tempoRegions: tempoRegions,
       modifiedAt: now,
     );
+  }
+
+  /// A written hit replaces the overlapping silence on its own instrument.
+  static List<StaffRest> _trimRestsForNote(
+    List<StaffRest> rests,
+    DrumNote note,
+  ) {
+    // StaffRest stores integer ticks. Fractional legacy conflicts are resolved
+    // exactly by the notation plan, without rounding or rewriting source data.
+    if (!note.musicalPosition.isWholeTick || !note.musicalEnd.isWholeTick) {
+      return rests;
+    }
+    final start = note.musicalPosition.wholeTicks,
+        end = note.musicalEnd.wholeTicks;
+    final result = <StaffRest>[];
+    final ids = rests.map((r) => r.id).toSet();
+    for (final rest in rests) {
+      final restEnd = rest.tick + rest.durationTicks;
+      if (rest.instrumentId != note.instrumentId ||
+          end <= rest.tick ||
+          start >= restEnd) {
+        result.add(rest);
+        continue;
+      }
+      if (rest.tick < start) {
+        result.add(
+          StaffRest(
+            id: rest.id,
+            instrumentId: rest.instrumentId,
+            tick: rest.tick,
+            durationTicks: start - rest.tick,
+          ),
+        );
+      }
+      if (end < restEnd) {
+        var id = rest.tick < start ? '${rest.id}-${note.id}-tail' : rest.id;
+        var suffix = 0;
+        while (id != rest.id && ids.contains(id)) {
+          id = '${rest.id}-${note.id}-tail-${++suffix}';
+        }
+        ids.add(id);
+        result.add(
+          StaffRest(
+            id: id,
+            instrumentId: rest.instrumentId,
+            tick: end,
+            durationTicks: restEnd - end,
+          ),
+        );
+      }
+    }
+    return result;
   }
 
   /// A new attack ends the preceding notated hit of the same instrument.
