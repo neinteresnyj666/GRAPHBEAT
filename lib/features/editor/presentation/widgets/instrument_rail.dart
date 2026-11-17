@@ -5,12 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../domain/entities/instrument.dart';
 import '../controllers/editor_controller.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../data/saved_drum_kit_store.dart';
 import '../layout/notation_geometry.dart';
 import 'grid_drag_handle.dart';
 import 'studio_menu.dart';
@@ -624,52 +626,458 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
   @override
   Widget build(BuildContext context) {
     final bool emphasized = _hovered || widget.highlighted;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-      child: InkWell(
-        onTap: widget.onPressed,
-        onSecondaryTap: widget.onSecondaryTap,
-        onHover: (hovered) {
-          if (_hovered == hovered) return;
-          setState(() => _hovered = hovered);
-        },
-        splashFactory: NoSplash.splashFactory,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: emphasized
-                ? widget.palette.hoverOverlay
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(
-              color: widget.palette.borderStrong.withValues(
-                alpha: emphasized ? .85 : .58,
-              ),
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  widget.instrument.name,
-                  textAlign: TextAlign.left,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: widget.compact ? 10 : 11,
-                    fontWeight: emphasized ? FontWeight.w600 : FontWeight.w500,
-                    color: widget.palette.textPrimary,
+    final label = switch (widget.instrument.id) {
+      'high-tom' => 'Tom-H',
+      'mid-tom' => 'Tom-M',
+      'low-tom' => 'Tom-L',
+      'pedal-hi-hat' => 'Pedal-HH',
+      _ => widget.instrument.name,
+    };
+    return InkWell(
+      onTap: widget.onPressed,
+      onSecondaryTap: widget.onSecondaryTap,
+      onHover: (hovered) {
+        if (_hovered == hovered) return;
+        setState(() => _hovered = hovered);
+      },
+      splashFactory: NoSplash.splashFactory,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: emphasized ? widget.palette.hoverOverlay : Colors.transparent,
+        ),
+        child: CustomPaint(
+          painter: const _RailInsetShadow(opacity: .24, blur: 2.5),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: widget.compact ? 5 : 7),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    semanticsLabel: widget.instrument.name,
+                    textAlign: TextAlign.left,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: widget.compact
+                          ? 12
+                          : widget.instrument.id == 'pedal-hi-hat'
+                          ? 18
+                          : 20,
+                      letterSpacing: 0,
+                      fontWeight: emphasized
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                      color: emphasized
+                          ? widget.palette.textPrimary
+                          : widget.palette.textSecondary,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _DrumKitMenu extends ConsumerStatefulWidget {
+  const _DrumKitMenu({
+    required this.palette,
+    required this.compact,
+    required this.instrumentIds,
+  });
+
+  final StudioPalette palette;
+  final bool compact;
+  final List<String> instrumentIds;
+
+  @override
+  ConsumerState<_DrumKitMenu> createState() => _DrumKitMenuState();
+}
+
+class _DrumKitMenuState extends ConsumerState<_DrumKitMenu> {
+  final SavedDrumKitStore _store = SavedDrumKitStore();
+  late List<SavedDrumKit> _kits = _store.load();
+
+  Future<void> _saveCurrentKit() async {
+    final TextEditingController input = TextEditingController(
+      text: 'Drum set ${_kits.length + 1}',
+    );
+    final String? name = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) => AppDialog(
+        eyebrow: 'Drum kit',
+        title: 'Save this drum set',
+        description: 'Keep the current instrument order as a reusable preset.',
+        maxWidth: 420,
+        content: TextField(
+          controller: input,
+          autofocus: true,
+          maxLength: 32,
+          onSubmitted: (String value) => Navigator.of(dialogContext).pop(value),
+          decoration: const InputDecoration(labelText: 'Set name'),
+        ),
+        actions: <Widget>[
+          AppButton(
+            label: 'Cancel',
+            variant: AppButtonVariant.ghost,
+            onPressed: () => Navigator.of(dialogContext).pop(),
+          ),
+          AppButton(
+            label: 'Save set',
+            variant: AppButtonVariant.primary,
+            onPressed: () => Navigator.of(dialogContext).pop(input.text),
+          ),
+        ],
+      ),
+    );
+    input.dispose();
+    if (!mounted || name == null || name.trim().isEmpty) return;
+    final SavedDrumKit kit = SavedDrumKit(
+      name: name.trim(),
+      instrumentIds: List<String>.of(widget.instrumentIds),
+    );
+    setState(() => _kits = _store.save(kit));
+  }
+
+  Future<void> _manageKits() async {
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setDialogState) =>
+            AppDialog(
+              eyebrow: 'Drum kits',
+              title: 'Saved drum sets',
+              maxWidth: 480,
+              content: _kits.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.md,
+                      ),
+                      child: Text(
+                        'No saved sets yet.',
+                        style: TextStyle(color: widget.palette.textSecondary),
+                      ),
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 320),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: <Widget>[
+                            for (final SavedDrumKit kit in _kits)
+                              ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(kit.name),
+                                subtitle: Text(
+                                  '${kit.instrumentIds.length} instruments',
+                                  style: TextStyle(
+                                    color: widget.palette.textSecondary,
+                                  ),
+                                ),
+                                trailing: IconButton(
+                                  tooltip: 'Delete ${kit.name}',
+                                  onPressed: () {
+                                    setState(
+                                      () => _kits = _store.delete(kit.name),
+                                    );
+                                    setDialogState(() {});
+                                  },
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: widget.palette.error,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+              actions: <Widget>[
+                AppButton(
+                  label: 'Done',
+                  variant: AppButtonVariant.primary,
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+              ],
+            ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    MenuController? menuController;
+    final bool compact = widget.compact;
+    return MenuAnchor(
+      style: _instrumentMenuStyle(widget.palette, maximumHeight: 420),
+      animated: true,
+      menuChildren: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 7, 12, 5),
+          child: Text(
+            'DRUM SETS',
+            style: TextStyle(
+              color: widget.palette.textSecondary,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+            ),
+          ),
+        ),
+        MenuItemButton(
+          style: _instrumentMenuButtonStyle(widget.palette),
+          leadingIcon: const Icon(Icons.save_alt_rounded, size: 16),
+          onPressed: _saveCurrentKit,
+          child: const Text('Save current set…'),
+        ),
+        if (_kits.isNotEmpty) ...<Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Divider(
+              height: 8,
+              color: widget.palette.borderStrong.withValues(alpha: .45),
+            ),
+          ),
+          for (final SavedDrumKit kit in _kits)
+            MenuItemButton(
+              style: _instrumentMenuButtonStyle(widget.palette),
+              leadingIcon: Icon(
+                _sameInstrumentSet(kit.instrumentIds, widget.instrumentIds)
+                    ? Icons.check_rounded
+                    : Icons.library_music_outlined,
+                size: 16,
+              ),
+              onPressed: () {
+                ref
+                    .read(editorControllerProvider.notifier)
+                    .applyInstrumentSet(kit.instrumentIds);
+                menuController?.close();
+              },
+              child: Text(kit.name),
+            ),
+          MenuItemButton(
+            style: _instrumentMenuButtonStyle(widget.palette),
+            leadingIcon: const Icon(Icons.tune_rounded, size: 16),
+            onPressed: _manageKits,
+            child: const Text('Manage saved sets…'),
+          ),
+        ],
+      ],
+      builder:
+          (BuildContext context, MenuController controller, Widget? child) {
+            menuController = controller;
+            return _DrumsHeaderButton(
+              palette: widget.palette,
+              compact: compact,
+              menuOpen: controller.isOpen,
+              onPressed: controller.isOpen
+                  ? controller.close
+                  : () => controller.open(),
+            );
+          },
+    );
+  }
+
+  bool _sameInstrumentSet(List<String> first, List<String> second) {
+    if (first.length != second.length) return false;
+    for (var index = 0; index < first.length; index++) {
+      if (first[index] != second[index]) return false;
+    }
+    return true;
+  }
+}
+
+class _DrumsHeaderButton extends StatefulWidget {
+  const _DrumsHeaderButton({
+    required this.palette,
+    required this.compact,
+    required this.menuOpen,
+    required this.onPressed,
+  });
+
+  final StudioPalette palette;
+  final bool compact;
+  final bool menuOpen;
+  final VoidCallback onPressed;
+
+  @override
+  State<_DrumsHeaderButton> createState() => _DrumsHeaderButtonState();
+}
+
+class _DrumsHeaderButtonState extends State<_DrumsHeaderButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _hovered = true),
+    onExit: (_) => setState(() => _hovered = false),
+    child: Semantics(
+      button: true,
+      expanded: widget.menuOpen,
+      label: 'Saved drum sets',
+      child: Tooltip(
+        message: 'Drums · Saved drum sets',
+        excludeFromSemantics: true,
+        child: InkWell(
+          onTap: widget.onPressed,
+          splashFactory: NoSplash.splashFactory,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            curve: Curves.easeOut,
+            decoration: BoxDecoration(
+              color: _hovered || widget.menuOpen
+                  ? widget.palette.surfaceInteractive
+                  : Color.lerp(
+                      widget.palette.canvasRaised,
+                      widget.palette.surfaceElevated,
+                      .4,
+                    ),
+            ),
+            child: CustomPaint(
+              painter: const _RailInsetShadow(opacity: .58, blur: 3),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.compact ? 4 : 7,
+                ),
+                child: ExcludeSemantics(
+                  child: Row(
+                    children: [
+                      CustomPaint(
+                        size: Size.square(widget.compact ? 12 : 16),
+                        painter: _DrumKitGlyphPainter(
+                          widget.palette.textSecondary,
+                        ),
+                      ),
+                      SizedBox(width: widget.compact ? 3 : 5),
+                      Expanded(
+                        child: Text(
+                          'Drums',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: widget.compact ? 11 : 17,
+                            letterSpacing: 0,
+                            color: _hovered || widget.menuOpen
+                                ? widget.palette.textPrimary
+                                : widget.palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        widget.menuOpen
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: widget.compact ? 12 : 15,
+                        color: widget.palette.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _DrumKitGlyphPainter extends CustomPainter {
+  const _DrumKitGlyphPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 16, size.height / 16);
+    final Paint stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawOval(const Rect.fromLTRB(2, 3, 14, 7.5), stroke);
+    final shell = Path()
+      ..moveTo(2, 5.25)
+      ..lineTo(2, 11)
+      ..cubicTo(2, 14, 14, 14, 14, 11)
+      ..lineTo(14, 5.25);
+    canvas.drawPath(shell, stroke);
+    canvas.drawLine(const Offset(5.5, 8.9), const Offset(5.5, 11), stroke);
+    canvas.drawLine(const Offset(10.5, 8.9), const Offset(10.5, 11), stroke);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_DrumKitGlyphPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _RailInsetShadow extends CustomPainter {
+  const _RailInsetShadow({required this.opacity, required this.blur});
+
+  final double opacity;
+  final double blur;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final bounds = Offset.zero & size;
+    final edge = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(bounds.inflate(blur * 4))
+      ..addRect(bounds.deflate(1));
+    canvas.save();
+    canvas.clipRect(bounds);
+    canvas.drawPath(
+      edge,
+      Paint()
+        ..color = Colors.black.withValues(alpha: opacity)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_RailInsetShadow oldDelegate) =>
+      opacity != oldDelegate.opacity || blur != oldDelegate.blur;
+}
+
+class _RailRowGuides extends CustomPainter {
+  const _RailRowGuides(this.geometry, this.color, this.devicePixelRatio);
+
+  final NotationGeometry geometry;
+  final Color color;
+  final double devicePixelRatio;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1 / devicePixelRatio;
+    for (var row = 0; row < geometry.instruments.length; row++) {
+      final y = NotationMetrics.snapGuide(
+        geometry.rowBoundary(row),
+        devicePixelRatio,
+      );
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RailRowGuides oldDelegate) =>
+      color != oldDelegate.color ||
+      devicePixelRatio != oldDelegate.devicePixelRatio ||
+      geometry.gridTop != oldDelegate.geometry.gridTop ||
+      geometry.rowHeight != oldDelegate.geometry.rowHeight ||
+      geometry.instruments.length != oldDelegate.geometry.instruments.length;
 }
 
 /// Закреплённые подписи инструментов; высота каждой строки строго совпадает
@@ -722,113 +1130,132 @@ class InstrumentRail extends ConsumerWidget {
     return Container(
       width: geometry.rowLabelWidth,
       height: height ?? geometry.contentHeight,
-      decoration: BoxDecoration(
+      foregroundDecoration: BoxDecoration(
         border: Border(
           right: BorderSide(color: palette.borderStrong.withValues(alpha: .72)),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(height: geometry.gridTop, child: const SizedBox.expand()),
-          for (final instrument in geometry.instruments)
+      color: palette.canvas,
+      child: CustomPaint(
+        foregroundPainter: _RailRowGuides(
+          geometry,
+          palette.textSecondary.withValues(
+            alpha: NotationMetrics.rowGuideOpacity,
+          ),
+          MediaQuery.devicePixelRatioOf(context),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             SizedBox(
-              height: geometry.rowHeight,
-              child: GridDragHandle(
-                group: 'instrument',
-                id: instrument.id,
-                label: instrument.name,
-                onMove: controller.moveInstrument,
-                child: _InstrumentMenuAnchor(
-                  buttonVerticalInset: 7,
-                  preferBelow: true,
-                  deleteMenuChildrenBuilder:
-                      (onHover, onGroupHover, openAboveGroup, groupKey) => [
-                        _addInstrumentMenuItem(
-                          palette: palette,
-                          isEnabled: (candidate) => !state.visibleInstrumentIds
-                              .contains(candidate.id),
-                          onSelected: (candidate) =>
-                              controller.toggleInstrument(candidate.id),
-                          onHover: onHover,
-                          onGroupHover: onGroupHover,
-                          openAboveGroup: openAboveGroup,
-                          groupKey: groupKey,
-                        ),
-                        SubmenuButton(
-                          onHover: onHover,
-                          style: _instrumentMenuButtonStyle(palette),
-                          menuStyle: _instrumentMenuStyle(palette),
-                          alignmentOffset: const Offset(12, 0),
-                          leadingIcon: const Icon(
-                            Icons.swap_horiz_rounded,
-                            size: 16,
-                          ),
-                          animated: true,
-                          menuChildren: _instrumentReplacementMenuChildren(
+              height: geometry.gridTop,
+              child: _DrumKitMenu(
+                palette: palette,
+                compact: geometry.isCompact,
+                instrumentIds: state.visibleInstrumentIds,
+              ),
+            ),
+            for (final instrument in geometry.instruments)
+              SizedBox(
+                height: geometry.rowHeight,
+                child: GridDragHandle(
+                  group: 'instrument',
+                  id: instrument.id,
+                  label: instrument.name,
+                  onMove: controller.moveInstrument,
+                  child: _InstrumentMenuAnchor(
+                    buttonVerticalInset: 7,
+                    preferBelow: true,
+                    deleteMenuChildrenBuilder:
+                        (onHover, onGroupHover, openAboveGroup, groupKey) => [
+                          _addInstrumentMenuItem(
                             palette: palette,
-                            sourceInstrumentId: instrument.id,
-                            canReplace: controller.canReplaceInstrument,
-                            onSelected: (targetId) => controller
-                                .replaceInstrument(instrument.id, targetId),
+                            isEnabled: (candidate) => !state
+                                .visibleInstrumentIds
+                                .contains(candidate.id),
+                            onSelected: (candidate) =>
+                                controller.toggleInstrument(candidate.id),
                             onHover: onHover,
                             onGroupHover: onGroupHover,
                             openAboveGroup: openAboveGroup,
                             groupKey: groupKey,
                           ),
-                          child: const Text('Replace instrument'),
-                        ),
-                        MenuItemButton(
-                          onPressed: state.visibleInstrumentIds.length > 1
-                              ? () => unawaited(deleteInstrument(instrument.id))
-                              : null,
+                          SubmenuButton(
+                            onHover: onHover,
+                            style: _instrumentMenuButtonStyle(palette),
+                            menuStyle: _instrumentMenuStyle(palette),
+                            alignmentOffset: const Offset(12, 0),
+                            leadingIcon: const Icon(
+                              Icons.swap_horiz_rounded,
+                              size: 16,
+                            ),
+                            animated: true,
+                            menuChildren: _instrumentReplacementMenuChildren(
+                              palette: palette,
+                              sourceInstrumentId: instrument.id,
+                              canReplace: controller.canReplaceInstrument,
+                              onSelected: (targetId) => controller
+                                  .replaceInstrument(instrument.id, targetId),
+                              onHover: onHover,
+                              onGroupHover: onGroupHover,
+                              openAboveGroup: openAboveGroup,
+                              groupKey: groupKey,
+                            ),
+                            child: const Text('Replace instrument'),
+                          ),
+                          MenuItemButton(
+                            onPressed: state.visibleInstrumentIds.length > 1
+                                ? () =>
+                                      unawaited(deleteInstrument(instrument.id))
+                                : null,
+                            onHover: onHover,
+                            style: _instrumentMenuButtonStyle(palette).copyWith(
+                              foregroundColor: WidgetStatePropertyAll(
+                                palette.error,
+                              ),
+                            ),
+                            leadingIcon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 16,
+                            ),
+                            child: const Text('Delete instrument'),
+                          ),
+                        ],
+                    menuChildrenBuilder: (onHover, _, _, _, closeMenu) =>
+                        _instrumentFillMenuChildren(
+                          palette: palette,
+                          onFill: (steps, allMeasures) =>
+                              controller.fillInstrumentPattern(
+                                instrument.id,
+                                gridSteps: steps,
+                                measureId: allMeasures
+                                    ? null
+                                    : state.selectedMeasureId,
+                              ),
+                          onClear: (allMeasures) =>
+                              controller.clearInstrumentNotes(
+                                instrument.id,
+                                measureId: allMeasures
+                                    ? null
+                                    : state.selectedMeasureId,
+                              ),
                           onHover: onHover,
-                          style: _instrumentMenuButtonStyle(palette).copyWith(
-                            foregroundColor: WidgetStatePropertyAll(
-                              palette.error,
-                            ),
-                          ),
-                          leadingIcon: const Icon(
-                            Icons.delete_outline_rounded,
-                            size: 16,
-                          ),
-                          child: const Text('Delete instrument'),
+                          onClose: closeMenu,
                         ),
-                      ],
-                  menuChildrenBuilder: (onHover, _, _, _, closeMenu) =>
-                      _instrumentFillMenuChildren(
-                        palette: palette,
-                        onFill: (steps, allMeasures) =>
-                            controller.fillInstrumentPattern(
-                              instrument.id,
-                              gridSteps: steps,
-                              measureId: allMeasures
-                                  ? null
-                                  : state.selectedMeasureId,
-                            ),
-                        onClear: (allMeasures) =>
-                            controller.clearInstrumentNotes(
-                              instrument.id,
-                              measureId: allMeasures
-                                  ? null
-                                  : state.selectedMeasureId,
-                            ),
-                        onHover: onHover,
-                        onClose: closeMenu,
-                      ),
-                  buttonBuilder: (onPressed, onSecondaryTap) =>
-                      _InstrumentRailButton(
-                        instrument: instrument,
-                        palette: palette,
-                        compact: geometry.isCompact,
-                        highlighted: highlightedInstrumentId == instrument.id,
-                        onPressed: onPressed,
-                        onSecondaryTap: onSecondaryTap,
-                      ),
+                    buttonBuilder: (onPressed, onSecondaryTap) =>
+                        _InstrumentRailButton(
+                          instrument: instrument,
+                          palette: palette,
+                          compact: geometry.isCompact,
+                          highlighted: highlightedInstrumentId == instrument.id,
+                          onPressed: onPressed,
+                          onSecondaryTap: onSecondaryTap,
+                        ),
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

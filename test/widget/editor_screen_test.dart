@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/app/ostinato_app.dart';
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
@@ -12,6 +13,7 @@ import 'package:ostinato/features/editor/presentation/controllers/editor_state.d
 import 'package:ostinato/features/editor/domain/entities/staff_voicing.dart';
 import 'package:ostinato/features/editor/presentation/painters/staff_painter.dart';
 import 'package:ostinato/features/editor/presentation/widgets/notation_canvas.dart';
+import 'package:ostinato/features/editor/presentation/widgets/instrument_rail.dart';
 import 'package:ostinato/features/editor/presentation/widgets/notation_sheet_view.dart';
 import 'package:ostinato/features/editor/presentation/widgets/tempo_control.dart';
 import 'package:ostinato/features/projects/data/pattern_codec.dart';
@@ -82,6 +84,46 @@ Offset noteCell(WidgetTester tester, {int row = 0, int tick = 0}) {
 }
 
 void main() {
+  testWidgets('Sequencer stops exactly at its last instrument row', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester, sequencer: true);
+    container
+        .read(editorControllerProvider.notifier)
+        .applyInstrumentSet(
+          DrumKit.all.map((instrument) => instrument.id).toList(),
+        );
+    await tester.pumpAndSettle();
+
+    final rail = find.byType(InstrumentRail);
+    final viewport = find
+        .ancestor(
+          of: rail,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        )
+        .first;
+    final position = tester.state<ScrollableState>(viewport).position;
+    final grid = find.byType(NotationCanvas);
+    final geometry = tester.widget<NotationCanvas>(grid).geometry;
+    expect(position.maxScrollExtent, greaterThan(0));
+    expect(
+      position.maxScrollExtent + position.viewportDimension,
+      closeTo(geometry.contentHeight, .001),
+    );
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(grid).dy,
+      closeTo(tester.getBottomLeft(viewport).dy, .01),
+    );
+  });
+
   testWidgets(
     'Project tabs reorder without replacing documents and close blank tabs immediately',
     (tester) async {
@@ -218,11 +260,12 @@ void main() {
         isNull,
       );
 
-      await tester.tap(
-        find.byTooltip(
-          'Sticking: click a note head to set L or right-click to set R',
-        ),
+      final sticking = find.byTooltip(
+        'Sticking: click a note head to set L or right-click to set R',
       );
+      await tester.ensureVisible(sticking);
+      await tester.pumpAndSettle();
+      await tester.tap(sticking);
       await tester.pumpAndSettle();
       await tester.tapAt(
         gridBox.localToGlobal(cell),
@@ -675,80 +718,89 @@ void main() {
   });
 
   for (final surface in ['Sheet', 'Pages', 'staff editor', 'sequencer grid']) {
-    testWidgets('$surface creates a loop from a partial-height drag', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final container = await pumpApp(
-        tester,
-        sequencer: surface == 'staff editor' || surface == 'sequencer grid',
-      );
-      if (surface == 'Pages') {
-        await selectSheetLayout(tester, 'Pages');
-        final source = container.read(editorControllerProvider).pattern;
-        container
-            .read(editorControllerProvider.notifier)
-            .openPattern(
-              source.copyWith(
-                measures: [
-                  ...source.measures,
-                  Measure(
-                    id: 'resized-loop-test',
-                    timeSignature: TimeSignature.fourFour,
-                  ),
-                ],
-              ),
-            );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Edit page layout'));
-        await tester.pumpAndSettle();
-        await tester.drag(
-          find.byKey(const ValueKey('sheet-barline-0-1')),
-          const Offset(70, 0),
+    final fromRuler = surface == 'sequencer grid';
+    testWidgets(
+      '$surface creates a loop from a ${fromRuler ? 'ruler' : 'partial-height'} drag',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final container = await pumpApp(
+          tester,
+          sequencer: surface == 'staff editor' || surface == 'sequencer grid',
+        );
+        if (surface == 'Pages') {
+          await selectSheetLayout(tester, 'Pages');
+          final source = container.read(editorControllerProvider).pattern;
+          container
+              .read(editorControllerProvider.notifier)
+              .openPattern(
+                source.copyWith(
+                  measures: [
+                    ...source.measures,
+                    Measure(
+                      id: 'resized-loop-test',
+                      timeSignature: TimeSignature.fourFour,
+                    ),
+                  ],
+                ),
+              );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Edit page layout'));
+          await tester.pumpAndSettle();
+          await tester.drag(
+            find.byKey(const ValueKey('sheet-barline-0-1')),
+            const Offset(70, 0),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+        }
+        final Offset from;
+        final Offset to;
+        final int buttons;
+        if (fromRuler) {
+          final grid = find.byType(NotationCanvas);
+          final geometry = tester.widget<NotationCanvas>(grid).geometry;
+          final box = tester.renderObject<RenderBox>(grid);
+          final measure = geometry.measures.first;
+          final rulerY = geometry.gridTop / 2;
+          from = box.localToGlobal(Offset(measure.centerXForTick(0), rulerY));
+          to = box.localToGlobal(Offset(measure.centerXForTick(480), rulerY));
+          buttons = kPrimaryButton;
+        } else {
+          final paint =
+              tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+          final box = tester.renderObject<RenderBox>(staff);
+          final y = (88 - 15) * StaffPainter.scale;
+          from = box.localToGlobal(
+            Offset(
+              paint.xForTimelineTick(0) - (surface == 'Pages' ? 90 : 32),
+              y - 26,
+            ),
+          );
+          to = box.localToGlobal(
+            Offset(paint.xForTimelineTick(480) + 8, y + 15),
+          );
+          buttons = kPrimaryButton;
+        }
+        final drag = await tester.startGesture(
+          from,
+          buttons: buttons,
           kind: PointerDeviceKind.mouse,
         );
+        await drag.moveTo(Offset.lerp(from, to, .5)!);
+        await tester.pump();
+        await drag.moveTo(to);
+        await tester.pump();
+        await drag.up();
         await tester.pumpAndSettle();
-      }
-      final Offset from;
-      final Offset to;
-      final int buttons;
-      if (surface == 'sequencer grid') {
-        from = noteCell(tester).translate(-8, -14);
-        to = noteCell(tester, tick: 480).translate(5, 14);
-        buttons = kSecondaryButton;
-      } else {
-        final paint =
-            tester.widget<CustomPaint>(staff).painter! as StaffPainter;
-        final box = tester.renderObject<RenderBox>(staff);
-        final y = (88 - 15) * StaffPainter.scale;
-        from = box.localToGlobal(
-          Offset(
-            paint.xForTimelineTick(0) - (surface == 'Pages' ? 90 : 32),
-            y - 26,
-          ),
-        );
-        to = box.localToGlobal(Offset(paint.xForTimelineTick(480) + 8, y + 15));
-        buttons = kPrimaryButton;
-      }
-      final drag = await tester.startGesture(
-        from,
-        buttons: buttons,
-        kind: PointerDeviceKind.mouse,
-      );
-      await drag.moveTo(Offset.lerp(from, to, .5)!);
-      await tester.pump();
-      await drag.moveTo(to);
-      await tester.pump();
-      await drag.up();
-      await tester.pumpAndSettle();
 
-      final state = container.read(editorControllerProvider);
-      expect(state.selectedNotes, hasLength(2));
-      expect(state.selectionRange?.endTick, 480);
-      expect(state.loopRange?.startTick, 0);
-      expect(state.loopRange!.endTick, greaterThan(480));
-    });
+        final state = container.read(editorControllerProvider);
+        expect(state.selectedNotes, hasLength(fromRuler ? 3 : 2));
+        expect(state.selectionRange?.endTick, 480);
+        expect(state.loopRange?.startTick, 0);
+        expect(state.loopRange!.endTick, greaterThan(480));
+      },
+    );
   }
 
   testWidgets('compact grid keeps instrument row and transport reachable', (
@@ -757,7 +809,11 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await pumpApp(tester);
+    await tester.ensureVisible(find.text('SEQUENCER'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('SEQUENCER'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('SHEET'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Play pattern').hitTestable(), findsOneWidget);
     expect(find.text('SHEET').hitTestable(), findsOneWidget);

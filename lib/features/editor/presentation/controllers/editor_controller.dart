@@ -2756,6 +2756,43 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Applies a saved visible-row arrangement without deleting notes from
+  /// instruments hidden by that arrangement.
+  void applyInstrumentSet(List<String> instrumentIds) {
+    final List<String> ids = <String>[
+      ...<String>{
+        for (final String id in instrumentIds)
+          if (DrumKit.byId(id) != null) id,
+      },
+    ];
+    if (ids.isEmpty || listEquals(ids, state.visibleInstrumentIds)) return;
+
+    final List<String> kitIds = <String>[
+      ...state.pattern.kitInstrumentIds,
+      for (final String id in ids)
+        if (!state.pattern.kitInstrumentIds.contains(id)) id,
+    ];
+    final Set<String> nextVisible = ids.toSet();
+    final bool clearSelection = _selectedNoteRefs().any((NoteSelection ref) {
+      final Measure? measure = state.pattern.measureById(ref.measureId);
+      final DrumNote? note = measure?.noteById(ref.noteId);
+      return note != null && !nextVisible.contains(note.instrumentId);
+    });
+    if (!listEquals(kitIds, state.pattern.kitInstrumentIds)) {
+      _commit(
+        state.pattern.copyWith(kitInstrumentIds: kitIds, modifiedAt: _now),
+        selectedMeasureId: state.selectedMeasureId,
+        visibleInstrumentIds: ids,
+        clearSelection: clearSelection,
+      );
+      return;
+    }
+    state = state.copyWith(
+      visibleInstrumentIds: ids,
+      clearSelection: clearSelection,
+    );
+  }
+
   /// Removes an instrument row and every hit assigned to it as one undoable edit.
   void deleteInstrument(String id) {
     final visible = [...state.visibleInstrumentIds];

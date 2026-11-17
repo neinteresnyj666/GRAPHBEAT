@@ -18,11 +18,15 @@ abstract final class NotationMetrics {
   static const double gridMarkerDiameter = 20.8;
   static const double minZoom = 0.65;
   static const double maxZoom = 1.6;
-  static const double rowHeight = 58;
-  static const double compactRowHeight = 52;
-  static const double rowLabelWidth = 120;
-  static const double compactRowLabelWidth = 96;
+  static const double rowHeight = 47;
+  static const double compactRowHeight = 43;
+  static const double rowLabelWidth = 104;
+  static const double compactRowLabelWidth = 68;
   static const double beatNumberBaseline = 16;
+  static const double rowGuideOpacity = .24;
+
+  static double snapGuide(double coordinate, double devicePixelRatio) =>
+      ((coordinate * devicePixelRatio - .5).round() + .5) / devicePixelRatio;
 }
 
 /// The mapped position under a pointer. [tick] is always a valid onset on the
@@ -287,6 +291,8 @@ final class NotationGeometry {
   double get gridTop => measureHeaderHeight + beatLabelHeight;
 
   double get contentHeight => gridTop + instruments.length * rowHeight;
+
+  double rowBoundary(int row) => gridTop + row * rowHeight;
 
   double get contentWidth {
     final MeasureLayout last = measures.last;

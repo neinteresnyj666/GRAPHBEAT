@@ -181,13 +181,15 @@ class NotationPainter extends CustomPainter {
   void _paintGrid(Canvas canvas, MeasureLayout layout, bool selected) {
     final double screenPixel = 1 / devicePixelRatio;
     final Paint subdivisionLine = Paint()
-      ..color = palette.textSecondary.withValues(alpha: selected ? .34 : .24)
+      ..color = palette.textSecondary.withValues(alpha: selected ? .21 : .15)
       ..strokeWidth = screenPixel;
     final Paint beatLine = Paint()
-      ..color = palette.textPrimary.withValues(alpha: selected ? .48 : .38)
+      ..color = palette.textPrimary.withValues(alpha: selected ? .34 : .28)
       ..strokeWidth = screenPixel;
     final Paint rowLine = Paint()
-      ..color = palette.textSecondary.withValues(alpha: selected ? .34 : .25)
+      ..color = palette.textSecondary.withValues(
+        alpha: NotationMetrics.rowGuideOpacity,
+      )
       ..strokeWidth = screenPixel;
 
     for (var cell = 0; cell < layout.stepCount; cell++) {
@@ -201,7 +203,7 @@ class NotationPainter extends CustomPainter {
       // positions advance across a measure. Snap them consistently so beats
       // 1/3 don't appear brighter or heavier than beats 2/4.
       final Paint line = strongBeat ? beatLine : subdivisionLine;
-      final double x = _snapStrokeCenter(rawX, line.strokeWidth);
+      final double x = NotationMetrics.snapGuide(rawX, devicePixelRatio);
       canvas.drawLine(
         Offset(x, geometry.gridTop),
         Offset(x, geometry.contentHeight),
@@ -210,22 +212,16 @@ class NotationPainter extends CustomPainter {
     }
     // Row guides follow lane boundaries so markers sit between the lines.
     for (var row = 1; row < geometry.instruments.length; row++) {
-      final y = geometry.gridTop + row * geometry.rowHeight;
-      final double pixelAlignedY = _snapStrokeCenter(y, rowLine.strokeWidth);
+      final double pixelAlignedY = NotationMetrics.snapGuide(
+        geometry.rowBoundary(row),
+        devicePixelRatio,
+      );
       canvas.drawLine(
         Offset(layout.left, pixelAlignedY),
         Offset(layout.right, pixelAlignedY),
         rowLine,
       );
     }
-  }
-
-  double _snapStrokeCenter(double x, double strokeWidth) {
-    final double ratio = devicePixelRatio;
-    final double physicalWidth = strokeWidth * ratio;
-    final double centerOffset = physicalWidth.round().isOdd ? .5 : 0;
-    final double physicalX = x * ratio;
-    return ((physicalX - centerOffset).round() + centerOffset) / ratio;
   }
 
   TextPainter _text(String value, TextStyle style) {

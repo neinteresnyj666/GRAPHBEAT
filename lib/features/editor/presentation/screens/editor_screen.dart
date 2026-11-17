@@ -898,6 +898,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
   bool _gridCollapsed = false;
   bool _sequencerOpened = false;
   bool _collapseHandleHovered = false;
+  bool _collapseHandleFocused = false;
 
   Widget _scorePanel({required double staffVerticalOffset}) => SizedBox(
     width: double.infinity,
@@ -1044,6 +1045,8 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
 
   Widget _collapseHandle() {
     final StudioPalette palette = context.studio;
+    final bool visible =
+        _gridCollapsed || _collapseHandleHovered || _collapseHandleFocused;
     return MouseRegion(
       onEnter: (_) => setState(() => _collapseHandleHovered = true),
       onExit: (_) => setState(() => _collapseHandleHovered = false),
@@ -1052,8 +1055,11 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
         label: _gridCollapsed
             ? 'Expand step sequencer'
             : 'Collapse step sequencer',
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: InkWell(
+          onFocusChange: (focused) =>
+              setState(() => _collapseHandleFocused = focused),
+          splashFactory: NoSplash.splashFactory,
+          borderRadius: BorderRadius.circular(8),
           onTap: () => setState(() => _gridCollapsed = !_gridCollapsed),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
@@ -1074,26 +1080,32 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
                     : Colors.transparent,
               ),
             ),
-            child: Icon(
-              _gridCollapsed
-                  ? Icons.expand_less_rounded
-                  : Icons.expand_more_rounded,
-              size: 27,
-              shadows: _collapseHandleHovered && !_gridCollapsed
-                  ? <Shadow>[
-                      Shadow(
-                        color: palette.textPrimary.withValues(alpha: .28),
-                        blurRadius: 4.3,
-                      ),
-                      Shadow(
-                        color: palette.textPrimary.withValues(alpha: .32),
-                        blurRadius: 1.9,
-                      ),
-                    ]
-                  : null,
-              color: _collapseHandleHovered
-                  ? palette.textPrimary
-                  : palette.textSecondary,
+            child: AnimatedOpacity(
+              opacity: visible ? 1 : 0,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 120),
+              child: Icon(
+                _gridCollapsed
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+                size: 27,
+                shadows: _collapseHandleHovered && !_gridCollapsed
+                    ? <Shadow>[
+                        Shadow(
+                          color: palette.textPrimary.withValues(alpha: .28),
+                          blurRadius: 4.3,
+                        ),
+                        Shadow(
+                          color: palette.textPrimary.withValues(alpha: .32),
+                          blurRadius: 1.9,
+                        ),
+                      ]
+                    : null,
+                color: _collapseHandleHovered
+                    ? palette.textPrimary
+                    : palette.textSecondary,
+              ),
             ),
           ),
         ),
