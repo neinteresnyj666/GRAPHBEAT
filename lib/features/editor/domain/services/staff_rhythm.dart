@@ -460,7 +460,18 @@ abstract final class StaffRhythm {
       final dotted = [2880, 1440, 720, 360, 180, 90].contains(value);
       final base = MusicalPosition.fromTicks(dotted ? value * 2 ~/ 3 : value);
       final groupStart = meter.boundaries[meter.groupAt(start)];
-      if (!_multiple(start - groupStart, base)) continue;
+      // Notes may begin halfway through their written base value: an eighth
+      // on the second sixteenth is a normal syncopation, not a dotted
+      // sixteenth followed by a rest. Metric crossings are still checked
+      // below; rests retain stricter alignment to make silent beats readable.
+      final alignment = isRest ? base : base.dividedBy(2);
+      if (!_multiple(start - groupStart, alignment)) continue;
+      // A dotted rest on an odd subdivision can leave a smaller odd tail,
+      // which greedily repeats down to 64ths/128ths. Use the parent pulse
+      // for dotted rests (e.g. 32nd + 16th instead of dotted 32nd + crumbs).
+      if (isRest && dotted && !_multiple(start - groupStart, base * 2)) {
+        continue;
+      }
       final end = start + v;
       final crosses = meter.boundaries.any(
         (b) => b.compareTo(start) > 0 && b.compareTo(end) < 0,

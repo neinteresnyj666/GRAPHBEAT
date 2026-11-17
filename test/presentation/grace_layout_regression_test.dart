@@ -16,6 +16,8 @@ import 'package:ostinato/features/projects/presentation/score_pdf_export.dart';
 import 'package:ostinato/features/projects/data/pattern_codec.dart';
 
 import '../fixtures/screenshot_rhythm.dart';
+import '../fixtures/syncopated_intro.dart';
+import 'notation_render_test.dart' as render;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -124,6 +126,35 @@ void main() {
         const NoteSelection(measureId: 'reference', noteId: 'snare-3200'),
       });
       expect(span!.loop.endTick, 3840);
+    }
+  });
+  test('syncopated intro is stable on all grids and voicings', () async {
+    final p = syncopatedIntro();
+    final directory = const bool.fromEnvironment('NOTATION_REVIEW')
+        ? (Directory('build/syncopation-review')..createSync(recursive: true))
+        : null;
+    for (final mode in StaffVoicing.values) {
+      final svg = await buildScoreSvg(pattern: p, voicing: mode);
+      final image = await render.raster(p, mode);
+      final pixels = (await image.toByteData())!.buffer.asUint8List();
+      if (directory != null) {
+        File('${directory.path}/${mode.name}.png').writeAsBytesSync(
+          (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
+              .asUint8List(),
+        );
+      }
+      image.dispose();
+      for (final grid in GridSubdivision.values) {
+        final changed = p.copyWith(grid: grid);
+        expect(await buildScoreSvg(pattern: changed, voicing: mode), svg);
+        final raster = await render.raster(changed, mode);
+        expect((await raster.toByteData())!.buffer.asUint8List(), pixels);
+        raster.dispose();
+      }
+    }
+    if (directory != null) {
+      File('${directory.path}/reference.json')
+          .writeAsStringSync(PatternCodec.encode(p));
     }
   });
   if (const bool.fromEnvironment('NOTATION_REVIEW')) {
