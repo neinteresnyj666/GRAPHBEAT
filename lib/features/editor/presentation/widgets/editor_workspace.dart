@@ -625,9 +625,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                           if (widget.toolsDock != null &&
                               surfaceWidth - centeredPanelWidth >= 60)
                             Positioned(
-                              left:
-                                  (surfaceWidth - centeredPanelWidth) / 2 +
-                                  centeredPanelWidth,
+                              left: 0,
                               top: 0,
                               bottom: 0,
                               width: (surfaceWidth - centeredPanelWidth) / 2,

@@ -1000,8 +1000,7 @@ class StaffPainter extends CustomPainter {
         );
       }
       for (final voice in voices) {
-        final up = voice == 0;
-        final stemEnd = up ? 47.0 : 169.0;
+        final voiceUp = voice == 0;
         if (m.notes.isEmpty) {
           // An empty measure is represented by one full-measure rest, centered
           // in the measure and on the staff, rather than separate rests for
@@ -1023,6 +1022,21 @@ class StaffPainter extends CustomPainter {
         final beamLinks = StaffRhythm.beamPlan(tokens, m.timeSignature, grid);
         for (var ti = 0; ti < tokens.length; ti++) {
           final t = tokens[ti];
+          var up = voiceUp;
+          var stemEnd = up ? 47.0 : 169.0;
+          if (!t.isRest) {
+            final StemDirection? forcedDirection = t.notes
+                .map((DrumNote note) => note.stemDirection)
+                .where(
+                  (StemDirection direction) =>
+                      direction != StemDirection.automatic,
+                )
+                .firstOrNull;
+            if (forcedDirection != null) {
+              up = forcedDirection == StemDirection.up;
+              stemEnd = up ? 47.0 : 169.0;
+            }
+          }
           if (!t.isRest &&
               t.notes.every(
                 (note) =>
@@ -1344,7 +1358,7 @@ class StaffPainter extends CustomPainter {
               x(groupStart),
               x(groupStart + unit * 2),
               3,
-              up,
+              voiceUp,
               palette,
               centerX: middle,
             );
@@ -1364,15 +1378,52 @@ class StaffPainter extends CustomPainter {
         // pieces in the simultaneous chord are accented.
         final double accentY = top - 53;
         final double accentX = x(entry.key.approximateTicks);
+        final bool marcato = entry.value.any((DrumNote n) => n.velocity >= 127);
         canvas.drawPath(
-          Path()
-            ..moveTo(accentX - 5, accentY - 3)
-            ..lineTo(accentX + 5, accentY)
-            ..lineTo(accentX - 5, accentY + 3),
+          marcato
+              ? (Path()
+                  ..moveTo(accentX - 5, accentY + 3)
+                  ..lineTo(accentX, accentY - 3)
+                  ..lineTo(accentX + 5, accentY + 3))
+              : (Path()
+                  ..moveTo(accentX - 5, accentY - 3)
+                  ..lineTo(accentX + 5, accentY)
+                  ..lineTo(accentX - 5, accentY + 3)),
           Paint()
             ..color = palette.textPrimary
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.3,
+        );
+      }
+      for (final DynamicMark mark in <DynamicMark>[
+        DynamicMark.crescendo,
+        DynamicMark.diminuendo,
+      ]) {
+        final List<DrumNote> marked =
+            m.notes.where((DrumNote note) => note.dynamicMark == mark).toList()
+              ..sort((a, b) => a.musicalPosition.compareTo(b.musicalPosition));
+        if (marked.length < 2) continue;
+        final double startX = x(marked.first.musicalPosition.approximateTicks);
+        final double endX = x(marked.last.musicalEnd.approximateTicks);
+        if (endX - startX < 10) continue;
+        const double centerY = 52;
+        final bool crescendo = mark == DynamicMark.crescendo;
+        const double opening = 7;
+        final double startOpening = crescendo ? 0 : opening;
+        final double endOpening = crescendo ? opening : 0;
+        canvas.drawLine(
+          Offset(startX, top + centerY - startOpening),
+          Offset(endX, top + centerY - endOpening),
+          Paint()
+            ..color = palette.textPrimary
+            ..strokeWidth = 1.1,
+        );
+        canvas.drawLine(
+          Offset(startX, top + centerY + startOpening),
+          Offset(endX, top + centerY + endOpening),
+          Paint()
+            ..color = palette.textPrimary
+            ..strokeWidth = 1.1,
         );
       }
       canvas.drawLine(

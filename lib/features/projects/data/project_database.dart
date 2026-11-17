@@ -78,6 +78,8 @@ class Hits extends Table {
   TextColumn get sticking => text().nullable()();
   TextColumn get beamDirective =>
       text().withDefault(const Constant('automatic'))();
+  TextColumn get dynamicMark => text().nullable()();
+  TextColumn get stemDirection => text().nullable()();
   TextColumn get teacherComment => text().nullable()();
   TextColumn get exactTime => text().nullable()();
   @override
@@ -234,7 +236,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 23;
+  int get schemaVersion => 25;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -277,6 +279,12 @@ class ProjectDatabase extends _$ProjectDatabase {
       // preserving the user's existing bars and notes.
       if (from < 22 && await _hasColumn('bars', 'tuplets')) {
         await customStatement('ALTER TABLE bars DROP COLUMN tuplets');
+      }
+      if (from < 24 && !await _hasColumn('hits', 'dynamic_mark')) {
+        await m.addColumn(hits, hits.dynamicMark);
+      }
+      if (from < 25 && !await _hasColumn('hits', 'stem_direction')) {
+        await m.addColumn(hits, hits.stemDirection);
       }
       if (from < 23 && !await _hasColumn('projects', 'revision')) {
         await m.addColumn(projects, projects.revision);
@@ -483,6 +491,10 @@ class ProjectDatabase extends _$ProjectDatabase {
                             if (note.roll != null)
                               'roll': _encodeRollSpec(note.roll!),
                             'beamDirective': note.beamDirective.name,
+                            if (note.stemDirection != StemDirection.automatic)
+                              'stemDirection': note.stemDirection.name,
+                            if (note.dynamicMark != DynamicMark.none)
+                              'dynamicMark': note.dynamicMark.name,
                             if (note.teacherComment != null)
                               'teacherComment': note.teacherComment,
                           },
@@ -534,6 +546,14 @@ class ProjectDatabase extends _$ProjectDatabase {
               ),
               sticking: Value(n.sticking?.name),
               beamDirective: Value(n.beamDirective.name),
+              dynamicMark: Value(
+                n.dynamicMark == DynamicMark.none ? null : n.dynamicMark.name,
+              ),
+              stemDirection: Value(
+                n.stemDirection == StemDirection.automatic
+                    ? null
+                    : n.stemDirection.name,
+              ),
               teacherComment: Value(n.teacherComment),
             ),
         ]),
@@ -600,6 +620,12 @@ class ProjectDatabase extends _$ProjectDatabase {
                     ? null
                     : StickingHand.values.byName(n.sticking!),
                 beamDirective: BeamDirective.values.byName(n.beamDirective),
+                dynamicMark: n.dynamicMark == null
+                    ? DynamicMark.none
+                    : DynamicMark.values.byName(n.dynamicMark!),
+                stemDirection: n.stemDirection == null
+                    ? StemDirection.automatic
+                    : StemDirection.values.byName(n.stemDirection!),
                 teacherComment: n.teacherComment,
               ),
           ],
@@ -717,6 +743,16 @@ class ProjectDatabase extends _$ProjectDatabase {
                 beamDirective: BeamDirective.values.byName(
                   rawNote['beamDirective'] as String,
                 ),
+                dynamicMark: rawNote['dynamicMark'] is String
+                    ? DynamicMark.values.byName(
+                        rawNote['dynamicMark'] as String,
+                      )
+                    : DynamicMark.none,
+                stemDirection: rawNote['stemDirection'] is String
+                    ? StemDirection.values.byName(
+                        rawNote['stemDirection'] as String,
+                      )
+                    : StemDirection.automatic,
                 teacherComment: rawNote['teacherComment'] as String?,
               )
             else

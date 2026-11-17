@@ -298,11 +298,198 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   void setPlacementDuration(int ticks) {
-    if (![960, 480, 240, 120, 60].contains(ticks)) return;
+    if (![3840, 1920, 960, 480, 240, 120, 60, 30].contains(ticks)) return;
     state = state.copyWith(
       placementDurationTicks: ticks,
       placementDurationRevision: state.placementDurationRevision + 1,
     );
+  }
+
+  /// Applies a linear dynamic contour to selected hits only. The saved hit
+  /// velocities are the playback source of truth, so the change is undoable
+  /// and survives project save/export without a separate playback overlay.
+  void applySelectedDynamicContour({required bool crescendo}) {
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.length < 2) return;
+    final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
+    final List<({String measureId, DrumNote note, int absoluteTick})> ordered =
+        <({String measureId, DrumNote note, int absoluteTick})>[];
+    for (final NoteSelection selected in selections) {
+      final Measure? measure = state.pattern.measureById(selected.measureId);
+      final DrumNote? note = measure?.noteById(selected.noteId);
+      if (measure == null || note == null) continue;
+      selectedByMeasure
+          .putIfAbsent(selected.measureId, () => <String>{})
+          .add(selected.noteId);
+      ordered.add((
+        measureId: measure.id,
+        note: note,
+        absoluteTick: _absoluteTickFor(measure.id, note.tick),
+      ));
+    }
+    ordered.sort((a, b) => a.absoluteTick.compareTo(b.absoluteTick));
+    if (ordered.length < 2) return;
+    final int firstTick = ordered.first.absoluteTick;
+    final int lastTick = ordered.last.absoluteTick;
+    // A contour needs at least two distinct onsets. Chord members at the same
+    // position share one dynamic value instead of being treated as successive
+    // points in the ramp.
+    if (lastTick == firstTick) return;
+    final Map<NoteSelection, int> targetVelocities = <NoteSelection, int>{
+      for (final item in ordered)
+        NoteSelection(
+          measureId: item.measureId,
+          noteId: item.note.id,
+        ): _contourVelocity(
+          item: item,
+          firstTick: firstTick,
+          lastTick: lastTick,
+          crescendo: crescendo,
+        ),
+    };
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!selectedByMeasure.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!selectedByMeasure[measure.id]!.contains(note.id))
+                    note
+                  else
+                    note.copyWith(
+                      dynamicMark: crescendo
+                          ? DynamicMark.crescendo
+                          : DynamicMark.diminuendo,
+                      velocity:
+                          targetVelocities[NoteSelection(
+                            measureId: measure.id,
+                            noteId: note.id,
+                          )]!,
+                    ),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    if (ordered.every(
+      (item) =>
+          item.note.velocity ==
+              _contourVelocity(
+                item: item,
+                firstTick: firstTick,
+                lastTick: lastTick,
+                crescendo: crescendo,
+              ) &&
+          item.note.dynamicMark ==
+              (crescendo ? DynamicMark.crescendo : DynamicMark.diminuendo),
+    )) {
+      return;
+    }
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
+  void setSelectedVelocity(int velocity) {
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+    final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
+    for (final NoteSelection ref in selections) {
+      selectedByMeasure
+          .putIfAbsent(ref.measureId, () => <String>{})
+          .add(ref.noteId);
+    }
+    final bool changed = selections.any((ref) {
+      final DrumNote? note = state.pattern
+          .measureById(ref.measureId)
+          ?.noteById(ref.noteId);
+      return note != null && note.velocity != velocity.clamp(1, 127).toInt();
+    });
+    if (!changed) return;
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!selectedByMeasure.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!selectedByMeasure[measure.id]!.contains(note.id))
+                    note
+                  else
+                    note.copyWith(velocity: velocity.clamp(1, 127).toInt()),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
+  /// Marcato is one editorial operation: retain the conventional accent
+  /// marking while assigning the strongest supported hit velocity.
+  void setSelectedMarcato() {
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+    final Map<String, Set<String>> byMeasure = <String, Set<String>>{};
+    for (final NoteSelection ref in selections) {
+      byMeasure.putIfAbsent(ref.measureId, () => <String>{}).add(ref.noteId);
+    }
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!byMeasure.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!byMeasure[measure.id]!.contains(note.id) ||
+                      !DrumKit.requireById(note.instrumentId).supportsAccent)
+                    note
+                  else
+                    note.copyWith(
+                      articulation: NoteArticulation.accent,
+                      velocity: 127,
+                    ),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
+  int _contourVelocity({
+    required ({String measureId, DrumNote note, int absoluteTick}) item,
+    required int firstTick,
+    required int lastTick,
+    required bool crescendo,
+  }) {
+    final double fraction =
+        ((item.absoluteTick - firstTick) / (lastTick - firstTick))
+            .clamp(0.0, 1.0)
+            .toDouble();
+    final double start = crescendo ? 58 : 120;
+    final double end = crescendo ? 120 : 58;
+    return (start + (end - start) * fraction).round().clamp(1, 127);
   }
 
   @override
@@ -630,7 +817,8 @@ final class EditorController extends Notifier<EditorState> {
     required int durationTicks,
   }) {
     final Measure? measure = state.pattern.measureById(measureId);
-    if (measure == null || ![960, 480, 240, 120, 60].contains(durationTicks)) {
+    if (measure == null ||
+        ![3840, 1920, 960, 480, 240, 120, 60, 30].contains(durationTicks)) {
       return;
     }
     final int snapped =
@@ -1070,6 +1258,8 @@ final class EditorController extends Notifier<EditorState> {
             sticking: note.sticking,
             velocity: note.velocity,
             beamDirective: note.beamDirective,
+            stemDirection: note.stemDirection,
+            dynamicMark: note.dynamicMark,
             graceGroup: note.graceGroup,
           ),
         );
@@ -1240,6 +1430,8 @@ final class EditorController extends Notifier<EditorState> {
         sticking: item.sticking,
         velocity: item.velocity,
         beamDirective: item.beamDirective,
+        stemDirection: item.stemDirection,
+        dynamicMark: item.dynamicMark,
         graceGroup: _cloneGraceGroup(item.graceGroup),
       );
       additions
@@ -1811,6 +2003,51 @@ final class EditorController extends Notifier<EditorState> {
 
   /// Changes only score engraving for selected neighbouring hits. The
   /// directive is stored on the earlier hit as a rule for its outgoing beam.
+  void setSelectedStemDirection(StemDirection direction) {
+    final Set<NoteSelection> selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+    final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
+    for (final NoteSelection selected in selections) {
+      selectedByMeasure
+          .putIfAbsent(selected.measureId, () => <String>{})
+          .add(selected.noteId);
+    }
+    final DrumPattern next = state.pattern.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in state.pattern.measures)
+          if (!selectedByMeasure.containsKey(measure.id))
+            measure
+          else
+            measure.copyWith(
+              notes: <DrumNote>[
+                for (final DrumNote note in measure.notes)
+                  if (!selectedByMeasure[measure.id]!.contains(note.id))
+                    note
+                  else
+                    note.copyWith(stemDirection: direction),
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    if (selections.every((NoteSelection ref) {
+      final DrumNote? note = state.pattern
+          .measureById(ref.measureId)
+          ?.noteById(ref.noteId);
+      return note?.stemDirection == direction;
+    })) {
+      return;
+    }
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: selections,
+    );
+  }
+
+  /// Changes only score engraving for selected neighbouring hits. The
+  /// directive is stored on the earlier hit as a rule for its outgoing beam.
   void setBeamDirective(BeamDirective directive) {
     final Set<NoteSelection> selections = _selectedNoteRefs();
     if (selections.isEmpty) return;
@@ -2292,6 +2529,8 @@ final class EditorController extends Notifier<EditorState> {
             sticking: n.sticking,
             velocity: n.velocity,
             beamDirective: n.beamDirective,
+            stemDirection: n.stemDirection,
+            dynamicMark: n.dynamicMark,
             graceGroup: _cloneGraceGroup(n.graceGroup),
           ),
       ],
@@ -3580,6 +3819,8 @@ DrumNote _cloneNote(DrumNote note) => DrumNote(
   sticking: note.sticking,
   velocity: note.velocity,
   beamDirective: note.beamDirective,
+  stemDirection: note.stemDirection,
+  dynamicMark: note.dynamicMark,
   teacherComment: note.teacherComment,
   exactPosition: note.exactPosition,
   exactDuration: note.exactDuration,
@@ -3694,6 +3935,8 @@ final class _ClipboardNote {
     this.sticking,
     required this.velocity,
     required this.beamDirective,
+    required this.stemDirection,
+    required this.dynamicMark,
     this.graceGroup,
   });
 
@@ -3706,6 +3949,8 @@ final class _ClipboardNote {
   final StickingHand? sticking;
   final int velocity;
   final BeamDirective beamDirective;
+  final StemDirection stemDirection;
+  final DynamicMark dynamicMark;
   final GraceGroup? graceGroup;
 
   _ClipboardNote copyWith({MusicalPosition? relativePosition}) =>
@@ -3719,6 +3964,8 @@ final class _ClipboardNote {
         sticking: sticking,
         velocity: velocity,
         beamDirective: beamDirective,
+        stemDirection: stemDirection,
+        dynamicMark: dynamicMark,
         graceGroup: graceGroup,
       );
 }

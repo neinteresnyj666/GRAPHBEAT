@@ -24,13 +24,13 @@ abstract final class PatternCodec {
   static const int maxInstrumentSampleBytes = 2 * 1024 * 1024;
   static const int maxProjectSampleBytes = 8 * 1024 * 1024;
 
-  /// Serializes project data as portable JSON v14 without local note IDs.
+  /// Serializes project data as portable JSON v16 without local note IDs.
   static String encode(
     DrumPattern p, {
     bool pretty = true,
   }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
       .convert({
-        'version': 14,
+        'version': 16,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -78,6 +78,10 @@ abstract final class PatternCodec {
                       'graceGroup': _encodeGraceGroup(n.graceGroup!),
                     if (n.roll != null) 'roll': _encodeRollSpec(n.roll!),
                     'beamDirective': n.beamDirective.name,
+                    if (n.stemDirection != StemDirection.automatic)
+                      'stemDirection': n.stemDirection.name,
+                    if (n.dynamicMark != DynamicMark.none)
+                      'dynamicMark': n.dynamicMark.name,
                     if (n.teacherComment != null)
                       'teacherComment': n.teacherComment,
                   },
@@ -117,6 +121,10 @@ abstract final class PatternCodec {
                           if (note.roll != null)
                             'roll': _encodeRollSpec(note.roll!),
                           'beamDirective': note.beamDirective.name,
+                          if (note.stemDirection != StemDirection.automatic)
+                            'stemDirection': note.stemDirection.name,
+                          if (note.dynamicMark != DynamicMark.none)
+                            'dynamicMark': note.dynamicMark.name,
                           if (note.teacherComment != null)
                             'teacherComment': note.teacherComment,
                         },
@@ -164,7 +172,9 @@ abstract final class PatternCodec {
               version != 11 &&
               version != 12 &&
               version != 13 &&
-              version != 14) ||
+              version != 14 &&
+              version != 15 &&
+              version != 16) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -294,7 +304,7 @@ abstract final class PatternCodec {
           if (tick < 0 ||
               duration < 1 ||
               (exactPosition == null && tick % 40 != 0) ||
-              (exactDuration == null && duration % 40 != 0) ||
+              (exactDuration == null && duration % 10 != 0) ||
               (exactPosition != null &&
                   exactPosition.approximateTicks.round() != tick) ||
               (exactDuration != null &&
@@ -331,6 +341,12 @@ abstract final class PatternCodec {
               beamDirective: BeamDirective.values.byName(
                 n['beamDirective'] as String? ?? 'automatic',
               ),
+              stemDirection: fileVersion >= 16 && n['stemDirection'] is String
+                  ? StemDirection.values.byName(n['stemDirection'] as String)
+                  : StemDirection.automatic,
+              dynamicMark: fileVersion >= 15 && n['dynamicMark'] is String
+                  ? DynamicMark.values.byName(n['dynamicMark'] as String)
+                  : DynamicMark.none,
               teacherComment: fileVersion >= 8
                   ? n['teacherComment'] as String?
                   : null,
@@ -594,6 +610,12 @@ abstract final class PatternCodec {
           beamDirective: BeamDirective.values.byName(
             item['beamDirective'] as String? ?? 'automatic',
           ),
+          stemDirection: fileVersion >= 16 && item['stemDirection'] is String
+              ? StemDirection.values.byName(item['stemDirection'] as String)
+              : StemDirection.automatic,
+          dynamicMark: fileVersion >= 15 && item['dynamicMark'] is String
+              ? DynamicMark.values.byName(item['dynamicMark'] as String)
+              : DynamicMark.none,
           teacherComment: item['teacherComment'] as String?,
         ),
       );

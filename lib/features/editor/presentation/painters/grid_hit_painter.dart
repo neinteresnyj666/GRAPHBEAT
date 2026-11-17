@@ -17,6 +17,7 @@ abstract final class GridHitPainter {
     required NoteArticulation articulation,
     DrumTechnique technique = DrumTechnique.standard,
     RollSpec? roll,
+    int velocity = 96,
     required StudioPalette palette,
     bool selected = false,
     bool preview = false,
@@ -155,10 +156,15 @@ abstract final class GridHitPainter {
     switch (effectiveArticulation) {
       case NoteArticulation.accent:
         canvas.drawPath(
-          Path()
-            ..moveTo(-6, -4)
-            ..lineTo(6, 0)
-            ..lineTo(-6, 4),
+          velocity >= 127
+              ? (Path()
+                  ..moveTo(-5, -1)
+                  ..lineTo(0, 3)
+                  ..lineTo(5, -1))
+              : (Path()
+                  ..moveTo(-6, -4)
+                  ..lineTo(6, 0)
+                  ..lineTo(-6, 4)),
           ink,
         );
       case NoteArticulation.ghost:

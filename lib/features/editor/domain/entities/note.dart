@@ -152,6 +152,13 @@ final class RollSpec {
 /// the hit's tick, duration, articulation, or playback.
 enum BeamDirective { automatic, connect, breakBeam, breakSecondary }
 
+/// Per-note stem override used by notation engraving.
+enum StemDirection { automatic, up, down }
+
+/// Engraved dynamic contour over a selected passage. Hit velocities remain the
+/// audible result; this mark preserves the notational hairpin across reloads.
+enum DynamicMark { none, crescendo, diminuendo }
+
 /// A single musical event, positioned in ticks relative to the start of its
 /// measure. Pixel coordinates are deliberately absent from this model.
 final class DrumNote {
@@ -167,6 +174,8 @@ final class DrumNote {
     this.sticking,
     this.velocity = 96,
     this.beamDirective = BeamDirective.automatic,
+    this.stemDirection = StemDirection.automatic,
+    this.dynamicMark = DynamicMark.none,
     this.teacherComment,
     this.exactPosition,
     this.exactDuration,
@@ -188,6 +197,8 @@ final class DrumNote {
   final StickingHand? sticking;
   final int velocity;
   final BeamDirective beamDirective;
+  final StemDirection stemDirection;
+  final DynamicMark dynamicMark;
   final String? teacherComment;
 
   /// Lossless PPQ-tick position for rhythmic values between integer ticks.
@@ -224,6 +235,8 @@ final class DrumNote {
     bool clearSticking = false,
     int? velocity,
     BeamDirective? beamDirective,
+    StemDirection? stemDirection,
+    DynamicMark? dynamicMark,
     String? teacherComment,
     bool clearTeacherComment = false,
     MusicalPosition? exactPosition,
@@ -241,6 +254,8 @@ final class DrumNote {
       sticking: clearSticking ? null : sticking ?? this.sticking,
       velocity: velocity ?? this.velocity,
       beamDirective: beamDirective ?? this.beamDirective,
+      stemDirection: stemDirection ?? this.stemDirection,
+      dynamicMark: dynamicMark ?? this.dynamicMark,
       teacherComment: clearTeacherComment
           ? null
           : teacherComment ?? this.teacherComment,

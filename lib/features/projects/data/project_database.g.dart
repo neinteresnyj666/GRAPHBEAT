@@ -1506,6 +1506,28 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     requiredDuringInsert: false,
     defaultValue: const Constant('automatic'),
   );
+  static const VerificationMeta _dynamicMarkMeta = const VerificationMeta(
+    'dynamicMark',
+  );
+  @override
+  late final GeneratedColumn<String> dynamicMark = GeneratedColumn<String>(
+    'dynamic_mark',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _stemDirectionMeta = const VerificationMeta(
+    'stemDirection',
+  );
+  @override
+  late final GeneratedColumn<String> stemDirection = GeneratedColumn<String>(
+    'stem_direction',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _teacherCommentMeta = const VerificationMeta(
     'teacherComment',
   );
@@ -1542,6 +1564,8 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     rollSpec,
     sticking,
     beamDirective,
+    dynamicMark,
+    stemDirection,
     teacherComment,
     exactTime,
   ];
@@ -1646,6 +1670,24 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         ),
       );
     }
+    if (data.containsKey('dynamic_mark')) {
+      context.handle(
+        _dynamicMarkMeta,
+        dynamicMark.isAcceptableOrUnknown(
+          data['dynamic_mark']!,
+          _dynamicMarkMeta,
+        ),
+      );
+    }
+    if (data.containsKey('stem_direction')) {
+      context.handle(
+        _stemDirectionMeta,
+        stemDirection.isAcceptableOrUnknown(
+          data['stem_direction']!,
+          _stemDirectionMeta,
+        ),
+      );
+    }
     if (data.containsKey('teacher_comment')) {
       context.handle(
         _teacherCommentMeta,
@@ -1718,6 +1760,14 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         DriftSqlType.string,
         data['${effectivePrefix}beam_directive'],
       )!,
+      dynamicMark: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}dynamic_mark'],
+      ),
+      stemDirection: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}stem_direction'],
+      ),
       teacherComment: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}teacher_comment'],
@@ -1748,6 +1798,8 @@ class Hit extends DataClass implements Insertable<Hit> {
   final String? rollSpec;
   final String? sticking;
   final String beamDirective;
+  final String? dynamicMark;
+  final String? stemDirection;
   final String? teacherComment;
   final String? exactTime;
   const Hit({
@@ -1763,6 +1815,8 @@ class Hit extends DataClass implements Insertable<Hit> {
     this.rollSpec,
     this.sticking,
     required this.beamDirective,
+    this.dynamicMark,
+    this.stemDirection,
     this.teacherComment,
     this.exactTime,
   });
@@ -1787,6 +1841,12 @@ class Hit extends DataClass implements Insertable<Hit> {
       map['sticking'] = Variable<String>(sticking);
     }
     map['beam_directive'] = Variable<String>(beamDirective);
+    if (!nullToAbsent || dynamicMark != null) {
+      map['dynamic_mark'] = Variable<String>(dynamicMark);
+    }
+    if (!nullToAbsent || stemDirection != null) {
+      map['stem_direction'] = Variable<String>(stemDirection);
+    }
     if (!nullToAbsent || teacherComment != null) {
       map['teacher_comment'] = Variable<String>(teacherComment);
     }
@@ -1816,6 +1876,12 @@ class Hit extends DataClass implements Insertable<Hit> {
           ? const Value.absent()
           : Value(sticking),
       beamDirective: Value(beamDirective),
+      dynamicMark: dynamicMark == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dynamicMark),
+      stemDirection: stemDirection == null && nullToAbsent
+          ? const Value.absent()
+          : Value(stemDirection),
       teacherComment: teacherComment == null && nullToAbsent
           ? const Value.absent()
           : Value(teacherComment),
@@ -1843,6 +1909,8 @@ class Hit extends DataClass implements Insertable<Hit> {
       rollSpec: serializer.fromJson<String?>(json['rollSpec']),
       sticking: serializer.fromJson<String?>(json['sticking']),
       beamDirective: serializer.fromJson<String>(json['beamDirective']),
+      dynamicMark: serializer.fromJson<String?>(json['dynamicMark']),
+      stemDirection: serializer.fromJson<String?>(json['stemDirection']),
       teacherComment: serializer.fromJson<String?>(json['teacherComment']),
       exactTime: serializer.fromJson<String?>(json['exactTime']),
     );
@@ -1863,6 +1931,8 @@ class Hit extends DataClass implements Insertable<Hit> {
       'rollSpec': serializer.toJson<String?>(rollSpec),
       'sticking': serializer.toJson<String?>(sticking),
       'beamDirective': serializer.toJson<String>(beamDirective),
+      'dynamicMark': serializer.toJson<String?>(dynamicMark),
+      'stemDirection': serializer.toJson<String?>(stemDirection),
       'teacherComment': serializer.toJson<String?>(teacherComment),
       'exactTime': serializer.toJson<String?>(exactTime),
     };
@@ -1881,6 +1951,8 @@ class Hit extends DataClass implements Insertable<Hit> {
     Value<String?> rollSpec = const Value.absent(),
     Value<String?> sticking = const Value.absent(),
     String? beamDirective,
+    Value<String?> dynamicMark = const Value.absent(),
+    Value<String?> stemDirection = const Value.absent(),
     Value<String?> teacherComment = const Value.absent(),
     Value<String?> exactTime = const Value.absent(),
   }) => Hit(
@@ -1896,6 +1968,10 @@ class Hit extends DataClass implements Insertable<Hit> {
     rollSpec: rollSpec.present ? rollSpec.value : this.rollSpec,
     sticking: sticking.present ? sticking.value : this.sticking,
     beamDirective: beamDirective ?? this.beamDirective,
+    dynamicMark: dynamicMark.present ? dynamicMark.value : this.dynamicMark,
+    stemDirection: stemDirection.present
+        ? stemDirection.value
+        : this.stemDirection,
     teacherComment: teacherComment.present
         ? teacherComment.value
         : this.teacherComment,
@@ -1923,6 +1999,12 @@ class Hit extends DataClass implements Insertable<Hit> {
       beamDirective: data.beamDirective.present
           ? data.beamDirective.value
           : this.beamDirective,
+      dynamicMark: data.dynamicMark.present
+          ? data.dynamicMark.value
+          : this.dynamicMark,
+      stemDirection: data.stemDirection.present
+          ? data.stemDirection.value
+          : this.stemDirection,
       teacherComment: data.teacherComment.present
           ? data.teacherComment.value
           : this.teacherComment,
@@ -1945,6 +2027,8 @@ class Hit extends DataClass implements Insertable<Hit> {
           ..write('rollSpec: $rollSpec, ')
           ..write('sticking: $sticking, ')
           ..write('beamDirective: $beamDirective, ')
+          ..write('dynamicMark: $dynamicMark, ')
+          ..write('stemDirection: $stemDirection, ')
           ..write('teacherComment: $teacherComment, ')
           ..write('exactTime: $exactTime')
           ..write(')'))
@@ -1965,6 +2049,8 @@ class Hit extends DataClass implements Insertable<Hit> {
     rollSpec,
     sticking,
     beamDirective,
+    dynamicMark,
+    stemDirection,
     teacherComment,
     exactTime,
   );
@@ -1984,6 +2070,8 @@ class Hit extends DataClass implements Insertable<Hit> {
           other.rollSpec == this.rollSpec &&
           other.sticking == this.sticking &&
           other.beamDirective == this.beamDirective &&
+          other.dynamicMark == this.dynamicMark &&
+          other.stemDirection == this.stemDirection &&
           other.teacherComment == this.teacherComment &&
           other.exactTime == this.exactTime);
 }
@@ -2001,6 +2089,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
   final Value<String?> rollSpec;
   final Value<String?> sticking;
   final Value<String> beamDirective;
+  final Value<String?> dynamicMark;
+  final Value<String?> stemDirection;
   final Value<String?> teacherComment;
   final Value<String?> exactTime;
   final Value<int> rowid;
@@ -2017,6 +2107,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.rollSpec = const Value.absent(),
     this.sticking = const Value.absent(),
     this.beamDirective = const Value.absent(),
+    this.dynamicMark = const Value.absent(),
+    this.stemDirection = const Value.absent(),
     this.teacherComment = const Value.absent(),
     this.exactTime = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -2034,6 +2126,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.rollSpec = const Value.absent(),
     this.sticking = const Value.absent(),
     this.beamDirective = const Value.absent(),
+    this.dynamicMark = const Value.absent(),
+    this.stemDirection = const Value.absent(),
     this.teacherComment = const Value.absent(),
     this.exactTime = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -2057,6 +2151,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Expression<String>? rollSpec,
     Expression<String>? sticking,
     Expression<String>? beamDirective,
+    Expression<String>? dynamicMark,
+    Expression<String>? stemDirection,
     Expression<String>? teacherComment,
     Expression<String>? exactTime,
     Expression<int>? rowid,
@@ -2074,6 +2170,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       if (rollSpec != null) 'roll_spec': rollSpec,
       if (sticking != null) 'sticking': sticking,
       if (beamDirective != null) 'beam_directive': beamDirective,
+      if (dynamicMark != null) 'dynamic_mark': dynamicMark,
+      if (stemDirection != null) 'stem_direction': stemDirection,
       if (teacherComment != null) 'teacher_comment': teacherComment,
       if (exactTime != null) 'exact_time': exactTime,
       if (rowid != null) 'rowid': rowid,
@@ -2093,6 +2191,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Value<String?>? rollSpec,
     Value<String?>? sticking,
     Value<String>? beamDirective,
+    Value<String?>? dynamicMark,
+    Value<String?>? stemDirection,
     Value<String?>? teacherComment,
     Value<String?>? exactTime,
     Value<int>? rowid,
@@ -2110,6 +2210,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       rollSpec: rollSpec ?? this.rollSpec,
       sticking: sticking ?? this.sticking,
       beamDirective: beamDirective ?? this.beamDirective,
+      dynamicMark: dynamicMark ?? this.dynamicMark,
+      stemDirection: stemDirection ?? this.stemDirection,
       teacherComment: teacherComment ?? this.teacherComment,
       exactTime: exactTime ?? this.exactTime,
       rowid: rowid ?? this.rowid,
@@ -2155,6 +2257,12 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     if (beamDirective.present) {
       map['beam_directive'] = Variable<String>(beamDirective.value);
     }
+    if (dynamicMark.present) {
+      map['dynamic_mark'] = Variable<String>(dynamicMark.value);
+    }
+    if (stemDirection.present) {
+      map['stem_direction'] = Variable<String>(stemDirection.value);
+    }
     if (teacherComment.present) {
       map['teacher_comment'] = Variable<String>(teacherComment.value);
     }
@@ -2182,6 +2290,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
           ..write('rollSpec: $rollSpec, ')
           ..write('sticking: $sticking, ')
           ..write('beamDirective: $beamDirective, ')
+          ..write('dynamicMark: $dynamicMark, ')
+          ..write('stemDirection: $stemDirection, ')
           ..write('teacherComment: $teacherComment, ')
           ..write('exactTime: $exactTime, ')
           ..write('rowid: $rowid')
@@ -5169,6 +5279,8 @@ typedef $$HitsTableCreateCompanionBuilder = HitsCompanion Function({
   Value<String?> rollSpec,
   Value<String?> sticking,
   Value<String> beamDirective,
+  Value<String?> dynamicMark,
+  Value<String?> stemDirection,
   Value<String?> teacherComment,
   Value<String?> exactTime,
   Value<int> rowid,
@@ -5186,6 +5298,8 @@ typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
   Value<String?> rollSpec,
   Value<String?> sticking,
   Value<String> beamDirective,
+  Value<String?> dynamicMark,
+  Value<String?> stemDirection,
   Value<String?> teacherComment,
   Value<String?> exactTime,
   Value<int> rowid,
@@ -5274,6 +5388,16 @@ class $$HitsTableFilterComposer
 
   ColumnFilters<String> get beamDirective => $composableBuilder(
     column: $table.beamDirective,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get dynamicMark => $composableBuilder(
+    column: $table.dynamicMark,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get stemDirection => $composableBuilder(
+    column: $table.stemDirection,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5375,6 +5499,16 @@ class $$HitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get dynamicMark => $composableBuilder(
+    column: $table.dynamicMark,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get stemDirection => $composableBuilder(
+    column: $table.stemDirection,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get teacherComment => $composableBuilder(
     column: $table.teacherComment,
     builder: (column) => ColumnOrderings(column),
@@ -5459,6 +5593,16 @@ class $$HitsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get dynamicMark => $composableBuilder(
+    column: $table.dynamicMark,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get stemDirection => $composableBuilder(
+    column: $table.stemDirection,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get teacherComment => $composableBuilder(
     column: $table.teacherComment,
     builder: (column) => column,
@@ -5531,6 +5675,8 @@ class $$HitsTableTableManager
                 Value<String?> rollSpec = const Value.absent(),
                 Value<String?> sticking = const Value.absent(),
                 Value<String> beamDirective = const Value.absent(),
+                Value<String?> dynamicMark = const Value.absent(),
+                Value<String?> stemDirection = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
                 Value<String?> exactTime = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -5547,6 +5693,8 @@ class $$HitsTableTableManager
                 rollSpec: rollSpec,
                 sticking: sticking,
                 beamDirective: beamDirective,
+                dynamicMark: dynamicMark,
+                stemDirection: stemDirection,
                 teacherComment: teacherComment,
                 exactTime: exactTime,
                 rowid: rowid,
@@ -5565,6 +5713,8 @@ class $$HitsTableTableManager
                 Value<String?> rollSpec = const Value.absent(),
                 Value<String?> sticking = const Value.absent(),
                 Value<String> beamDirective = const Value.absent(),
+                Value<String?> dynamicMark = const Value.absent(),
+                Value<String?> stemDirection = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
                 Value<String?> exactTime = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -5581,6 +5731,8 @@ class $$HitsTableTableManager
                 rollSpec: rollSpec,
                 sticking: sticking,
                 beamDirective: beamDirective,
+                dynamicMark: dynamicMark,
+                stemDirection: stemDirection,
                 teacherComment: teacherComment,
                 exactTime: exactTime,
                 rowid: rowid,

@@ -38,8 +38,7 @@ import '../widgets/measure_time_menu.dart';
 import '../widgets/measure_context_menu.dart';
 import '../widgets/project_name_dialog.dart';
 import '../widgets/instrument_mixer_dialog.dart';
-import '../widgets/notation_grouping_palette.dart';
-import '../widgets/selected_note_tools.dart';
+import '../widgets/notation_tools_dock.dart';
 import '../../data/initial_pattern.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
 
@@ -258,17 +257,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             case final DrumNote note)
           note,
     ];
-    final DrumNote? firstSelectedNote = selectedNotes.firstOrNull;
-    final int selectedRollStrokeCount = firstSelectedNote == null
-        ? 2
-        : _rollStrokeCount(firstSelectedNote.durationTicks, 120);
-    final int rollEligibleCount = selectedNotes.where((DrumNote note) {
-      final InstrumentFamily family = DrumKit.requireById(note.instrumentId)
-          .family;
-      return (family == InstrumentFamily.snare ||
-              family == InstrumentFamily.tom) &&
-          note.durationTicks >= selectedRollStrokeCount * 40;
-    }).length;
+    final List<DrumNote> rollEligibleNotes = selectedNotes
+        .where(
+          (DrumNote note) =>
+              <InstrumentFamily>{
+                InstrumentFamily.snare,
+                InstrumentFamily.tom,
+              }.contains(DrumKit.requireById(note.instrumentId).family) &&
+              note.durationTicks >= 80,
+        )
+        .toList(growable: false);
+    final DrumNote? firstRollNote = rollEligibleNotes.firstOrNull;
 
     Future<void> saveProject() async {
       try {
@@ -792,43 +791,44 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         state: state,
                         stickingMode: _stickingMode && _staffEditMode,
                         toolsDock: !_sheetView && _staffEditMode
-                            ? Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  NotationGroupingPalette(
-                                    visible: true,
-                                    selectedCount: selectedNoteRefs.length,
-                                    onApply: controller.setBeamDirective,
-                                  ),
-                                  const SizedBox(height: 6),
-                                  SelectedNoteTools(
-                                    selectedCount: selectedNoteRefs.length,
-                                    rollEligibleCount: rollEligibleCount,
-                                    onRoll: (bool enabled) {
-                                      if (!enabled) {
-                                        controller.setRollSpec(null);
-                                        return;
-                                      }
-                                      if (firstSelectedNote == null) return;
-                                      controller.setRollSpec(
-                                        RollSpec(
-                                          kind: RollKind.doubleStroke,
-                                          strokeCount: _rollStrokeCount(
-                                            firstSelectedNote.durationTicks,
-                                            120,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    onGrace: (bool enabled) =>
-                                        controller.setGraceGroup(
-                                          enabled ? GraceGroupKind.flam : null,
-                                        ),
-                                    stickingMode: _stickingMode,
-                                    onStickingModeChanged: (bool enabled) =>
-                                        setState(() => _stickingMode = enabled),
-                                  ),
-                                ],
+                            ? NotationToolsDock(
+                                selectedCount: selectedNoteRefs.length,
+                                durationTicks: state.placementDurationTicks,
+                                stickingMode: _stickingMode,
+                                rollEnabled: rollEligibleNotes.isNotEmpty,
+                                onDuration: controller.setPlacementDuration,
+                                onArticulation: controller.setArticulation,
+                                onStrongAccent: controller.setSelectedMarcato,
+                                onDynamic: (bool crescendo) =>
+                                    controller.applySelectedDynamicContour(
+                                      crescendo: crescendo,
+                                    ),
+                                onBeam: controller.setBeamDirective,
+                                onGrace: (bool enabled) =>
+                                    controller.setGraceGroup(
+                                      enabled ? GraceGroupKind.flam : null,
+                                    ),
+                                onRoll: (bool enabled) {
+                                  if (!enabled) {
+                                    controller.setRollSpec(null);
+                                    return;
+                                  }
+                                  if (firstRollNote == null) return;
+                                  controller.setRollSpec(
+                                    RollSpec(
+                                      kind: RollKind.doubleStroke,
+                                      strokeCount: _rollStrokeCount(
+                                        firstRollNote.durationTicks,
+                                        120,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                onToggleStickingMode: () => setState(
+                                  () => _stickingMode = !_stickingMode,
+                                ),
+                                onStemDirection:
+                                    controller.setSelectedStemDirection,
                               )
                             : null,
                         wheelInputEnabled: widget.active && !_sheetView,

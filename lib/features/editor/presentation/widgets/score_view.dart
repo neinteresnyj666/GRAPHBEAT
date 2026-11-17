@@ -788,7 +788,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                         final NoteSelection? note = painter.noteAt(
                           details.localPosition,
                         );
-                        if (widget.stickingMode && note != null) {
+                        if (widget.stickingMode) {
                           final Set<NoteSelection> selected = <NoteSelection>{
                             ...state.selectedNotes,
                             if (state.selection != null) state.selection!,
@@ -808,6 +808,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             );
                             return;
                           }
+                          if (note == null) return;
                           ref
                               .read(editorControllerProvider.notifier)
                               .setNoteSticking(

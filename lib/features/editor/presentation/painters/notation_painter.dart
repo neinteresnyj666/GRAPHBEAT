@@ -307,6 +307,7 @@ class NotationNotesPainter extends CustomPainter {
           articulation: note.articulation,
           technique: note.technique,
           roll: note.roll,
+          velocity: note.velocity,
           palette: palette,
           selected: selectedNotes.contains(
             NoteSelection(measureId: layout.measure.id, noteId: note.id),

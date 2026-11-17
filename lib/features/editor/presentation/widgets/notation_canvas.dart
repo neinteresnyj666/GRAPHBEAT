@@ -836,11 +836,13 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _handleSecondaryTap(TapUpDetails details) {
     if (widget.stickingMode) {
-      final NotationCell? cell = _cellFor(details.localPosition);
-      final DrumNote? note = cell?.existingNote;
       if (_currentNoteSelection.length > 1) {
         unawaited(_applyStickingPreset(details.globalPosition));
-      } else if (cell != null && note != null) {
+        return;
+      }
+      final NotationCell? cell = _cellFor(details.localPosition);
+      final DrumNote? note = cell?.existingNote;
+      if (cell != null && note != null) {
         ref
             .read(editorControllerProvider.notifier)
             .setNoteSticking(cell.measure.id, note.id, StickingHand.right);
