@@ -1550,6 +1550,20 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _durationIsExplicitMeta =
+      const VerificationMeta('durationIsExplicit');
+  @override
+  late final GeneratedColumn<bool> durationIsExplicit = GeneratedColumn<bool>(
+    'duration_is_explicit',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("duration_is_explicit" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1568,6 +1582,7 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     stemDirection,
     teacherComment,
     exactTime,
+    durationIsExplicit,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1703,6 +1718,15 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         exactTime.isAcceptableOrUnknown(data['exact_time']!, _exactTimeMeta),
       );
     }
+    if (data.containsKey('duration_is_explicit')) {
+      context.handle(
+        _durationIsExplicitMeta,
+        durationIsExplicit.isAcceptableOrUnknown(
+          data['duration_is_explicit']!,
+          _durationIsExplicitMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1776,6 +1800,10 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         DriftSqlType.string,
         data['${effectivePrefix}exact_time'],
       ),
+      durationIsExplicit: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}duration_is_explicit'],
+      )!,
     );
   }
 
@@ -1802,6 +1830,7 @@ class Hit extends DataClass implements Insertable<Hit> {
   final String? stemDirection;
   final String? teacherComment;
   final String? exactTime;
+  final bool durationIsExplicit;
   const Hit({
     required this.id,
     required this.barId,
@@ -1819,6 +1848,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     this.stemDirection,
     this.teacherComment,
     this.exactTime,
+    required this.durationIsExplicit,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1853,6 +1883,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     if (!nullToAbsent || exactTime != null) {
       map['exact_time'] = Variable<String>(exactTime);
     }
+    map['duration_is_explicit'] = Variable<bool>(durationIsExplicit);
     return map;
   }
 
@@ -1888,6 +1919,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       exactTime: exactTime == null && nullToAbsent
           ? const Value.absent()
           : Value(exactTime),
+      durationIsExplicit: Value(durationIsExplicit),
     );
   }
 
@@ -1913,6 +1945,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       stemDirection: serializer.fromJson<String?>(json['stemDirection']),
       teacherComment: serializer.fromJson<String?>(json['teacherComment']),
       exactTime: serializer.fromJson<String?>(json['exactTime']),
+      durationIsExplicit: serializer.fromJson<bool>(json['durationIsExplicit']),
     );
   }
   @override
@@ -1935,6 +1968,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       'stemDirection': serializer.toJson<String?>(stemDirection),
       'teacherComment': serializer.toJson<String?>(teacherComment),
       'exactTime': serializer.toJson<String?>(exactTime),
+      'durationIsExplicit': serializer.toJson<bool>(durationIsExplicit),
     };
   }
 
@@ -1955,6 +1989,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     Value<String?> stemDirection = const Value.absent(),
     Value<String?> teacherComment = const Value.absent(),
     Value<String?> exactTime = const Value.absent(),
+    bool? durationIsExplicit,
   }) => Hit(
     id: id ?? this.id,
     barId: barId ?? this.barId,
@@ -1976,6 +2011,7 @@ class Hit extends DataClass implements Insertable<Hit> {
         ? teacherComment.value
         : this.teacherComment,
     exactTime: exactTime.present ? exactTime.value : this.exactTime,
+    durationIsExplicit: durationIsExplicit ?? this.durationIsExplicit,
   );
   Hit copyWithCompanion(HitsCompanion data) {
     return Hit(
@@ -2009,6 +2045,9 @@ class Hit extends DataClass implements Insertable<Hit> {
           ? data.teacherComment.value
           : this.teacherComment,
       exactTime: data.exactTime.present ? data.exactTime.value : this.exactTime,
+      durationIsExplicit: data.durationIsExplicit.present
+          ? data.durationIsExplicit.value
+          : this.durationIsExplicit,
     );
   }
 
@@ -2030,7 +2069,8 @@ class Hit extends DataClass implements Insertable<Hit> {
           ..write('dynamicMark: $dynamicMark, ')
           ..write('stemDirection: $stemDirection, ')
           ..write('teacherComment: $teacherComment, ')
-          ..write('exactTime: $exactTime')
+          ..write('exactTime: $exactTime, ')
+          ..write('durationIsExplicit: $durationIsExplicit')
           ..write(')'))
         .toString();
   }
@@ -2053,6 +2093,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     stemDirection,
     teacherComment,
     exactTime,
+    durationIsExplicit,
   );
   @override
   bool operator ==(Object other) =>
@@ -2073,7 +2114,8 @@ class Hit extends DataClass implements Insertable<Hit> {
           other.dynamicMark == this.dynamicMark &&
           other.stemDirection == this.stemDirection &&
           other.teacherComment == this.teacherComment &&
-          other.exactTime == this.exactTime);
+          other.exactTime == this.exactTime &&
+          other.durationIsExplicit == this.durationIsExplicit);
 }
 
 class HitsCompanion extends UpdateCompanion<Hit> {
@@ -2093,6 +2135,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
   final Value<String?> stemDirection;
   final Value<String?> teacherComment;
   final Value<String?> exactTime;
+  final Value<bool> durationIsExplicit;
   final Value<int> rowid;
   const HitsCompanion({
     this.id = const Value.absent(),
@@ -2111,6 +2154,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.stemDirection = const Value.absent(),
     this.teacherComment = const Value.absent(),
     this.exactTime = const Value.absent(),
+    this.durationIsExplicit = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   HitsCompanion.insert({
@@ -2130,6 +2174,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.stemDirection = const Value.absent(),
     this.teacherComment = const Value.absent(),
     this.exactTime = const Value.absent(),
+    this.durationIsExplicit = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        barId = Value(barId),
@@ -2155,6 +2200,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Expression<String>? stemDirection,
     Expression<String>? teacherComment,
     Expression<String>? exactTime,
+    Expression<bool>? durationIsExplicit,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2174,6 +2220,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       if (stemDirection != null) 'stem_direction': stemDirection,
       if (teacherComment != null) 'teacher_comment': teacherComment,
       if (exactTime != null) 'exact_time': exactTime,
+      if (durationIsExplicit != null)
+        'duration_is_explicit': durationIsExplicit,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2195,6 +2243,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Value<String?>? stemDirection,
     Value<String?>? teacherComment,
     Value<String?>? exactTime,
+    Value<bool>? durationIsExplicit,
     Value<int>? rowid,
   }) {
     return HitsCompanion(
@@ -2214,6 +2263,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       stemDirection: stemDirection ?? this.stemDirection,
       teacherComment: teacherComment ?? this.teacherComment,
       exactTime: exactTime ?? this.exactTime,
+      durationIsExplicit: durationIsExplicit ?? this.durationIsExplicit,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2269,6 +2319,9 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     if (exactTime.present) {
       map['exact_time'] = Variable<String>(exactTime.value);
     }
+    if (durationIsExplicit.present) {
+      map['duration_is_explicit'] = Variable<bool>(durationIsExplicit.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2294,6 +2347,364 @@ class HitsCompanion extends UpdateCompanion<Hit> {
           ..write('stemDirection: $stemDirection, ')
           ..write('teacherComment: $teacherComment, ')
           ..write('exactTime: $exactTime, ')
+          ..write('durationIsExplicit: $durationIsExplicit, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RestEventsTable extends RestEvents
+    with TableInfo<$RestEventsTable, RestEvent> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RestEventsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _barIdMeta = const VerificationMeta('barId');
+  @override
+  late final GeneratedColumn<String> barId = GeneratedColumn<String>(
+    'bar_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES bars (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _instrumentMeta = const VerificationMeta(
+    'instrument',
+  );
+  @override
+  late final GeneratedColumn<String> instrument = GeneratedColumn<String>(
+    'instrument',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tickMeta = const VerificationMeta('tick');
+  @override
+  late final GeneratedColumn<int> tick = GeneratedColumn<int>(
+    'tick',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _durationMeta = const VerificationMeta(
+    'duration',
+  );
+  @override
+  late final GeneratedColumn<int> duration = GeneratedColumn<int>(
+    'duration',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, barId, instrument, tick, duration];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'rest_events';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RestEvent> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('bar_id')) {
+      context.handle(
+        _barIdMeta,
+        barId.isAcceptableOrUnknown(data['bar_id']!, _barIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_barIdMeta);
+    }
+    if (data.containsKey('instrument')) {
+      context.handle(
+        _instrumentMeta,
+        instrument.isAcceptableOrUnknown(data['instrument']!, _instrumentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_instrumentMeta);
+    }
+    if (data.containsKey('tick')) {
+      context.handle(
+        _tickMeta,
+        tick.isAcceptableOrUnknown(data['tick']!, _tickMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tickMeta);
+    }
+    if (data.containsKey('duration')) {
+      context.handle(
+        _durationMeta,
+        duration.isAcceptableOrUnknown(data['duration']!, _durationMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_durationMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RestEvent map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RestEvent(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      barId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bar_id'],
+      )!,
+      instrument: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}instrument'],
+      )!,
+      tick: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tick'],
+      )!,
+      duration: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}duration'],
+      )!,
+    );
+  }
+
+  @override
+  $RestEventsTable createAlias(String alias) {
+    return $RestEventsTable(attachedDatabase, alias);
+  }
+}
+
+class RestEvent extends DataClass implements Insertable<RestEvent> {
+  final String id;
+  final String barId;
+  final String instrument;
+  final int tick;
+  final int duration;
+  const RestEvent({
+    required this.id,
+    required this.barId,
+    required this.instrument,
+    required this.tick,
+    required this.duration,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['bar_id'] = Variable<String>(barId);
+    map['instrument'] = Variable<String>(instrument);
+    map['tick'] = Variable<int>(tick);
+    map['duration'] = Variable<int>(duration);
+    return map;
+  }
+
+  RestEventsCompanion toCompanion(bool nullToAbsent) {
+    return RestEventsCompanion(
+      id: Value(id),
+      barId: Value(barId),
+      instrument: Value(instrument),
+      tick: Value(tick),
+      duration: Value(duration),
+    );
+  }
+
+  factory RestEvent.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RestEvent(
+      id: serializer.fromJson<String>(json['id']),
+      barId: serializer.fromJson<String>(json['barId']),
+      instrument: serializer.fromJson<String>(json['instrument']),
+      tick: serializer.fromJson<int>(json['tick']),
+      duration: serializer.fromJson<int>(json['duration']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'barId': serializer.toJson<String>(barId),
+      'instrument': serializer.toJson<String>(instrument),
+      'tick': serializer.toJson<int>(tick),
+      'duration': serializer.toJson<int>(duration),
+    };
+  }
+
+  RestEvent copyWith({
+    String? id,
+    String? barId,
+    String? instrument,
+    int? tick,
+    int? duration,
+  }) => RestEvent(
+    id: id ?? this.id,
+    barId: barId ?? this.barId,
+    instrument: instrument ?? this.instrument,
+    tick: tick ?? this.tick,
+    duration: duration ?? this.duration,
+  );
+  RestEvent copyWithCompanion(RestEventsCompanion data) {
+    return RestEvent(
+      id: data.id.present ? data.id.value : this.id,
+      barId: data.barId.present ? data.barId.value : this.barId,
+      instrument: data.instrument.present
+          ? data.instrument.value
+          : this.instrument,
+      tick: data.tick.present ? data.tick.value : this.tick,
+      duration: data.duration.present ? data.duration.value : this.duration,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RestEvent(')
+          ..write('id: $id, ')
+          ..write('barId: $barId, ')
+          ..write('instrument: $instrument, ')
+          ..write('tick: $tick, ')
+          ..write('duration: $duration')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, barId, instrument, tick, duration);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RestEvent &&
+          other.id == this.id &&
+          other.barId == this.barId &&
+          other.instrument == this.instrument &&
+          other.tick == this.tick &&
+          other.duration == this.duration);
+}
+
+class RestEventsCompanion extends UpdateCompanion<RestEvent> {
+  final Value<String> id;
+  final Value<String> barId;
+  final Value<String> instrument;
+  final Value<int> tick;
+  final Value<int> duration;
+  final Value<int> rowid;
+  const RestEventsCompanion({
+    this.id = const Value.absent(),
+    this.barId = const Value.absent(),
+    this.instrument = const Value.absent(),
+    this.tick = const Value.absent(),
+    this.duration = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RestEventsCompanion.insert({
+    required String id,
+    required String barId,
+    required String instrument,
+    required int tick,
+    required int duration,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       barId = Value(barId),
+       instrument = Value(instrument),
+       tick = Value(tick),
+       duration = Value(duration);
+  static Insertable<RestEvent> custom({
+    Expression<String>? id,
+    Expression<String>? barId,
+    Expression<String>? instrument,
+    Expression<int>? tick,
+    Expression<int>? duration,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (barId != null) 'bar_id': barId,
+      if (instrument != null) 'instrument': instrument,
+      if (tick != null) 'tick': tick,
+      if (duration != null) 'duration': duration,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RestEventsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? barId,
+    Value<String>? instrument,
+    Value<int>? tick,
+    Value<int>? duration,
+    Value<int>? rowid,
+  }) {
+    return RestEventsCompanion(
+      id: id ?? this.id,
+      barId: barId ?? this.barId,
+      instrument: instrument ?? this.instrument,
+      tick: tick ?? this.tick,
+      duration: duration ?? this.duration,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (barId.present) {
+      map['bar_id'] = Variable<String>(barId.value);
+    }
+    if (instrument.present) {
+      map['instrument'] = Variable<String>(instrument.value);
+    }
+    if (tick.present) {
+      map['tick'] = Variable<int>(tick.value);
+    }
+    if (duration.present) {
+      map['duration'] = Variable<int>(duration.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RestEventsCompanion(')
+          ..write('id: $id, ')
+          ..write('barId: $barId, ')
+          ..write('instrument: $instrument, ')
+          ..write('tick: $tick, ')
+          ..write('duration: $duration, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4273,6 +4684,7 @@ abstract class _$ProjectDatabase extends GeneratedDatabase {
   late final $ProjectsTable projects = $ProjectsTable(this);
   late final $BarsTable bars = $BarsTable(this);
   late final $HitsTable hits = $HitsTable(this);
+  late final $RestEventsTable restEvents = $RestEventsTable(this);
   late final $DictationSessionsTable dictationSessions =
       $DictationSessionsTable(this);
   late final $PracticeSessionsTable practiceSessions = $PracticeSessionsTable(
@@ -4286,6 +4698,7 @@ abstract class _$ProjectDatabase extends GeneratedDatabase {
     projects,
     bars,
     hits,
+    restEvents,
     dictationSessions,
     practiceSessions,
   ];
@@ -4304,6 +4717,13 @@ abstract class _$ProjectDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('hits', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'bars',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('rest_events', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -4883,6 +5303,24 @@ final class $$BarsTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$RestEventsTable, List<RestEvent>>
+  _restEventsRefsTable(_$ProjectDatabase db) => MultiTypedResultKey.fromTable(
+    db.restEvents,
+    aliasName: 'bars__id__rest_events__bar_id',
+  );
+
+  $$RestEventsTableProcessedTableManager get restEventsRefs {
+    final manager = $$RestEventsTableTableManager(
+      $_db,
+      $_db.restEvents,
+    ).filter((f) => f.barId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_restEventsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$BarsTableFilterComposer
@@ -4963,6 +5401,31 @@ class $$BarsTableFilterComposer
           }) => $$HitsTableFilterComposer(
             $db: $db,
             $table: $db.hits,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> restEventsRefs(
+    Expression<bool> Function($$RestEventsTableFilterComposer f) f,
+  ) {
+    final $$RestEventsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.restEvents,
+      getReferencedColumn: (t) => t.barId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RestEventsTableFilterComposer(
+            $db: $db,
+            $table: $db.restEvents,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -5116,6 +5579,31 @@ class $$BarsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> restEventsRefs<T extends Object>(
+    Expression<T> Function($$RestEventsTableAnnotationComposer a) f,
+  ) {
+    final $$RestEventsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.restEvents,
+      getReferencedColumn: (t) => t.barId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RestEventsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.restEvents,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$BarsTableTableManager
@@ -5131,7 +5619,11 @@ class $$BarsTableTableManager
           $$BarsTableUpdateCompanionBuilder,
           (Bar, $$BarsTableReferences),
           Bar,
-          PrefetchHooks Function({bool projectId, bool hitsRefs})
+          PrefetchHooks Function({
+            bool projectId,
+            bool hitsRefs,
+            bool restEventsRefs,
+          })
         > {
   $$BarsTableTableManager(_$ProjectDatabase db, $BarsTable table)
     : super(
@@ -5192,62 +5684,86 @@ class $$BarsTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({projectId = false, hitsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (hitsRefs) db.hits],
-              addJoins:
-                  <
-                    T extends TableManagerState<
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic
-                    >
-                  >(state) {
-                    if (projectId) {
-                      state = state.withJoin(
-                        currentTable: table,
-                        currentColumn: table.projectId,
-                        referencedTable: $$BarsTableReferences._projectIdTable(
-                          db,
-                        ),
-                        referencedColumn: $$BarsTableReferences
-                            ._projectIdTable(db)
-                            .id,
-                      ) as T;
-                    }
+          prefetchHooksCallback:
+              ({projectId = false, hitsRefs = false, restEventsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (hitsRefs) db.hits,
+                    if (restEventsRefs) db.restEvents,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (projectId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.projectId,
+                            referencedTable: $$BarsTableReferences
+                                ._projectIdTable(db),
+                            referencedColumn: $$BarsTableReferences
+                                ._projectIdTable(db)
+                                .id,
+                          ) as T;
+                        }
 
-                    return state;
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (hitsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Bar,
+                          $BarsTable,
+                          Hit,
+                          $HitsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$BarsTableReferences._hitsRefsTable(
+                            db,
+                          ),
+                          managerFromTypedResult: (p0) =>
+                              $$BarsTableReferences(db, table, p0).hitsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'bar_id',
+                          typedResults: items,
+                        ),
+                      if (restEventsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Bar,
+                          $BarsTable,
+                          RestEvent,
+                          $RestEventsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$BarsTableReferences
+                              ._restEventsRefsTable(db),
+                          managerFromTypedResult: (p0) => $$BarsTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).restEventsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'bar_id',
+                          typedResults: items,
+                        ),
+                    ];
                   },
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (hitsRefs)
-                    await $_getPrefetchedDataByColumns<
-                      Bar,
-                      $BarsTable,
-                      Hit,
-                      $HitsTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$BarsTableReferences._hitsRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$BarsTableReferences(db, table, p0).hitsRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'bar_id',
-                      typedResults: items,
-                    ),
-                ];
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -5264,7 +5780,11 @@ typedef $$BarsTableProcessedTableManager =
       $$BarsTableUpdateCompanionBuilder,
       (Bar, $$BarsTableReferences),
       Bar,
-      PrefetchHooks Function({bool projectId, bool hitsRefs})
+      PrefetchHooks Function({
+        bool projectId,
+        bool hitsRefs,
+        bool restEventsRefs,
+      })
     >;
 typedef $$HitsTableCreateCompanionBuilder = HitsCompanion Function({
   required String id,
@@ -5283,6 +5803,7 @@ typedef $$HitsTableCreateCompanionBuilder = HitsCompanion Function({
   Value<String?> stemDirection,
   Value<String?> teacherComment,
   Value<String?> exactTime,
+  Value<bool> durationIsExplicit,
   Value<int> rowid,
 });
 typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
@@ -5302,6 +5823,7 @@ typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
   Value<String?> stemDirection,
   Value<String?> teacherComment,
   Value<String?> exactTime,
+  Value<bool> durationIsExplicit,
   Value<int> rowid,
 });
 
@@ -5408,6 +5930,11 @@ class $$HitsTableFilterComposer
 
   ColumnFilters<String> get exactTime => $composableBuilder(
     column: $table.exactTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get durationIsExplicit => $composableBuilder(
+    column: $table.durationIsExplicit,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5519,6 +6046,11 @@ class $$HitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get durationIsExplicit => $composableBuilder(
+    column: $table.durationIsExplicit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BarsTableOrderingComposer get barId {
     final $$BarsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -5611,6 +6143,11 @@ class $$HitsTableAnnotationComposer
   GeneratedColumn<String> get exactTime =>
       $composableBuilder(column: $table.exactTime, builder: (column) => column);
 
+  GeneratedColumn<bool> get durationIsExplicit => $composableBuilder(
+    column: $table.durationIsExplicit,
+    builder: (column) => column,
+  );
+
   $$BarsTableAnnotationComposer get barId {
     final $$BarsTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -5679,6 +6216,7 @@ class $$HitsTableTableManager
                 Value<String?> stemDirection = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
                 Value<String?> exactTime = const Value.absent(),
+                Value<bool> durationIsExplicit = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => HitsCompanion(
                 id: id,
@@ -5697,6 +6235,7 @@ class $$HitsTableTableManager
                 stemDirection: stemDirection,
                 teacherComment: teacherComment,
                 exactTime: exactTime,
+                durationIsExplicit: durationIsExplicit,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5717,6 +6256,7 @@ class $$HitsTableTableManager
                 Value<String?> stemDirection = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
                 Value<String?> exactTime = const Value.absent(),
+                Value<bool> durationIsExplicit = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => HitsCompanion.insert(
                 id: id,
@@ -5735,6 +6275,7 @@ class $$HitsTableTableManager
                 stemDirection: stemDirection,
                 teacherComment: teacherComment,
                 exactTime: exactTime,
+                durationIsExplicit: durationIsExplicit,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5799,6 +6340,321 @@ typedef $$HitsTableProcessedTableManager =
       $$HitsTableUpdateCompanionBuilder,
       (Hit, $$HitsTableReferences),
       Hit,
+      PrefetchHooks Function({bool barId})
+    >;
+typedef $$RestEventsTableCreateCompanionBuilder = RestEventsCompanion Function({
+  required String id,
+  required String barId,
+  required String instrument,
+  required int tick,
+  required int duration,
+  Value<int> rowid,
+});
+typedef $$RestEventsTableUpdateCompanionBuilder = RestEventsCompanion Function({
+  Value<String> id,
+  Value<String> barId,
+  Value<String> instrument,
+  Value<int> tick,
+  Value<int> duration,
+  Value<int> rowid,
+});
+
+final class $$RestEventsTableReferences
+    extends BaseReferences<_$ProjectDatabase, $RestEventsTable, RestEvent> {
+  $$RestEventsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $BarsTable _barIdTable(_$ProjectDatabase db) =>
+      db.bars.createAlias('rest_events__bar_id__bars__id');
+
+  $$BarsTableProcessedTableManager get barId {
+    final $_column = $_itemColumn<String>('bar_id')!;
+
+    final manager = $$BarsTableTableManager(
+      $_db,
+      $_db.bars,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_barIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$RestEventsTableFilterComposer
+    extends Composer<_$ProjectDatabase, $RestEventsTable> {
+  $$RestEventsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get instrument => $composableBuilder(
+    column: $table.instrument,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tick => $composableBuilder(
+    column: $table.tick,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get duration => $composableBuilder(
+    column: $table.duration,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$BarsTableFilterComposer get barId {
+    final $$BarsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.barId,
+      referencedTable: $db.bars,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BarsTableFilterComposer(
+            $db: $db,
+            $table: $db.bars,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RestEventsTableOrderingComposer
+    extends Composer<_$ProjectDatabase, $RestEventsTable> {
+  $$RestEventsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get instrument => $composableBuilder(
+    column: $table.instrument,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tick => $composableBuilder(
+    column: $table.tick,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get duration => $composableBuilder(
+    column: $table.duration,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$BarsTableOrderingComposer get barId {
+    final $$BarsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.barId,
+      referencedTable: $db.bars,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BarsTableOrderingComposer(
+            $db: $db,
+            $table: $db.bars,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RestEventsTableAnnotationComposer
+    extends Composer<_$ProjectDatabase, $RestEventsTable> {
+  $$RestEventsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get instrument => $composableBuilder(
+    column: $table.instrument,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get tick =>
+      $composableBuilder(column: $table.tick, builder: (column) => column);
+
+  GeneratedColumn<int> get duration =>
+      $composableBuilder(column: $table.duration, builder: (column) => column);
+
+  $$BarsTableAnnotationComposer get barId {
+    final $$BarsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.barId,
+      referencedTable: $db.bars,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BarsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.bars,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RestEventsTableTableManager
+    extends
+        RootTableManager<
+          _$ProjectDatabase,
+          $RestEventsTable,
+          RestEvent,
+          $$RestEventsTableFilterComposer,
+          $$RestEventsTableOrderingComposer,
+          $$RestEventsTableAnnotationComposer,
+          $$RestEventsTableCreateCompanionBuilder,
+          $$RestEventsTableUpdateCompanionBuilder,
+          (RestEvent, $$RestEventsTableReferences),
+          RestEvent,
+          PrefetchHooks Function({bool barId})
+        > {
+  $$RestEventsTableTableManager(_$ProjectDatabase db, $RestEventsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RestEventsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RestEventsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RestEventsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> barId = const Value.absent(),
+                Value<String> instrument = const Value.absent(),
+                Value<int> tick = const Value.absent(),
+                Value<int> duration = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RestEventsCompanion(
+                id: id,
+                barId: barId,
+                instrument: instrument,
+                tick: tick,
+                duration: duration,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String barId,
+                required String instrument,
+                required int tick,
+                required int duration,
+                Value<int> rowid = const Value.absent(),
+              }) => RestEventsCompanion.insert(
+                id: id,
+                barId: barId,
+                instrument: instrument,
+                tick: tick,
+                duration: duration,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$RestEventsTable, RestEvent>(table),
+                  $$RestEventsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({barId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (barId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.barId,
+                        referencedTable: $$RestEventsTableReferences
+                            ._barIdTable(db),
+                        referencedColumn: $$RestEventsTableReferences
+                            ._barIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$RestEventsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$ProjectDatabase,
+      $RestEventsTable,
+      RestEvent,
+      $$RestEventsTableFilterComposer,
+      $$RestEventsTableOrderingComposer,
+      $$RestEventsTableAnnotationComposer,
+      $$RestEventsTableCreateCompanionBuilder,
+      $$RestEventsTableUpdateCompanionBuilder,
+      (RestEvent, $$RestEventsTableReferences),
+      RestEvent,
       PrefetchHooks Function({bool barId})
     >;
 typedef $$DictationSessionsTableCreateCompanionBuilder =
@@ -6733,6 +7589,8 @@ class $ProjectDatabaseManager {
       $$ProjectsTableTableManager(_db, _db.projects);
   $$BarsTableTableManager get bars => $$BarsTableTableManager(_db, _db.bars);
   $$HitsTableTableManager get hits => $$HitsTableTableManager(_db, _db.hits);
+  $$RestEventsTableTableManager get restEvents =>
+      $$RestEventsTableTableManager(_db, _db.restEvents);
   $$DictationSessionsTableTableManager get dictationSessions =>
       $$DictationSessionsTableTableManager(_db, _db.dictationSessions);
   $$PracticeSessionsTableTableManager get practiceSessions =>

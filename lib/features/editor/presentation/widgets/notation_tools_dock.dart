@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -12,8 +14,10 @@ class NotationToolsDock extends StatelessWidget {
     required this.selectedCount,
     required this.durationTicks,
     required this.stickingMode,
+    required this.restSelected,
     required this.rollEnabled,
     required this.onDuration,
+    required this.canSetDuration,
     required this.onArticulation,
     required this.onStrongAccent,
     required this.onDynamic,
@@ -22,13 +26,16 @@ class NotationToolsDock extends StatelessWidget {
     required this.onRoll,
     required this.onToggleStickingMode,
     required this.onStemDirection,
+    required this.onRest,
   });
 
   final int selectedCount;
   final int durationTicks;
   final bool stickingMode;
+  final bool restSelected;
   final bool rollEnabled;
   final ValueChanged<int> onDuration;
+  final bool Function(int ticks) canSetDuration;
   final ValueChanged<NoteArticulation> onArticulation;
   final VoidCallback onStrongAccent;
   final ValueChanged<bool> onDynamic;
@@ -37,6 +44,7 @@ class NotationToolsDock extends StatelessWidget {
   final ValueChanged<bool> onRoll;
   final VoidCallback onToggleStickingMode;
   final ValueChanged<StemDirection> onStemDirection;
+  final VoidCallback onRest;
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +72,7 @@ class NotationToolsDock extends StatelessWidget {
                 _ToolButton(
                   label: label,
                   selected: ticks == durationTicks,
-                  enabled: true,
+                  enabled: canSetDuration(ticks),
                   palette: p,
                   child: SizedBox(
                     width: 24,
@@ -75,6 +83,20 @@ class NotationToolsDock extends StatelessWidget {
                   ),
                   onTap: () => onDuration(ticks),
                 ),
+              _ToolButton(
+                label: 'Rest',
+                selected: restSelected,
+                enabled: true,
+                palette: p,
+                onTap: onRest,
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CustomPaint(
+                    painter: _RestPainter(p.textPrimary, durationTicks),
+                  ),
+                ),
+              ),
             ],
           ),
           _ToolGroup(
@@ -111,6 +133,27 @@ class NotationToolsDock extends StatelessWidget {
                 ),
               ),
               _ToolButton(
+                label: 'Crescendo',
+                selected: false,
+                enabled: multi,
+                palette: p,
+                child: _HairpinGlyph(color: p.textPrimary, crescendo: true),
+                onTap: () => onDynamic(true),
+              ),
+              _ToolButton(
+                label: 'Diminuendo',
+                selected: false,
+                enabled: multi,
+                palette: p,
+                child: _HairpinGlyph(color: p.textPrimary, crescendo: false),
+                onTap: () => onDynamic(false),
+              ),
+            ],
+          ),
+          _ToolGroup(
+            title: 'ARTICULATION & GRACE',
+            children: <Widget>[
+              _ToolButton(
                 label: 'Ghost note',
                 selected: false,
                 enabled: hasSelection,
@@ -128,22 +171,6 @@ class NotationToolsDock extends StatelessWidget {
                 palette: p,
                 child: _GraceGlyph(color: p.textPrimary),
                 onTap: () => onGrace(true),
-              ),
-              _ToolButton(
-                label: 'Crescendo',
-                selected: false,
-                enabled: multi,
-                palette: p,
-                child: _HairpinGlyph(color: p.textPrimary, crescendo: true),
-                onTap: () => onDynamic(true),
-              ),
-              _ToolButton(
-                label: 'Diminuendo',
-                selected: false,
-                enabled: multi,
-                palette: p,
-                child: _HairpinGlyph(color: p.textPrimary, crescendo: false),
-                onTap: () => onDynamic(false),
               ),
             ],
           ),
@@ -221,6 +248,7 @@ class NotationToolsDock extends StatelessWidget {
                 selected: stickingMode,
                 enabled: true,
                 palette: p,
+                selectedGlow: true,
                 onTap: onToggleStickingMode,
                 child: Icon(
                   Icons.front_hand_outlined,
@@ -339,6 +367,7 @@ class _ToolButton extends StatefulWidget {
     required this.selected,
     required this.enabled,
     required this.palette,
+    this.selectedGlow = false,
     required this.child,
     required this.onTap,
   });
@@ -346,6 +375,7 @@ class _ToolButton extends StatefulWidget {
   final bool selected;
   final bool enabled;
   final StudioPalette palette;
+  final bool selectedGlow;
   final Widget child;
   final VoidCallback onTap;
   @override
@@ -369,15 +399,31 @@ class _ToolButtonState extends State<_ToolButton> {
           width: 30,
           height: 30,
           decoration: BoxDecoration(
-            color: widget.selected || (hovered && widget.enabled)
+            color: widget.selectedGlow
+                ? Colors.transparent
+                : widget.selected || (hovered && widget.enabled)
                 ? widget.palette.surfaceInteractive
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(5),
+            border: widget.selectedGlow && hovered && widget.enabled
+                ? Border.all(color: widget.palette.border, width: 1)
+                : null,
           ),
           alignment: Alignment.center,
           child: Opacity(
             opacity: widget.enabled ? 1 : .38,
-            child: widget.child,
+            child: widget.selectedGlow && widget.selected
+                ? Stack(
+                    alignment: Alignment.center,
+                    children: <Widget>[
+                      ImageFiltered(
+                        imageFilter: ImageFilter.blur(sigmaX: 2.4, sigmaY: 2.4),
+                        child: Opacity(opacity: .82, child: widget.child),
+                      ),
+                      widget.child,
+                    ],
+                  )
+                : widget.child,
           ),
         ),
       ),
@@ -416,28 +462,37 @@ class _StemDirectionPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final Paint ink = Paint()
       ..color = color
-      ..strokeWidth = 1.5
+      ..strokeWidth = 1.35
       ..strokeCap = StrokeCap.square;
     StaffGlyphs.drawCentered(
       canvas,
       String.fromCharCode(0xE0A4),
-      const Offset(9, 10),
+      const Offset(4.5, 14),
       color,
-      size: 28,
+      size: 25,
     );
+    canvas.drawLine(const Offset(8, 14), const Offset(8, 4), ink);
     if (direction == StemDirection.automatic) {
-      const double upX = 13;
-      const double downX = 5;
-      canvas.drawLine(const Offset(upX, 10), const Offset(upX, 3), ink);
-      canvas.drawLine(const Offset(downX, 10), const Offset(downX, 18), ink);
-      _drawArrow(canvas, const Offset(upX, 2), up: true, paint: ink);
-      _drawArrow(canvas, const Offset(downX, 19), up: false, paint: ink);
+      final text = TextPainter(
+        text: TextSpan(
+          text: 'A',
+          style: TextStyle(
+            color: color,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      text.paint(
+        canvas,
+        Offset(size.width - text.width - 1, (size.height - text.height) / 2),
+      );
       return;
     }
     final bool up = direction == StemDirection.up;
-    final double x = up ? 13 : 5;
-    final double endpoint = up ? 2 : 19;
-    canvas.drawLine(Offset(x, 10), Offset(x, endpoint), ink);
+    final double x = 16;
+    final double endpoint = up ? 4 : 17;
     _drawArrow(canvas, Offset(x, endpoint), up: up, paint: ink);
   }
 
@@ -455,6 +510,35 @@ class _StemDirectionPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _StemDirectionPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.direction != direction;
+}
+
+class _RestPainter extends CustomPainter {
+  const _RestPainter(this.color, this.ticks);
+  final Color color;
+  final int ticks;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final String glyph = switch (ticks) {
+      >= 3840 => '\uE4E3',
+      >= 1920 => '\uE4E4',
+      >= 960 => '\uE4E5',
+      >= 480 => '\uE4E6',
+      >= 240 => '\uE4E7',
+      >= 120 => '\uE4E8',
+      _ => '\uE4E9',
+    };
+    StaffGlyphs.drawCentered(
+      canvas,
+      glyph,
+      Offset(size.width / 2, size.height / 2),
+      color,
+      size: 30,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _RestPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.ticks != ticks;
 }
 
 class _GracePainter extends CustomPainter {

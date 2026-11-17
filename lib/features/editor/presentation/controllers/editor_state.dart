@@ -71,6 +71,7 @@ final class EditorState {
     this.voicing = StaffVoicing.handsFeet,
     this.placementDurationTicks = 240,
     this.placementDurationRevision = 0,
+    this.placementIsRest = false,
   }) : visibleInstrumentIds = List<String>.unmodifiable(visibleInstrumentIds),
        selectedNotes = Set<NoteSelection>.unmodifiable(selectedNotes),
        selectedMeasureIds = Set<String>.unmodifiable(selectedMeasureIds),
@@ -118,6 +119,7 @@ final class EditorState {
   final StaffVoicing voicing;
   final int placementDurationTicks;
   final int placementDurationRevision;
+  final bool placementIsRest;
 
   static final _scoreProjections =
       Expando<({Set<String> visible, DrumPattern score})>();
@@ -225,6 +227,7 @@ final class EditorState {
     StaffVoicing? voicing,
     int? placementDurationTicks,
     int? placementDurationRevision,
+    bool? placementIsRest,
   }) {
     return EditorState(
       pattern: pattern ?? this.pattern,
@@ -269,6 +272,7 @@ final class EditorState {
           placementDurationTicks ?? this.placementDurationTicks,
       placementDurationRevision:
           placementDurationRevision ?? this.placementDurationRevision,
+      placementIsRest: placementIsRest ?? this.placementIsRest,
     );
   }
 

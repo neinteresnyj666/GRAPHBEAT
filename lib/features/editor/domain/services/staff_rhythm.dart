@@ -96,42 +96,96 @@ abstract final class StaffRhythm {
           attacks.putIfAbsent(note.musicalPosition, () => []).add(note);
         }
       }
+      final List<
+        (MusicalPosition position, List<DrumNote>? notes, StaffRest? rest)
+      >
+      events = <(MusicalPosition, List<DrumNote>?, StaffRest?)>[
+        for (final MapEntry<MusicalPosition, List<DrumNote>> entry
+            in attacks.entries)
+          (entry.key, entry.value, null),
+        for (final StaffRest rest in bar.rests)
+          if (mode.voiceOf(DrumKit.requireById(rest.instrumentId)) == voice)
+            (MusicalPosition.fromTicks(rest.tick), null, rest),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
       final result = <StaffToken>[];
-      final ticks = attacks.keys.toList()..sort();
       var cursor = 0;
-      if (ticks.isEmpty) {
-        result.addAll(_rests(0, bar.lengthTicks, bar, grid));
-      } else {
-        for (var index = 0; index < ticks.length; index++) {
-          final MusicalPosition position = ticks[index];
-          int tick = position.approximateTicks.round();
-          int nextTick = index + 1 < ticks.length
-              ? ticks[index + 1].approximateTicks.round()
-              : bar.lengthTicks;
-          if (tick < cursor) tick = cursor;
-          if (nextTick <= tick) nextTick = tick + 1;
-          if (nextTick > bar.lengthTicks) nextTick = bar.lengthTicks;
-          if (tick > cursor) {
-            result.addAll(_rests(cursor, tick, bar, grid));
+      for (var index = 0; index < events.length; index++) {
+        final (
+          MusicalPosition position,
+          List<DrumNote>? notes,
+          StaffRest? rest,
+        ) = events[index];
+        final int tick = position.approximateTicks.round().clamp(
+          0,
+          bar.lengthTicks - 1,
+        );
+        final int nextEventTick = index + 1 < events.length
+            ? events[index + 1].$1.approximateTicks.round().clamp(
+                tick + 1,
+                bar.lengthTicks,
+              )
+            : bar.lengthTicks;
+        if (tick > cursor) result.addAll(_rests(cursor, tick, bar, grid));
+
+        if (rest != null) {
+          // A hit wins if corrupted/imported data places both at one onset.
+          if (attacks.containsKey(position)) continue;
+          result.add(
+            StaffToken(
+              tick,
+              rest.durationTicks,
+              const <DrumNote>[],
+              exactPosition: position,
+              exactDuration: MusicalPosition.fromTicks(rest.durationTicks),
+            ),
+          );
+          cursor = tick + rest.durationTicks;
+          continue;
+        }
+
+        final List<DrumNote> chord = notes!;
+        final int explicitDuration = chord.first.durationTicks;
+        final bool hasExplicitCommonDuration = chord.every(
+          (DrumNote note) =>
+              note.durationIsExplicit && note.durationTicks == explicitDuration,
+        );
+        if (hasExplicitCommonDuration) {
+          result.add(
+            StaffToken(
+              tick,
+              explicitDuration,
+              List<DrumNote>.unmodifiable(chord),
+              exactPosition: position,
+              exactDuration: chord.first.musicalDuration,
+            ),
+          );
+          if (tick + explicitDuration > cursor) {
+            cursor = tick + explicitDuration;
           }
-          if (nextTick <= tick) continue;
-          final int tripletUnit = grid.tripletEquivalent.tickStep;
-          final int tripletSpan = tripletUnit * 3;
-          final double tripletStart =
-              ((position.approximateTicks / tripletSpan).floor() * tripletSpan)
-                  .toDouble();
-          final int binaryStep = tripletSpan ~/ 2;
-          final bool belongsToTriplet = ticks.any((attackPosition) {
-            final double attackTick = attackPosition.approximateTicks;
-            return attackTick >= tripletStart &&
-                attackTick < tripletStart + tripletSpan &&
-                attackTick % binaryStep != 0;
-          });
+          continue;
+        }
+
+        final int tripletUnit = grid.tripletEquivalent.tickStep;
+        final int tripletSpan = tripletUnit * 3;
+        final double tripletStart =
+            ((position.approximateTicks / tripletSpan).floor() * tripletSpan)
+                .toDouble();
+        final int binaryStep = tripletSpan ~/ 2;
+        final bool belongsToTriplet = attacks.keys.any((attackPosition) {
+          final double attackTick = attackPosition.approximateTicks;
+          return attackTick >= tripletStart &&
+              attackTick < tripletStart + tripletSpan &&
+              attackTick % binaryStep != 0;
+        });
+        final int boundary = nextEventTick < bar.lengthTicks
+            ? nextEventTick
+            : bar.lengthTicks;
+        if (boundary > tick) {
           result.addAll(
             _attackAndRests(
               tick,
-              nextTick,
-              List<DrumNote>.unmodifiable(attacks[position]!),
+              boundary,
+              List<DrumNote>.unmodifiable(chord),
               bar,
               grid,
               exactPosition: position,
@@ -140,8 +194,11 @@ abstract final class StaffRhythm {
                   : null,
             ),
           );
-          cursor = nextTick;
+          cursor = boundary > cursor ? boundary : cursor;
         }
+      }
+      if (cursor < bar.lengthTicks) {
+        result.addAll(_rests(cursor, bar.lengthTicks, bar, grid));
       }
       return List.unmodifiable(result);
     });
@@ -181,6 +238,42 @@ abstract final class StaffRhythm {
       }
     }
     return Map<String, MusicalPosition>.unmodifiable(endPositions);
+  }
+
+  /// A connected beam has one stem side. Conflicting overrides fall back to
+  /// the voice direction; consistently flipped groups retain manual overrides.
+  static List<bool> stemDirections(
+    List<StaffToken> tokens,
+    List<StaffBeamLink> links, {
+    required bool defaultUp,
+  }) {
+    assert(tokens.length == links.length);
+    final directions = List<bool>.filled(tokens.length, defaultUp);
+    var start = 0;
+    while (start < tokens.length) {
+      var end = start;
+      while (end + 1 < tokens.length && links[end].forward > 0) {
+        end++;
+      }
+      final requested = <bool>{};
+      for (var index = start; index <= end; index++) {
+        final overrides = tokens[index].notes
+            .map((note) => note.stemDirection)
+            .where((direction) => direction != StemDirection.automatic)
+            .toSet();
+        requested.add(
+          overrides.length == 1
+              ? overrides.single == StemDirection.up
+              : defaultUp,
+        );
+      }
+      final up = requested.length == 1 ? requested.single : defaultUp;
+      for (var index = start; index <= end; index++) {
+        directions[index] = up;
+      }
+      start = end + 1;
+    }
+    return List<bool>.unmodifiable(directions);
   }
 
   /// Plans primary/secondary beam connections for one engraved voice.

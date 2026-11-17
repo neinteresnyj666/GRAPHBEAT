@@ -236,7 +236,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     _draggedNoteVelocity = note.velocity;
     _previewedDragCellKey =
         '${cell.measure.id}:${cell.instrument.id}:${cell.tick}';
-    _noteMoveController!.beginNoteMoveGesture();
+    _noteMoveController!.beginNoteMoveGesture(
+      copyMode: HardwareKeyboard.instance.isControlPressed,
+    );
     _auditionDrag(
       cell.instrument,
       articulation: note.articulation,

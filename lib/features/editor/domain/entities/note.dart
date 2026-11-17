@@ -179,6 +179,7 @@ final class DrumNote {
     this.teacherComment,
     this.exactPosition,
     this.exactDuration,
+    this.durationIsExplicit = false,
   }) : assert(tick >= 0, 'Note ticks cannot be negative.'),
        assert(durationTicks > 0, 'A note must have a positive duration.'),
        assert(
@@ -209,6 +210,10 @@ final class DrumNote {
   /// Lossless PPQ-tick duration. [durationTicks] remains the legacy
   /// compatibility projection during migration.
   final MusicalPosition? exactDuration;
+
+  /// True when the user explicitly chose the written value in the score.
+  /// Older notes keep inferred engraving so existing grooves do not change.
+  final bool durationIsExplicit;
 
   MusicalPosition get musicalPosition =>
       exactPosition ?? MusicalPosition.fromTicks(tick);
@@ -241,6 +246,7 @@ final class DrumNote {
     bool clearTeacherComment = false,
     MusicalPosition? exactPosition,
     MusicalPosition? exactDuration,
+    bool? durationIsExplicit,
   }) {
     return DrumNote(
       id: id,
@@ -265,6 +271,7 @@ final class DrumNote {
       exactDuration: durationTicks != null
           ? exactDuration
           : exactDuration ?? this.exactDuration,
+      durationIsExplicit: durationIsExplicit ?? this.durationIsExplicit,
     );
   }
 

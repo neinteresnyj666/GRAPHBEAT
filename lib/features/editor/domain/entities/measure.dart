@@ -12,9 +12,11 @@ final class Measure {
     String? sectionName,
     String? teacherNote,
     List<DrumNote> notes = const <DrumNote>[],
+    List<StaffRest> rests = const <StaffRest>[],
   }) : sectionName = _normalizeSectionName(sectionName),
        teacherNote = _normalizeTeacherNote(teacherNote),
-       notes = List<DrumNote>.unmodifiable(notes) {
+       notes = List<DrumNote>.unmodifiable(notes),
+       rests = List<StaffRest>.unmodifiable(rests) {
     _validate();
   }
 
@@ -25,11 +27,24 @@ final class Measure {
   /// A short teaching/comment annotation attached to this measure.
   final String? teacherNote;
   final List<DrumNote> notes;
+  final List<StaffRest> rests;
 
   int get lengthTicks => timeSignature.measureTicks;
 
   void _validate() {
     final Set<String> positions = <String>{};
+    final Set<String> restIds = rests.map((StaffRest rest) => rest.id).toSet();
+    if (restIds.length != rests.length) {
+      throw ArgumentError('Rest IDs must be unique within measure $id.');
+    }
+    for (final StaffRest rest in rests) {
+      if (rest.tick < 0 ||
+          rest.durationTicks <= 0 ||
+          rest.tick + rest.durationTicks > lengthTicks ||
+          DrumKit.byId(rest.instrumentId) == null) {
+        throw ArgumentError('Rest ${rest.id} has invalid timing or voice.');
+      }
+    }
     final Set<String> noteIds = notes.map((DrumNote note) => note.id).toSet();
     if (noteIds.length != notes.length) {
       throw ArgumentError('Note IDs must be unique within measure $id.');
@@ -161,6 +176,7 @@ final class Measure {
     String? teacherNote,
     bool clearTeacherNote = false,
     List<DrumNote>? notes,
+    List<StaffRest>? rests,
   }) {
     final List<DrumNote> nextNotes = notes ?? this.notes;
     return Measure(
@@ -169,12 +185,29 @@ final class Measure {
       sectionName: clearSectionName ? null : sectionName ?? this.sectionName,
       teacherNote: clearTeacherNote ? null : teacherNote ?? this.teacherNote,
       notes: nextNotes,
+      rests: rests ?? this.rests,
     );
   }
 
   @override
   String toString() =>
       'Measure($id, ${timeSignature.label}, ${notes.length} notes)';
+}
+
+/// Explicitly entered silent notation event, anchored to a drum voice.
+/// Rests never produce audio or MIDI note-on events.
+final class StaffRest {
+  const StaffRest({
+    required this.id,
+    required this.instrumentId,
+    required this.tick,
+    required this.durationTicks,
+  });
+
+  final String id;
+  final String instrumentId;
+  final int tick;
+  final int durationTicks;
 }
 
 String? _normalizeTeacherNote(String? value) {

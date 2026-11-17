@@ -795,8 +795,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                 selectedCount: selectedNoteRefs.length,
                                 durationTicks: state.placementDurationTicks,
                                 stickingMode: _stickingMode,
+                                restSelected: state.placementIsRest,
                                 rollEnabled: rollEligibleNotes.isNotEmpty,
                                 onDuration: controller.setPlacementDuration,
+                                canSetDuration:
+                                    controller.canSetPlacementDuration,
+                                onRest: () => controller.setPlacementRest(
+                                  !state.placementIsRest,
+                                ),
                                 onArticulation: controller.setArticulation,
                                 onStrongAccent: controller.setSelectedMarcato,
                                 onDynamic: (bool crescendo) =>

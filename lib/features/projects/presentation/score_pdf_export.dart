@@ -345,12 +345,17 @@ class _ScoreSvgPainter {
   );
 
   void _drawVoice(Measure measure, int voice, double Function(num tick) x) {
-    final bool up = voice == 0;
-    final double stemEnd = up ? 47 : 169;
     final tokens = StaffRhythm.engraved(measure, voicing, voice, grid);
     final beamLinks = StaffRhythm.beamPlan(tokens, measure.timeSignature, grid);
+    final directions = StaffRhythm.stemDirections(
+      tokens,
+      beamLinks,
+      defaultUp: voice == 0,
+    );
     for (var index = 0; index < tokens.length; index++) {
       final token = tokens[index];
+      final up = directions[index];
+      final double stemEnd = up ? 47 : 169;
       if (!token.isRest &&
           token.notes.every(
             (note) =>

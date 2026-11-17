@@ -82,6 +82,19 @@ class Hits extends Table {
   TextColumn get stemDirection => text().nullable()();
   TextColumn get teacherComment => text().nullable()();
   TextColumn get exactTime => text().nullable()();
+  BoolColumn get durationIsExplicit =>
+      boolean().withDefault(const Constant(false))();
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class RestEvents extends Table {
+  TextColumn get id => text()();
+  TextColumn get barId =>
+      text().references(Bars, #id, onDelete: KeyAction.cascade)();
+  TextColumn get instrument => text()();
+  IntColumn get tick => integer()();
+  IntColumn get duration => integer()();
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -212,7 +225,14 @@ class PracticeSessionRecord {
 
 /// Нормализованная библиотека с транзакционным сохранением и schema version.
 @DriftDatabase(
-  tables: [Projects, Bars, Hits, DictationSessions, PracticeSessions],
+  tables: [
+    Projects,
+    Bars,
+    Hits,
+    RestEvents,
+    DictationSessions,
+    PracticeSessions,
+  ],
 )
 class ProjectDatabase extends _$ProjectDatabase {
   ProjectDatabase([QueryExecutor? executor])
@@ -236,7 +256,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 25;
+  int get schemaVersion => 26;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -285,6 +305,12 @@ class ProjectDatabase extends _$ProjectDatabase {
       }
       if (from < 25 && !await _hasColumn('hits', 'stem_direction')) {
         await m.addColumn(hits, hits.stemDirection);
+      }
+      if (from < 26) {
+        if (!await _hasColumn('hits', 'duration_is_explicit')) {
+          await m.addColumn(hits, hits.durationIsExplicit);
+        }
+        await m.createTable(restEvents);
       }
       if (from < 23 && !await _hasColumn('projects', 'revision')) {
         await m.addColumn(projects, projects.revision);
@@ -478,6 +504,8 @@ class ProjectDatabase extends _$ProjectDatabase {
                             'instrument': note.instrumentId,
                             'tick': note.tick,
                             'duration': note.durationTicks,
+                            if (note.durationIsExplicit)
+                              'durationIsExplicit': true,
                             if (_encodeExactTimeMap(note)
                                 case final Map<String, Object> exactTime)
                               'exactTime': exactTime,
@@ -532,6 +560,7 @@ class ProjectDatabase extends _$ProjectDatabase {
               instrument: n.instrumentId,
               tick: n.tick,
               duration: n.durationTicks,
+              durationIsExplicit: Value(n.durationIsExplicit),
               exactTime: Value(_encodeExactNoteTime(n)),
               velocity: n.velocity,
               articulation: n.articulation.name,
@@ -558,6 +587,20 @@ class ProjectDatabase extends _$ProjectDatabase {
             ),
         ]),
       );
+      if (bar.rests.isNotEmpty) {
+        await batch(
+          (b) => b.insertAll(restEvents, [
+            for (final StaffRest rest in bar.rests)
+              RestEventsCompanion.insert(
+                id: rest.id,
+                barId: bar.id,
+                instrument: rest.instrumentId,
+                tick: rest.tick,
+                duration: rest.durationTicks,
+              ),
+          ]),
+        );
+      }
     }
     return revision;
   });
@@ -577,6 +620,7 @@ class ProjectDatabase extends _$ProjectDatabase {
               ..orderBy([(b) => OrderingTerm.asc(b.position)]))
             .get();
     final hitsByBar = <String, List<Hit>>{};
+    final restsByBar = <String, List<RestEvent>>{};
     if (rows.isNotEmpty) {
       final barIds = rows.map((bar) => bar.id).toList(growable: false);
       final noteRows = await (select(
@@ -584,6 +628,12 @@ class ProjectDatabase extends _$ProjectDatabase {
       )..where((hit) => hit.barId.isIn(barIds))).get();
       for (final note in noteRows) {
         hitsByBar.putIfAbsent(note.barId, () => <Hit>[]).add(note);
+      }
+      final restRows = await (select(
+        restEvents,
+      )..where((rest) => rest.barId.isIn(barIds))).get();
+      for (final rest in restRows) {
+        restsByBar.putIfAbsent(rest.barId, () => <RestEvent>[]).add(rest);
       }
     }
     final measures = <Measure>[];
@@ -604,6 +654,7 @@ class ProjectDatabase extends _$ProjectDatabase {
                 durationTicks: n.duration,
                 exactPosition: _decodeExactNoteTime(n.exactTime)?.$1,
                 exactDuration: _decodeExactNoteTime(n.exactTime)?.$2,
+                durationIsExplicit: n.durationIsExplicit,
                 velocity: n.velocity,
                 articulation: _decodeStoredArticulation(
                   n.articulation,
@@ -627,6 +678,16 @@ class ProjectDatabase extends _$ProjectDatabase {
                     ? StemDirection.automatic
                     : StemDirection.values.byName(n.stemDirection!),
                 teacherComment: n.teacherComment,
+              ),
+          ],
+          rests: [
+            for (final RestEvent rest
+                in restsByBar[b.id] ?? const <RestEvent>[])
+              StaffRest(
+                id: rest.id,
+                instrumentId: rest.instrument,
+                tick: rest.tick,
+                durationTicks: rest.duration,
               ),
           ],
         ),

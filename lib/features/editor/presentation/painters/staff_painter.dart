@@ -25,6 +25,7 @@ final class StaffNotePreview {
     required this.tick,
     required this.center,
     this.existingNoteId,
+    this.isRest = false,
   });
 
   final String measureId;
@@ -32,6 +33,7 @@ final class StaffNotePreview {
   final int tick;
   final Offset center;
   final String? existingNoteId;
+  final bool isRest;
 
   @override
   bool operator ==(Object other) =>
@@ -39,11 +41,12 @@ final class StaffNotePreview {
       other.measureId == measureId &&
       other.instrument.id == instrument.id &&
       other.tick == tick &&
-      other.existingNoteId == existingNoteId;
+      other.existingNoteId == existingNoteId &&
+      other.isRest == isRest;
 
   @override
   int get hashCode =>
-      Object.hash(measureId, instrument.id, tick, existingNoteId);
+      Object.hash(measureId, instrument.id, tick, existingNoteId, isRest);
 }
 
 class StaffPainter extends CustomPainter {
@@ -189,6 +192,9 @@ class StaffPainter extends CustomPainter {
       for (final bar in pattern.measures)
         for (final note in bar.notes)
           voicing.voiceOf(DrumKit.requireById(note.instrumentId)),
+      for (final bar in pattern.measures)
+        for (final StaffRest rest in bar.rests)
+          voicing.voiceOf(DrumKit.requireById(rest.instrumentId)),
     };
     return active.isEmpty ? [0] : (active.toList()..sort());
   }
@@ -199,7 +205,7 @@ class StaffPainter extends CustomPainter {
 
   static final _spacingByMeasure = Expando<double>();
   static final _headOffsetsByMeasure =
-      Expando<Map<StaffVoicing, Map<String, double>>>();
+      Expando<Map<(StaffVoicing, GridSubdivision), Map<String, double>>>();
 
   late final _barWidths =
       sheetBarWidths ??
@@ -237,16 +243,23 @@ class StaffPainter extends CustomPainter {
 
   Map<String, double> _offsetsForMeasure(Measure measure) {
     final cache = _headOffsetsByMeasure[measure] ??= {};
-    return cache.putIfAbsent(voicing, () {
-      final chords = <(MusicalPosition, int), List<DrumNote>>{};
-      for (final note in measure.notes) {
-        final voice = voicing.voiceOf(DrumKit.requireById(note.instrumentId));
-        (chords[(note.musicalPosition, voice)] ??= []).add(note);
+    return cache.putIfAbsent((voicing, grid), () {
+      final offsets = <String, double>{};
+      for (var voice = 0; voice < voicing.voiceCount; voice++) {
+        final tokens = StaffRhythm.engraved(measure, voicing, voice, grid);
+        final links = StaffRhythm.beamPlan(tokens, measure.timeSignature, grid);
+        final directions = StaffRhythm.stemDirections(
+          tokens,
+          links,
+          defaultUp: voice == 0,
+        );
+        for (var index = 0; index < tokens.length; index++) {
+          offsets.addAll(
+            _headOffsets(tokens[index].notes, stemsUp: directions[index]),
+          );
+        }
       }
-      return {
-        for (final entry in chords.entries)
-          ..._headOffsets(entry.value, stemsUp: entry.key.$2 == 0),
-      };
+      return offsets;
     });
   }
 
@@ -296,8 +309,11 @@ class StaffPainter extends CustomPainter {
     required String selectedMeasureId,
     required List<DrumInstrument> visibleInstruments,
     required int durationTicks,
+    bool isRest = false,
   }) {
-    if (![960, 480, 240, 120].contains(durationTicks)) return null;
+    if (![3840, 1920, 960, 480, 240, 120, 60].contains(durationTicks)) {
+      return null;
+    }
     final int measureIndex = pattern.indexOfMeasure(selectedMeasureId);
     if (measureIndex < 0 || visibleInstruments.isEmpty) return null;
     final Measure measure = pattern.measures[measureIndex];
@@ -349,6 +365,7 @@ class StaffPainter extends CustomPainter {
           88 + StaffRhythm.position(hoveredInstrument.id) * 5.0,
         ),
         existingNoteId: hoveredNote.id,
+        isRest: isRest,
       );
     }
 
@@ -380,6 +397,14 @@ class StaffPainter extends CustomPainter {
         break;
       }
     }
+    final int voice = voicing.voiceOf(selectedInstrument);
+    final StaffRest? existingRest = isRest
+        ? measure.rests.where((StaffRest rest) {
+            return voicing.voiceOf(DrumKit.requireById(rest.instrumentId)) ==
+                    voice &&
+                rest.tick == tick;
+          }).firstOrNull
+        : null;
     return StaffNotePreview(
       measureId: measure.id,
       instrument: selectedInstrument,
@@ -388,7 +413,8 @@ class StaffPainter extends CustomPainter {
         start + tick / measure.lengthTicks * usable,
         88 + staffPosition * 5.0,
       ),
-      existingNoteId: existingAtPosition?.id,
+      existingNoteId: existingAtPosition?.id ?? existingRest?.id,
+      isRest: isRest,
     );
   }
 
@@ -475,10 +501,7 @@ class StaffPainter extends CustomPainter {
           )
           .toList();
       if (voiceNotes.isEmpty) continue;
-      final Map<String, double> offsets = _headOffsets(
-        voiceNotes,
-        stemsUp: voice == 0,
-      );
+      final Map<String, double> offsets = _offsetsForMeasure(measure);
       for (final DrumNote note in voiceNotes) {
         final DrumInstrument instrument = DrumKit.requireById(
           note.instrumentId,
@@ -1001,7 +1024,16 @@ class StaffPainter extends CustomPainter {
       }
       for (final voice in voices) {
         final voiceUp = voice == 0;
-        if (m.notes.isEmpty) {
+        if (m.notes.isEmpty &&
+            m.rests.isNotEmpty &&
+            !m.rests.any(
+              (StaffRest rest) =>
+                  voicing.voiceOf(DrumKit.requireById(rest.instrumentId)) ==
+                  voice,
+            )) {
+          continue;
+        }
+        if (m.notes.isEmpty && m.rests.isEmpty) {
           // An empty measure is represented by one full-measure rest, centered
           // in the measure and on the staff, rather than separate rests for
           // each voice lane.
@@ -1020,23 +1052,15 @@ class StaffPainter extends CustomPainter {
         }
         final tokens = StaffRhythm.engraved(m, voicing, voice, grid);
         final beamLinks = StaffRhythm.beamPlan(tokens, m.timeSignature, grid);
+        final stemDirections = StaffRhythm.stemDirections(
+          tokens,
+          beamLinks,
+          defaultUp: voiceUp,
+        );
         for (var ti = 0; ti < tokens.length; ti++) {
           final t = tokens[ti];
-          var up = voiceUp;
-          var stemEnd = up ? 47.0 : 169.0;
-          if (!t.isRest) {
-            final StemDirection? forcedDirection = t.notes
-                .map((DrumNote note) => note.stemDirection)
-                .where(
-                  (StemDirection direction) =>
-                      direction != StemDirection.automatic,
-                )
-                .firstOrNull;
-            if (forcedDirection != null) {
-              up = forcedDirection == StemDirection.up;
-              stemEnd = up ? 47.0 : 169.0;
-            }
-          }
+          final up = stemDirections[ti];
+          final stemEnd = up ? 47.0 : 169.0;
           if (!t.isRest &&
               t.notes.every(
                 (note) =>
@@ -1436,14 +1460,36 @@ class StaffPainter extends CustomPainter {
     }
     final StaffNotePreview? preview = notePreview;
     if (preview != null && preview.existingNoteId == null) {
-      StaffGlyphs.head(
-        canvas,
-        preview.center,
-        preview.instrument,
-        previewDurationTicks,
-        NoteArticulation.normal,
-        palette.textPrimary.withValues(alpha: .24),
-      );
+      final Color previewColor = palette.textPrimary.withValues(alpha: .24);
+      if (preview.isRest) {
+        final String glyph = switch (previewDurationTicks) {
+          >= 3840 => '\uE4E3',
+          >= 1920 => '\uE4E4',
+          >= 960 => '\uE4E5',
+          >= 480 => '\uE4E6',
+          >= 240 => '\uE4E7',
+          >= 120 => '\uE4E8',
+          _ => '\uE4E9',
+        };
+        text(
+          canvas,
+          glyph,
+          preview.center.dx,
+          preview.center.dy,
+          size: 31,
+          music: true,
+          color: previewColor,
+        );
+      } else {
+        StaffGlyphs.head(
+          canvas,
+          preview.center,
+          preview.instrument,
+          previewDurationTicks,
+          NoteArticulation.normal,
+          previewColor,
+        );
+      }
     }
     canvas.restore();
   }

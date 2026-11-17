@@ -24,13 +24,13 @@ abstract final class PatternCodec {
   static const int maxInstrumentSampleBytes = 2 * 1024 * 1024;
   static const int maxProjectSampleBytes = 8 * 1024 * 1024;
 
-  /// Serializes project data as portable JSON v16 without local note IDs.
+  /// Serializes project data as portable JSON v17 without local note IDs.
   static String encode(
     DrumPattern p, {
     bool pretty = true,
   }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
       .convert({
-        'version': 16,
+        'version': 17,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -60,12 +60,22 @@ abstract final class PatternCodec {
               'denominator': m.timeSignature.denominator,
               if (m.sectionName != null) 'sectionName': m.sectionName,
               if (m.teacherNote != null) 'teacherNote': m.teacherNote,
+              if (m.rests.isNotEmpty)
+                'rests': [
+                  for (final StaffRest rest in m.rests)
+                    {
+                      'instrument': rest.instrumentId,
+                      'tick': rest.tick,
+                      'duration': rest.durationTicks,
+                    },
+                ],
               'notes': [
                 for (final n in m.notes)
                   {
                     'instrument': n.instrumentId,
                     'tick': n.tick,
                     'duration': n.durationTicks,
+                    if (n.durationIsExplicit) 'durationIsExplicit': true,
                     if (!n.musicalPosition.isWholeTick)
                       'exactPosition': n.musicalPosition.toJson(),
                     if (!n.musicalDuration.isWholeTick)
@@ -107,6 +117,8 @@ abstract final class PatternCodec {
                           'instrument': note.instrumentId,
                           'tick': note.tick,
                           'duration': note.durationTicks,
+                          if (note.durationIsExplicit)
+                            'durationIsExplicit': true,
                           if (!note.musicalPosition.isWholeTick)
                             'exactPosition': note.musicalPosition.toJson(),
                           if (!note.musicalDuration.isWholeTick)
@@ -174,7 +186,8 @@ abstract final class PatternCodec {
               version != 13 &&
               version != 14 &&
               version != 15 &&
-              version != 16) ||
+              version != 16 &&
+              version != 17) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -321,6 +334,8 @@ abstract final class PatternCodec {
               durationTicks: duration,
               exactPosition: exactPosition,
               exactDuration: exactDuration,
+              durationIsExplicit:
+                  fileVersion >= 17 && n['durationIsExplicit'] == true,
               velocity: velocity,
               articulation: _decodeArticulation(
                 n['articulation'],
@@ -400,6 +415,20 @@ abstract final class PatternCodec {
             sectionName: fileVersion >= 3 ? b['sectionName'] as String? : null,
             teacherNote: fileVersion >= 7 ? b['teacherNote'] as String? : null,
             notes: notes,
+            rests: <StaffRest>[
+              for (final dynamic rawRest
+                  in (b['rests'] as List? ?? const <dynamic>[]))
+                if (rawRest is Map &&
+                    rawRest['instrument'] is String &&
+                    rawRest['tick'] is int &&
+                    rawRest['duration'] is int)
+                  StaffRest(
+                    id: IdFactory.next('rest'),
+                    instrumentId: rawRest['instrument'] as String,
+                    tick: rawRest['tick'] as int,
+                    durationTicks: rawRest['duration'] as int,
+                  ),
+            ],
           ),
         );
       }
@@ -595,6 +624,8 @@ abstract final class PatternCodec {
           instrumentId: instrumentId,
           tick: tick,
           durationTicks: duration,
+          durationIsExplicit:
+              fileVersion >= 17 && item['durationIsExplicit'] == true,
           exactPosition: exactPosition,
           exactDuration: exactDuration,
           velocity: velocity,

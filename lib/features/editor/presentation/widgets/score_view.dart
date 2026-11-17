@@ -188,23 +188,41 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       if (painter == null) return KeyEventResult.handled;
       final editor = ref.read(editorControllerProvider.notifier);
       if (event.logicalKey == LogicalKeyboardKey.keyW) {
-        _auditionInstrument(preview.instrument);
-        editor.addScoreNote(
-          measureId: measureId,
-          instrument: preview.instrument,
-          tick: tick,
-          durationTicks: state.placementDurationTicks,
-        );
+        if (state.placementIsRest) {
+          editor.addScoreRest(
+            measureId: measureId,
+            voiceAnchor: preview.instrument,
+            tick: tick,
+            durationTicks: state.placementDurationTicks,
+          );
+        } else {
+          _auditionInstrument(preview.instrument);
+          editor.addScoreNote(
+            measureId: measureId,
+            instrument: preview.instrument,
+            tick: tick,
+            durationTicks: state.placementDurationTicks,
+          );
+        }
       } else {
         final int duration = state.placementDurationTicks;
         final int snappedTick = ((tick + duration ~/ 2) ~/ duration) * duration;
-        final DrumNote? targetNote = measure.noteAt(
-          preview.instrument.id,
-          snappedTick,
-        );
-        final String? noteId = preview.existingNoteId ?? targetNote?.id;
-        if (noteId != null) {
-          editor.removeNote(measureId: measureId, noteId: noteId);
+        if (state.placementIsRest) {
+          editor.removeScoreRestAt(
+            measureId: measureId,
+            voiceAnchor: preview.instrument,
+            tick: snappedTick,
+            durationTicks: duration,
+          );
+        } else {
+          final DrumNote? targetNote = measure.noteAt(
+            preview.instrument.id,
+            snappedTick,
+          );
+          final String? noteId = preview.existingNoteId ?? targetNote?.id;
+          if (noteId != null) {
+            editor.removeNote(measureId: measureId, noteId: noteId);
+          }
         }
       }
       setState(() {
@@ -359,6 +377,16 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     final double width = painter.barWidth(displayMeasureIndex);
     final double usable = width - 60;
     final int safeTick = tick.clamp(0, measure.lengthTicks - 1);
+    final int voice = state.voicing.voiceOf(instrument);
+    final StaffRest? existingRest = state.placementIsRest
+        ? measure.rests.where((StaffRest rest) {
+            return state.voicing.voiceOf(
+                      DrumKit.requireById(rest.instrumentId),
+                    ) ==
+                    voice &&
+                rest.tick == safeTick;
+          }).firstOrNull
+        : null;
     return StaffNotePreview(
       measureId: measureId,
       instrument: instrument,
@@ -367,7 +395,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         left + 42 + safeTick / measure.lengthTicks * usable,
         88 + StaffRhythm.position(instrumentId) * 5.0,
       ),
-      existingNoteId: measure.noteAt(instrumentId, safeTick)?.id,
+      existingNoteId: state.placementIsRest
+          ? existingRest?.id
+          : measure.noteAt(instrumentId, safeTick)?.id,
+      isRest: state.placementIsRest,
     );
   }
 
@@ -682,6 +713,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               selectedMeasureId: state.selectedMeasureId,
                               visibleInstruments: DrumKit.all,
                               durationTicks: state.placementDurationTicks,
+                              isRest: state.placementIsRest,
                             )
                           : null;
                       if (measureId != _hoveredTimeSignatureMeasureId ||
@@ -914,6 +946,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             selectedMeasureId: measureId,
                             visibleInstruments: DrumKit.all,
                             durationTicks: state.placementDurationTicks,
+                            isRest: state.placementIsRest,
                           );
                           if (preview != null) {
                             setState(() => _editPreview = preview);
