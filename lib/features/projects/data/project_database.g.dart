@@ -892,6 +892,18 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $BarsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _notationMeta = const VerificationMeta(
+    'notation',
+  );
+  @override
+  late final GeneratedColumn<String> notation = GeneratedColumn<String>(
+    'notation',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
@@ -972,6 +984,7 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
   );
   @override
   List<GeneratedColumn> get $columns => [
+    notation,
     id,
     projectId,
     position,
@@ -992,6 +1005,12 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
+    if (data.containsKey('notation')) {
+      context.handle(
+        _notationMeta,
+        notation.isAcceptableOrUnknown(data['notation']!, _notationMeta),
+      );
+    }
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
@@ -1059,6 +1078,10 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
   Bar map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return Bar(
+      notation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notation'],
+      )!,
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}id'],
@@ -1097,6 +1120,7 @@ class $BarsTable extends Bars with TableInfo<$BarsTable, Bar> {
 }
 
 class Bar extends DataClass implements Insertable<Bar> {
+  final String notation;
   final String id;
   final String projectId;
   final int position;
@@ -1105,6 +1129,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   final String? sectionName;
   final String? teacherNote;
   const Bar({
+    required this.notation,
     required this.id,
     required this.projectId,
     required this.position,
@@ -1116,6 +1141,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    map['notation'] = Variable<String>(notation);
     map['id'] = Variable<String>(id);
     map['project_id'] = Variable<String>(projectId);
     map['position'] = Variable<int>(position);
@@ -1132,6 +1158,7 @@ class Bar extends DataClass implements Insertable<Bar> {
 
   BarsCompanion toCompanion(bool nullToAbsent) {
     return BarsCompanion(
+      notation: Value(notation),
       id: Value(id),
       projectId: Value(projectId),
       position: Value(position),
@@ -1152,6 +1179,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return Bar(
+      notation: serializer.fromJson<String>(json['notation']),
       id: serializer.fromJson<String>(json['id']),
       projectId: serializer.fromJson<String>(json['projectId']),
       position: serializer.fromJson<int>(json['position']),
@@ -1165,6 +1193,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
+      'notation': serializer.toJson<String>(notation),
       'id': serializer.toJson<String>(id),
       'projectId': serializer.toJson<String>(projectId),
       'position': serializer.toJson<int>(position),
@@ -1176,6 +1205,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   }
 
   Bar copyWith({
+    String? notation,
     String? id,
     String? projectId,
     int? position,
@@ -1184,6 +1214,7 @@ class Bar extends DataClass implements Insertable<Bar> {
     Value<String?> sectionName = const Value.absent(),
     Value<String?> teacherNote = const Value.absent(),
   }) => Bar(
+    notation: notation ?? this.notation,
     id: id ?? this.id,
     projectId: projectId ?? this.projectId,
     position: position ?? this.position,
@@ -1194,6 +1225,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   );
   Bar copyWithCompanion(BarsCompanion data) {
     return Bar(
+      notation: data.notation.present ? data.notation.value : this.notation,
       id: data.id.present ? data.id.value : this.id,
       projectId: data.projectId.present ? data.projectId.value : this.projectId,
       position: data.position.present ? data.position.value : this.position,
@@ -1213,6 +1245,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   @override
   String toString() {
     return (StringBuffer('Bar(')
+          ..write('notation: $notation, ')
           ..write('id: $id, ')
           ..write('projectId: $projectId, ')
           ..write('position: $position, ')
@@ -1226,6 +1259,7 @@ class Bar extends DataClass implements Insertable<Bar> {
 
   @override
   int get hashCode => Object.hash(
+    notation,
     id,
     projectId,
     position,
@@ -1238,6 +1272,7 @@ class Bar extends DataClass implements Insertable<Bar> {
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is Bar &&
+          other.notation == this.notation &&
           other.id == this.id &&
           other.projectId == this.projectId &&
           other.position == this.position &&
@@ -1248,6 +1283,7 @@ class Bar extends DataClass implements Insertable<Bar> {
 }
 
 class BarsCompanion extends UpdateCompanion<Bar> {
+  final Value<String> notation;
   final Value<String> id;
   final Value<String> projectId;
   final Value<int> position;
@@ -1257,6 +1293,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
   final Value<String?> teacherNote;
   final Value<int> rowid;
   const BarsCompanion({
+    this.notation = const Value.absent(),
     this.id = const Value.absent(),
     this.projectId = const Value.absent(),
     this.position = const Value.absent(),
@@ -1267,6 +1304,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     this.rowid = const Value.absent(),
   });
   BarsCompanion.insert({
+    this.notation = const Value.absent(),
     required String id,
     required String projectId,
     required int position,
@@ -1281,6 +1319,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
        numerator = Value(numerator),
        denominator = Value(denominator);
   static Insertable<Bar> custom({
+    Expression<String>? notation,
     Expression<String>? id,
     Expression<String>? projectId,
     Expression<int>? position,
@@ -1291,6 +1330,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
+      if (notation != null) 'notation': notation,
       if (id != null) 'id': id,
       if (projectId != null) 'project_id': projectId,
       if (position != null) 'position': position,
@@ -1303,6 +1343,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
   }
 
   BarsCompanion copyWith({
+    Value<String>? notation,
     Value<String>? id,
     Value<String>? projectId,
     Value<int>? position,
@@ -1313,6 +1354,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
     Value<int>? rowid,
   }) {
     return BarsCompanion(
+      notation: notation ?? this.notation,
       id: id ?? this.id,
       projectId: projectId ?? this.projectId,
       position: position ?? this.position,
@@ -1327,6 +1369,9 @@ class BarsCompanion extends UpdateCompanion<Bar> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (notation.present) {
+      map['notation'] = Variable<String>(notation.value);
+    }
     if (id.present) {
       map['id'] = Variable<String>(id.value);
     }
@@ -1357,6 +1402,7 @@ class BarsCompanion extends UpdateCompanion<Bar> {
   @override
   String toString() {
     return (StringBuffer('BarsCompanion(')
+          ..write('notation: $notation, ')
           ..write('id: $id, ')
           ..write('projectId: $projectId, ')
           ..write('position: $position, ')
@@ -5244,6 +5290,7 @@ typedef $$ProjectsTableProcessedTableManager =
       PrefetchHooks Function({bool barsRefs})
     >;
 typedef $$BarsTableCreateCompanionBuilder = BarsCompanion Function({
+  Value<String> notation,
   required String id,
   required String projectId,
   required int position,
@@ -5254,6 +5301,7 @@ typedef $$BarsTableCreateCompanionBuilder = BarsCompanion Function({
   Value<int> rowid,
 });
 typedef $$BarsTableUpdateCompanionBuilder = BarsCompanion Function({
+  Value<String> notation,
   Value<String> id,
   Value<String> projectId,
   Value<int> position,
@@ -5332,6 +5380,11 @@ class $$BarsTableFilterComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnFilters<String> get notation => $composableBuilder(
+    column: $table.notation,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get id => $composableBuilder(
     column: $table.id,
     builder: (column) => ColumnFilters(column),
@@ -5445,6 +5498,11 @@ class $$BarsTableOrderingComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnOrderings<String> get notation => $composableBuilder(
+    column: $table.notation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get id => $composableBuilder(
     column: $table.id,
     builder: (column) => ColumnOrderings(column),
@@ -5508,6 +5566,9 @@ class $$BarsTableAnnotationComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  GeneratedColumn<String> get notation =>
+      $composableBuilder(column: $table.notation, builder: (column) => column);
+
   GeneratedColumn<String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
@@ -5638,6 +5699,7 @@ class $$BarsTableTableManager
               $$BarsTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
+                Value<String> notation = const Value.absent(),
                 Value<String> id = const Value.absent(),
                 Value<String> projectId = const Value.absent(),
                 Value<int> position = const Value.absent(),
@@ -5647,6 +5709,7 @@ class $$BarsTableTableManager
                 Value<String?> teacherNote = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion(
+                notation: notation,
                 id: id,
                 projectId: projectId,
                 position: position,
@@ -5658,6 +5721,7 @@ class $$BarsTableTableManager
               ),
           createCompanionCallback:
               ({
+                Value<String> notation = const Value.absent(),
                 required String id,
                 required String projectId,
                 required int position,
@@ -5667,6 +5731,7 @@ class $$BarsTableTableManager
                 Value<String?> teacherNote = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BarsCompanion.insert(
+                notation: notation,
                 id: id,
                 projectId: projectId,
                 position: position,

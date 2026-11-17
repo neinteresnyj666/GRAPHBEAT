@@ -374,8 +374,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     for (var index = 0; index < displayMeasureIndex; index++) {
       left += painter.barWidth(index);
     }
-    final double width = painter.barWidth(displayMeasureIndex);
-    final double usable = width - 60;
+    final geometry = painter.measureLayout(displayMeasureIndex);
     final int safeTick = tick.clamp(0, measure.lengthTicks - 1);
     final int voice = state.voicing.voiceOf(instrument);
     final StaffRest? existingRest = state.placementIsRest
@@ -392,7 +391,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       instrument: instrument,
       tick: safeTick,
       center: Offset(
-        left + 42 + safeTick / measure.lengthTicks * usable,
+        left + geometry.x(safeTick),
         88 + StaffRhythm.position(instrumentId) * 5.0,
       ),
       existingNoteId: state.placementIsRest
@@ -621,7 +620,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     final previewMapper = StaffPainter(
       pattern: displayPattern,
       palette: context.studio,
-      grid: state.grid,
       zoom: displayZoom,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: state.voicing,
@@ -650,7 +648,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     final painter = StaffPainter(
       pattern: displayPattern,
       palette: context.studio,
-      grid: state.grid,
       selection: state.selection,
       selectedNotes: previewSelectedNotes,
       selectionRect: selectionRect,

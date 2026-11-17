@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:ostinato/app/theme/app_colors.dart';
-import 'package:ostinato/features/editor/domain/entities/grid_subdivision.dart';
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern.dart';
@@ -37,11 +36,7 @@ List<bool> directions(Measure measure) {
   final tokens = StaffRhythm.engraved(measure, StaffVoicing.handsFeet, 1);
   return StaffRhythm.stemDirections(
     tokens,
-    StaffRhythm.beamPlan(
-      tokens,
-      measure.timeSignature,
-      GridSubdivision.sixteenth,
-    ),
+    StaffRhythm.beamPlan(tokens, measure.timeSignature),
     defaultUp: false,
   );
 }
@@ -67,11 +62,7 @@ void main() {
       final measure = bar(StemDirection.automatic, StemDirection.up);
       final voice = mode == StaffVoicing.linear ? 0 : 1;
       final tokens = StaffRhythm.engraved(measure, mode, voice);
-      final links = StaffRhythm.beamPlan(
-        tokens,
-        measure.timeSignature,
-        GridSubdivision.sixteenth,
-      );
+      final links = StaffRhythm.beamPlan(tokens, measure.timeSignature);
       final resolved = StaffRhythm.stemDirections(
         tokens,
         links,
@@ -100,11 +91,7 @@ void main() {
       [b, a],
     ]) {
       final tokens = [StaffToken(0, 240, chord)];
-      final links = StaffRhythm.beamPlan(
-        tokens,
-        TimeSignature.fourFour,
-        GridSubdivision.sixteenth,
-      );
+      final links = StaffRhythm.beamPlan(tokens, TimeSignature.fourFour);
       expect(StaffRhythm.stemDirections(tokens, links, defaultUp: false), [
         false,
       ]);

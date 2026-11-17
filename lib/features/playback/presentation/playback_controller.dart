@@ -178,6 +178,32 @@ class PlaybackController extends Notifier<PlaybackState> {
 
     ref.listen(editorControllerProvider, (previous, next) {
       final patternChanged = !identical(previous?.pattern, next.pattern);
+      // The saved input grid is an editor preference, not new audio content.
+      final gridOnlyChange =
+          previous != null &&
+          patternChanged &&
+          previous.pattern.grid != next.pattern.grid &&
+          previous.pattern.name == next.pattern.name &&
+          _sameMeasures(previous.pattern, next.pattern) &&
+          _sameTempoSettings(previous.pattern, next.pattern) &&
+          _sameStrings(
+            previous.pattern.effectiveKitInstrumentIds,
+            next.pattern.effectiveKitInstrumentIds,
+          ) &&
+          _sameMix(
+            previous.pattern.instrumentMix,
+            next.pattern.instrumentMix,
+          ) &&
+          _sameSamples(
+            previous.pattern.instrumentSamples,
+            next.pattern.instrumentSamples,
+          ) &&
+          listEquals(previous.pattern.variations, next.pattern.variations) &&
+          previous.pattern.activeVariationId == next.pattern.activeVariationId;
+      if (gridOnlyChange) {
+        _preparation.retainForInputChange(next.pattern);
+        return;
+      }
       final tempoOnlyChange =
           previous != null &&
           patternChanged &&

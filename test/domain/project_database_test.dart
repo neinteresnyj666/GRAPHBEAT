@@ -213,6 +213,9 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
       await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
       await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+      await db.customStatement(
+        "UPDATE hits SET articulation = 'open' WHERE technique = 'open'",
+      );
       await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
       await db.customStatement('PRAGMA user_version = 11');
       await db.close();
@@ -237,6 +240,9 @@ void main() {
     await db.save(pattern);
     await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
     await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+    await db.customStatement(
+      "UPDATE hits SET articulation = 'open' WHERE technique = 'open'",
+    );
     await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
     await db.customStatement('PRAGMA user_version = 13');
     await db.close();
@@ -365,6 +371,9 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
       await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
       await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+      await db.customStatement(
+        "UPDATE hits SET articulation = 'open' WHERE technique = 'open'",
+      );
       await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
       await db.customStatement('PRAGMA user_version = 12');
       await db.close();
@@ -496,6 +505,9 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
       await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
       await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+      await db.customStatement(
+        "UPDATE hits SET articulation = 'open' WHERE technique = 'open'",
+      );
       await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
       await db.customStatement('PRAGMA user_version = 8');
       await db.close();
@@ -531,6 +543,9 @@ void main() {
       await db.customStatement('ALTER TABLE projects DROP COLUMN difficulty');
       await db.customStatement('ALTER TABLE bars DROP COLUMN teacher_note');
       await db.customStatement('ALTER TABLE hits DROP COLUMN teacher_comment');
+      await db.customStatement(
+        "UPDATE hits SET articulation = 'open' WHERE technique = 'open'",
+      );
       await db.customStatement('ALTER TABLE hits DROP COLUMN technique');
       await db.customStatement('PRAGMA user_version = 4');
       await db.close();

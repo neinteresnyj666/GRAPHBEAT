@@ -23,9 +23,9 @@ void main() {
         notes: [hit('a', 0), hit('b', 1920), hit('c', 2400)],
       );
       final tokens = StaffRhythm.engraved(bar, StaffVoicing.handsFeet, 1);
-      expect(tokens.map((t) => t.duration), [960, 960, 480, 1440]);
-      expect(tokens.map((t) => t.isRest), [false, true, false, false]);
-      expect(tokens.last.dotted, isTrue);
+      expect(tokens.map((t) => t.duration), [960, 960, 480, 480, 960]);
+      expect(tokens.map((t) => t.isRest), [false, true, false, false, true]);
+      expect(tokens.last.isRest, isTrue);
     },
   );
   test('long rests use half/whole values while sounding notes stay at dotted quarter or shorter', () {
@@ -35,7 +35,7 @@ void main() {
       notes: [hit('a', 0)],
     );
     final whole = StaffRhythm.engraved(one, StaffVoicing.linear, 0);
-    expect(whole.map((t) => t.duration), [960, 2880]);
+    expect(whole.map((t) => t.duration), [960, 960, 1920]);
     expect(whole.first.notes.single.durationTicks, 40);
     expect(whole.last.isRest, isTrue);
     final dotted = Measure(
@@ -136,17 +136,8 @@ void main() {
         hit('next-beat', 960),
       ],
     );
-    final tokens = StaffRhythm.engraved(
-      bar,
-      StaffVoicing.linear,
-      0,
-      GridSubdivision.sixteenth,
-    );
-    final links = StaffRhythm.beamPlan(
-      tokens,
-      bar.timeSignature,
-      GridSubdivision.sixteenth,
-    );
+    final tokens = StaffRhythm.engraved(bar, StaffVoicing.linear, 0);
+    final links = StaffRhythm.beamPlan(tokens, bar.timeSignature);
     final int firstIndex = tokens.indexWhere((token) => token.tick == 0);
     final int secondIndex = tokens.indexWhere((token) => token.tick == 240);
     final int thirdIndex = tokens.indexWhere((token) => token.tick == 480);

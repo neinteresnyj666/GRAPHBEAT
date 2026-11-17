@@ -12,6 +12,11 @@ final class PlaybackPreparation {
   Future<void>? _pending;
   int _generation = 0;
 
+  /// The caller has verified that only saved input preferences changed.
+  void retainForInputChange(DrumPattern pattern) {
+    if (_pattern != null && _pending != null) _pattern = pattern;
+  }
+
   Future<void> prepare(DrumPattern pattern) {
     if (identical(_pattern, pattern) && _pending != null) return _pending!;
     _pattern = pattern;

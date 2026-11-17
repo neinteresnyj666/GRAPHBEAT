@@ -53,224 +53,230 @@ class NotationToolsDock extends StatelessWidget {
     final bool multi = selectedCount > 1;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 222),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          _ToolGroup(
-            title: 'DURATION',
-            children: <Widget>[
-              for (final (int ticks, int flags, bool open, String label)
-                  in <(int, int, bool, String)>[
-                    (3840, -1, true, 'Whole note'),
-                    (1920, 0, true, 'Half note'),
-                    (960, 0, false, 'Quarter note'),
-                    (480, 1, false, 'Eighth note'),
-                    (240, 2, false, 'Sixteenth note'),
-                    (120, 3, false, 'Thirty-second note'),
-                    (60, 4, false, 'Sixty-fourth note'),
-                  ])
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _ToolGroup(
+              title: 'DURATION',
+              children: <Widget>[
+                for (final (int ticks, int flags, bool open, String label)
+                    in <(int, int, bool, String)>[
+                      (3840, -1, true, 'Whole note'),
+                      (1920, 0, true, 'Half note'),
+                      (960, 0, false, 'Quarter note'),
+                      (480, 1, false, 'Eighth note'),
+                      (240, 2, false, 'Sixteenth note'),
+                      (120, 3, false, 'Thirty-second note'),
+                      (60, 4, false, 'Sixty-fourth note'),
+                    ])
+                  _ToolButton(
+                    label: label,
+                    selected: ticks == durationTicks,
+                    enabled: canSetDuration(ticks),
+                    palette: p,
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CustomPaint(
+                        painter: _DurationPainter(p.textPrimary, flags, open),
+                      ),
+                    ),
+                    onTap: () => onDuration(ticks),
+                  ),
                 _ToolButton(
-                  label: label,
-                  selected: ticks == durationTicks,
-                  enabled: canSetDuration(ticks),
+                  label: 'Rest',
+                  selected: restSelected,
+                  enabled: true,
                   palette: p,
+                  onTap: onRest,
                   child: SizedBox(
                     width: 24,
                     height: 24,
                     child: CustomPaint(
-                      painter: _DurationPainter(p.textPrimary, flags, open),
+                      painter: _RestPainter(p.textPrimary, durationTicks),
                     ),
                   ),
-                  onTap: () => onDuration(ticks),
                 ),
-              _ToolButton(
-                label: 'Rest',
-                selected: restSelected,
-                enabled: true,
-                palette: p,
-                onTap: onRest,
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CustomPaint(
-                    painter: _RestPainter(p.textPrimary, durationTicks),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          _ToolGroup(
-            title: 'DYNAMICS',
-            children: <Widget>[
-              _ToolButton(
-                label: 'Accent',
-                selected: false,
-                enabled: hasSelection,
-                palette: p,
-                child: Text(
-                  '>',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                    color: p.textPrimary,
-                  ),
-                ),
-                onTap: () => onArticulation(NoteArticulation.accent),
-              ),
-              _ToolButton(
-                label: 'Strong accent (marcato)',
-                selected: false,
-                enabled: hasSelection,
-                palette: p,
-                onTap: onStrongAccent,
-                child: Text(
-                  '^',
-                  style: TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                ),
-              ),
-              _ToolButton(
-                label: 'Crescendo',
-                selected: false,
-                enabled: multi,
-                palette: p,
-                child: _HairpinGlyph(color: p.textPrimary, crescendo: true),
-                onTap: () => onDynamic(true),
-              ),
-              _ToolButton(
-                label: 'Diminuendo',
-                selected: false,
-                enabled: multi,
-                palette: p,
-                child: _HairpinGlyph(color: p.textPrimary, crescendo: false),
-                onTap: () => onDynamic(false),
-              ),
-            ],
-          ),
-          _ToolGroup(
-            title: 'ARTICULATION & GRACE',
-            children: <Widget>[
-              _ToolButton(
-                label: 'Ghost note',
-                selected: false,
-                enabled: hasSelection,
-                palette: p,
-                child: Text(
-                  '(•)',
-                  style: TextStyle(fontSize: 14, color: p.textPrimary),
-                ),
-                onTap: () => onArticulation(NoteArticulation.ghost),
-              ),
-              _ToolButton(
-                label: 'Flam grace note',
-                selected: false,
-                enabled: hasSelection,
-                palette: p,
-                child: _GraceGlyph(color: p.textPrimary),
-                onTap: () => onGrace(true),
-              ),
-            ],
-          ),
-          _ToolGroup(
-            title: 'STEM DIRECTION',
-            children: <Widget>[
-              for (final (StemDirection direction, String label)
-                  in <(StemDirection, String)>[
-                    (StemDirection.automatic, 'Automatic stem direction'),
-                    (StemDirection.up, 'Stems up'),
-                    (StemDirection.down, 'Stems down'),
-                  ])
+              ],
+            ),
+            _ToolGroup(
+              title: 'DYNAMICS',
+              children: <Widget>[
                 _ToolButton(
-                  label: label,
+                  label: 'Accent',
                   selected: false,
                   enabled: hasSelection,
                   palette: p,
-                  child: _StemDirectionGlyph(
-                    color: p.textPrimary,
-                    direction: direction,
+                  child: Text(
+                    '>',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
                   ),
-                  onTap: () => onStemDirection(direction),
+                  onTap: () => onArticulation(NoteArticulation.accent),
                 ),
-            ],
-          ),
-          _ToolGroup(
-            title: 'GROUPING & PERFORMANCE',
-            children: <Widget>[
-              _ToolButton(
-                label: 'Automatic grouping',
-                selected: false,
-                enabled: hasSelection,
-                palette: p,
-                child: Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 18,
-                  color: p.textPrimary,
+                _ToolButton(
+                  label: 'Strong accent (marcato)',
+                  selected: false,
+                  enabled: hasSelection,
+                  palette: p,
+                  onTap: onStrongAccent,
+                  child: Text(
+                    '^',
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
                 ),
-                onTap: () => onBeam(BeamDirective.automatic),
-              ),
-              _ToolButton(
-                label: 'Beam selected notes',
-                selected: false,
-                enabled: multi,
-                palette: p,
-                child: Icon(Icons.link_rounded, size: 18, color: p.textPrimary),
-                onTap: () => onBeam(BeamDirective.connect),
-              ),
-              _ToolButton(
-                label: 'Break beam',
-                selected: false,
-                enabled: multi,
-                palette: p,
-                child: Icon(
-                  Icons.link_off_rounded,
-                  size: 18,
-                  color: p.textPrimary,
+                _ToolButton(
+                  label: 'Crescendo',
+                  selected: false,
+                  enabled: multi,
+                  palette: p,
+                  child: _HairpinGlyph(color: p.textPrimary, crescendo: true),
+                  onTap: () => onDynamic(true),
                 ),
-                onTap: () => onBeam(BeamDirective.breakBeam),
-              ),
-              _ToolButton(
-                label: 'Break secondary beams only',
-                selected: false,
-                enabled: multi,
-                palette: p,
-                child: Icon(
-                  Icons.horizontal_rule_rounded,
-                  size: 18,
-                  color: p.textPrimary,
+                _ToolButton(
+                  label: 'Diminuendo',
+                  selected: false,
+                  enabled: multi,
+                  palette: p,
+                  child: _HairpinGlyph(color: p.textPrimary, crescendo: false),
+                  onTap: () => onDynamic(false),
                 ),
-                onTap: () => onBeam(BeamDirective.breakSecondary),
-              ),
-              _ToolButton(
-                label: 'Sticking marks',
-                selected: stickingMode,
-                enabled: true,
-                palette: p,
-                selectedGlow: true,
-                onTap: onToggleStickingMode,
-                child: Icon(
-                  Icons.front_hand_outlined,
-                  size: 18,
-                  color: p.textPrimary,
+              ],
+            ),
+            _ToolGroup(
+              title: 'ARTICULATION & GRACE',
+              children: <Widget>[
+                _ToolButton(
+                  label: 'Ghost note',
+                  selected: false,
+                  enabled: hasSelection,
+                  palette: p,
+                  child: Text(
+                    '(•)',
+                    style: TextStyle(fontSize: 14, color: p.textPrimary),
+                  ),
+                  onTap: () => onArticulation(NoteArticulation.ghost),
                 ),
-              ),
-              _ToolButton(
-                label: 'Double-stroke roll',
-                selected: false,
-                enabled: rollEnabled,
-                palette: p,
-                child: Icon(
-                  Icons.multiline_chart_rounded,
-                  size: 18,
-                  color: p.textPrimary,
+                _ToolButton(
+                  label: 'Flam grace note',
+                  selected: false,
+                  enabled: hasSelection,
+                  palette: p,
+                  child: _GraceGlyph(color: p.textPrimary),
+                  onTap: () => onGrace(true),
                 ),
-                onTap: () => onRoll(true),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+            _ToolGroup(
+              title: 'STEM DIRECTION',
+              children: <Widget>[
+                for (final (StemDirection direction, String label)
+                    in <(StemDirection, String)>[
+                      (StemDirection.automatic, 'Automatic stem direction'),
+                      (StemDirection.up, 'Stems up'),
+                      (StemDirection.down, 'Stems down'),
+                    ])
+                  _ToolButton(
+                    label: label,
+                    selected: false,
+                    enabled: hasSelection,
+                    palette: p,
+                    child: _StemDirectionGlyph(
+                      color: p.textPrimary,
+                      direction: direction,
+                    ),
+                    onTap: () => onStemDirection(direction),
+                  ),
+              ],
+            ),
+            _ToolGroup(
+              title: 'GROUPING & PERFORMANCE',
+              children: <Widget>[
+                _ToolButton(
+                  label: 'Automatic grouping',
+                  selected: false,
+                  enabled: hasSelection,
+                  palette: p,
+                  child: Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 18,
+                    color: p.textPrimary,
+                  ),
+                  onTap: () => onBeam(BeamDirective.automatic),
+                ),
+                _ToolButton(
+                  label: 'Beam selected notes',
+                  selected: false,
+                  enabled: multi,
+                  palette: p,
+                  child: Icon(
+                    Icons.link_rounded,
+                    size: 18,
+                    color: p.textPrimary,
+                  ),
+                  onTap: () => onBeam(BeamDirective.connect),
+                ),
+                _ToolButton(
+                  label: 'Break beam',
+                  selected: false,
+                  enabled: multi,
+                  palette: p,
+                  child: Icon(
+                    Icons.link_off_rounded,
+                    size: 18,
+                    color: p.textPrimary,
+                  ),
+                  onTap: () => onBeam(BeamDirective.breakBeam),
+                ),
+                _ToolButton(
+                  label: 'Break secondary beams only',
+                  selected: false,
+                  enabled: multi,
+                  palette: p,
+                  child: Icon(
+                    Icons.horizontal_rule_rounded,
+                    size: 18,
+                    color: p.textPrimary,
+                  ),
+                  onTap: () => onBeam(BeamDirective.breakSecondary),
+                ),
+                _ToolButton(
+                  label: 'Sticking marks',
+                  selected: stickingMode,
+                  enabled: true,
+                  palette: p,
+                  selectedGlow: true,
+                  onTap: onToggleStickingMode,
+                  child: Icon(
+                    Icons.front_hand_outlined,
+                    size: 18,
+                    color: p.textPrimary,
+                  ),
+                ),
+                _ToolButton(
+                  label: 'Double-stroke roll',
+                  selected: false,
+                  enabled: rollEnabled,
+                  palette: p,
+                  child: Icon(
+                    Icons.multiline_chart_rounded,
+                    size: 18,
+                    color: p.textPrimary,
+                  ),
+                  onTap: () => onRoll(true),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

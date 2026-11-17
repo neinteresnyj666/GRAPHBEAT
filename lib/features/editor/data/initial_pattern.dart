@@ -41,7 +41,12 @@ DrumPattern createInitialPattern({DateTime? now}) {
       instrumentId: instrument.id,
       tick: tick,
       durationTicks: 480,
-      articulation: articulation,
+      articulation: articulation == NoteArticulation.open
+          ? NoteArticulation.normal
+          : articulation,
+      technique: articulation == NoteArticulation.open
+          ? DrumTechnique.open
+          : DrumTechnique.standard,
       velocity: articulation.defaultVelocity,
     );
   }

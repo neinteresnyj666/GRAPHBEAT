@@ -14,18 +14,22 @@ Future<void> showMeasureTimeMenu({
   required Offset globalPosition,
   required TimeSignature selected,
   required ValueChanged<TimeSignature> onSelected,
+  VoidCallback? onNotation,
 }) async {
   final TimeSignature? result = await showDialog<TimeSignature>(
     context: context,
     barrierColor: Theme.of(context).colorScheme.scrim,
-    builder: (BuildContext context) =>
-        _TimeSignatureDialog(initialSelection: selected),
+    builder: (BuildContext context) => _TimeSignatureDialog(
+      initialSelection: selected,
+      onNotation: onNotation,
+    ),
   );
   if (result != null) onSelected(result);
 }
 
 class _TimeSignatureDialog extends StatefulWidget {
-  const _TimeSignatureDialog({required this.initialSelection});
+  const _TimeSignatureDialog({required this.initialSelection, this.onNotation});
+  final VoidCallback? onNotation;
 
   final TimeSignature initialSelection;
 
@@ -65,6 +69,15 @@ class _TimeSignatureDialogState extends State<_TimeSignatureDialog> {
       maxWidth: 456,
       content: _customMode ? _buildCustomFields() : _buildPresets(palette),
       actions: <Widget>[
+        if (widget.onNotation != null)
+          AppButton(
+            label: 'Notation',
+            variant: AppButtonVariant.ghost,
+            onPressed: () {
+              Navigator.of(context).pop();
+              widget.onNotation!();
+            },
+          ),
         AppButton(
           label: 'Cancel',
           variant: AppButtonVariant.ghost,

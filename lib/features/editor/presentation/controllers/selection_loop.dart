@@ -21,7 +21,6 @@ selectedNoteSpan(EditorState state, Set<NoteSelection> selection) {
       final engravedEnds = StaffRhythm.engravedNoteEndPositions(
         measure,
         state.voicing,
-        state.grid,
       );
       for (final note in selected) {
         final onset = measureStart + note.musicalPosition.approximateTicks;

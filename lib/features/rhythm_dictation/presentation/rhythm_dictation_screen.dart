@@ -15,7 +15,6 @@ import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../../../core/widgets/app_toolbar.dart';
 import '../../editor/domain/entities/time_signature.dart';
-import '../../editor/domain/entities/grid_subdivision.dart';
 import '../../editor/domain/entities/measure.dart';
 import '../../editor/domain/entities/pattern.dart';
 import '../../editor/domain/entities/staff_voicing.dart';
@@ -889,7 +888,6 @@ class _RhythmScorePreviewState extends State<_RhythmScorePreview> {
     final StaffPainter painter = StaffPainter(
       pattern: _scorePattern,
       palette: context.studio,
-      grid: GridSubdivision.sixteenth,
       voicing: StaffVoicing.handsFeet,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
     );

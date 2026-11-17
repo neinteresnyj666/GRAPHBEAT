@@ -1,3 +1,5 @@
+import '../../editor/domain/entities/notation_settings.dart';
+
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -50,6 +52,7 @@ class Projects extends Table {
 
 /// Порядок тактов хранится в position, а не кодируется в ID.
 class Bars extends Table {
+  TextColumn get notation => text().withDefault(const Constant('{}'))();
   TextColumn get id => text()();
   TextColumn get projectId =>
       text().references(Projects, #id, onDelete: KeyAction.cascade)();
@@ -256,7 +259,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 26;
+  int get schemaVersion => 27;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -306,11 +309,12 @@ class ProjectDatabase extends _$ProjectDatabase {
       if (from < 25 && !await _hasColumn('hits', 'stem_direction')) {
         await m.addColumn(hits, hits.stemDirection);
       }
+      if (from < 27 && !await _hasColumn('bars', 'notation')) await m.addColumn(bars, bars.notation);
       if (from < 26) {
         if (!await _hasColumn('hits', 'duration_is_explicit')) {
           await m.addColumn(hits, hits.durationIsExplicit);
         }
-        await m.createTable(restEvents);
+        if ((await customSelect("SELECT name FROM sqlite_master WHERE type='table' AND name='rest_events'").get()).isEmpty) await m.createTable(restEvents);
       }
       if (from < 23 && !await _hasColumn('projects', 'revision')) {
         await m.addColumn(projects, projects.revision);
@@ -545,6 +549,7 @@ class ProjectDatabase extends _$ProjectDatabase {
           id: bar.id,
           projectId: pattern.id,
           position: i,
+          notation: Value(jsonEncode(bar.notation.toJson())),
           numerator: bar.timeSignature.numerator,
           denominator: bar.timeSignature.denominator,
           sectionName: Value(bar.sectionName),
@@ -643,6 +648,7 @@ class ProjectDatabase extends _$ProjectDatabase {
         Measure(
           id: b.id,
           timeSignature: TimeSignature(b.numerator, b.denominator),
+          notation: NotationSettings.fromJson(jsonDecode(b.notation)),
           sectionName: b.sectionName,
           teacherNote: b.teacherNote,
           notes: [

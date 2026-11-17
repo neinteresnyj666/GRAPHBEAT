@@ -8,6 +8,7 @@ import 'studio_menu.dart';
 enum MeasureMenuAction { addInstrument }
 
 enum SheetMeasureActionType {
+  notation,
   addAfter,
   delete,
   setSection,
@@ -21,6 +22,7 @@ class SheetMeasureAction {
   final SheetMeasureActionType type;
   final String? sectionName;
 
+  static const notation = SheetMeasureAction(SheetMeasureActionType.notation);
   static const addAfter = SheetMeasureAction(SheetMeasureActionType.addAfter);
   static const delete = SheetMeasureAction(SheetMeasureActionType.delete);
   static const duplicateSection = SheetMeasureAction(
@@ -47,6 +49,11 @@ Future<SheetMeasureAction?> showSheetMeasureContextMenu({
       item: studioMenuButtonStyle(palette),
     ),
     items: <AppMenuItem<SheetMeasureAction>>[
+      const AppMenuItem<SheetMeasureAction>(
+        value: SheetMeasureAction.notation,
+        label: 'Notation settings',
+        icon: Icons.music_note_outlined,
+      ),
       const AppMenuItem<SheetMeasureAction>(
         value: SheetMeasureAction.addAfter,
         label: 'Add measure after',

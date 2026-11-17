@@ -1,12 +1,12 @@
+import '../../editor/presentation/painters/staff_measure_layout.dart';
+
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../app/theme/app_colors.dart';
-import '../../editor/domain/entities/grid_subdivision.dart';
 import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/measure.dart';
 import '../../editor/domain/entities/note.dart';
@@ -21,26 +21,14 @@ import '../../editor/presentation/painters/staff_glyphs.dart';
 /// so the document remains vector based and does not depend on installed fonts.
 Future<Uint8List> buildScorePdf({
   required DrumPattern pattern,
-  required GridSubdivision grid,
   required StaffVoicing voicing,
 }) async {
   final layout = StaffPainter(
     pattern: pattern,
     palette: StudioPalette.dark,
-    grid: grid,
     voicing: voicing,
   );
-  final glyphs = jsonDecode(
-    await rootBundle.loadString('assets/fonts/score_glyph_paths.json'),
-  ) as Map<String, dynamic>;
-  final svg = _ScoreSvgPainter(
-    pattern: pattern,
-    grid: grid,
-    voicing: voicing,
-    barWidth: layout.barWidth,
-    width: layout.width,
-    glyphs: glyphs,
-  ).render();
+  final svg = await buildScoreSvg(pattern: pattern, voicing: voicing);
   final double width = layout.width;
   final double height = StaffPainter.height * StaffPainter.scale;
   final document = pw.Document();
@@ -53,10 +41,31 @@ Future<Uint8List> buildScorePdf({
   return Uint8List.fromList(await document.save());
 }
 
+/// Deterministic vector notation shared by PDF output and regression tests.
+Future<String> buildScoreSvg({
+  required DrumPattern pattern,
+  required StaffVoicing voicing,
+}) async {
+  final layout = StaffPainter(
+    pattern: pattern,
+    palette: StudioPalette.dark,
+    voicing: voicing,
+  );
+  final glyphs = jsonDecode(
+    await rootBundle.loadString('assets/fonts/score_glyph_paths.json'),
+  ) as Map<String, dynamic>;
+  return _ScoreSvgPainter(
+    pattern: pattern,
+    voicing: voicing,
+    barWidth: layout.barWidth,
+    width: layout.width,
+    glyphs: glyphs,
+  ).render();
+}
+
 class _ScoreSvgPainter {
   _ScoreSvgPainter({
     required this.pattern,
-    required this.grid,
     required this.voicing,
     required this.barWidth,
     required this.width,
@@ -64,7 +73,6 @@ class _ScoreSvgPainter {
   });
 
   final DrumPattern pattern;
-  final GridSubdivision grid;
   final StaffVoicing voicing;
   final double Function(int index) barWidth;
   final double width;
@@ -120,15 +128,6 @@ class _ScoreSvgPainter {
   Map<String, dynamic> _font(String family) =>
       glyphs[family]! as Map<String, dynamic>;
 
-  List<int> get _voices {
-    final voices = <int>{
-      for (final measure in pattern.measures)
-        for (final note in measure.notes)
-          voicing.voiceOf(DrumKit.requireById(note.instrumentId)),
-    };
-    return voices.isEmpty ? <int>[0] : (voices.toList()..sort());
-  }
-
   Map<String, dynamic>? _glyph(String family, int code) =>
       (_font(family)['glyphs'] as Map<String, dynamic>)[code.toRadixString(16)]
           as Map<String, dynamic>?;
@@ -155,7 +154,7 @@ class _ScoreSvgPainter {
       baseline -= (bounds[1] + bounds[3]) * size / em / 2;
     }
     _body.write(
-      '<path d="${glyph['path']}" transform="translate(${_n(_x(left))} ${_n(_y(baseline))}) scale(${_n(_x(size / em))})" fill="$_ink"/>',
+      '<path d="${glyph['path']}" transform="translate(${_n(_x(left))} ${_n(_y(baseline))}) scale(${_x(size / em).toStringAsFixed(6)})" fill="$_ink"/>',
     );
   }
 
@@ -163,14 +162,19 @@ class _ScoreSvgPainter {
     String text,
     double centerX,
     double centerY,
-    double size,
-  ) {
+    double size, {
+    bool alignLeft = false,
+  }) {
     final font = _font('inter');
     final data = font['glyphs'] as Map<String, dynamic>;
     final double em = (font['unitsPerEm'] as num).toDouble();
     final chars = text.codeUnits;
     final glyphList = chars
-        .map((code) => data[code.toRadixString(16)] as Map<String, dynamic>)
+        .map(
+          (code) =>
+              (data[code.toRadixString(16)] ?? data['3f'])
+                  as Map<String, dynamic>,
+        )
         .toList();
     final double total =
         glyphList.fold<double>(
@@ -181,13 +185,13 @@ class _ScoreSvgPainter {
         em;
     final double asc = (font['ascender'] as num).toDouble();
     final double desc = (font['descender'] as num).toDouble();
-    var x = centerX - total / 2;
+    var x = alignLeft ? centerX : centerX - total / 2;
     final baseline = centerY + (asc + desc) * size / em / 2;
     for (final glyph in glyphList) {
       final String path = glyph['path'] as String;
       if (path.isNotEmpty) {
         _body.write(
-          '<path d="$path" transform="translate(${_n(_x(x))} ${_n(_y(baseline))}) scale(${_n(_x(size / em))})" fill="$_ink"/>',
+          '<path d="$path" transform="translate(${_n(_x(x))} ${_n(_y(baseline))}) scale(${_x(size / em).toStringAsFixed(6)})" fill="$_ink"/>',
         );
       }
       x += (glyph['advance'] as num).toDouble() * size / em;
@@ -344,28 +348,29 @@ class _ScoreSvgPainter {
     40,
   );
 
-  void _drawVoice(Measure measure, int voice, double Function(num tick) x) {
-    final tokens = StaffRhythm.engraved(measure, voicing, voice, grid);
-    final beamLinks = StaffRhythm.beamPlan(tokens, measure.timeSignature, grid);
+  void _drawVoice(
+    Measure measure,
+    NotationVoice lane,
+    double Function(num tick) x,
+  ) {
+    final tokens = lane.tokens;
+    final beamLinks = lane.beams;
     final directions = StaffRhythm.stemDirections(
       tokens,
       beamLinks,
-      defaultUp: voice == 0,
+      defaultUp: lane.defaultUp,
     );
     for (var index = 0; index < tokens.length; index++) {
       final token = tokens[index];
       final up = directions[index];
       final double stemEnd = up ? 47 : 169;
-      if (!token.isRest &&
-          token.notes.every(
-            (note) =>
-                note.musicalPosition.approximateTicks < token.positionTicks,
-          )) {
-        continue;
-      }
       final double xx = x(token.positionTicks);
       if (token.isRest) {
-        _rest(xx, up ? 77 : 143, token.baseDuration);
+        _rest(
+          token.isMeasureRest ? x(measure.lengthTicks / 2) - 12 : xx,
+          token.isMeasureRest ? _top + 20 : (up ? 77 : 143) + lane.lane * 14,
+          token.isMeasureRest ? 3840 : token.baseDuration,
+        );
       } else {
         final headOffsets = _headOffsets(token.notes, stemsUp: up);
         for (final note in token.notes) {
@@ -385,10 +390,11 @@ class _ScoreSvgPainter {
           _drawNotehead(
             instrument,
             Offset(headX, yy),
-            math.min(token.baseDuration, 960),
+            token.baseDuration,
             note.technique,
           );
-          if (note.sticking case final StickingHand sticking) {
+          if (!token.isContinuation && note.sticking != null) {
+            final sticking = note.sticking!;
             _drawInterText(
               sticking == StickingHand.right ? 'R' : 'L',
               headX,
@@ -403,6 +409,7 @@ class _ScoreSvgPainter {
               : NoteArticulation.normal;
           if (articulationAtAttack &&
               (articulation == NoteArticulation.open ||
+                  note.technique == DrumTechnique.open ||
                   articulation == NoteArticulation.footSplash)) {
             _circle(headX, yy - 14, 2.6, filled: false, width: 1);
           }
@@ -414,7 +421,8 @@ class _ScoreSvgPainter {
             _drawInterText('(   )', headX, yy, 14);
           }
           if (articulationAtAttack) {
-            if (note.graceGroup case final GraceGroup group) {
+            if (!token.isContinuation && note.graceGroup != null) {
+              final group = note.graceGroup!;
               for (
                 var graceIndex = 0;
                 graceIndex < group.hits.length;
@@ -424,13 +432,7 @@ class _ScoreSvgPainter {
                 final DrumInstrument graceInstrument = DrumKit.requireById(
                   grace.instrumentId,
                 );
-                final double timedGraceX = x(
-                  note.tick - grace.delayTicksBefore,
-                );
-                final double graceX = math.min(
-                  timedGraceX,
-                  headX - 36 - graceIndex * 14,
-                );
+                final graceX = StaffMeasureLayout.graceX(headX, graceIndex);
                 final double graceY =
                     _top + StaffRhythm.position(grace.instrumentId) * 5;
                 _drawGlyph(
@@ -473,7 +475,8 @@ class _ScoreSvgPainter {
         final DrumInstrument anchorInstrument = DrumKit.requireById(
           anchor.instrumentId,
         );
-        final int headDuration = math.min(token.baseDuration, 960);
+        if (token.baseDuration >= 3840) continue;
+        final int headDuration = token.baseDuration;
         final double stemX =
             xx +
             (headOffsets[anchor.id] ?? 0) +
@@ -509,6 +512,19 @@ class _ScoreSvgPainter {
           }
         }
         final next = index + 1 < tokens.length ? tokens[index + 1] : null;
+        if (token.tieToNext && next != null) {
+          for (final note in token.notes) {
+            if (!next.sourceIds.contains(note.id)) continue;
+            final y =
+                _top +
+                StaffRhythm.position(note.instrumentId) * 5 +
+                (up ? 7 : -7);
+            final endX = x(next.positionTicks) - 5;
+            _body.write(
+              '<path d="M${_n(_x(xx + 5))} ${_n(_y(y))} Q${_n(_x((xx + endX) / 2))} ${_n(_y(y + (up ? 9 : -9)))} ${_n(_x(endX))} ${_n(_y(y))}" fill="none" stroke="$_ink" stroke-width="${_n(_x(1.1))}"/>',
+            );
+          }
+        }
         final int forwardBeams = beamLinks[index].forward;
         final int backwardBeams = beamLinks[index].backward;
         for (var beam = 0; beam < token.beams; beam++) {
@@ -531,7 +547,7 @@ class _ScoreSvgPainter {
                     StaffGlyphs.stemAttachmentX(
                       nextInstrument,
                       nextAnchor.technique,
-                      math.min(nextToken.baseDuration, 960),
+                      nextToken.baseDuration,
                     );
             _line(stemX, yy, nextStemX, yy, 3);
           } else if (beam >= backwardBeams) {
@@ -547,7 +563,7 @@ class _ScoreSvgPainter {
           }
         }
       }
-      if (token.dotted && (token.isRest || token.baseDuration <= 960)) {
+      if (token.dotted) {
         if (token.isRest) {
           _circle(xx + 11, up ? 76 : 142, 1.6);
         } else {
@@ -560,26 +576,13 @@ class _ScoreSvgPainter {
         }
       }
     }
-    _drawTripletBrackets(measure, voice, x);
-  }
-
-  void _drawTripletBrackets(
-    Measure measure,
-    int voice,
-    double Function(num tick) x,
-  ) {
-    final int unit = grid.tripletEquivalent.tickStep;
-    final int span = unit * 3;
-    final int binaryStep = span ~/ 2;
-    for (var start = 0; start + span <= measure.lengthTicks; start += span) {
-      final notes = measure.notes.where(
-        (note) =>
-            voicing.voiceOf(DrumKit.requireById(note.instrumentId)) == voice &&
-            note.tick >= start &&
-            note.tick < start + span,
+    for (final group in lane.tuplets) {
+      _drawTripletBracket(
+        x(group.start.approximateTicks),
+        x((group.end - group.unit).approximateTicks),
+        group.actualCount,
+        lane.defaultUp ? 0 : 1,
       );
-      if (!notes.any((note) => note.tick % binaryStep != 0)) continue;
-      _drawTripletBracket(x(start), x(start + unit * 2), 3, voice);
     }
   }
 
@@ -611,9 +614,22 @@ class _ScoreSvgPainter {
     for (var index = 0; index < pattern.measureCount; index++) {
       final measure = pattern.measures[index];
       final double width = barWidth(index);
-      final double start = left + 42;
-      final double usable = width - 60;
+      final geometry = StaffMeasureLayout(measure, width);
+      final double start = left + geometry.startInset;
+      final double usable = geometry.usable;
       double x(num tick) => start + tick / measure.lengthTicks * usable;
+      final sectionName = measure.sectionName;
+      if (sectionName != null &&
+          (index == 0 ||
+              sectionName != pattern.measures[index - 1].sectionName)) {
+        _drawInterText(
+          sectionName.toUpperCase(),
+          left + 12,
+          7,
+          9,
+          alignLeft: true,
+        );
+      }
       _drawInterText('${index + 1}', left + 12, 24, 12);
       final bool showMeter =
           index == 0 ||
@@ -624,22 +640,34 @@ class _ScoreSvgPainter {
         _drawMeter(meterTop, left + 13, 98);
         _drawMeter(meterBottom, left + 13, 118);
       }
-      for (final voice in _voices) {
-        _drawVoice(measure, voice, x);
+      for (final lane in StaffRhythm.plan(measure, voicing).voices) {
+        _drawVoice(measure, lane, x);
       }
-      final accents = <int>{
-        for (final note in measure.notes)
-          if (note.articulation == NoteArticulation.accent &&
-              DrumKit.requireById(note.instrumentId).supportsAccent)
-            note.tick,
-      };
-      for (final tick in accents) {
-        final double ax = x(tick);
-        _poly(<Offset>[
-          Offset(ax - 5, _top - 56),
-          Offset(ax + 5, _top - 53),
-          Offset(ax - 5, _top - 50),
-        ], width: 1.3);
+      final plan = StaffRhythm.plan(measure, voicing);
+      for (final accent in plan.accents) {
+        final ax = x(accent.position.approximateTicks);
+        _poly(
+          accent.marcato
+              ? [
+                  Offset(ax - 5, _top - 50),
+                  Offset(ax, _top - 56),
+                  Offset(ax + 5, _top - 50),
+                ]
+              : [
+                  Offset(ax - 5, _top - 56),
+                  Offset(ax + 5, _top - 53),
+                  Offset(ax - 5, _top - 50),
+                ],
+          width: 1.3,
+        );
+      }
+      for (final hairpin in plan.hairpins) {
+        final start = x(hairpin.start.approximateTicks),
+            end = x(hairpin.end.approximateTicks);
+        final openStart = hairpin.crescendo ? 0.0 : 7.0,
+            openEnd = hairpin.crescendo ? 7.0 : 0.0;
+        _line(start, _top + 52 - openStart, end, _top + 52 - openEnd, 1.1);
+        _line(start, _top + 52 + openStart, end, _top + 52 + openEnd, 1.1);
       }
       _line(left + width - 8, _top, left + width - 8, _top + 40, 1.1);
       left += width;

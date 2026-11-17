@@ -127,6 +127,8 @@ final class EditorState {
   /// Share the filtered score across selection, zoom and other view changes.
   late final DrumPattern scorePattern = _projectVisibleScore();
 
+  static final _filteredMeasures = Expando<Map<String, Measure>>();
+
   DrumPattern _projectVisibleScore() {
     final visible = visibleInstrumentIds.toSet();
     final cached = _scoreProjections[pattern];
@@ -137,17 +139,25 @@ final class EditorState {
     }
 
     final measures = <Measure>[];
+    final visibilityKey = (visible.toList()..sort()).join('|');
     var filtered = false;
     for (final measure in pattern.measures) {
-      if (measure.notes.every((note) => visible.contains(note.instrumentId))) {
+      if (measure.notes.every((note) => visible.contains(note.instrumentId)) &&
+          measure.rests.every((rest) => visible.contains(rest.instrumentId))) {
         measures.add(measure);
       } else {
         filtered = true;
         measures.add(
-          measure.copyWith(
-            notes: measure.notes
-                .where((note) => visible.contains(note.instrumentId))
-                .toList(),
+          (_filteredMeasures[measure] ??= {}).putIfAbsent(
+            visibilityKey,
+            () => measure.copyWith(
+              notes: measure.notes
+                  .where((note) => visible.contains(note.instrumentId))
+                  .toList(),
+              rests: measure.rests
+                  .where((rest) => visible.contains(rest.instrumentId))
+                  .toList(),
+            ),
           ),
         );
       }

@@ -287,6 +287,10 @@ abstract final class PatternEditing {
         .toList(growable: false);
     measures[targetIndex] = target.copyWith(
       timeSignature: timeSignature,
+      notation: target.notation.forMeter(timeSignature),
+      rests: target.rests
+          .where((r) => r.tick + r.durationTicks <= timeSignature.measureTicks)
+          .toList(),
       notes: fitting,
     );
     for (var index = targetIndex + 1; index < measures.length; index++) {
@@ -301,6 +305,12 @@ abstract final class PatternEditing {
           .toList(growable: false);
       measures[index] = following.copyWith(
         timeSignature: timeSignature,
+        notation: following.notation.forMeter(timeSignature),
+        rests: following.rests
+            .where(
+              (r) => r.tick + r.durationTicks <= timeSignature.measureTicks,
+            )
+            .toList(),
         notes: followingFitting,
       );
     }

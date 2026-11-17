@@ -751,7 +751,6 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     final StaffPainter painter = StaffPainter(
       pattern: fragment,
       palette: palette,
-      grid: widget.pattern.grid,
       zoom: paperScale == null ? widget.zoom : 1,
       sheetBarWidths: barWidths,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
@@ -886,7 +885,6 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                   painter: StaffPainter(
                     pattern: fragment,
                     palette: palette,
-                    grid: widget.pattern.grid,
                     zoom: paperScale == null ? widget.zoom : 1,
                     sheetBarWidths: barWidths,
                     devicePixelRatio: MediaQuery.devicePixelRatioOf(context),

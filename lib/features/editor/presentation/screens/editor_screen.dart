@@ -1,3 +1,5 @@
+import '../widgets/notation_settings_dialog.dart';
+
 import 'dart:async';
 
 import '../../../../app/widgets/studio_backdrop.dart';
@@ -387,6 +389,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       }
     }
 
+    Future<void> editNotation(String measureId) async {
+      final measure = ref
+          .read(editorControllerProvider)
+          .pattern
+          .measureById(measureId);
+      if (measure == null) return;
+      final settings = await showNotationSettings(context, measure);
+      if (settings != null && context.mounted) {
+        controller.setMeasureNotation(measureId, settings);
+      }
+    }
+
     void openMeasureMenu(String measureId, Offset globalPosition) {
       controller.selectMeasure(
         measureId,
@@ -402,6 +416,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         context: context,
         globalPosition: globalPosition,
         selected: measure.timeSignature,
+        onNotation: () => editNotation(measureId),
         onSelected: (signature) {
           unawaited(requestTimeSignature(measureId, signature));
         },
@@ -432,6 +447,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         editorControllerProvider.notifier,
       );
       switch (action.type) {
+        case SheetMeasureActionType.notation:
+          await editNotation(measureId);
         case SheetMeasureActionType.addAfter:
           editor.addMeasureAfter(measureId);
         case SheetMeasureActionType.delete:

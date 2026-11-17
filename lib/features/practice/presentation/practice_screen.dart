@@ -579,7 +579,6 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
     final StaffPainter scorePainter = StaffPainter(
       pattern: practice,
       palette: palette,
-      grid: practice.grid,
     );
     const double scoreHeight = 148;
     const double scoreScale = scoreHeight / StaffPainter.height;

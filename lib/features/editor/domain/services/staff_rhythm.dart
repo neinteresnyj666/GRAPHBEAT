@@ -3,12 +3,11 @@ import '../entities/musical_position.dart';
 import '../entities/note.dart';
 import '../entities/instrument.dart';
 import '../entities/staff_voicing.dart';
-import '../entities/grid_subdivision.dart';
 import '../entities/time_signature.dart';
+import '../entities/notation_settings.dart';
+import 'notation_meter.dart';
 
-/// One notated event or rest, measured in ticks from the start of a bar.
-/// Notes are attached only to their exact attack tick; later tokens in the
-/// same rhythmic gap are rests rather than hidden note continuations.
+/// A written symbol with an exact position and a stable mapping to source hits.
 class StaffToken {
   const StaffToken(
     this.tick,
@@ -16,22 +15,36 @@ class StaffToken {
     this.notes, {
     this.exactPosition,
     this.exactDuration,
+    this.tupletId,
+    this.tupletBaseDuration,
+    this.isContinuation = false,
+    this.tieToNext = false,
+    this.isMeasureRest = false,
   });
   final int tick;
   final int duration;
   final List<DrumNote> notes;
   final MusicalPosition? exactPosition;
   final MusicalPosition? exactDuration;
-  double get positionTicks =>
-      exactPosition?.approximateTicks ?? tick.toDouble();
+  final String? tupletId;
+  final int? tupletBaseDuration;
+  final bool isContinuation;
+  final bool tieToNext;
+  final bool isMeasureRest;
+  MusicalPosition get position =>
+      exactPosition ?? MusicalPosition.fromTicks(tick);
+  MusicalPosition get length =>
+      exactDuration ?? MusicalPosition.fromTicks(duration);
+  double get positionTicks => position.approximateTicks;
   bool get isRest => notes.isEmpty;
-  bool get triplet => [640, 320, 160, 80, 40].contains(duration);
-  bool get dotted => [2880, 1440, 720, 360, 180, 90].contains(duration);
-  int get baseDuration => triplet
-      ? duration * 3 ~/ 2
-      : dotted
-      ? duration * 2 ~/ 3
-      : duration;
+  bool get triplet => tupletId != null;
+  bool get dotted => [2880, 1440, 720, 360, 180, 90].contains(
+    tupletBaseDuration ?? (length.isWholeTick ? length.wholeTicks : -1),
+  );
+  int get baseDuration {
+    final written = tupletBaseDuration ?? duration;
+    return dotted ? written * 2 ~/ 3 : written;
+  }
 
   int get beams => switch (baseDuration) {
     >= 960 => 0,
@@ -40,215 +53,518 @@ class StaffToken {
     >= 120 => 3,
     _ => 4,
   };
+  Set<String> get sourceIds => notes.map((n) => n.id).toSet();
 }
 
-/// Pure beam relationships for an already engraved token stream.
-/// Geometry/renderers consume this plan so the score and PDF cannot disagree
-/// about which notes connect or where a partial beam is required.
 class StaffBeamLink {
   const StaffBeamLink({required this.forward, required this.backward});
-
   final int forward;
   final int backward;
 }
 
-/// Rhythm engraving for the editor's selectable drum voices.
-abstract final class StaffRhythm {
-  static final _engravingCache =
-      Expando<Map<(StaffVoicing, int, GridSubdivision), List<StaffToken>>>();
+final class NotationTuplet {
+  const NotationTuplet({
+    required this.id,
+    required this.start,
+    required this.end,
+    required this.baseDuration,
+    required this.sourceIds,
+  });
+  final String id;
+  final MusicalPosition start, end;
+  final int baseDuration;
+  final Set<String> sourceIds;
+  int get actualCount => 3;
+  int get normalCount => 2;
+  MusicalPosition get unit =>
+      MusicalPosition.fromTicks(baseDuration * 2).dividedBy(3);
+}
 
-  static const List<int> _notationValues = <int>[
+final class NotationVoice {
+  const NotationVoice({
+    required this.index,
+    required this.profileVoice,
+    required this.tokens,
+    required this.tuplets,
+    required this.beams,
+    this.lane = 0,
+  });
+  final int index, profileVoice;
+  final int lane;
+  final List<StaffToken> tokens;
+  final List<NotationTuplet> tuplets;
+  final List<StaffBeamLink> beams;
+  bool get defaultUp => lane.isEven ? profileVoice == 0 : profileVoice != 0;
+}
+
+final class NotationPlan {
+  const NotationPlan({
+    required this.meter,
+    required this.voices,
+    this.accents = const [],
+    this.hairpins = const [],
+  });
+  final NotationMeter meter;
+  final List<NotationVoice> voices;
+  final List<({MusicalPosition position, bool marcato})> accents;
+  final List<({MusicalPosition start, MusicalPosition end, bool crescendo})>
+  hairpins;
+}
+
+/// Musical analysis. Input-grid settings never enter this layer.
+abstract final class StaffRhythm {
+  static final _plans = Expando<Map<StaffVoicing, NotationPlan>>();
+  static final _zero = MusicalPosition.fromTicks(0);
+  static final _binaryValues = [
     3840,
     2880,
     1920,
     1440,
     960,
     720,
-    640,
     480,
     360,
-    320,
     240,
     180,
-    160,
     120,
     90,
-    80,
     60,
-    40,
+    30,
   ];
+  static bool _multiple(MusicalPosition value, MusicalPosition unit) =>
+      (BigInt.from(value.numerator) * BigInt.from(unit.denominator)) %
+          (BigInt.from(value.denominator) * BigInt.from(unit.numerator)) ==
+      BigInt.zero;
+  static MusicalPosition _min(MusicalPosition a, MusicalPosition b) =>
+      a.compareTo(b) < 0 ? a : b;
 
-  /// Turns each voice into a complete, measure-length notation stream.
-  /// Attacks keep their exact ticks; rests fill genuine gaps. Sounding notes
-  /// are capped at dotted-quarter duration, while longer values are reserved
-  /// for rests so long gaps do not become whole/half notes on the drum part.
-  static List<StaffToken> engraved(
-    Measure bar,
-    StaffVoicing mode,
-    int voice, [
-    GridSubdivision grid = GridSubdivision.sixteenth,
-  ]) {
-    final cache = _engravingCache[bar] ??= {};
-    return cache.putIfAbsent((mode, voice, grid), () {
-      final attacks = <MusicalPosition, List<DrumNote>>{};
-      for (final note in bar.notes) {
-        if (mode.voiceOf(DrumKit.requireById(note.instrumentId)) == voice) {
-          attacks.putIfAbsent(note.musicalPosition, () => []).add(note);
-        }
-      }
-      final List<
-        (MusicalPosition position, List<DrumNote>? notes, StaffRest? rest)
-      >
-      events = <(MusicalPosition, List<DrumNote>?, StaffRest?)>[
-        for (final MapEntry<MusicalPosition, List<DrumNote>> entry
-            in attacks.entries)
-          (entry.key, entry.value, null),
-        for (final StaffRest rest in bar.rests)
-          if (mode.voiceOf(DrumKit.requireById(rest.instrumentId)) == voice)
-            (MusicalPosition.fromTicks(rest.tick), null, rest),
-      ]..sort((a, b) => a.$1.compareTo(b.$1));
-      final result = <StaffToken>[];
-      var cursor = 0;
-      for (var index = 0; index < events.length; index++) {
-        final (
-          MusicalPosition position,
-          List<DrumNote>? notes,
-          StaffRest? rest,
-        ) = events[index];
-        final int tick = position.approximateTicks.round().clamp(
-          0,
-          bar.lengthTicks - 1,
-        );
-        final int nextEventTick = index + 1 < events.length
-            ? events[index + 1].$1.approximateTicks.round().clamp(
-                tick + 1,
-                bar.lengthTicks,
+  static NotationPlan plan(Measure bar, StaffVoicing mode) =>
+      (_plans[bar] ??= {}).putIfAbsent(mode, () => _buildPlan(bar, mode));
+
+  static NotationPlan _buildPlan(Measure bar, StaffVoicing mode) {
+    final meter = NotationMeter(bar.timeSignature, bar.notation);
+    final voices = <NotationVoice>[];
+    for (var profile = 0; profile < mode.voiceCount; profile++) {
+      final notes =
+          bar.notes
+              .where(
+                (n) =>
+                    mode.voiceOf(DrumKit.requireById(n.instrumentId)) ==
+                    profile,
               )
-            : bar.lengthTicks;
-        if (tick > cursor) result.addAll(_rests(cursor, tick, bar, grid));
-
-        if (rest != null) {
-          // A hit wins if corrupted/imported data places both at one onset.
-          if (attacks.containsKey(position)) continue;
-          result.add(
-            StaffToken(
-              tick,
-              rest.durationTicks,
-              const <DrumNote>[],
-              exactPosition: position,
-              exactDuration: MusicalPosition.fromTicks(rest.durationTicks),
+              .toList()
+            ..sort((a, b) => a.musicalPosition.compareTo(b.musicalPosition));
+      final rests = bar.rests
+          .where(
+            (r) => mode.voiceOf(DrumKit.requireById(r.instrumentId)) == profile,
+          )
+          .toList();
+      if (notes.isEmpty && rests.isEmpty) continue;
+      final tuplets = _tuplets(bar, notes, rests, profile);
+      final attacks = <MusicalPosition, List<DrumNote>>{};
+      for (final n in notes) {
+        (attacks[n.musicalPosition] ??= []).add(n);
+      }
+      final onsets = attacks.keys.toList()..sort();
+      final events = <_NotationEvent>[];
+      for (var i = 0; i < onsets.length; i++) {
+        final onset = onsets[i];
+        var next = i + 1 < onsets.length
+            ? onsets[i + 1]
+            : MusicalPosition.fromTicks(bar.lengthTicks);
+        // An entered rest is musical intent, not an inferred gap to fill.
+        for (final rest in rests) {
+          final restStart = MusicalPosition.fromTicks(rest.tick);
+          if (restStart.compareTo(onset) > 0) next = _min(next, restStart);
+        }
+        final groups = <MusicalPosition?, List<DrumNote>>{};
+        for (final n in attacks[onset]!) {
+          final explicit = n.durationIsExplicit || n.roll != null;
+          (groups[explicit ? n.musicalDuration : null] ??= []).add(n);
+        }
+        for (final entry in groups.entries) {
+          final full = entry.key;
+          final end = full == null
+              ? _inferredEnd(onset, next, meter, tuplets)
+              : onset + full;
+          events.add(
+            _NotationEvent(
+              onset,
+              end,
+              List.unmodifiable(entry.value),
+              sustained: full != null,
             ),
           );
-          cursor = tick + rest.durationTicks;
-          continue;
         }
-
-        final List<DrumNote> chord = notes!;
-        final int explicitDuration = chord.first.durationTicks;
-        final bool hasExplicitCommonDuration = chord.every(
-          (DrumNote note) =>
-              note.durationIsExplicit && note.durationTicks == explicitDuration,
+      }
+      for (final rest in rests) {
+        events.add(
+          _NotationEvent(
+            MusicalPosition.fromTicks(rest.tick),
+            MusicalPosition.fromTicks(rest.tick + rest.durationTicks),
+            const [],
+            sustained: true,
+          ),
         );
-        if (hasExplicitCommonDuration) {
-          result.add(
-            StaffToken(
-              tick,
-              explicitDuration,
-              List<DrumNote>.unmodifiable(chord),
-              exactPosition: position,
-              exactDuration: chord.first.musicalDuration,
-            ),
-          );
-          if (tick + explicitDuration > cursor) {
-            cursor = tick + explicitDuration;
+      }
+      events.sort((a, b) {
+        final c = a.start.compareTo(b.start);
+        return c != 0 ? c : b.end.compareTo(a.end);
+      });
+      final lanes = <List<_NotationEvent>>[];
+      for (final event in events) {
+        final lane = lanes.indexWhere(
+          (l) => l.last.end.compareTo(event.start) <= 0,
+        );
+        if (lane < 0) {
+          lanes.add([event]);
+        } else {
+          lanes[lane].add(event);
+        }
+      }
+      for (var lane = 0; lane < lanes.length; lane++) {
+        final tokens = <StaffToken>[];
+        var cursor = _zero;
+        for (final event in lanes[lane]) {
+          if (cursor.compareTo(event.start) < 0) {
+            tokens.addAll(
+              _spell(cursor, event.start, const [], meter, tuplets),
+            );
           }
-          continue;
-        }
-
-        final int tripletUnit = grid.tripletEquivalent.tickStep;
-        final int tripletSpan = tripletUnit * 3;
-        final double tripletStart =
-            ((position.approximateTicks / tripletSpan).floor() * tripletSpan)
-                .toDouble();
-        final int binaryStep = tripletSpan ~/ 2;
-        final bool belongsToTriplet = attacks.keys.any((attackPosition) {
-          final double attackTick = attackPosition.approximateTicks;
-          return attackTick >= tripletStart &&
-              attackTick < tripletStart + tripletSpan &&
-              attackTick % binaryStep != 0;
-        });
-        final int boundary = nextEventTick < bar.lengthTicks
-            ? nextEventTick
-            : bar.lengthTicks;
-        if (boundary > tick) {
-          result.addAll(
-            _attackAndRests(
-              tick,
-              boundary,
-              List<DrumNote>.unmodifiable(chord),
-              bar,
-              grid,
-              exactPosition: position,
-              noteDuration: belongsToTriplet && tick % tripletUnit == 0
-                  ? tripletUnit
-                  : null,
+          tokens.addAll(
+            _spell(
+              event.start,
+              event.end,
+              event.notes,
+              meter,
+              tuplets,
+              sustained: event.sustained,
             ),
           );
-          cursor = boundary > cursor ? boundary : cursor;
+          cursor = event.end;
         }
+        final end = MusicalPosition.fromTicks(bar.lengthTicks);
+        if (cursor.compareTo(end) < 0) {
+          tokens.addAll(_spell(cursor, end, const [], meter, tuplets));
+        }
+        final activeTuplets = tuplets
+            .where((g) => tokens.any((t) => t.tupletId == g.id))
+            .toList();
+        voices.add(
+          NotationVoice(
+            index: voices.length,
+            profileVoice: profile,
+            lane: lane,
+            tokens: List.unmodifiable(tokens),
+            tuplets: List.unmodifiable(activeTuplets),
+            beams: beamPlan(tokens, bar.timeSignature, meter: meter),
+          ),
+        );
       }
-      if (cursor < bar.lengthTicks) {
-        result.addAll(_rests(cursor, bar.lengthTicks, bar, grid));
+    }
+    if (voices.isEmpty) {
+      voices.add(
+        NotationVoice(
+          index: 0,
+          profileVoice: 0,
+          tokens: [
+            StaffToken(0, bar.lengthTicks, const [], isMeasureRest: true),
+          ],
+          tuplets: const [],
+          beams: const [StaffBeamLink(forward: 0, backward: 0)],
+        ),
+      );
+    }
+    final accented = <MusicalPosition, List<DrumNote>>{};
+    for (final note in bar.notes) {
+      if (note.articulation == NoteArticulation.accent &&
+          DrumKit.requireById(note.instrumentId).supportsAccent) {
+        (accented[note.musicalPosition] ??= []).add(note);
       }
-      return List.unmodifiable(result);
-    });
+    }
+    final hairpins =
+        <({MusicalPosition start, MusicalPosition end, bool crescendo})>[];
+    for (final mark in [DynamicMark.crescendo, DynamicMark.diminuendo]) {
+      final marked = bar.notes.where((n) => n.dynamicMark == mark).toList()
+        ..sort((a, b) => a.musicalPosition.compareTo(b.musicalPosition));
+      if (marked.length > 1) {
+        hairpins.add((
+          start: marked.first.musicalPosition,
+          end: marked.last.musicalEnd,
+          crescendo: mark == DynamicMark.crescendo,
+        ));
+      }
+    }
+    return NotationPlan(
+      meter: meter,
+      voices: List.unmodifiable(voices),
+      accents: List.unmodifiable([
+        for (final e in accented.entries)
+          (position: e.key, marcato: e.value.any((n) => n.velocity >= 127)),
+      ]),
+      hairpins: List.unmodifiable(hairpins),
+    );
   }
 
-  /// Returns each note's exclusive end in the exact rhythmic spelling used
-  /// for the current staff voicing. A hit's notated value depends on the next
-  /// onset in its rendered voice, so model duration alone is not sufficient.
-  static Map<String, int> engravedNoteEndTicks(
+  static List<NotationTuplet> _tuplets(
     Measure bar,
-    StaffVoicing mode, [
-    GridSubdivision grid = GridSubdivision.sixteenth,
-  ]) => <String, int>{
-    for (final MapEntry<String, MusicalPosition> entry
-        in engravedNoteEndPositions(bar, mode, grid).entries)
-      entry.key: entry.value.approximateTicks.round(),
-  };
+    List<DrumNote> notes,
+    List<StaffRest> rests,
+    int voice,
+  ) {
+    final result = <NotationTuplet>[];
+    void add(MusicalPosition start, int base) {
+      final end = start + MusicalPosition.fromTicks(base * 2);
+      result.add(
+        NotationTuplet(
+          id: '$voice:${start.numerator}/${start.denominator}:$base',
+          start: start,
+          end: end,
+          baseDuration: base,
+          sourceIds: Set.unmodifiable(
+            notes
+                .where(
+                  (n) =>
+                      n.musicalPosition.compareTo(start) >= 0 &&
+                      n.musicalPosition.compareTo(end) < 0,
+                )
+                .map((n) => n.id),
+          ),
+        ),
+      );
+    }
 
-  /// Exact exclusive note ends for loop calculation. The legacy tick API above
-  /// remains available as an integer projection for older callers.
-  static Map<String, MusicalPosition> engravedNoteEndPositions(
-    Measure bar,
-    StaffVoicing mode, [
-    GridSubdivision grid = GridSubdivision.sixteenth,
-  ]) {
-    final Map<String, MusicalPosition> endPositions =
-        <String, MusicalPosition>{};
-    for (var voice = 0; voice < mode.voiceCount; voice++) {
-      for (final StaffToken token in engraved(bar, mode, voice, grid)) {
-        final MusicalPosition start =
-            token.exactPosition ?? MusicalPosition.fromTicks(token.tick);
-        final MusicalPosition duration =
-            token.exactDuration ?? MusicalPosition.fromTicks(token.duration);
-        for (final DrumNote note in token.notes) {
-          endPositions[note.id] = start + duration;
+    for (final hint in bar.notation.tuplets) {
+      add(hint.start, hint.baseDuration);
+    }
+    if (bar.notation.detectTuplets) {
+      final positions = {
+        ...notes.map((n) => n.musicalPosition),
+        ...rests.map((r) => MusicalPosition.fromTicks(r.tick)),
+      };
+      for (final base in [960, 480, 240, 120, 60]) {
+        final span = base * 2;
+        final unit = MusicalPosition.fromTicks(span).dividedBy(3);
+        final binary = MusicalPosition.fromTicks(base);
+        for (var start = 0; start + span <= bar.lengthTicks; start += span) {
+          final a = MusicalPosition.fromTicks(start),
+              b = MusicalPosition.fromTicks(start + span);
+          if (result.any(
+            (g) => g.start.compareTo(b) < 0 && g.end.compareTo(a) > 0,
+          )) {
+            continue;
+          }
+          final inside = positions
+              .where((p) => p.compareTo(a) >= 0 && p.compareTo(b) < 0)
+              .toList();
+          final uniform = inside.every((p) => _multiple(p - a, unit));
+          final halfUnit = unit.dividedBy(2);
+          // A triplet beat can itself be divided into two written values.
+          // Prefer the broader group only when all three primary beats are
+          // represented and some, but not all, are subdivided. Six uniform
+          // eighth triplets must remain two groups, not one oversized tuplet.
+          final dividedBeats = [
+            for (var beat = 0; beat < 3; beat++)
+              inside.contains(a + unit * beat + halfUnit),
+          ];
+          final mixed =
+              inside.every((p) => _multiple(p - a, halfUnit)) &&
+              [for (var beat = 0; beat < 3; beat++) a + unit * beat]
+                  .every(inside.contains) &&
+              dividedBeats.contains(true) &&
+              dividedBeats.contains(false);
+          if (inside.isEmpty ||
+              (!uniform && !mixed) ||
+              !inside.any((p) => !_multiple(p - a, binary))) {
+            continue;
+          }
+          // Explicit binary durations are evidence against automatic triplets.
+          if (notes.any(
+            (n) =>
+                n.durationIsExplicit &&
+                inside.contains(n.musicalPosition) &&
+                !_multiple(n.musicalDuration, mixed ? halfUnit : unit),
+          )) {
+            continue;
+          }
+          add(a, base);
         }
       }
     }
-    return Map<String, MusicalPosition>.unmodifiable(endPositions);
+    return result..sort((a, b) => a.start.compareTo(b.start));
   }
 
-  /// A connected beam has one stem side. Conflicting overrides fall back to
-  /// the voice direction; consistently flipped groups retain manual overrides.
+  static NotationTuplet? _groupAt(
+    MusicalPosition p,
+    List<NotationTuplet> groups,
+  ) => groups
+      .where((g) => p.compareTo(g.start) >= 0 && p.compareTo(g.end) < 0)
+      .firstOrNull;
+  static MusicalPosition _inferredEnd(
+    MusicalPosition start,
+    MusicalPosition next,
+    NotationMeter meter,
+    List<NotationTuplet> groups,
+  ) {
+    final limit = _limit(start, next, meter, groups);
+    final group = _groupAt(start, groups);
+    if (group != null) return start + _min(group.unit, limit - start);
+    return start + _value(start, limit - start, meter, groups, isRest: false);
+  }
+
+  static MusicalPosition _limit(
+    MusicalPosition p,
+    MusicalPosition end,
+    NotationMeter meter,
+    List<NotationTuplet> groups,
+  ) {
+    final g = _groupAt(p, groups);
+    if (g != null) return _min(end, g.end);
+    var limit = end;
+    for (final group in groups) {
+      if (group.start.compareTo(p) > 0) limit = _min(limit, group.start);
+    }
+    return limit;
+  }
+
+  static MusicalPosition _value(
+    MusicalPosition start,
+    MusicalPosition remaining,
+    NotationMeter meter,
+    List<NotationTuplet> groups, {
+    required bool isRest,
+    bool allowLongNotes = false,
+  }) {
+    final g = _groupAt(start, groups);
+    if (g != null) {
+      // One explicit group, including its silent slots, owns tuplet spelling.
+      for (final multiple in [3, 2, 1]) {
+        final value = g.unit * multiple;
+        if (value.compareTo(remaining) <= 0 &&
+            _multiple(start - g.start, value)) {
+          return value;
+        }
+      }
+      return remaining;
+    }
+    for (final value in _binaryValues) {
+      if (!isRest &&
+          !allowLongNotes &&
+          (value > 1440 ||
+              (value == 1440 &&
+                  remaining.compareTo(MusicalPosition.fromTicks(1440)) > 0))) {
+        continue;
+      }
+      final v = MusicalPosition.fromTicks(value);
+      if (v.compareTo(remaining) > 0) continue;
+      final dotted = [2880, 1440, 720, 360, 180, 90].contains(value);
+      final base = MusicalPosition.fromTicks(dotted ? value * 2 ~/ 3 : value);
+      final groupStart = meter.boundaries[meter.groupAt(start)];
+      if (!_multiple(start - groupStart, base)) continue;
+      final end = start + v;
+      final crosses = meter.boundaries.any(
+        (b) => b.compareTo(start) > 0 && b.compareTo(end) < 0,
+      );
+      // Long aligned rests are readable; off-beat attacks expose the beat.
+      if (isRest && dotted && crosses) continue;
+      if (crosses &&
+          !((isRest || allowLongNotes) && !dotted && _multiple(start, v)) &&
+          !(meter.isBoundary(start) && value <= 1440)) {
+        continue;
+      }
+      return v;
+    }
+    final boundary = meter.nextBoundary(start);
+    return _min(remaining, boundary - start);
+  }
+
+  static List<StaffToken> _spell(
+    MusicalPosition start,
+    MusicalPosition end,
+    List<DrumNote> notes,
+    NotationMeter meter,
+    List<NotationTuplet> groups, {
+    bool sustained = false,
+  }) {
+    final result = <StaffToken>[];
+    var p = start;
+    while (p.compareTo(end) < 0) {
+      final limit = _limit(p, end, meter, groups);
+      final value = _value(
+        p,
+        limit - p,
+        meter,
+        groups,
+        isRest: notes.isEmpty,
+        allowLongNotes: sustained,
+      );
+      final g = _groupAt(p, groups);
+      final next = p + value;
+      final isFirst = p == start;
+      final writtenBase = g == null
+          ? null
+          : (value * 3).dividedBy(2).approximateTicks.round();
+      result.add(
+        StaffToken(
+          p.approximateTicks.round(),
+          value.approximateTicks.round(),
+          notes,
+          exactPosition: p,
+          exactDuration: value,
+          tupletId: g?.id,
+          tupletBaseDuration: writtenBase,
+          isContinuation: notes.isNotEmpty && !isFirst,
+          tieToNext: notes.isNotEmpty && sustained && next.compareTo(end) < 0,
+        ),
+      );
+      p = next;
+    }
+    return result;
+  }
+
+  static List<StaffToken> engraved(Measure bar, StaffVoicing mode, int voice) {
+    final matching = plan(
+      bar,
+      mode,
+    ).voices.where((v) => v.profileVoice == voice).toList();
+    if (matching.isEmpty) {
+      return [StaffToken(0, bar.lengthTicks, const [], isMeasureRest: true)];
+    }
+    return matching.first.tokens;
+  }
+
+  static Map<String, MusicalPosition> engravedNoteEndPositions(
+    Measure bar,
+    StaffVoicing mode,
+  ) {
+    final ends = <String, MusicalPosition>{};
+    for (final voice in plan(bar, mode).voices) {
+      for (final t in voice.tokens) {
+        for (final n in t.notes) {
+          final end = t.position + t.length;
+          if (ends[n.id] == null || end.compareTo(ends[n.id]!) > 0) {
+            ends[n.id] = end;
+          }
+        }
+      }
+    }
+    return Map.unmodifiable(ends);
+  }
+
+  static Map<String, int> engravedNoteEndTicks(
+    Measure bar,
+    StaffVoicing mode,
+  ) => {
+    for (final e in engravedNoteEndPositions(bar, mode).entries)
+      e.key: e.value.approximateTicks.round(),
+  };
+
   static List<bool> stemDirections(
     List<StaffToken> tokens,
     List<StaffBeamLink> links, {
     required bool defaultUp,
   }) {
-    assert(tokens.length == links.length);
-    final directions = List<bool>.filled(tokens.length, defaultUp);
+    final result = List<bool>.filled(tokens.length, defaultUp);
     var start = 0;
     while (start < tokens.length) {
       var end = start;
@@ -256,10 +572,10 @@ abstract final class StaffRhythm {
         end++;
       }
       final requested = <bool>{};
-      for (var index = start; index <= end; index++) {
-        final overrides = tokens[index].notes
-            .map((note) => note.stemDirection)
-            .where((direction) => direction != StemDirection.automatic)
+      for (var i = start; i <= end; i++) {
+        final overrides = tokens[i].notes
+            .map((n) => n.stemDirection)
+            .where((d) => d != StemDirection.automatic)
             .toSet();
         requested.add(
           overrides.length == 1
@@ -268,222 +584,52 @@ abstract final class StaffRhythm {
         );
       }
       final up = requested.length == 1 ? requested.single : defaultUp;
-      for (var index = start; index <= end; index++) {
-        directions[index] = up;
+      for (var i = start; i <= end; i++) {
+        result[i] = up;
       }
       start = end + 1;
     }
-    return List<bool>.unmodifiable(directions);
+    return List.unmodifiable(result);
   }
 
-  /// Plans primary/secondary beam connections for one engraved voice.
   static List<StaffBeamLink> beamPlan(
     List<StaffToken> tokens,
-    TimeSignature meter,
-    GridSubdivision grid,
-  ) {
-    int connectionCount(StaffToken source, StaffToken? target) {
-      if (target == null ||
-          source.isRest ||
-          target.isRest ||
-          source.beams == 0 ||
-          target.beams == 0) {
+    TimeSignature signature, {
+    NotationMeter? meter,
+  }) {
+    final metric = meter ?? NotationMeter(signature, const NotationSettings());
+    int connect(StaffToken a, StaffToken? b) {
+      if (b == null ||
+          a.isRest ||
+          b.isRest ||
+          a.beams == 0 ||
+          b.beams == 0 ||
+          a.position + a.length != b.position) {
         return 0;
       }
-      final Set<BeamDirective> directives = source.notes
-          .map((DrumNote note) => note.beamDirective)
-          .toSet();
+      final directives = a.notes.map((n) => n.beamDirective).toSet();
       if (directives.contains(BeamDirective.breakBeam)) return 0;
-      final bool forced = directives.contains(BeamDirective.connect);
-      final bool automaticallyGrouped = source.triplet
-          ? target.triplet &&
-                target.positionTicks ~/ (grid.tripletEquivalent.tickStep * 3) ==
-                    source.positionTicks ~/
-                        (grid.tripletEquivalent.tickStep * 3)
-          : meter.beamGroupIndexAt(target.tick) ==
-                meter.beamGroupIndexAt(source.tick);
-      if (!forced &&
-          (!automaticallyGrouped || source.triplet != target.triplet)) {
-        return 0;
-      }
-      final int count = source.beams < target.beams
-          ? source.beams
-          : target.beams;
-      return directives.contains(BeamDirective.breakSecondary)
-          ? (count < 1 ? count : 1)
-          : count;
+      final forced = directives.contains(BeamDirective.connect);
+      final sameGroup = a.tupletId != null
+          ? a.tupletId == b.tupletId
+          : b.tupletId == null &&
+                metric.groupAt(a.position) == metric.groupAt(b.position);
+      if (!forced && !sameGroup) return 0;
+      final count = a.beams < b.beams ? a.beams : b.beams;
+      return directives.contains(BeamDirective.breakSecondary) ? 1 : count;
     }
 
-    return List<StaffBeamLink>.unmodifiable(
-      List<StaffBeamLink>.generate(tokens.length, (int index) {
-        final StaffToken current = tokens[index];
-        final StaffToken? previous = index > 0 ? tokens[index - 1] : null;
-        final StaffToken? next = index + 1 < tokens.length
-            ? tokens[index + 1]
-            : null;
-        return StaffBeamLink(
-          forward: connectionCount(current, next),
-          backward: previous == null ? 0 : connectionCount(previous, current),
-        );
-      }),
-    );
-  }
-
-  static List<StaffToken> _rests(
-    int start,
-    int end,
-    Measure bar,
-    GridSubdivision grid,
-  ) {
-    if (end <= start) return const <StaffToken>[];
-    final _Spelling spelling = _bestSpelling(
-      start,
-      end,
-      bar.timeSignature,
-      grid,
-      allowLongNotes: true,
-    );
-    var tick = start;
-    final result = <StaffToken>[];
-    for (final int duration in spelling.durations) {
-      result.add(StaffToken(tick, duration, const <DrumNote>[]));
-      tick += duration;
-    }
-    return result;
-  }
-
-  static List<StaffToken> _attackAndRests(
-    int start,
-    int end,
-    List<DrumNote> notes,
-    Measure bar,
-    GridSubdivision grid, {
-    MusicalPosition? exactPosition,
-    MusicalPosition? exactDuration,
-    int? noteDuration,
-  }) {
-    if (end <= start) return const <StaffToken>[];
-    if (noteDuration != null) {
-      final int duration = end - start < noteDuration
-          ? end - start
-          : noteDuration;
-      return <StaffToken>[
-        StaffToken(
-          start,
-          duration,
-          notes,
-          exactPosition: exactPosition,
-          exactDuration: duration == noteDuration
-              ? exactDuration ?? MusicalPosition.fromTicks(duration)
-              : MusicalPosition.fromTicks(duration),
+    return List.unmodifiable([
+      for (var i = 0; i < tokens.length; i++)
+        StaffBeamLink(
+          forward: connect(
+            tokens[i],
+            i + 1 < tokens.length ? tokens[i + 1] : null,
+          ),
+          backward: i == 0 ? 0 : connect(tokens[i - 1], tokens[i]),
         ),
-        ..._rests(start + duration, end, bar, grid),
-      ];
-    }
-    final _Spelling spelling = _bestSpelling(
-      start,
-      end,
-      bar.timeSignature,
-      grid,
-      allowLongNotes: false,
-    );
-    var tick = start;
-    final result = <StaffToken>[];
-    for (var index = 0; index < spelling.durations.length; index++) {
-      final int duration = spelling.durations[index];
-      result.add(
-        StaffToken(
-          tick,
-          duration,
-          index == 0 ? notes : const <DrumNote>[],
-          exactPosition: index == 0 ? exactPosition : null,
-          exactDuration: index == 0
-              ? MusicalPosition.fromTicks(duration)
-              : null,
-        ),
-      );
-      tick += duration;
-    }
-    return result;
+    ]);
   }
-
-  static _Spelling _bestSpelling(
-    int start,
-    int end,
-    TimeSignature meter,
-    GridSubdivision grid, {
-    required bool allowLongNotes,
-  }) {
-    final Map<int, _Spelling?> memo = <int, _Spelling?>{};
-
-    _Spelling? restSuffix(int tick) {
-      if (tick == end) return const _Spelling.empty();
-      if (memo.containsKey(tick)) return memo[tick];
-      _Spelling? best;
-      for (final int value in _notationValues) {
-        if (tick + value > end) continue;
-        final _Spelling? tail = restSuffix(tick + value);
-        if (tail == null) continue;
-        final _Spelling candidate = tail.prepend(
-          value,
-          _cost(value, tick, meter, grid),
-        );
-        if (best == null || candidate.compareTo(best) < 0) best = candidate;
-      }
-      memo[tick] = best;
-      return best;
-    }
-
-    _Spelling? best;
-    for (final int value in _notationValues) {
-      if (start + value > end || (!allowLongNotes && value > 1440)) continue;
-      final _Spelling? tail = restSuffix(start + value);
-      if (tail == null) continue;
-      final _Spelling candidate = tail.prepend(
-        value,
-        _cost(value, start, meter, grid),
-      );
-      if (best == null || candidate.compareTo(best) < 0) best = candidate;
-    }
-
-    // Imported patterns can contain a tick interval finer than the current
-    // engraving vocabulary. Preserve it exactly instead of moving an attack.
-    if (best != null) return best;
-    if (allowLongNotes) {
-      return _Spelling(<int>[
-        end - start,
-      ], _cost(end - start, start, meter, grid));
-    }
-    final int noteDuration = end - start < 1440 ? end - start : 1440;
-    final int restDuration = end - start - noteDuration;
-    return _Spelling(
-      <int>[
-        if (noteDuration > 0) noteDuration,
-        if (restDuration > 0) restDuration,
-      ],
-      _cost(noteDuration, start, meter, grid) +
-          (restDuration > 0
-              ? _cost(restDuration, start + noteDuration, meter, grid)
-              : const _SpellingCost()),
-    );
-  }
-
-  static _SpellingCost _cost(
-    int duration,
-    int start,
-    TimeSignature meter,
-    GridSubdivision grid,
-  ) => _SpellingCost(
-    symbols: 1,
-    complexity:
-        (StaffToken(start, duration, const <DrumNote>[]).dotted ? 1 : 0) +
-        (StaffToken(start, duration, const <DrumNote>[]).triplet &&
-                !grid.isTriplet
-            ? 1
-            : 0),
-    groupCrossings: meter.beamGroupBoundariesCrossed(start, start + duration),
-    offGroupStart: start == 0 || meter.isBeamGroupStart(start) ? 0 : 1,
-  );
 
   static final _cache = Expando<Map<DrumVoice, List<StaffToken>>>();
 
@@ -543,6 +689,12 @@ abstract final class StaffRhythm {
             tick,
             duration,
             notes.where((n) => n.tick <= tick && n.endTick > tick).toList(),
+            tupletId: [640, 320, 160, 80, 40].contains(duration)
+                ? 'legacy'
+                : null,
+            tupletBaseDuration: [640, 320, 160, 80, 40].contains(duration)
+                ? duration * 3 ~/ 2
+                : null,
           ),
         );
         tick += duration;
@@ -568,64 +720,14 @@ abstract final class StaffRhythm {
   };
 }
 
-final class _Spelling {
-  const _Spelling(this.durations, this.cost);
-
-  const _Spelling.empty()
-    : durations = const <int>[],
-      cost = const _SpellingCost();
-
-  final List<int> durations;
-  final _SpellingCost cost;
-
-  _Spelling prepend(int duration, _SpellingCost itemCost) =>
-      _Spelling(<int>[duration, ...durations], itemCost + cost);
-
-  int compareTo(_Spelling other) {
-    final int costOrder = cost.compareTo(other.cost);
-    if (costOrder != 0) return costOrder;
-    return durations.length.compareTo(other.durations.length);
-  }
-}
-
-final class _SpellingCost implements Comparable<_SpellingCost> {
-  const _SpellingCost({
-    this.symbols = 0,
-    this.complexity = 0,
-    this.groupCrossings = 0,
-    this.offGroupStart = 0,
+final class _NotationEvent {
+  const _NotationEvent(
+    this.start,
+    this.end,
+    this.notes, {
+    required this.sustained,
   });
-
-  final int symbols;
-  final int complexity;
-  final int groupCrossings;
-  final int offGroupStart;
-
-  _SpellingCost operator +(_SpellingCost other) => _SpellingCost(
-    symbols: symbols + other.symbols,
-    complexity: complexity + other.complexity,
-    groupCrossings: groupCrossings + other.groupCrossings,
-    offGroupStart: offGroupStart + other.offGroupStart,
-  );
-
-  @override
-  int compareTo(_SpellingCost other) {
-    final List<int> left = <int>[
-      symbols,
-      complexity,
-      groupCrossings,
-      offGroupStart,
-    ];
-    final List<int> right = <int>[
-      other.symbols,
-      other.complexity,
-      other.groupCrossings,
-      other.offGroupStart,
-    ];
-    for (var index = 0; index < left.length; index++) {
-      final int result = left[index].compareTo(right[index]);
-      if (result != 0) return result;
-    }
-    return 0;
-  }
+  final MusicalPosition start, end;
+  final List<DrumNote> notes;
+  final bool sustained;
 }

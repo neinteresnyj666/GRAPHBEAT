@@ -24,7 +24,6 @@ StaffPainter painterFor(DrumPattern pattern, GridSubdivision grid) =>
     StaffPainter(
       pattern: pattern,
       palette: StudioPalette.dark,
-      grid: grid,
       voicing: StaffVoicing.linear,
     );
 
@@ -88,4 +87,24 @@ void main() {
     expect(denseWidth, greaterThan(singleWidth));
     expect(denseWidth, lessThan(singleWidth * 1.1));
   });
+  test(
+    'input-grid changes neither repaint notation nor change score geometry',
+    () {
+      final original = patternWith(TimeSignature.fourFour, [
+        const DrumNote(
+          id: 'n',
+          instrumentId: 'snare',
+          tick: 320,
+          durationTicks: 40,
+        ),
+      ]);
+      final before = painterFor(original, GridSubdivision.sixteenth);
+      for (final grid in GridSubdivision.values) {
+        final after = painterFor(original.copyWith(grid: grid), grid);
+        expect(after.shouldRepaint(before), isFalse);
+        expect(after.barWidth(0), before.barWidth(0));
+        expect(after.xForTimelineTick(320), before.xForTimelineTick(320));
+      }
+    },
+  );
 }

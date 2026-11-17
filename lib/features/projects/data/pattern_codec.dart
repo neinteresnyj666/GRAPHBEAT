@@ -1,3 +1,5 @@
+import '../../editor/domain/entities/notation_settings.dart';
+
 import 'dart:convert';
 
 import '../../../core/utilities/id_factory.dart';
@@ -24,13 +26,13 @@ abstract final class PatternCodec {
   static const int maxInstrumentSampleBytes = 2 * 1024 * 1024;
   static const int maxProjectSampleBytes = 8 * 1024 * 1024;
 
-  /// Serializes project data as portable JSON v17 without local note IDs.
+  /// Serializes project data as portable JSON v18 without local note IDs.
   static String encode(
     DrumPattern p, {
     bool pretty = true,
   }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
       .convert({
-        'version': 17,
+        'version': 18,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -58,6 +60,7 @@ abstract final class PatternCodec {
             {
               'numerator': m.timeSignature.numerator,
               'denominator': m.timeSignature.denominator,
+              'notation': m.notation.toJson(),
               if (m.sectionName != null) 'sectionName': m.sectionName,
               if (m.teacherNote != null) 'teacherNote': m.teacherNote,
               if (m.rests.isNotEmpty)
@@ -187,7 +190,8 @@ abstract final class PatternCodec {
               version != 14 &&
               version != 15 &&
               version != 16 &&
-              version != 17) ||
+              version != 17 &&
+              version != 18) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -412,6 +416,9 @@ abstract final class PatternCodec {
           Measure(
             id: IdFactory.next('measure'),
             timeSignature: TimeSignature(numerator, denominator),
+            notation: fileVersion >= 18
+                ? NotationSettings.fromJson(b['notation'])
+                : const NotationSettings(),
             sectionName: fileVersion >= 3 ? b['sectionName'] as String? : null,
             teacherNote: fileVersion >= 7 ? b['teacherNote'] as String? : null,
             notes: notes,

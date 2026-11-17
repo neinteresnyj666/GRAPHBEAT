@@ -1,3 +1,5 @@
+import '../../domain/entities/notation_settings.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -2667,6 +2669,24 @@ final class EditorController extends Notifier<EditorState> {
     _commit(next, selectedMeasureId: measure.id, clearSelection: true);
   }
 
+  /// Saved, undoable interpretation; does not edit musical events.
+  void setMeasureNotation(String measureId, NotationSettings settings) {
+    final measure = state.pattern.measureById(measureId);
+    if (measure == null) return;
+    settings.validate(measure.timeSignature);
+    _commit(
+      state.pattern.copyWith(
+        measures: [
+          for (final m in state.pattern.measures)
+            if (m.id == measureId) m.copyWith(notation: settings) else m,
+        ],
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: measureId,
+      clearSelection: true,
+    );
+  }
+
   /// Меняет только сетку будущего ввода: уже записанные тики не квантуются заново.
   void setGrid(GridSubdivision grid) {
     if (grid == state.grid) return;
@@ -2843,6 +2863,7 @@ final class EditorController extends Notifier<EditorState> {
     final copy = Measure(
       id: IdFactory.next('measure'),
       timeSignature: source.timeSignature,
+      notation: source.notation,
       sectionName: source.sectionName,
       notes: [
         for (final n in source.notes)
@@ -2929,6 +2950,16 @@ final class EditorController extends Notifier<EditorState> {
         Measure(
           id: IdFactory.next('measure'),
           timeSignature: source.timeSignature,
+          notation: source.notation,
+          rests: [
+            for (final r in source.rests)
+              StaffRest(
+                id: IdFactory.next('rest'),
+                instrumentId: r.instrumentId,
+                tick: r.tick,
+                durationTicks: r.durationTicks,
+              ),
+          ],
           sectionName: copyName,
           teacherNote: source.teacherNote,
           notes: [for (final DrumNote note in source.notes) _cloneNote(note)],

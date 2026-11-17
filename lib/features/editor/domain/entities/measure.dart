@@ -1,3 +1,4 @@
+import 'notation_settings.dart';
 import 'instrument.dart';
 import 'musical_position.dart';
 import 'note.dart';
@@ -9,11 +10,13 @@ final class Measure {
   Measure({
     required this.id,
     required this.timeSignature,
+    NotationSettings notation = const NotationSettings(),
     String? sectionName,
     String? teacherNote,
     List<DrumNote> notes = const <DrumNote>[],
     List<StaffRest> rests = const <StaffRest>[],
-  }) : sectionName = _normalizeSectionName(sectionName),
+  }) : notation = notation.copyWith(),
+       sectionName = _normalizeSectionName(sectionName),
        teacherNote = _normalizeTeacherNote(teacherNote),
        notes = List<DrumNote>.unmodifiable(notes),
        rests = List<StaffRest>.unmodifiable(rests) {
@@ -22,6 +25,7 @@ final class Measure {
 
   final String id;
   final TimeSignature timeSignature;
+  final NotationSettings notation;
   final String? sectionName;
 
   /// A short teaching/comment annotation attached to this measure.
@@ -32,6 +36,7 @@ final class Measure {
   int get lengthTicks => timeSignature.measureTicks;
 
   void _validate() {
+    notation.validate(timeSignature);
     final Set<String> positions = <String>{};
     final Set<String> restIds = rests.map((StaffRest rest) => rest.id).toSet();
     if (restIds.length != rests.length) {
@@ -171,6 +176,7 @@ final class Measure {
   /// Создаёт и повторно валидирует такт с сохранением его ID.
   Measure copyWith({
     TimeSignature? timeSignature,
+    NotationSettings? notation,
     String? sectionName,
     bool clearSectionName = false,
     String? teacherNote,
@@ -182,6 +188,7 @@ final class Measure {
     return Measure(
       id: id,
       timeSignature: timeSignature ?? this.timeSignature,
+      notation: notation ?? this.notation,
       sectionName: clearSectionName ? null : sectionName ?? this.sectionName,
       teacherNote: clearTeacherNote ? null : teacherNote ?? this.teacherNote,
       notes: nextNotes,
