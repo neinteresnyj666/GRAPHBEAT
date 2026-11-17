@@ -17,13 +17,20 @@ import '../controllers/editor_state.dart';
 import 'editor_structure_dialog.dart';
 import 'studio_menu.dart';
 
-class EditorStructureBar extends ConsumerWidget {
+class EditorStructureBar extends ConsumerStatefulWidget {
   const EditorStructureBar({super.key, required this.onNavigate});
 
   final ValueChanged<String> onNavigate;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<EditorStructureBar> createState() => _EditorStructureBarState();
+}
+
+class _EditorStructureBarState extends ConsumerState<EditorStructureBar> {
+  bool _addHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
     final EditorState state = ref.watch(editorControllerProvider);
     final StudioPalette palette = context.studio;
     final DrumPattern pattern = state.pattern;
@@ -62,8 +69,9 @@ class EditorStructureBar extends ConsumerWidget {
                           pattern.sections[index].firstMeasureId ==
                           activeSectionId,
                       palette: palette,
-                      onNavigate: () =>
-                          onNavigate(pattern.sections[index].firstMeasureId),
+                      onNavigate: () => widget.onNavigate(
+                        pattern.sections[index].firstMeasureId,
+                      ),
                       onRename: () => _renameSection(
                         context,
                         editor,
@@ -88,15 +96,10 @@ class EditorStructureBar extends ConsumerWidget {
                         editor.moveSection(dragged.firstMeasureId, destination);
                       },
                     ),
+                  _addSectionButton(context, pattern, editor),
                 ],
               ),
             ),
-          ),
-          IconButton(
-            tooltip: 'Add section',
-            onPressed: () => _open(context, ref, addOnOpen: true),
-            icon: const Icon(Icons.add_rounded, size: 18),
-            visualDensity: VisualDensity.compact,
           ),
           const SizedBox(width: 4),
           GestureDetector(
@@ -137,6 +140,62 @@ class EditorStructureBar extends ConsumerWidget {
     );
   }
 
+  Widget _addSectionButton(
+    BuildContext context,
+    DrumPattern pattern,
+    EditorController editor,
+  ) => MouseRegion(
+    onEnter: (_) => setState(() => _addHovered = true),
+    onExit: (_) => setState(() => _addHovered = false),
+    child: SizedBox(
+      width: 30,
+      height: 30,
+      child: IgnorePointer(
+        ignoring: !_addHovered,
+        child: AnimatedOpacity(
+          opacity: _addHovered ? 1 : 0,
+          duration: const Duration(milliseconds: 140),
+          child: IconButton(
+            tooltip: 'Add section',
+            onPressed: () => _addSection(context, pattern, editor),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _addSection(
+    BuildContext context,
+    DrumPattern pattern,
+    EditorController editor,
+  ) async {
+    final result = await showAddPartDialog(
+      context: context,
+      meter: pattern.measures.last.timeSignature,
+    );
+    if (!mounted || !context.mounted || result == null) return;
+    final bool duplicate = pattern.sections.any(
+      (MeasureSection section) => section.name == result.name,
+    );
+    if (duplicate) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text('A section named “${result.name}” already exists.'),
+        ),
+      );
+      return;
+    }
+    editor.createSectionAfter(
+      afterMeasureId: pattern.measures.last.id,
+      name: result.name,
+      measureCount: result.bars,
+      timeSignature: result.meter,
+    );
+  }
+
   Future<void> _open(
     BuildContext context,
     WidgetRef ref, {
@@ -150,7 +209,7 @@ class EditorStructureBar extends ConsumerWidget {
       editor,
       addOnOpen: addOnOpen,
     );
-    if (context.mounted && measureId != null) onNavigate(measureId);
+    if (context.mounted && measureId != null) widget.onNavigate(measureId);
   }
 
   Future<void> _createSectionFromSelection(

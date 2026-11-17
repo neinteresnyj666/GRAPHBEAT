@@ -417,11 +417,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       final int measureIndex = currentState.pattern.indexOfMeasure(measureId);
       if (measureIndex < 0) return;
       final measure = currentState.pattern.measures[measureIndex];
+      final Set<String> targetIds =
+          currentState.selectedMeasureIds.contains(measureId)
+          ? currentState.selectedMeasureIds
+          : <String>{measureId};
       final SheetMeasureAction? action = await showSheetMeasureContextMenu(
         context: context,
         globalPosition: globalPosition,
         canDelete: currentState.pattern.measureCount > 1,
         currentSection: measure.sectionName,
+        selectedMeasureCount: targetIds.length,
       );
       if (!context.mounted || action == null) return;
       final EditorController editor = ref.read(
@@ -431,23 +436,54 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         case SheetMeasureActionType.addAfter:
           editor.addMeasureAfter(measureId);
         case SheetMeasureActionType.delete:
-          if (measure.notes.isNotEmpty) {
+          final Set<String> deletableIds =
+              targetIds.length >= currentState.pattern.measureCount
+              ? targetIds.difference(<String>{
+                  currentState.pattern.measures.last.id,
+                })
+              : targetIds;
+          final List<Measure> targets = currentState.pattern.measures
+              .where((Measure item) => deletableIds.contains(item.id))
+              .toList(growable: false);
+          final int noteCount =
+              targets.fold<int>(
+                0,
+                (int count, Measure item) => count + item.notes.length,
+              ) +
+              currentState.pattern.variations.fold<int>(
+                0,
+                (int count, variation) =>
+                    count +
+                    variation.notesByMeasureId.entries
+                        .where((entry) => deletableIds.contains(entry.key))
+                        .fold<int>(
+                          0,
+                          (int sum, entry) => sum + entry.value.length,
+                        ),
+              );
+          if (noteCount > 0) {
             final bool confirmed = await showAppConfirmation(
               context: context,
-              title: 'Delete measure ${measureIndex + 1}?',
-              description: 'This measure contains notes. Deleting it will remove them from the project. You can undo this action.',
+              title: targets.length == 1
+                  ? 'Delete measure ${currentState.pattern.indexOfMeasure(targets.single.id) + 1}?'
+                  : 'Delete ${targets.length} measures?',
+              description:
+                  'This will remove $noteCount notes. The entire operation can be undone.',
               confirmLabel: 'Delete measure',
               destructive: true,
             );
             if (!context.mounted || !confirmed) return;
           }
-          editor.deleteMeasure(measureId);
+          if (!currentState.selectedMeasureIds.contains(measureId)) {
+            editor.selectMeasures(measureId);
+          }
+          editor.deleteSelectedMeasures();
         case SheetMeasureActionType.setSection:
-          editor.setMeasureSection(measureId, action.sectionName);
+          editor.setMeasuresSection(targetIds, action.sectionName);
         case SheetMeasureActionType.duplicateSection:
           editor.duplicateSection(measureId);
         case SheetMeasureActionType.clearSection:
-          editor.setMeasureSection(measureId, null);
+          editor.setMeasuresSection(targetIds, null);
       }
     }
 

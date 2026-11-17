@@ -938,20 +938,25 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     StaffPainter painter,
     StudioPalette palette,
   ) {
-    var left = 60.0;
+    var measureLeft = 60.0;
+    final double devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final handles = <Widget>[];
     for (
       var boundary = 1;
       boundary < painter.pattern.measureCount;
       boundary++
     ) {
-      left += painter.barWidth(boundary - 1);
+      measureLeft += painter.barWidth(boundary - 1);
+      final double dividerX =
+          (measureLeft * StaffPainter.scale * devicePixelRatio).round() /
+          devicePixelRatio;
+      const double handleWidth = 32 * StaffPainter.scale;
       handles.add(
         Positioned(
           key: ValueKey('sheet-barline-$row-$boundary'),
-          left: (left - 24) * StaffPainter.scale,
+          left: dividerX - handleWidth / 2,
           top: 4 * StaffPainter.scale,
-          width: 48 * StaffPainter.scale,
+          width: handleWidth,
           height: 47 * StaffPainter.scale,
           child: _SheetBarlineHandle(
             color: palette.accent,
@@ -1137,10 +1142,10 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
       }
     }
     if (painter == null || box == null) return null;
+    final local = box.globalToLocal(pointer);
     final system = _systems.firstWhere(
       (item) => item.measures.first.id == systemId,
     );
-    final local = box.globalToLocal(pointer);
     final id = painter.measureAt(local);
     final index = id == null
         ? (local.dx < 60 * StaffPainter.scale ? 0 : system.measures.length - 1)

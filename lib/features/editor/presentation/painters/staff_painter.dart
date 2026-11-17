@@ -682,14 +682,18 @@ class StaffPainter extends CustomPainter {
   /// notation. The surrounding empty system area is intentionally not a
   /// measure target.
   String? measureAtStaff(Offset point) {
+    if (!isWithinMeasureHitBand(point)) return null;
+    return measureAt(point);
+  }
+
+  bool isWithinMeasureHitBand(Offset point) {
     final double y = point.dy / scale;
     // Keep selection close to the notation. Include the measure number,
     // cymbal heads above the staff, and low-drum heads below it, while leaving
     // the large blank margins of each system available for deselection.
     const double hitTop = staffLinesTop - 28;
     const double hitBottom = staffLinesTop + 62;
-    if (y < hitTop || y > hitBottom) return null;
-    return measureAt(point);
+    return y >= hitTop && y <= hitBottom;
   }
 
   /// Hit-tests the compact measure number label independently from the full

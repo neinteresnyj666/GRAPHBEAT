@@ -2183,20 +2183,35 @@ final class EditorController extends Notifier<EditorState> {
 
   /// Assigns or clears a measure section as an undoable project edit.
   void setMeasureSection(String measureId, String? sectionName) {
-    final int index = state.pattern.indexOfMeasure(measureId);
-    if (index < 0) return;
-    final Measure target = state.pattern.measures[index];
+    setMeasuresSection(<String>{measureId}, sectionName);
+  }
+
+  /// Assigns or clears a section across selected measures as one undoable edit.
+  void setMeasuresSection(Set<String> measureIds, String? sectionName) {
+    if (measureIds.isEmpty) return;
     final String? normalized = sectionName?.trim();
-    if ((normalized == null || normalized.isEmpty) &&
-        target.sectionName == null) {
-      return;
-    }
-    if (normalized == target.sectionName) return;
+    final String? value = normalized == null || normalized.isEmpty
+        ? null
+        : normalized;
+    final bool renameOnlyUntitledSection =
+        value != null &&
+        state.pattern.sections.length == 1 &&
+        state.pattern.sections.single.name == null;
+    final Set<String> targets = renameOnlyUntitledSection
+        ? state.pattern.measures.map((Measure measure) => measure.id).toSet()
+        : measureIds;
     final measures = [...state.pattern.measures];
-    measures[index] = target.copyWith(
-      sectionName: normalized,
-      clearSectionName: normalized == null || normalized.isEmpty,
-    );
+    var changed = false;
+    for (var index = 0; index < measures.length; index++) {
+      final Measure target = measures[index];
+      if (!targets.contains(target.id) || target.sectionName == value) continue;
+      measures[index] = target.copyWith(
+        sectionName: value,
+        clearSectionName: value == null,
+      );
+      changed = true;
+    }
+    if (!changed) return;
     _commit(
       state.pattern.copyWith(measures: measures, modifiedAt: _now),
       selectedMeasureId: state.selectedMeasureId,

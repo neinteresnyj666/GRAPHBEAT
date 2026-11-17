@@ -36,6 +36,7 @@ Future<SheetMeasureAction?> showSheetMeasureContextMenu({
   required Offset globalPosition,
   required bool canDelete,
   required String? currentSection,
+  int selectedMeasureCount = 1,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
   return showAppContextMenu<SheetMeasureAction>(
@@ -54,7 +55,9 @@ Future<SheetMeasureAction?> showSheetMeasureContextMenu({
       ),
       AppMenuItem<SheetMeasureAction>(
         value: SheetMeasureAction.delete,
-        label: 'Delete measure',
+        label: selectedMeasureCount > 1
+            ? 'Delete $selectedMeasureCount measures'
+            : 'Delete measure',
         icon: Icons.delete_outline_rounded,
         destructive: true,
         enabled: canDelete,

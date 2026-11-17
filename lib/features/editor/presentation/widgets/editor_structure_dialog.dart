@@ -24,6 +24,16 @@ Future<String?> showEditorStructureDialog(
       _StructureDialog(state: state, editor: editor, addOnOpen: addOnOpen),
 );
 
+Future<({String name, int bars, TimeSignature meter})?> showAddPartDialog({
+  required BuildContext context,
+  required TimeSignature meter,
+  int barsPerSquare = 4,
+}) => showDialog<({String name, int bars, TimeSignature meter})>(
+  context: context,
+  builder: (_) =>
+      _PartForm(name: '', meter: meter, barsPerSquare: barsPerSquare),
+);
+
 const _presets = ['Intro', 'Verse', 'Chorus', 'Bridge', 'Solo', 'Outro'];
 
 class _StructureDialog extends StatefulWidget {
