@@ -85,6 +85,11 @@ final class EditorController extends Notifier<EditorState> {
 
   void endGraceMoveGesture() => _endGroupedEditGesture();
 
+  /// Records a continuous secondary-button paint stroke as one undo step.
+  void beginGridPaintGesture() => _beginGroupedEditGesture();
+
+  void endGridPaintGesture() => _endGroupedEditGesture();
+
   void _beginGroupedEditGesture() {
     _groupedEditGesture = true;
     _groupedEditRecorded = false;

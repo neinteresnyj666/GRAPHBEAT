@@ -13,7 +13,6 @@ class SelectedNoteTools extends StatelessWidget {
     required this.onGrace,
     required this.stickingMode,
     required this.onStickingModeChanged,
-    this.vertical = false,
   });
 
   final int selectedCount;
@@ -22,31 +21,16 @@ class SelectedNoteTools extends StatelessWidget {
   final ValueChanged<bool> onGrace;
   final bool stickingMode;
   final ValueChanged<bool> onStickingModeChanged;
-  final bool vertical;
 
   @override
   Widget build(BuildContext context) {
     final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
     final bool hasSelection = selectedCount > 0;
     final List<Widget> tools = <Widget>[
-      _ToolMenu(
-        icon: Icons.multiline_chart_rounded,
-        label: 'Roll',
+      _StickingModeButton(
         palette: palette,
-        items: <_ToolOption>[
-          _ToolOption(
-            'Double-stroke roll',
-            Icons.multiline_chart_rounded,
-            () => onRoll(true),
-          ),
-          _ToolOption(
-            'Remove roll',
-            Icons.remove_circle_outline_rounded,
-            () => onRoll(false),
-          ),
-        ],
-        enabled: hasSelection && rollEligibleCount > 0,
-        disabledMessage: 'Select a snare or tom note to edit its roll.',
+        selected: stickingMode,
+        onPressed: () => onStickingModeChanged(!stickingMode),
       ),
       _ToolMenu(
         icon: Icons.more_horiz_rounded,
@@ -67,46 +51,26 @@ class SelectedNoteTools extends StatelessWidget {
         enabled: hasSelection,
         disabledMessage: 'Select one or more notes to add or remove flams.',
       ),
-      _StickingModeButton(
+      _ToolMenu(
+        icon: Icons.multiline_chart_rounded,
+        label: 'Roll',
         palette: palette,
-        selected: stickingMode,
-        onPressed: () => onStickingModeChanged(!stickingMode),
+        items: <_ToolOption>[
+          _ToolOption(
+            'Double-stroke roll',
+            Icons.multiline_chart_rounded,
+            () => onRoll(true),
+          ),
+          _ToolOption(
+            'Remove roll',
+            Icons.remove_circle_outline_rounded,
+            () => onRoll(false),
+          ),
+        ],
+        enabled: hasSelection && rollEligibleCount > 0,
+        disabledMessage: 'Select a snare or tom note to edit its roll.',
       ),
     ];
-    if (vertical) {
-      return Container(
-        width: 44,
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        decoration: BoxDecoration(
-          color: palette.surfaceElevated.withValues(alpha: .96),
-          border: Border.all(color: palette.border),
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            if (rollEligibleCount != selectedCount)
-              Tooltip(
-                message:
-                    'Roll applies to $rollEligibleCount of $selectedCount selected notes (snare and toms only).',
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 3),
-                  child: Text(
-                    '$rollEligibleCount/$selectedCount',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: palette.textSecondary,
-                      fontFeatures: const <FontFeature>[
-                        FontFeature.tabularFigures(),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            for (final Widget tool in tools) tool,
-          ],
-        ),
-      );
-    }
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 4),

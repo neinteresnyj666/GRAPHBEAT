@@ -49,7 +49,11 @@ Future<NoteMenuAction?> showNoteContextMenu({
         for (final NoteArticulation articulation
             in instrument.supportedArticulations)
           AppMenuItem<NoteMenuAction>(
-            value: _menuActionFor(articulation),
+            value:
+                note.articulation == articulation &&
+                    articulation != NoteArticulation.normal
+                ? NoteMenuAction.normal
+                : _menuActionFor(articulation),
             label: articulation == NoteArticulation.normal
                 ? 'Normal hit'
                 : articulation.label,
@@ -63,15 +67,13 @@ Future<NoteMenuAction?> showNoteContextMenu({
         label: 'Technique',
         icon: _iconForTechnique(note.technique),
         children: <AppMenuItem<NoteMenuAction>>[
-          if (note.technique != DrumTechnique.standard)
-            const AppMenuItem<NoteMenuAction>(
-              value: NoteMenuAction.clearTechnique,
-              label: 'Standard',
-              icon: Icons.restart_alt_rounded,
-            ),
           for (final DrumTechnique technique in instrument.supportedTechniques)
             AppMenuItem<NoteMenuAction>(
-              value: _menuActionForTechnique(technique),
+              value:
+                  note.technique == technique &&
+                      technique != DrumTechnique.standard
+                  ? NoteMenuAction.clearTechnique
+                  : _menuActionForTechnique(technique),
               label: technique.label,
               icon: _iconForTechnique(technique),
               checked: note.technique == technique,

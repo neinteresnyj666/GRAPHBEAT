@@ -760,14 +760,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
                                   NotationGroupingPalette(
-                                    vertical: true,
                                     visible: true,
                                     selectedCount: selectedNoteRefs.length,
                                     onApply: controller.setBeamDirective,
                                   ),
-                                  const SizedBox(height: 8),
+                                  const SizedBox(height: 6),
                                   SelectedNoteTools(
-                                    vertical: true,
                                     selectedCount: selectedNoteRefs.length,
                                     rollEligibleCount: rollEligibleCount,
                                     onRoll: (bool enabled) {

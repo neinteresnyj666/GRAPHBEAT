@@ -444,6 +444,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _cancelRangeSelection() {
+    _finishSecondaryPaintGesture();
     _secondaryPaintActive = false;
     _secondaryMarquee = false;
     _paintedCellKeys.clear();
@@ -935,6 +936,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   void _handlePanStart(DragStartDetails details) {
     if (_secondaryMarquee) {
       if (widget.stickingMode) return;
+      ref.read(editorControllerProvider.notifier).beginGridPaintGesture();
       _secondaryPaintActive = true;
       _paintedCellKeys.clear();
       _lastPaintPosition = details.localPosition;
@@ -980,6 +982,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _handlePanEnd() {
     if (_secondaryPaintActive) {
+      _finishSecondaryPaintGesture();
       _secondaryPaintActive = false;
       _paintedCellKeys.clear();
       _lastPaintPosition = null;
@@ -991,6 +994,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       _finishNoteDrag();
     }
     _secondaryMarquee = false;
+  }
+
+  void _finishSecondaryPaintGesture() {
+    if (!_secondaryPaintActive) return;
+    ref.read(editorControllerProvider.notifier).endGridPaintGesture();
   }
 
   bool _hasNoteAt(Offset position) {
