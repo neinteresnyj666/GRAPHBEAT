@@ -203,6 +203,7 @@ abstract final class StaffGlyphs {
       text.dispose();
     }
     if (articulation == NoteArticulation.open ||
+        technique == DrumTechnique.open ||
         articulation == NoteArticulation.footSplash) {
       canvas.drawCircle(center.translate(0, -14), 2.6, stroke);
     }

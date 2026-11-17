@@ -10,11 +10,13 @@ class NotationGroupingPalette extends StatefulWidget {
     required this.visible,
     required this.selectedCount,
     required this.onApply,
+    this.vertical = false,
   });
 
   final bool visible;
   final int selectedCount;
   final ValueChanged<BeamDirective> onApply;
+  final bool vertical;
 
   @override
   State<NotationGroupingPalette> createState() =>
@@ -36,21 +38,92 @@ class _NotationGroupingPaletteState extends State<NotationGroupingPalette> {
     final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
     final bool hasSelection = widget.selectedCount > 0;
     final bool canGroup = widget.selectedCount > 1;
+    final List<Widget> actions = <Widget>[
+      _action(
+        palette,
+        icon: Icons.auto_awesome_rounded,
+        tooltip: 'Automatic grouping',
+        enabled: hasSelection,
+        onPressed: () => widget.onApply(BeamDirective.automatic),
+      ),
+      _action(
+        palette,
+        icon: Icons.link_rounded,
+        tooltip: 'Beam selected neighbouring notes together',
+        enabled: canGroup,
+        onPressed: () => widget.onApply(BeamDirective.connect),
+      ),
+      _action(
+        palette,
+        icon: Icons.link_off_rounded,
+        tooltip: 'Break the beam between selected notes',
+        enabled: canGroup,
+        onPressed: () => widget.onApply(BeamDirective.breakBeam),
+      ),
+      _action(
+        palette,
+        icon: Icons.horizontal_rule_rounded,
+        tooltip: 'Break secondary beams only',
+        enabled: canGroup,
+        onPressed: () => widget.onApply(BeamDirective.breakSecondary),
+      ),
+    ];
+    final Widget toggle = Tooltip(
+      message: _open ? 'Hide note grouping' : 'Note grouping tools',
+      child: _PaletteButton(
+        icon: Icons.tune_rounded,
+        enabled: true,
+        selected: _open,
+        palette: palette,
+        onPressed: () => setState(() => _open = !_open),
+      ),
+    );
+    final BorderRadius radius = BorderRadius.circular(10);
+    final BoxDecoration decoration = BoxDecoration(
+      color: palette.surfaceElevated.withValues(alpha: .98),
+      border: Border.all(color: palette.borderStrong),
+      borderRadius: radius,
+      boxShadow: <BoxShadow>[
+        BoxShadow(
+          color: Colors.black.withValues(alpha: .28),
+          blurRadius: 16,
+          offset: const Offset(0, 5),
+        ),
+      ],
+    );
+    if (widget.vertical) {
+      return Material(
+        color: Colors.transparent,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            toggle,
+            ClipRect(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 230),
+                curve: Curves.easeOutCubic,
+                width: 44,
+                height: _open ? 4 * 36 + 8 : 0,
+                margin: EdgeInsets.only(top: _open ? 6 : 0),
+                decoration: _open ? decoration : null,
+                child: _open
+                    ? Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: actions,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Material(
       color: Colors.transparent,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Tooltip(
-            message: _open ? 'Hide note grouping' : 'Note grouping tools',
-            child: _PaletteButton(
-              icon: Icons.tune_rounded,
-              enabled: true,
-              selected: _open,
-              palette: palette,
-              onPressed: () => setState(() => _open = !_open),
-            ),
-          ),
+          toggle,
           ClipRect(
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 230),
@@ -58,59 +131,11 @@ class _NotationGroupingPaletteState extends State<NotationGroupingPalette> {
               width: _open ? 236 : 0,
               height: 44,
               margin: EdgeInsets.only(left: _open ? 7 : 0),
-              decoration: BoxDecoration(
-                color: palette.surfaceElevated.withValues(alpha: .98),
-                border: Border.all(
-                  color: _open ? palette.borderStrong : Colors.transparent,
-                ),
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: _open
-                    ? <BoxShadow>[
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: .28),
-                          blurRadius: 16,
-                          offset: const Offset(0, 5),
-                        ),
-                      ]
-                    : const <BoxShadow>[],
-              ),
+              decoration: _open ? decoration : null,
               child: _open
                   ? Row(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: <Widget>[
-                        _action(
-                          palette,
-                          icon: Icons.auto_awesome_rounded,
-                          tooltip: 'Automatic grouping',
-                          enabled: hasSelection,
-                          onPressed: () =>
-                              widget.onApply(BeamDirective.automatic),
-                        ),
-                        _action(
-                          palette,
-                          icon: Icons.link_rounded,
-                          tooltip: 'Beam selected neighbouring notes together',
-                          enabled: canGroup,
-                          onPressed: () =>
-                              widget.onApply(BeamDirective.connect),
-                        ),
-                        _action(
-                          palette,
-                          icon: Icons.link_off_rounded,
-                          tooltip: 'Break the beam between selected notes',
-                          enabled: canGroup,
-                          onPressed: () =>
-                              widget.onApply(BeamDirective.breakBeam),
-                        ),
-                        _action(
-                          palette,
-                          icon: Icons.horizontal_rule_rounded,
-                          tooltip: 'Break secondary beams only',
-                          enabled: canGroup,
-                          onPressed: () =>
-                              widget.onApply(BeamDirective.breakSecondary),
-                        ),
-                      ],
+                      children: actions,
                     )
                   : const SizedBox.shrink(),
             ),

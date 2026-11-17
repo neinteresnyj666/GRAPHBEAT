@@ -124,6 +124,11 @@ abstract final class GridHitPainter {
           );
         case DrumTechnique.halfOpen:
           canvas.drawCircle(Offset.zero, 7, techniqueInk);
+        case DrumTechnique.open:
+          canvas.drawCircle(Offset.zero, 9, techniqueInk);
+        case DrumTechnique.pedal:
+        case DrumTechnique.bell:
+          break;
         case DrumTechnique.choked:
           canvas.drawCircle(
             const Offset(0, -12),
@@ -237,9 +242,21 @@ abstract final class GridHitPainter {
           canvas.drawCircle(Offset.zero, 9, ink);
         }
       case 'ride':
-        canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), ink);
-        canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), ink);
-        canvas.drawLine(const Offset(-8, 0), const Offset(8, 0), ink);
+        if (technique == DrumTechnique.bell) {
+          canvas.drawPath(
+            Path()
+              ..moveTo(0, -7)
+              ..lineTo(7, 0)
+              ..lineTo(0, 7)
+              ..lineTo(-7, 0)
+              ..close(),
+            fill,
+          );
+        } else {
+          canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), ink);
+          canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), ink);
+          canvas.drawLine(const Offset(-8, 0), const Offset(8, 0), ink);
+        }
       case 'ride-bell':
         canvas.drawPath(
           Path()

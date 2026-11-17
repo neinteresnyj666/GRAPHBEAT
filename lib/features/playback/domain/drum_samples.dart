@@ -62,6 +62,25 @@ abstract final class DrumSamples {
     NoteArticulation articulation,
     DrumTechnique technique,
   ) {
+    if (technique == DrumTechnique.bell && instrumentId == 'ride') {
+      return 'ride-bell';
+    }
+    if (technique == DrumTechnique.open &&
+        const <String>{
+          'hi-hat',
+          'closed-hi-hat',
+          'open-hi-hat',
+        }.contains(instrumentId)) {
+      return 'open-hi-hat';
+    }
+    if (technique == DrumTechnique.pedal &&
+        const <String>{
+          'hi-hat',
+          'closed-hi-hat',
+          'open-hi-hat',
+        }.contains(instrumentId)) {
+      return 'pedal-hi-hat';
+    }
     if (articulation == NoteArticulation.footSplash &&
         instrumentId == 'pedal-hi-hat') {
       return 'splash';

@@ -316,7 +316,11 @@ abstract final class PatternCodec {
                 n['articulation'],
                 n['instrument'] as String,
               ),
-              technique: _decodeTechnique(n['technique']),
+              technique: _decodeTechnique(
+                n['technique'],
+                instrumentId: n['instrument'] as String,
+                legacyArticulation: n['articulation'],
+              ),
               sticking: fileVersion >= 13 && n['sticking'] is String
                   ? StickingHand.values.byName(n['sticking'] as String)
                   : null,
@@ -560,7 +564,11 @@ abstract final class PatternCodec {
         item['articulation'],
         instrumentId,
       );
-      final DrumTechnique technique = _decodeTechnique(item['technique']);
+      final DrumTechnique technique = _decodeTechnique(
+        item['technique'],
+        instrumentId: instrumentId,
+        legacyArticulation: item['articulation'],
+      );
       if (!instrument.supportedArticulations.contains(articulation) ||
           !instrument.supportsTechnique(technique)) {
         throw const FormatException('Unsupported variation articulation.');
@@ -706,7 +714,11 @@ abstract final class PatternCodec {
         rawHit['articulation'] as String? ?? 'normal',
         instrumentId,
       );
-      final DrumTechnique technique = _decodeTechnique(rawHit['technique']);
+      final DrumTechnique technique = _decodeTechnique(
+        rawHit['technique'],
+        instrumentId: instrumentId,
+        legacyArticulation: rawHit['articulation'],
+      );
       if (instrument == null ||
           delay <= 0 ||
           delay > 3840 ||
@@ -739,9 +751,9 @@ abstract final class PatternCodec {
     String instrumentId,
   ) {
     if (raw is! String) throw const FormatException('Invalid articulation.');
-    // Pedal-hat previously inherited the generic open-hat articulation.
-    // Normalize it to a plain foot hit; foot splash is now explicit.
-    if (instrumentId == 'pedal-hi-hat' && raw == 'open') {
+    // Older projects stored open hi-hat as an articulation. It is now a
+    // technique, so normalize it while decoding to preserve saved projects.
+    if (raw == 'open' && DrumKit.byId(instrumentId)?.isHiHat == true) {
       return NoteArticulation.normal;
     }
     try {
@@ -751,7 +763,17 @@ abstract final class PatternCodec {
     }
   }
 
-  static DrumTechnique _decodeTechnique(Object? raw) {
+  static DrumTechnique _decodeTechnique(
+    Object? raw, {
+    required String instrumentId,
+    Object? legacyArticulation,
+  }) {
+    if ((raw == null || raw == DrumTechnique.standard.name) &&
+        legacyArticulation == NoteArticulation.open.name &&
+        instrumentId != 'pedal-hi-hat' &&
+        DrumKit.byId(instrumentId)?.isHiHat == true) {
+      return DrumTechnique.open;
+    }
     if (raw == null) return DrumTechnique.standard;
     if (raw is! String) throw const FormatException('Invalid technique.');
     if (raw == 'deadStroke') return DrumTechnique.standard;

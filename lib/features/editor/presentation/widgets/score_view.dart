@@ -30,7 +30,6 @@ class ScoreView extends ConsumerStatefulWidget {
     this.focusedMeasureId,
     this.stickingMode = false,
     required this.onMeasureTimeRequest,
-    this.groupingPaletteKey,
     this.active = true,
     this.showTempoMarks = true,
   });
@@ -38,7 +37,6 @@ class ScoreView extends ConsumerStatefulWidget {
   final bool stickingMode;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
-  final GlobalKey? groupingPaletteKey;
   final bool active;
   final bool showTempoMarks;
 

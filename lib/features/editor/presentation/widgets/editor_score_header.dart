@@ -18,8 +18,6 @@ import '../../domain/entities/pattern.dart';
 import '../../domain/entities/pattern_variation.dart';
 import '../controllers/editor_state.dart';
 import 'tempo_control.dart';
-import 'notation_grouping_palette.dart';
-import 'selected_note_tools.dart';
 import '../../../playback/presentation/playback_controller.dart';
 
 /// Secondary header for the score workspace: measure context and view controls.
@@ -36,17 +34,9 @@ class EditorScoreHeader extends ConsumerWidget {
     required this.onVariationCreateFromSelection,
     required this.onVariationRename,
     required this.onVariationDelete,
+    required this.selectedCount,
 
     this.zoomIndicatorPercent,
-    required this.staffEditing,
-    required this.groupingPaletteKey,
-    required this.selectedCount,
-    required this.rollEligibleCount,
-    required this.onGroupingDirective,
-    required this.onRollChanged,
-    required this.onGraceChanged,
-    required this.stickingMode,
-    required this.onStickingModeChanged,
     required this.sheetView,
     required this.paginatedSheet,
     required this.editingPageLayout,
@@ -65,17 +55,9 @@ class EditorScoreHeader extends ConsumerWidget {
   final VoidCallback onVariationCreateFromSelection;
   final void Function(String id, String name) onVariationRename;
   final ValueChanged<String> onVariationDelete;
+  final int selectedCount;
 
   final int? zoomIndicatorPercent;
-  final bool staffEditing;
-  final GlobalKey groupingPaletteKey;
-  final int selectedCount;
-  final int rollEligibleCount;
-  final ValueChanged<BeamDirective> onGroupingDirective;
-  final ValueChanged<bool> onRollChanged;
-  final ValueChanged<bool> onGraceChanged;
-  final bool stickingMode;
-  final ValueChanged<bool> onStickingModeChanged;
   final bool sheetView;
   final bool paginatedSheet;
   final bool editingPageLayout;
@@ -121,40 +103,6 @@ class EditorScoreHeader extends ConsumerWidget {
               onDelete: onVariationDelete,
             ),
             const SizedBox(width: 8),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              switchInCurve: Curves.easeOut,
-              switchOutCurve: Curves.easeIn,
-              layoutBuilder:
-                  (Widget? currentChild, List<Widget> previousChildren) =>
-                      Stack(
-                        alignment: Alignment.centerLeft,
-                        clipBehavior: Clip.none,
-                        children: <Widget>[...previousChildren, ?currentChild],
-                      ),
-              child: staffEditing
-                  ? Transform.translate(
-                      key: groupingPaletteKey,
-                      offset: Offset(compact ? -4 : -14, 0),
-                      child: NotationGroupingPalette(
-                        visible: true,
-                        selectedCount: selectedCount,
-                        onApply: onGroupingDirective,
-                      ),
-                    )
-                  : const SizedBox.shrink(
-                      key: ValueKey<String>('hidden-note-grouping-palette'),
-                    ),
-            ),
-            if (staffEditing)
-              SelectedNoteTools(
-                selectedCount: selectedCount,
-                rollEligibleCount: rollEligibleCount,
-                onRoll: onRollChanged,
-                onGrace: onGraceChanged,
-                stickingMode: stickingMode,
-                onStickingModeChanged: onStickingModeChanged,
-              ),
           ],
         );
         final trailing = Wrap(

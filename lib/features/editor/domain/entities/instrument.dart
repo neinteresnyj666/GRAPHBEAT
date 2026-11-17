@@ -46,8 +46,13 @@ final class DrumInstrument {
       DrumTechnique.sideStick,
       DrumTechnique.rimshot,
     ],
-    if (family == InstrumentFamily.hiHat && id != 'pedal-hi-hat')
+    if (family == InstrumentFamily.hiHat &&
+        id != 'pedal-hi-hat') ...<DrumTechnique>[
       DrumTechnique.halfOpen,
+      DrumTechnique.open,
+      DrumTechnique.pedal,
+    ],
+    if (id == 'ride') DrumTechnique.bell,
     if (family == InstrumentFamily.cymbal) DrumTechnique.choked,
   ];
 
@@ -59,6 +64,7 @@ final class DrumInstrument {
   NoteheadGlyph noteheadFor(DrumTechnique technique) => switch (technique) {
     DrumTechnique.sideStick => NoteheadGlyph.cross,
     DrumTechnique.halfOpen => NoteheadGlyph.circleCross,
+    DrumTechnique.bell => NoteheadGlyph.diamond,
     _ => glyph,
   };
 
@@ -68,6 +74,9 @@ final class DrumInstrument {
   int midiNoteFor(DrumTechnique technique) => switch ((id, technique)) {
     ('snare', DrumTechnique.sideStick) => 37,
     ('hi-hat' || 'closed-hi-hat', DrumTechnique.halfOpen) => 46,
+    ('hi-hat' || 'closed-hi-hat', DrumTechnique.open) => 46,
+    ('hi-hat' || 'closed-hi-hat', DrumTechnique.pedal) => 44,
+    ('ride', DrumTechnique.bell) => 53,
     _ => midiNote,
   };
 
@@ -78,9 +87,9 @@ final class DrumInstrument {
     NoteArticulation.normal,
     if (id == 'pedal-hi-hat') NoteArticulation.footSplash,
     if (id != 'pedal-hi-hat' && supportsAccent) NoteArticulation.accent,
-    if (id != 'pedal-hi-hat' && supportsGhost) NoteArticulation.ghost,
-    if (id != 'pedal-hi-hat' && family == InstrumentFamily.hiHat)
-      NoteArticulation.open,
+    if (id != 'pedal-hi-hat' &&
+        (supportsGhost || family == InstrumentFamily.hiHat))
+      NoteArticulation.ghost,
   ];
 
   bool supportsArticulation(NoteArticulation articulation) =>

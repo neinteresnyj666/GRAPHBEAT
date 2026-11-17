@@ -77,7 +77,8 @@ abstract final class PatternAudio {
             }.contains(note.instrumentId) &&
             note.articulation != NoteArticulation.open &&
             note.articulation != NoteArticulation.footSplash &&
-            note.technique != DrumTechnique.halfOpen) {
+            note.technique != DrumTechnique.halfOpen &&
+            note.technique != DrumTechnique.open) {
           closedHatTicks.add(
             scanOffset + note.musicalPosition.approximateTicks,
           );
@@ -118,6 +119,7 @@ abstract final class PatternAudio {
             n.articulation == NoteArticulation.open ||
                     n.articulation == NoteArticulation.footSplash ||
                     n.technique == DrumTechnique.halfOpen ||
+                    n.technique == DrumTechnique.open ||
                     instrument.id == 'open-hi-hat'
                 ? .6
                 : .065,
@@ -132,6 +134,7 @@ abstract final class PatternAudio {
             (n.articulation == NoteArticulation.open ||
                 n.articulation == NoteArticulation.footSplash ||
                 n.technique == DrumTechnique.halfOpen ||
+                n.technique == DrumTechnique.open ||
                 instrument.id == 'open-hi-hat')) {
           final double? chokeTick = _firstTickAfter(
             closedHatTicks,

@@ -38,6 +38,8 @@ import '../widgets/measure_time_menu.dart';
 import '../widgets/measure_context_menu.dart';
 import '../widgets/project_name_dialog.dart';
 import '../widgets/instrument_mixer_dialog.dart';
+import '../widgets/notation_grouping_palette.dart';
+import '../widgets/selected_note_tools.dart';
 import '../../data/initial_pattern.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
 
@@ -70,9 +72,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   int? _zoomIndicatorPercent;
   Timer? _zoomIndicatorTimer;
   final int _resetGridZoomSignal = 0;
-  final GlobalKey _groupingPaletteKey = GlobalKey(
-    debugLabel: 'note-grouping-palette',
-  );
   final _sheetKey = GlobalKey<NotationSheetViewState>();
 
   void _handleArrow({int horizontal = 0, int vertical = 0, bool swap = false}) {
@@ -357,6 +356,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           controller.setTechnique(DrumTechnique.rimshot);
         case NoteMenuAction.halfOpen:
           controller.setTechnique(DrumTechnique.halfOpen);
+        case NoteMenuAction.techniqueOpen:
+          controller.setTechnique(DrumTechnique.open);
+        case NoteMenuAction.pedal:
+          controller.setTechnique(DrumTechnique.pedal);
+        case NoteMenuAction.bell:
+          controller.setTechnique(DrumTechnique.bell);
         case NoteMenuAction.choked:
           controller.setTechnique(DrumTechnique.choked);
         case NoteMenuAction.doubleRoll:
@@ -668,7 +673,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                           controller.createVariationFromSelection,
                       onVariationRename: controller.renameVariation,
                       onVariationDelete: controller.deleteVariation,
-                      staffEditing: _staffEditMode,
+                      selectedCount: selectedNoteRefs.length,
                       sheetView: _sheetView,
                       paginatedSheet: _paginatedSheet,
                       editingPageLayout: _editingPageLayout,
@@ -690,32 +695,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         });
                         if (sheet) controller.clearGridInsertionCursor();
                       },
-                      groupingPaletteKey: _groupingPaletteKey,
-                      selectedCount: selectedNoteRefs.length,
-                      rollEligibleCount: rollEligibleCount,
-                      onGroupingDirective: controller.setBeamDirective,
-                      onRollChanged: (bool enabled) {
-                        if (!enabled) {
-                          controller.setRollSpec(null);
-                          return;
-                        }
-                        if (firstSelectedNote == null) return;
-                        controller.setRollSpec(
-                          RollSpec(
-                            kind: RollKind.doubleStroke,
-                            strokeCount: _rollStrokeCount(
-                              firstSelectedNote.durationTicks,
-                              120,
-                            ),
-                          ),
-                        );
-                      },
-                      onGraceChanged: (bool enabled) => controller
-                          .setGraceGroup(enabled ? GraceGroupKind.flam : null),
-                      stickingMode: _stickingMode,
-                      onStickingModeChanged: (bool enabled) =>
-                          setState(() => _stickingMode = enabled),
-
                       zoomIndicatorPercent: _zoomIndicatorPercent,
                     ),
                   ),
@@ -776,6 +755,48 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       grid: EditorWorkspace(
                         state: state,
                         stickingMode: _stickingMode && _staffEditMode,
+                        toolsDock: !_sheetView && _staffEditMode
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  NotationGroupingPalette(
+                                    vertical: true,
+                                    visible: true,
+                                    selectedCount: selectedNoteRefs.length,
+                                    onApply: controller.setBeamDirective,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  SelectedNoteTools(
+                                    vertical: true,
+                                    selectedCount: selectedNoteRefs.length,
+                                    rollEligibleCount: rollEligibleCount,
+                                    onRoll: (bool enabled) {
+                                      if (!enabled) {
+                                        controller.setRollSpec(null);
+                                        return;
+                                      }
+                                      if (firstSelectedNote == null) return;
+                                      controller.setRollSpec(
+                                        RollSpec(
+                                          kind: RollKind.doubleStroke,
+                                          strokeCount: _rollStrokeCount(
+                                            firstSelectedNote.durationTicks,
+                                            120,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    onGrace: (bool enabled) =>
+                                        controller.setGraceGroup(
+                                          enabled ? GraceGroupKind.flam : null,
+                                        ),
+                                    stickingMode: _stickingMode,
+                                    onStickingModeChanged: (bool enabled) =>
+                                        setState(() => _stickingMode = enabled),
+                                  ),
+                                ],
+                              )
+                            : null,
                         wheelInputEnabled: widget.active && !_sheetView,
                         resetZoomSignal: _resetGridZoomSignal,
                         onGridZoomChanged: _showZoomIndicator,
@@ -811,7 +832,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         onCellContext: openNoteMenu,
                       ),
                       onMeasureTimeRequest: openMeasureMenu,
-                      groupingPaletteKey: _groupingPaletteKey,
                     ),
                   ),
                   EditorSelectionBar(
@@ -859,7 +879,6 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.grid,
     required this.onMeasureTimeRequest,
     required this.onClearSelection,
-    required this.groupingPaletteKey,
     required this.stickingMode,
   });
   final DrumPattern pattern;
@@ -885,7 +904,6 @@ class _ScoreAndGrid extends StatefulWidget {
   final ValueChanged<String> onEditMeasure;
   final Widget grid;
   final VoidCallback onClearSelection;
-  final GlobalKey groupingPaletteKey;
   final bool stickingMode;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
@@ -922,7 +940,6 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
                 stickingMode: widget.stickingMode,
                 showTempoMarks: false,
                 onMeasureTimeRequest: widget.onMeasureTimeRequest,
-                groupingPaletteKey: widget.groupingPaletteKey,
               ),
             ),
           ),

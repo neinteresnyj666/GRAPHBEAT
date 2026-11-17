@@ -182,8 +182,8 @@ List<Widget> _instrumentReplacementMenuChildren({
 
 List<Widget> _instrumentFillMenuChildren({
   required StudioPalette palette,
-  required void Function(int steps, bool allMeasures) onFill,
-  required ValueChanged<bool> onClear,
+  required ValueChanged<int> onFill,
+  required VoidCallback onClear,
   required ValueChanged<bool> onHover,
   required VoidCallback onClose,
 }) => [
@@ -197,8 +197,7 @@ List<Widget> _instrumentFillMenuChildren({
       palette: palette,
       label: label,
       icon: steps == 1 ? Icons.grid_view_rounded : Icons.more_horiz_rounded,
-      onApply: () => onFill(steps, false),
-      onApplyAll: () => onFill(steps, true),
+      onApply: () => onFill(steps),
       onHover: onHover,
       onClose: onClose,
     ),
@@ -215,8 +214,7 @@ List<Widget> _instrumentFillMenuChildren({
     label: 'Clear instrument notes',
     icon: Icons.delete_sweep_outlined,
     destructive: true,
-    onApply: () => onClear(false),
-    onApplyAll: () => onClear(true),
+    onApply: onClear,
     onHover: onHover,
     onClose: onClose,
   ),
@@ -268,7 +266,6 @@ class _InstrumentFillMenuItem extends StatefulWidget {
     required this.label,
     required this.icon,
     required this.onApply,
-    required this.onApplyAll,
     required this.onHover,
     required this.onClose,
     this.destructive = false,
@@ -278,7 +275,6 @@ class _InstrumentFillMenuItem extends StatefulWidget {
   final String label;
   final IconData icon;
   final VoidCallback onApply;
-  final VoidCallback onApplyAll;
   final ValueChanged<bool> onHover;
   final VoidCallback onClose;
   final bool destructive;
@@ -349,27 +345,6 @@ class _InstrumentFillMenuItemState extends State<_InstrumentFillMenuItem> {
                       ),
                     ),
                   ],
-                ),
-              ),
-            ),
-          ),
-          SizedBox(
-            width: 34,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 120),
-              opacity: _hovered ? 1 : 0,
-              child: IgnorePointer(
-                ignoring: !_hovered,
-                child: IconButton(
-                  tooltip: 'Apply to all measures',
-                  onPressed: () => _activate(widget.onApplyAll),
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  iconSize: 16,
-                  icon: Icon(
-                    Icons.all_inclusive_rounded,
-                    color: widget.palette.textSecondary,
-                  ),
                 ),
               ),
             ),
@@ -1168,21 +1143,13 @@ class InstrumentRail extends ConsumerWidget {
                     preferBelow: true,
                     deleteMenuChildrenBuilder:
                         (onHover, onGroupHover, openAboveGroup, groupKey) => [
-                          _addInstrumentMenuItem(
-                            palette: palette,
-                            isEnabled: (candidate) => !state
-                                .visibleInstrumentIds
-                                .contains(candidate.id),
-                            onSelected: (candidate) =>
-                                controller.toggleInstrument(candidate.id),
-                            onHover: onHover,
-                            onGroupHover: onGroupHover,
-                            openAboveGroup: openAboveGroup,
-                            groupKey: groupKey,
-                          ),
                           SubmenuButton(
                             onHover: onHover,
-                            style: _instrumentMenuButtonStyle(palette),
+                            style: _instrumentMenuButtonStyle(palette).copyWith(
+                              foregroundColor: WidgetStatePropertyAll(
+                                palette.textPrimary,
+                              ),
+                            ),
                             menuStyle: _instrumentMenuStyle(palette),
                             alignmentOffset: const Offset(12, 0),
                             leadingIcon: const Icon(
@@ -1202,6 +1169,18 @@ class InstrumentRail extends ConsumerWidget {
                               groupKey: groupKey,
                             ),
                             child: const Text('Replace instrument'),
+                          ),
+                          _addInstrumentMenuItem(
+                            palette: palette,
+                            isEnabled: (candidate) => !state
+                                .visibleInstrumentIds
+                                .contains(candidate.id),
+                            onSelected: (candidate) =>
+                                controller.toggleInstrument(candidate.id),
+                            onHover: onHover,
+                            onGroupHover: onGroupHover,
+                            openAboveGroup: openAboveGroup,
+                            groupKey: groupKey,
                           ),
                           MenuItemButton(
                             onPressed: state.visibleInstrumentIds.length > 1
@@ -1224,21 +1203,15 @@ class InstrumentRail extends ConsumerWidget {
                     menuChildrenBuilder: (onHover, _, _, _, closeMenu) =>
                         _instrumentFillMenuChildren(
                           palette: palette,
-                          onFill: (steps, allMeasures) =>
-                              controller.fillInstrumentPattern(
-                                instrument.id,
-                                gridSteps: steps,
-                                measureId: allMeasures
-                                    ? null
-                                    : state.selectedMeasureId,
-                              ),
-                          onClear: (allMeasures) =>
-                              controller.clearInstrumentNotes(
-                                instrument.id,
-                                measureId: allMeasures
-                                    ? null
-                                    : state.selectedMeasureId,
-                              ),
+                          onFill: (steps) => controller.fillInstrumentPattern(
+                            instrument.id,
+                            gridSteps: steps,
+                            measureId: state.selectedMeasureId,
+                          ),
+                          onClear: () => controller.clearInstrumentNotes(
+                            instrument.id,
+                            measureId: state.selectedMeasureId,
+                          ),
                           onHover: onHover,
                           onClose: closeMenu,
                         ),

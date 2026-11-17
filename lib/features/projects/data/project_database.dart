@@ -589,7 +589,11 @@ class ProjectDatabase extends _$ProjectDatabase {
                   n.articulation,
                   n.instrument,
                 ),
-                technique: _decodeStoredTechnique(n.technique),
+                technique: _decodeStoredTechnique(
+                  n.technique,
+                  instrumentId: n.instrument,
+                  legacyArticulation: n.articulation,
+                ),
                 graceGroup: _decodeStoredGraceGroup(n.graceGroup),
                 roll: _decodeStoredRollSpec(n.rollSpec),
                 sticking: n.sticking == null
@@ -700,9 +704,11 @@ class ProjectDatabase extends _$ProjectDatabase {
                   rawNote['articulation'] as String,
                   rawNote['instrument'] as String,
                 ),
-                technique: rawNote['technique'] is String
-                    ? _decodeStoredTechnique(rawNote['technique'] as String)
-                    : DrumTechnique.standard,
+                technique: _decodeStoredTechnique(
+                  rawNote['technique'] as String? ?? 'standard',
+                  instrumentId: rawNote['instrument'] as String,
+                  legacyArticulation: rawNote['articulation'] as String?,
+                ),
                 graceGroup: _decodeStoredGraceGroup(rawNote['graceGroup']),
                 roll: _decodeStoredRollSpec(rawNote['roll']),
                 sticking: rawNote['sticking'] is String
@@ -867,6 +873,8 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
           ),
           technique: _decodeStoredTechnique(
             item['technique'] as String? ?? 'standard',
+            instrumentId: item['instrument'] as String,
+            legacyArticulation: item['articulation'] as String?,
           ),
         )
       else
@@ -876,7 +884,7 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
 }
 
 NoteArticulation _decodeStoredArticulation(String raw, String instrumentId) {
-  if (instrumentId == 'pedal-hi-hat' && raw == 'open') {
+  if (raw == 'open' && DrumKit.byId(instrumentId)?.isHiHat == true) {
     return NoteArticulation.normal;
   }
   try {
@@ -886,7 +894,17 @@ NoteArticulation _decodeStoredArticulation(String raw, String instrumentId) {
   }
 }
 
-DrumTechnique _decodeStoredTechnique(String raw) {
+DrumTechnique _decodeStoredTechnique(
+  String raw, {
+  String? instrumentId,
+  String? legacyArticulation,
+}) {
+  if (raw == DrumTechnique.standard.name &&
+      legacyArticulation == NoteArticulation.open.name &&
+      instrumentId != 'pedal-hi-hat' &&
+      DrumKit.byId(instrumentId ?? '')?.isHiHat == true) {
+    return DrumTechnique.open;
+  }
   if (raw == 'deadStroke') return DrumTechnique.standard;
   try {
     return DrumTechnique.values.byName(raw);

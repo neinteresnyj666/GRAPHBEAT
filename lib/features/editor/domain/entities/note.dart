@@ -33,6 +33,9 @@ enum DrumTechnique {
   sideStick(label: 'Side-stick'),
   rimshot(label: 'Rimshot'),
   halfOpen(label: 'Half-open'),
+  open(label: 'Open'),
+  pedal(label: 'Pedal'),
+  bell(label: 'Bell'),
   choked(label: 'Choked');
 
   const DrumTechnique({required this.label});

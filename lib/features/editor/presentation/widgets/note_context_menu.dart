@@ -17,6 +17,9 @@ enum NoteMenuAction {
   sideStick,
   rimshot,
   halfOpen,
+  techniqueOpen,
+  pedal,
+  bell,
   choked,
   doubleRoll,
   clearRoll,
@@ -101,6 +104,9 @@ NoteMenuAction _menuActionForTechnique(DrumTechnique technique) =>
       DrumTechnique.sideStick => NoteMenuAction.sideStick,
       DrumTechnique.rimshot => NoteMenuAction.rimshot,
       DrumTechnique.halfOpen => NoteMenuAction.halfOpen,
+      DrumTechnique.open => NoteMenuAction.techniqueOpen,
+      DrumTechnique.pedal => NoteMenuAction.pedal,
+      DrumTechnique.bell => NoteMenuAction.bell,
       DrumTechnique.choked => NoteMenuAction.choked,
     };
 
@@ -109,6 +115,9 @@ IconData _iconForTechnique(DrumTechnique technique) => switch (technique) {
   DrumTechnique.sideStick => Icons.horizontal_rule_rounded,
   DrumTechnique.rimshot => Icons.filter_center_focus_rounded,
   DrumTechnique.halfOpen => Icons.radio_button_checked_rounded,
+  DrumTechnique.open => Icons.radio_button_unchecked_rounded,
+  DrumTechnique.pedal => Icons.vertical_align_bottom_rounded,
+  DrumTechnique.bell => Icons.diamond_outlined,
   DrumTechnique.choked => Icons.stop_circle_outlined,
 };
 
