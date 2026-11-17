@@ -696,6 +696,13 @@ class StaffPainter extends CustomPainter {
     return y >= hitTop && y <= hitBottom;
   }
 
+  /// Marquee measure selection should only be triggered by the five-line staff
+  /// itself, not the wider click target used for ordinary measure selection.
+  bool isWithinStaffLineBand(Offset point) {
+    final double y = point.dy / scale;
+    return y >= staffLinesTop && y <= staffLinesTop + 40;
+  }
+
   /// Hit-tests the compact measure number label independently from the full
   /// measure body, so its hover affordance only appears when the label itself
   /// is targeted.

@@ -386,6 +386,35 @@ final class EditorController extends Notifier<EditorState> {
     state = state.copyWith(selectedMeasureIds: const <String>{});
   }
 
+  /// Stores a marquee-selected measure set without disturbing note or loop
+  /// selection. The preferred measure remains the active measure when valid.
+  void selectMeasureSet(
+    Iterable<String> measureIds, {
+    String? preferredMeasureId,
+  }) {
+    final Set<String> validIds = <String>{
+      for (final Measure measure in state.pattern.measures)
+        if (measureIds.contains(measure.id)) measure.id,
+    };
+    if (validIds.isEmpty) {
+      clearMeasureSelection();
+      return;
+    }
+    final String primary =
+        preferredMeasureId != null && validIds.contains(preferredMeasureId)
+        ? preferredMeasureId
+        : validIds.contains(state.selectedMeasureId)
+        ? state.selectedMeasureId
+        : state.pattern.measures
+              .firstWhere((Measure measure) => validIds.contains(measure.id))
+              .id;
+    state = state.copyWith(
+      selectedMeasureId: primary,
+      selectedMeasureIds: validIds,
+      measureSelectionAnchorId: primary,
+    );
+  }
+
   /// Выбирает ноту только при совпадении measureId/noteId; устаревшие ID игнорируются.
   void selectNote({required String measureId, required String noteId}) {
     final Measure? measure = state.pattern.measureById(measureId);

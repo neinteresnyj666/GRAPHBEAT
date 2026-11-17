@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -164,6 +165,18 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
       math.max(right, left + 1),
       math.max(bottom, top + 1),
     );
+  }
+
+  Rect? _selectionRectInSheet() {
+    final Rect? selection = _selectionRect;
+    final RenderObject? object = _sheetKey.currentContext?.findRenderObject();
+    if (selection == null || object is! RenderBox || !object.hasSize) {
+      return null;
+    }
+    return Rect.fromPoints(
+      object.globalToLocal(selection.topLeft),
+      object.globalToLocal(selection.bottomRight),
+    ).intersect(Offset.zero & object.size);
   }
 
   void _clearSheetSelection() {
@@ -380,41 +393,65 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(13),
-              child: widget.paginated
-                  ? _buildPages(editorState, rawStaffHeight)
-                  : ListView.builder(
-                      key: PageStorageKey<String>(
-                        'notation-sheet-${widget.pattern.id}',
-                      ),
-                      controller: _continuousScroll,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: contentInset,
-                        vertical: compact ? 12 : 18,
-                      ),
-                      itemExtent: staffHeight + systemGap,
-                      itemCount: _systems.length,
-                      itemBuilder: (context, index) {
-                        final _SheetSystem system = _systems[index];
-                        final GlobalKey key = _systemScrollKeys.putIfAbsent(
-                          system.measures.first.id,
-                          GlobalKey.new,
-                        );
-                        return Padding(
-                          padding: EdgeInsets.only(bottom: systemGap),
-                          child: KeyedSubtree(
-                            key: key,
-                            child: _buildSystem(
-                              context,
-                              system,
-                              palette,
-                              staffHeight,
-                              editorState,
-                              availableWidth,
-                            ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  widget.paginated
+                      ? _buildPages(editorState, rawStaffHeight)
+                      : ListView.builder(
+                          key: PageStorageKey<String>(
+                            'notation-sheet-${widget.pattern.id}',
                           ),
-                        );
-                      },
+                          controller: _continuousScroll,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: contentInset,
+                            vertical: compact ? 12 : 18,
+                          ),
+                          itemExtent: staffHeight + systemGap,
+                          itemCount: _systems.length,
+                          itemBuilder: (context, index) {
+                            final _SheetSystem system = _systems[index];
+                            final GlobalKey key = _systemScrollKeys.putIfAbsent(
+                              system.measures.first.id,
+                              GlobalKey.new,
+                            );
+                            return Padding(
+                              padding: EdgeInsets.only(bottom: systemGap),
+                              child: KeyedSubtree(
+                                key: key,
+                                child: _buildSystem(
+                                  context,
+                                  system,
+                                  palette,
+                                  staffHeight,
+                                  editorState,
+                                  availableWidth,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                  if (_selectionRectInSheet() case final Rect selection)
+                    IgnorePointer(
+                      child: CustomPaint(
+                        painter: _SheetMarqueePainter(
+                          selection,
+                          palette.textPrimary,
+                        ),
+                      ),
                     ),
+                  if (_rangeSelectionGapRects(editorState)
+                      case final List<Rect> gaps when gaps.isNotEmpty)
+                    IgnorePointer(
+                      child: CustomPaint(
+                        painter: _SheetRangeGapsPainter(
+                          gaps,
+                          palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -759,9 +796,9 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             system.startTick,
       );
     }
-    final selectionRect =
-        _localMarquee(key) ??
-        (localRange == null ? painter.boundsForNotes(selectedNotes) : null);
+    final selectionRect = _selectionRect == null && localRange == null
+        ? painter.boundsForNotes(selectedNotes)
+        : null;
     final caret = editorState.insertionCursorSurface == CursorSurface.score
         ? editorState.insertionCursorTick
         : null;
@@ -898,6 +935,9 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                       selectedMeasureId: _measureSelectionCleared
                           ? ''
                           : widget.selectedMeasureId,
+                      selectedMeasureIds: _measureSelectionCleared
+                          ? const <String>{}
+                          : editorState.selectedMeasureIds,
                       hoveredMeasureId:
                           system.measures.any(
                             (measure) => measure.id == hovered,
@@ -1060,12 +1100,112 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     return local.isEmpty ? null : local;
   }
 
+  Set<String> _measuresTouchedByMarquee(Rect globalMarquee) {
+    final Set<String> measureIds = <String>{};
+    for (final entry in _selectionSystems.entries) {
+      final render = entry.value.key.currentContext?.findRenderObject();
+      if (render is! RenderBox || !render.attached || !render.hasSize) {
+        continue;
+      }
+      final Rect local = Rect.fromPoints(
+        render.globalToLocal(globalMarquee.topLeft),
+        render.globalToLocal(globalMarquee.bottomRight),
+      ).intersect(Offset.zero & render.size);
+      final double staffTop = StaffPainter.staffLinesTop * StaffPainter.scale;
+      final double staffBottom =
+          (StaffPainter.staffLinesTop + 40) * StaffPainter.scale;
+      if (local.isEmpty ||
+          local.bottom <= staffTop ||
+          local.top >= staffBottom) {
+        continue;
+      }
+
+      final _SheetSystem system = _systems.firstWhere(
+        (item) => item.measures.first.id == entry.key,
+      );
+      final StaffPainter painter = entry.value.painter;
+      var measureLeft = 60 * StaffPainter.scale;
+      for (var index = 0; index < system.measures.length; index++) {
+        final double measureRight =
+            measureLeft + painter.barWidth(index) * StaffPainter.scale;
+        if (local.right > measureLeft && local.left < measureRight) {
+          measureIds.add(system.measures[index].id);
+        }
+        measureLeft = measureRight;
+      }
+    }
+    return measureIds;
+  }
+
+  List<Rect> _rangeSelectionGapRects(EditorState editorState) {
+    if (widget.paginated ||
+        editorState.selectionOrigin != SelectionOrigin.scoreTime ||
+        editorState.selectionRange == null) {
+      return const <Rect>[];
+    }
+    final RenderObject? sheetObject = _sheetKey.currentContext
+        ?.findRenderObject();
+    if (sheetObject is! RenderBox || !sheetObject.attached) {
+      return const <Rect>[];
+    }
+    final TimelineRangeSelection range = editorState.selectionRange!;
+    final segments = <(int startTick, Rect selection, Rect system)>[];
+    for (final _SheetSystem system in _systems) {
+      if (range.startTick >= system.endTick ||
+          range.endTick <= system.startTick) {
+        continue;
+      }
+      final slot = _selectionSystems[system.measures.first.id];
+      final render = slot?.key.currentContext?.findRenderObject();
+      if (slot == null || render is! RenderBox || !render.attached) continue;
+      final TimelineRangeSelection localRange = TimelineRangeSelection(
+        startTick: math.max(0, range.startTick - system.startTick),
+        endTick:
+            math.min(system.endTick.toDouble(), range.endTick) -
+            system.startTick,
+      );
+      final Rect? localSelection = slot.painter.rangeSelectionRectForTimeline(
+        localRange,
+      );
+      if (localSelection == null) continue;
+      Rect toSheet(Rect localRect) => Rect.fromPoints(
+        sheetObject.globalToLocal(render.localToGlobal(localRect.topLeft)),
+        sheetObject.globalToLocal(render.localToGlobal(localRect.bottomRight)),
+      );
+      segments.add((
+        system.startTick,
+        toSheet(localSelection),
+        toSheet(Rect.fromLTWH(0, 0, render.size.width, render.size.height)),
+      ));
+    }
+    segments.sort((a, b) => a.$1.compareTo(b.$1));
+    final gaps = <Rect>[];
+    for (var index = 0; index + 1 < segments.length; index++) {
+      final current = segments[index];
+      final next = segments[index + 1];
+      if (current.$2.bottom >= next.$2.top ||
+          next.$2.top - current.$2.bottom > 80 ||
+          (current.$3.left - next.$3.left).abs() > 4) {
+        continue;
+      }
+      final Rect gap = Rect.fromLTRB(
+        math.min(current.$2.left, next.$2.left),
+        current.$2.bottom,
+        math.max(current.$2.right, next.$2.right),
+        next.$2.top,
+      ).intersect(Offset.zero & sheetObject.size);
+      if (!gap.isEmpty) gaps.add(gap);
+    }
+    return gaps;
+  }
+
   void _resetMarquee() => setState(() {
     _selectionStart = null;
     _selectionCurrent = null;
   });
 
   void _finishSelection() {
+    final Rect? marquee = _selectionRect;
     final selected = <NoteSelection>{
       for (final system in _selectionSystems.values)
         if (_localMarquee(system.key) case final Rect rect)
@@ -1073,21 +1213,38 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     };
     final controller = ref.read(editorControllerProvider.notifier);
     controller.clearMeasureSelection();
+    final Set<String> touchedMeasures = marquee == null
+        ? <String>{}
+        : _measuresTouchedByMarquee(marquee);
     final start = _selectionStart;
     final current = _selectionCurrent;
-    final firstPoint = start == null ? null : _timeAtGlobal(start);
-    final lastPoint = current == null ? null : _timeAtGlobal(current);
-    if (firstPoint != null && lastPoint != null) {
-      final forward =
-          firstPoint.index < lastPoint.index ||
-          (firstPoint.index == lastPoint.index &&
-              firstPoint.tick <= lastPoint.tick);
-      final first = forward ? firstPoint : lastPoint;
-      final last = forward ? lastPoint : firstPoint;
+    final firstPoint = start == null
+        ? null
+        : _timeAtGlobal(start, requireStaffLineBand: true);
+    final lastPoint = current == null
+        ? null
+        : _timeAtGlobal(current, requireStaffLineBand: true);
+    final touchedIndexes =
+        touchedMeasures
+            .map(widget.pattern.indexOfMeasure)
+            .where((index) => index >= 0)
+            .toList()
+          ..sort();
+    if (touchedIndexes.isNotEmpty) {
+      final firstTouched = touchedIndexes.first;
+      final lastTouched = touchedIndexes.last;
       final crossesEmptyBar = widget.pattern.measures
-          .getRange(first.index, last.index + 1)
+          .getRange(firstTouched, lastTouched + 1)
           .any((measure) => measure.notes.isEmpty);
-      if (selected.isEmpty || crossesEmptyBar) {
+      if ((selected.isEmpty || crossesEmptyBar) &&
+          firstPoint != null &&
+          lastPoint != null) {
+        final forward =
+            firstPoint.index < lastPoint.index ||
+            (firstPoint.index == lastPoint.index &&
+                firstPoint.tick <= lastPoint.tick);
+        final first = forward ? firstPoint : lastPoint;
+        final last = forward ? lastPoint : firstPoint;
         final step = GridSubdivision.sixteenth.tickStep;
         var startTick = first.offset + (first.tick / step).floor() * step;
         var endTick =
@@ -1109,17 +1266,43 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             endTick: endTick.toDouble(),
           ),
         );
-        _resetMarquee();
-        return;
+      } else if ((selected.isEmpty || crossesEmptyBar) &&
+          touchedMeasures.isNotEmpty) {
+        final int startTick = widget.pattern.measures
+            .take(firstTouched)
+            .fold<int>(0, (sum, measure) => sum + measure.lengthTicks);
+        final int endTick =
+            startTick +
+            widget.pattern.measures
+                .skip(firstTouched)
+                .take(lastTouched - firstTouched + 1)
+                .fold<int>(0, (sum, measure) => sum + measure.lengthTicks);
+        controller.selectNoteRange(
+          selected,
+          origin: SelectionOrigin.scoreTime,
+          rulerRange: TimelineRangeSelection(
+            startTick: startTick.toDouble(),
+            endTick: endTick.toDouble(),
+          ),
+        );
+      } else {
+        controller.selectNoteRange(selected, origin: SelectionOrigin.score);
       }
+      if (_measureSelectionCleared) {
+        setState(() => _measureSelectionCleared = false);
+      }
+      controller.selectMeasureSet(touchedMeasures);
+      _resetMarquee();
+      return;
     }
     controller.selectNoteRange(selected, origin: SelectionOrigin.score);
     _resetMarquee();
   }
 
   ({int index, int offset, int length, double tick})? _timeAtGlobal(
-    Offset pointer,
-  ) {
+    Offset pointer, {
+    bool requireStaffLineBand = false,
+  }) {
     StaffPainter? painter;
     RenderBox? box;
     String? systemId;
@@ -1143,6 +1326,9 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     }
     if (painter == null || box == null) return null;
     final local = box.globalToLocal(pointer);
+    if (requireStaffLineBand && !painter.isWithinStaffLineBand(local)) {
+      return null;
+    }
     final system = _systems.firstWhere(
       (item) => item.measures.first.id == systemId,
     );
@@ -1383,6 +1569,53 @@ class _ScrollableSheetSystemState extends State<_ScrollableSheetSystem> {
   );
 }
 
+class _SheetMarqueePainter extends CustomPainter {
+  const _SheetMarqueePainter(this.selection, this.color);
+
+  final Rect selection;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (selection.isEmpty) return;
+    final RRect shape = RRect.fromRectAndRadius(
+      selection,
+      const Radius.circular(11),
+    );
+    canvas.drawRRect(shape, Paint()..color = color.withValues(alpha: .11));
+    canvas.drawRRect(
+      shape,
+      Paint()
+        ..color = color.withValues(alpha: .15)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SheetMarqueePainter oldDelegate) =>
+      selection != oldDelegate.selection || color != oldDelegate.color;
+}
+
+class _SheetRangeGapsPainter extends CustomPainter {
+  const _SheetRangeGapsPainter(this.gaps, this.color);
+
+  final List<Rect> gaps;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint fill = Paint()..color = color.withValues(alpha: .11);
+    for (final Rect gap in gaps) {
+      if (!gap.isEmpty) canvas.drawRect(gap, fill);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SheetRangeGapsPainter oldDelegate) =>
+      color != oldDelegate.color || !listEquals(gaps, oldDelegate.gaps);
+}
+
 class _MeasureKeyboardTarget extends StatefulWidget {
   const _MeasureKeyboardTarget({
     super.key,
@@ -1443,12 +1676,14 @@ class _MeasureFocusPainter extends CustomPainter {
   const _MeasureFocusPainter({
     required this.measureMetrics,
     required this.selectedMeasureId,
+    required this.selectedMeasureIds,
     required this.hoveredMeasureId,
     required this.palette,
   });
 
   final StaffPainter measureMetrics;
   final String selectedMeasureId;
+  final Set<String> selectedMeasureIds;
   final String? hoveredMeasureId;
   final StudioPalette palette;
 
@@ -1460,8 +1695,10 @@ class _MeasureFocusPainter extends CustomPainter {
     for (int index = 0; index < measureMetrics.pattern.measureCount; index++) {
       final Measure measure = measureMetrics.pattern.measures[index];
       final double width = measureMetrics.barWidth(index);
-      if (measure.id == selectedMeasureId || measure.id == hoveredMeasureId) {
-        final bool selected = measure.id == selectedMeasureId;
+      final bool selected =
+          measure.id == selectedMeasureId ||
+          selectedMeasureIds.contains(measure.id);
+      if (selected || measure.id == hoveredMeasureId) {
         final bool hovered = measure.id == hoveredMeasureId;
         final TextPainter number = TextPainter(
           text: TextSpan(
@@ -1521,6 +1758,7 @@ class _MeasureFocusPainter extends CustomPainter {
       measureMetrics.pattern != oldDelegate.measureMetrics.pattern ||
       measureMetrics.zoom != oldDelegate.measureMetrics.zoom ||
       selectedMeasureId != oldDelegate.selectedMeasureId ||
+      !setEquals(selectedMeasureIds, oldDelegate.selectedMeasureIds) ||
       hoveredMeasureId != oldDelegate.hoveredMeasureId ||
       palette != oldDelegate.palette;
 }
