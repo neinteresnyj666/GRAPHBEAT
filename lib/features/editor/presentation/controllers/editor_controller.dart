@@ -362,6 +362,39 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Return selected hits to inferred spelling, preserving stored event gates
+  /// and all source data. Rolls retain their explicit rhythmic duration.
+  void useAutomaticNoteDurations() {
+    final selections = _selectedNoteRefs();
+    if (selections.isEmpty) return;
+    var changed = false;
+    final measures = <Measure>[];
+    for (final measure in state.pattern.measures) {
+      var measureChanged = false;
+      final notes = <DrumNote>[];
+      for (final note in measure.notes) {
+        if (note.durationIsExplicit &&
+            note.roll == null &&
+            selections.contains(
+              NoteSelection(measureId: measure.id, noteId: note.id),
+            )) {
+          changed = measureChanged = true;
+          notes.add(note.copyWith(durationIsExplicit: false));
+        } else {
+          notes.add(note);
+        }
+      }
+      measures.add(measureChanged ? measure.copyWith(notes: notes) : measure);
+    }
+    if (!changed) return;
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: state.selectedNotes,
+    );
+  }
+
   /// Whether every selected note can take this written duration without
   /// crossing a barline or colliding with another attack in the same voice.
   bool canSetPlacementDuration(int ticks) {
@@ -1117,8 +1150,9 @@ final class EditorController extends Notifier<EditorState> {
     setGridInsertionCursor(measureId: measureId, tick: snapped);
   }
 
-  /// Adds a note from the score surface, snapping its onset and duration to
-  /// the currently chosen note value.
+  /// Adds a note from the score surface. The chosen value controls input
+  /// placement and the event gate; spelling remains automatic until an
+  /// existing note is explicitly resized with setPlacementDuration.
   void addScoreNote({
     required String measureId,
     required DrumInstrument instrument,
@@ -1156,7 +1190,6 @@ final class EditorController extends Notifier<EditorState> {
       instrumentId: instrument.id,
       tick: safeTick,
       durationTicks: durationTicks.clamp(1, measure.lengthTicks - safeTick),
-      durationIsExplicit: true,
       velocity: NoteArticulation.normal.defaultVelocity,
     );
     final DrumPattern next = PatternEditing.addNote(

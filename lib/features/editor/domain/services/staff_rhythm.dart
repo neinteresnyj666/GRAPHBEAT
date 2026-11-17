@@ -247,6 +247,31 @@ abstract final class StaffRhythm {
         if (cursor.compareTo(end) < 0) {
           tokens.addAll(_spell(cursor, end, const [], meter, tuplets));
         }
+        // Entered rests and inferred silence can meet at an arbitrary editor
+        // boundary. Spell the continuous silent span once, without changing
+        // the saved rests or moving either neighbouring attack.
+        final compact = <StaffToken>[];
+        for (var i = 0; i < tokens.length; i++) {
+          final first = tokens[i];
+          if (!first.isRest) {
+            compact.add(first);
+            continue;
+          }
+          var restEnd = first.position + first.length;
+          var last = i;
+          while (last + 1 < tokens.length &&
+              tokens[last + 1].isRest &&
+              tokens[last + 1].position == restEnd) {
+            last++;
+            restEnd = tokens[last].position + tokens[last].length;
+          }
+          compact.addAll(
+            last == i
+                ? [first]
+                : _spell(first.position, restEnd, const [], meter, tuplets),
+          );
+          i = last;
+        }
         final activeTuplets = tuplets
             .where((g) => tokens.any((t) => t.tupletId == g.id))
             .toList();
@@ -255,9 +280,9 @@ abstract final class StaffRhythm {
             index: voices.length,
             profileVoice: profile,
             lane: lane,
-            tokens: List.unmodifiable(tokens),
+            tokens: List.unmodifiable(compact),
             tuplets: List.unmodifiable(activeTuplets),
-            beams: beamPlan(tokens, bar.timeSignature, meter: meter),
+            beams: beamPlan(compact, bar.timeSignature, meter: meter),
           ),
         );
       }
@@ -463,8 +488,9 @@ abstract final class StaffRhythm {
       // Notes may begin halfway through their written base value: an eighth
       // on the second sixteenth is a normal syncopation, not a dotted
       // sixteenth followed by a rest. Metric crossings are still checked
-      // below; rests retain stricter alignment to make silent beats readable.
-      final alignment = isRest ? base : base.dividedBy(2);
+      // below. Undotted rests can also span a weak subdivision within a group:
+      // two sixteenth rests need not be separate symbols for one eighth of silence.
+      final alignment = isRest && dotted ? base : base.dividedBy(2);
       if (!_multiple(start - groupStart, alignment)) continue;
       // A dotted rest on an odd subdivision can leave a smaller odd tail,
       // which greedily repeats down to 64ths/128ths. Use the parent pulse

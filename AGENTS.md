@@ -27,6 +27,10 @@ from house-style choices, and preserve explicit user intent.
 - Do not fix grid dependence by substituting a constant grid such as 1/16.
 - Preserve exact attack positions, event IDs, explicitly chosen durations,
   articulations, techniques, dynamics, sticking, grace notes, and measured rolls.
+- Choosing a value for new score/piano-roll input does not make its written
+  duration explicit. Only resizing an already selected note fixes its duration.
+  Preserve this distinction on movement and Undo/Redo. `Auto` is an opt-in reset
+  for selected fixed durations; never silently clear ambiguous legacy flags.
 - Distinguish a drum attack's inferred written duration from an explicit musical
   duration and from sample/MIDI playback length. Splitting notation must not create
   another attack or replace the continuation of a sustained event with a rest.
@@ -51,6 +55,7 @@ out of musical engraving inputs and caches; they remain valid for input geometry
 Model meter hierarchically: measure, beat groups, beats, subdivisions. Distinguish
 3/4 from 6/8 and support saved additive groupings such as 7/8 = 2+2+3, 2+3+2, or 3+2+2.
 Represent tuplets with explicit boundaries, members, base values, and ratios.
+The default 11/8 engraving style is 3+3+3+2; saved beat groups override it.
 Ordinary eighth notes in 6/8 are not triplets. A finer binary subdivision must not
 be mistaken for a tuplet. Preserve explicit interpretation for ambiguous cases.
 

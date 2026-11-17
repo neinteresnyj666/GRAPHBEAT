@@ -17,6 +17,7 @@ class NotationToolsDock extends StatelessWidget {
     required this.restSelected,
     required this.rollEnabled,
     required this.onDuration,
+    required this.onAutomaticDuration,
     required this.canSetDuration,
     required this.onArticulation,
     required this.onStrongAccent,
@@ -35,6 +36,7 @@ class NotationToolsDock extends StatelessWidget {
   final bool restSelected;
   final bool rollEnabled;
   final ValueChanged<int> onDuration;
+  final VoidCallback onAutomaticDuration;
   final bool Function(int ticks) canSetDuration;
   final ValueChanged<NoteArticulation> onArticulation;
   final VoidCallback onStrongAccent;
@@ -96,6 +98,17 @@ class NotationToolsDock extends StatelessWidget {
                     child: CustomPaint(
                       painter: _RestPainter(p.textPrimary, durationTicks),
                     ),
+                  ),
+                ),
+                _ToolButton(
+                  label: 'Automatic note duration',
+                  selected: false,
+                  enabled: hasSelection,
+                  palette: p,
+                  onTap: onAutomaticDuration,
+                  child: Text(
+                    'Auto',
+                    style: TextStyle(fontSize: 10, color: p.textPrimary),
                   ),
                 ),
               ],

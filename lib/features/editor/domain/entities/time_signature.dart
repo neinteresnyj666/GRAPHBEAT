@@ -62,7 +62,7 @@ final class TimeSignature {
 
   /// Default engraving groups used to keep beams aligned with the meter.
   /// Additive meters use a stable house style until custom groupings are added:
-  /// 5/8 = 3+2 and 7/8 = 2+2+3.
+  /// 5/8 = 3+2, 7/8 = 2+2+3 and 11/8 = 3+3+3+2.
   List<int> get beamGroupLengths {
     final int unit = denominatorUnitTicks;
     if (isCompound) {
@@ -73,6 +73,9 @@ final class TimeSignature {
     }
     if (denominator == 8 && numerator == 7) {
       return <int>[unit * 2, unit * 2, unit * 3];
+    }
+    if (denominator == 8 && numerator == 11) {
+      return <int>[unit * 3, unit * 3, unit * 3, unit * 2];
     }
     return List<int>.filled(numerator, unit);
   }

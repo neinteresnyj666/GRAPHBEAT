@@ -36,3 +36,31 @@ DrumPattern syncopatedIntro() {
     modifiedAt: DateTime.utc(2026),
   );
 }
+
+DrumPattern elevenEightGroove() {
+  DrumNote hit(String instrument, int tick) => DrumNote(
+    id: '$instrument-$tick',
+    instrumentId: instrument,
+    tick: tick,
+    durationTicks: 40,
+  );
+  return DrumPattern(
+    id: 'eleven-eight-groove',
+    name: '11-8 dotted kicks',
+    tempo: 120,
+    measures: [
+      Measure(
+        id: 'eleven',
+        timeSignature: const TimeSignature(11, 8),
+        notes: [
+          for (var t = 0; t < 5280; t += 480) hit('hi-hat', t),
+          for (var t = 240; t < 5280; t += 480) hit('snare', t),
+          for (final t in [0, 720, 1440, 2160, 2880, 3600, 4320, 4800])
+            hit('kick', t),
+        ],
+      ),
+    ],
+    createdAt: DateTime.utc(2026),
+    modifiedAt: DateTime.utc(2026),
+  );
+}
