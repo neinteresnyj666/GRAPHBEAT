@@ -255,9 +255,10 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Fills every [gridSteps]th grid position for one instrument. When
-  /// [measureId] is omitted, the fill is applied to every measure.
-  /// Existing hits stay intact, and the whole fill is one undo step.
+  /// Replaces one instrument's hits with every [gridSteps]th grid position.
+  /// Hits already on target steps keep their musical properties; off-pattern
+  /// hits are removed. When [measureId] is omitted, all measures are updated.
+  /// The whole replacement is one undo step.
   void fillInstrumentPattern(
     String instrumentId, {
     required int gridSteps,
@@ -274,10 +275,23 @@ final class EditorController extends Notifier<EditorState> {
         measures.add(measure);
         continue;
       }
-      final List<DrumNote> notes = <DrumNote>[...measure.notes];
-      var measureChanged = false;
+      final Set<int> targetTicks = <int>{
+        for (var tick = 0; tick < measure.lengthTicks; tick += interval) tick,
+      };
+      final List<DrumNote> notes = <DrumNote>[
+        for (final DrumNote note in measure.notes)
+          if (note.instrumentId != instrumentId ||
+              targetTicks.contains(note.tick))
+            note,
+      ];
+      var measureChanged = notes.length != measure.notes.length;
+      changed |= measureChanged;
+      final Set<int> existingTicks = <int>{
+        for (final DrumNote note in notes)
+          if (note.instrumentId == instrumentId) note.tick,
+      };
       for (var tick = 0; tick < measure.lengthTicks; tick += interval) {
-        if (measure.noteAt(instrumentId, tick) != null) continue;
+        if (!existingTicks.add(tick)) continue;
         notes.add(
           DrumNote(
             id: IdFactory.next('note'),
