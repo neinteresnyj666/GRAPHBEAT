@@ -1,3 +1,5 @@
+import '../../../core/widgets/attached_popup_menu.dart';
+
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -52,6 +54,11 @@ class SavedPattern extends Notifier<DrumPattern?> {
   }
 
   void restoreRevision(int? savedRevision) => revision = savedRevision;
+
+  void clearSavedCopy() {
+    revision = null;
+    state = null;
+  }
 }
 
 final savingProjectProvider = NotifierProvider<ProjectSave, bool>(
@@ -556,9 +563,10 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
       case 'open':
         if (!mounted) return;
         final repository = ref.read(projectRepositoryProvider);
-        final items = await repository.listProjects();
-        final Map<String, Set<String>> projectMeters = await repository
-            .listProjectMeters();
+        final items = (await repository.listProjects()).toList();
+        final projectMeters = Map<String, Set<String>>.of(
+          await repository.listProjectMeters(),
+        );
         if (!mounted) return;
         var favoritesOnly = false;
         String? collectionFilter;
@@ -631,8 +639,8 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
               return AlertDialog(
                 title: const Text('Project library'),
                 content: SizedBox(
-                  width: 440,
-                  height: 430,
+                  width: 500,
+                  height: 500,
                   child: Column(
                     children: [
                       TextField(
@@ -645,7 +653,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                         onChanged: (String value) =>
                             setDialogState(() => searchQuery = value),
                       ),
-                      const SizedBox(height: AppSpacing.xs),
+                      const SizedBox(height: 16),
                       Align(
                         alignment: Alignment.centerLeft,
                         child: Wrap(
@@ -689,10 +697,11 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
-                            child: DropdownButtonFormField<String>(
+                            child: StudioDropdownField<String>(
                               initialValue: meterFilter ?? '',
                               isDense: true,
                               decoration: const InputDecoration(
@@ -723,7 +732,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Expanded(
-                            child: DropdownButtonFormField<String>(
+                            child: StudioDropdownField<String>(
                               initialValue: tempoFilter,
                               isDense: true,
                               decoration: const InputDecoration(
@@ -762,11 +771,11 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: AppSpacing.xs),
+                      const SizedBox(height: 16),
                       Row(
                         children: [
                           Expanded(
-                            child: DropdownButtonFormField<String>(
+                            child: StudioDropdownField<String>(
                               initialValue: styleFilter ?? '',
                               isDense: true,
                               decoration: const InputDecoration(
@@ -802,7 +811,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Expanded(
-                            child: DropdownButtonFormField<int?>(
+                            child: StudioDropdownField<int?>(
                               initialValue: difficultyFilter,
                               isDense: true,
                               decoration: const InputDecoration(
@@ -845,7 +854,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: AppSpacing.xs),
+                      const SizedBox(height: 16),
                       Expanded(
                         child: items.isEmpty
                             ? const Center(
@@ -874,74 +883,174 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                                       'Level ${difficulties[item.id]}',
                                   ].join(' · ');
                                   return ListTile(
-                                    title: Text(item.name),
+                                    title: Text(
+                                      item.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                     subtitle: Text(
                                       '${collections[item.id] == null ? '' : '${collections[item.id]} · '}${classification.isEmpty ? '' : '$classification · '}$meterLabel · ${item.tempo} BPM · ${item.modified.toLocal().toString().substring(0, 16)}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                    leading: const Icon(
-                                      Icons.music_note_outlined,
-                                    ),
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          tooltip: 'Edit style and difficulty',
-                                          onPressed: () =>
-                                              editProjectClassification(
-                                                item,
-                                                repository,
-                                                (style) => setDialogState(
-                                                  () => styles[item.id] = style,
-                                                ),
-                                                (level) => setDialogState(
-                                                  () => difficulties[item.id] =
-                                                      level,
-                                                ),
-                                              ),
-                                          icon: const Icon(Icons.tune_rounded),
+                                    leading:
+                                        MediaQuery.sizeOf(context).width < 600
+                                        ? null
+                                        : const Icon(Icons.music_note_outlined),
+                                    trailing: IconButtonTheme(
+                                      data: IconButtonThemeData(
+                                        style: IconButton.styleFrom(
+                                          minimumSize: const Size(32, 32),
+                                          maximumSize: const Size(32, 32),
+                                          padding: EdgeInsets.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
                                         ),
-                                        IconButton(
-                                          tooltip: 'Edit collection',
-                                          onPressed: () =>
-                                              editProjectCollection(
-                                                item,
-                                                repository,
-                                                (name) => setDialogState(
-                                                  () => collections[item.id] =
-                                                      name,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip:
+                                                'Edit style and difficulty',
+                                            onPressed: () =>
+                                                editProjectClassification(
+                                                  item,
+                                                  repository,
+                                                  (style) => setDialogState(
+                                                    () =>
+                                                        styles[item.id] = style,
+                                                  ),
+                                                  (level) => setDialogState(
+                                                    () =>
+                                                        difficulties[item.id] =
+                                                            level,
+                                                  ),
                                                 ),
-                                              ),
-                                          icon: const Icon(
-                                            Icons.folder_outlined,
+                                            icon: const Icon(
+                                              Icons.tune_rounded,
+                                            ),
                                           ),
-                                        ),
-                                        IconButton(
-                                          tooltip: favorites.contains(item.id)
-                                              ? 'Remove from favorites'
-                                              : 'Add to favorites',
-                                          onPressed: () async {
-                                            final next = !favorites.contains(
-                                              item.id,
-                                            );
-                                            await repository.setFavorite(
-                                              item.id,
-                                              next,
-                                            );
-                                            setDialogState(() {
-                                              if (next) {
-                                                favorites.add(item.id);
-                                              } else {
-                                                favorites.remove(item.id);
+                                          IconButton(
+                                            tooltip: 'Delete saved project',
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                            ),
+                                            onPressed: () async {
+                                              final confirmed =
+                                                  await showAppConfirmation(
+                                                    context: context,
+                                                    title:
+                                                        'Delete “${item.name}”?',
+                                                    description: 'Delete this saved project from the library? Open editor tabs will remain as unsaved drafts.',
+                                                    confirmLabel:
+                                                        'Delete project',
+                                                    destructive: true,
+                                                  );
+                                              if (!confirmed ||
+                                                  !mounted ||
+                                                  !context.mounted) {
+                                                return;
                                               }
-                                            });
-                                          },
-                                          icon: Icon(
-                                            favorites.contains(item.id)
-                                                ? Icons.star_rounded
-                                                : Icons.star_outline_rounded,
+                                              try {
+                                                await repository.remove(
+                                                  item.id,
+                                                );
+                                                if (!mounted ||
+                                                    !context.mounted) {
+                                                  return;
+                                                }
+                                                final tabs =
+                                                    ProjectTabsScope.maybeOf(
+                                                      this.context,
+                                                    );
+                                                if (tabs?.onProjectRemoved !=
+                                                    null) {
+                                                  tabs!.onProjectRemoved!(
+                                                    item.id,
+                                                  );
+                                                } else if (ref
+                                                        .read(
+                                                          editorControllerProvider,
+                                                        )
+                                                        .pattern
+                                                        .id ==
+                                                    item.id) {
+                                                  ref
+                                                      .read(
+                                                        savedPatternProvider
+                                                            .notifier,
+                                                      )
+                                                      .clearSavedCopy();
+                                                }
+                                                setDialogState(() {
+                                                  items.removeWhere(
+                                                    (p) => p.id == item.id,
+                                                  );
+                                                  favorites.remove(item.id);
+                                                  collections.remove(item.id);
+                                                  styles.remove(item.id);
+                                                  difficulties.remove(item.id);
+                                                  projectMeters.remove(item.id);
+                                                });
+                                              } catch (error) {
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(
+                                                    context,
+                                                  ).showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        'Could not delete project: $error',
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              }
+                                            },
                                           ),
-                                        ),
-                                      ],
+                                          IconButton(
+                                            tooltip: 'Edit collection',
+                                            onPressed: () =>
+                                                editProjectCollection(
+                                                  item,
+                                                  repository,
+                                                  (name) => setDialogState(
+                                                    () => collections[item.id] =
+                                                        name,
+                                                  ),
+                                                ),
+                                            icon: const Icon(
+                                              Icons.folder_outlined,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: favorites.contains(item.id)
+                                                ? 'Remove from favorites'
+                                                : 'Add to favorites',
+                                            onPressed: () async {
+                                              final next = !favorites.contains(
+                                                item.id,
+                                              );
+                                              await repository.setFavorite(
+                                                item.id,
+                                                next,
+                                              );
+                                              setDialogState(() {
+                                                if (next) {
+                                                  favorites.add(item.id);
+                                                } else {
+                                                  favorites.remove(item.id);
+                                                }
+                                              });
+                                            },
+                                            icon: Icon(
+                                              favorites.contains(item.id)
+                                                  ? Icons.star_rounded
+                                                  : Icons.star_outline_rounded,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                     onTap: () =>
                                         Navigator.pop(context, item.id),

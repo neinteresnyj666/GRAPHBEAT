@@ -18,11 +18,13 @@ class AppMenuItem<T> {
     this.shortcut,
     this.key,
     this.children,
+    this.iconOnly = false,
   });
 
   final T? value;
   final String label;
   final IconData? icon;
+  final bool iconOnly;
   final bool enabled;
   final bool destructive;
   final bool checked;
@@ -293,6 +295,28 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
     final Widget leadingIcon = item.icon == null
         ? const SizedBox(width: 16)
         : Icon(item.icon, size: 16, color: item.enabled ? item.accent : null);
+    if (item.iconOnly) {
+      return Tooltip(
+        message: item.label,
+        child: MenuItemButton(
+          key: item.key,
+          autofocus:
+              !widget.closeOnPointerExit &&
+              identical(item, widget.items.where((i) => i.enabled).firstOrNull),
+          onPressed: item.enabled && item.value != null
+              ? () => _dismiss(item.value)
+              : null,
+          onHover: _onHover,
+          style: style.copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size(38, 38)),
+            fixedSize: const WidgetStatePropertyAll(Size(38, 38)),
+            alignment: Alignment.center,
+            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+          ),
+          child: Semantics(label: item.label, child: leadingIcon),
+        ),
+      );
+    }
     final List<AppMenuItem<T>>? children = item.children;
     if (children != null && children.isNotEmpty) {
       return SubmenuButton(

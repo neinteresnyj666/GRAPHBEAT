@@ -1,3 +1,7 @@
+import '../../domain/entities/playback_filter.dart';
+import '../../../../core/widgets/app_context_menu.dart';
+import '../../../../core/widgets/attached_popup_menu.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -17,6 +21,7 @@ import '../painters/staff_glyphs.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/pattern_variation.dart';
 import '../controllers/editor_state.dart';
+import '../controllers/editor_controller.dart';
 import 'tempo_control.dart';
 import '../../../playback/presentation/playback_controller.dart';
 
@@ -410,7 +415,7 @@ class _VariationSelector extends StatelessWidget {
     for (final PatternVariation variation in variations) {
       if (variation.id == activeVariationId) active = variation;
     }
-    return PopupMenuButton<String>(
+    return AttachedPopupMenuButton<String>(
       tooltip: 'Pattern variations',
       onSelected: (String action) async {
         if (action == 'create') {
@@ -501,7 +506,7 @@ class _VariationSelector extends StatelessWidget {
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 9),
         decoration: BoxDecoration(
-          color: palette.surface.withValues(alpha: .42),
+          color: palette.canvas,
           border: Border.all(
             color: palette.borderStrong.withValues(alpha: .72),
           ),
@@ -553,7 +558,7 @@ class _VoicingSelector extends StatelessWidget {
   final ValueChanged<StaffVoicing> onChanged;
 
   @override
-  Widget build(BuildContext context) => PopupMenuButton<StaffVoicing>(
+  Widget build(BuildContext context) => AttachedPopupMenuButton<StaffVoicing>(
     tooltip: 'Score voicing',
     onSelected: onChanged,
     itemBuilder: (_) => [
@@ -568,7 +573,7 @@ class _VoicingSelector extends StatelessWidget {
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
-        color: palette.surface.withValues(alpha: .42),
+        color: palette.canvas,
         border: Border.all(color: palette.borderStrong.withValues(alpha: .72)),
         borderRadius: BorderRadius.circular(7),
       ),
@@ -639,20 +644,46 @@ class _PlaybackControls extends ConsumerWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        IconButton(
-          style: IconButton.styleFrom(
-            minimumSize: const Size(40, 38),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+        GestureDetector(
+          onSecondaryTapDown: (details) async {
+            final selected = await showAppContextMenu<PlaybackFilter>(
+              context: context,
+              globalPosition: details.globalPosition,
+              closeOnPointerExit: false,
+              items: [
+                for (final filter in PlaybackFilter.values)
+                  AppMenuItem(
+                    value: filter,
+                    label: filter.label,
+                    checked: filter == state.playbackFilter,
+                  ),
+              ],
+            );
+            if (selected != null && context.mounted) {
+              ref
+                  .read(editorControllerProvider.notifier)
+                  .setPlaybackFilter(selected);
+            }
+          },
+          child: IconButton(
+            style: IconButton.styleFrom(
+              minimumSize: const Size(40, 38),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              side: BorderSide(color: palette.borderStrong),
             ),
-            side: BorderSide(color: palette.borderStrong),
-          ),
-          tooltip: playback.playing ? 'Stop playback' : 'Play pattern',
-          onPressed: () => controller.toggle(measureScopeId: measureScopeId),
-          icon: Icon(
-            playback.playing || playback.busy
-                ? Icons.stop_rounded
-                : Icons.play_arrow_rounded,
+            tooltip: playback.playing
+                ? 'Stop playback'
+                : state.playbackFilter == PlaybackFilter.all
+                ? 'Play pattern'
+                : 'Play pattern — ${state.playbackFilter.label}',
+            onPressed: () => controller.toggle(measureScopeId: measureScopeId),
+            icon: Icon(
+              playback.playing || playback.busy
+                  ? Icons.stop_rounded
+                  : Icons.play_arrow_rounded,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -707,6 +738,7 @@ class _MetronomeSettingsButtonState
   static const Duration _closeDelay = Duration(milliseconds: 250);
 
   final MenuController _menuController = MenuController();
+  final GlobalKey _metronomeAnchorKey = GlobalKey();
   Timer? _closeTimer;
 
   void _onHover(bool hovering) {
@@ -786,7 +818,7 @@ class _MetronomeSettingsButtonState
     return MenuAnchor(
       controller: _menuController,
       animated: true,
-      alignmentOffset: const Offset(-106, 8),
+      alignmentOffset: Offset.zero,
       onClose: () {
         _closeTimer?.cancel();
         _isHoveringMenu = false;
@@ -888,11 +920,15 @@ class _MetronomeSettingsButtonState
         onEnter: (_) => _onTriggerHover(true),
         onExit: (_) => _onTriggerHover(false),
         child: GestureDetector(
+          key: _metronomeAnchorKey,
           onSecondaryTapDown: (_) {
             if (menuController.isOpen) {
               menuController.close();
             } else {
-              menuController.open();
+              final box =
+                  _metronomeAnchorKey.currentContext!.findRenderObject()!
+                      as RenderBox;
+              menuController.open(position: Offset(0, box.size.height + 4));
             }
           },
           child: IconButton(

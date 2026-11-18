@@ -22,6 +22,7 @@ import '../../domain/entities/pattern.dart';
 import '../../domain/entities/time_signature.dart';
 import '../../domain/entities/tempo_region.dart';
 import '../../domain/entities/staff_voicing.dart';
+import '../../domain/entities/playback_filter.dart';
 import '../../domain/services/pattern_editing.dart';
 import '../../domain/services/rhythm_calculator.dart';
 import '../../domain/services/staff_rhythm.dart';
@@ -314,6 +315,27 @@ final class EditorController extends Notifier<EditorState> {
       state.pattern.copyWith(measures: measures, modifiedAt: _now),
       selectedMeasureId: state.selectedMeasureId,
     );
+  }
+
+  void setPlaybackFilter(PlaybackFilter filter) {
+    if (filter == state.playbackFilter) return;
+    var next = state.copyWith(playbackFilter: filter);
+    if (next.selectionRange != null &&
+        next.selectedNotes.isNotEmpty &&
+        _isLoopSelectionOrigin(next.selectionOrigin) &&
+        next.selectionOrigin != SelectionOrigin.scoreTime) {
+      final span = selectedNoteSpan(next, next.selectedNotes);
+      next = span == null
+          ? next.copyWith(clearLoopRange: true)
+          : next.copyWith(
+              loopRange: _loopForNoteRange(
+                next,
+                next.selectionRange!,
+                span.loop,
+              ),
+            );
+    }
+    state = next;
   }
 
   void setVoicing(StaffVoicing voicing) {

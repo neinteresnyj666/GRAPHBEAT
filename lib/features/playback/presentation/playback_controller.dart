@@ -201,7 +201,7 @@ class PlaybackController extends Notifier<PlaybackState> {
           listEquals(previous.pattern.variations, next.pattern.variations) &&
           previous.pattern.activeVariationId == next.pattern.activeVariationId;
       if (gridOnlyChange) {
-        _preparation.retainForInputChange(next.pattern);
+        _preparation.retainForInputChange(next.playbackPattern);
         return;
       }
       final tempoOnlyChange =
@@ -230,6 +230,11 @@ class PlaybackController extends Notifier<PlaybackState> {
                 previous.pattern.instrumentSamples,
                 next.pattern.instrumentSamples,
               ));
+      if (previous != null && previous.playbackFilter != next.playbackFilter) {
+        unawaited(stop());
+        _schedulePrepare(next.playbackPattern);
+        return;
+      }
       final loopRangeChanged = !_sameRange(previous?.loopRange, next.loopRange);
       final loopNotesChanged = !setEquals(
         previous?.selectedNotes,
@@ -265,18 +270,18 @@ class PlaybackController extends Notifier<PlaybackState> {
           samples: next.pattern.instrumentSamples,
         );
       } else if (patternChanged && tempoOnlyChange && state.playing) {
-        _engine?.setTempoMap(next.pattern);
+        _engine?.setTempoMap(next.playbackPattern);
       } else if (patternChanged) {
         unawaited(stop());
       }
 
       if (!state.playing && patternChanged) {
-        _schedulePrepare(next.pattern);
+        _schedulePrepare(next.playbackPattern);
       }
     });
 
     final editor = ref.read(editorControllerProvider);
-    _schedulePrepare(editor.pattern);
+    _schedulePrepare(editor.playbackPattern);
     ref.onDispose(() {
       preferences.removeListener(_syncSharedPreferences);
       _generation++;
@@ -300,7 +305,7 @@ class PlaybackController extends Notifier<PlaybackState> {
 
     final token = ++_generation;
     final editor = ref.read(editorControllerProvider);
-    final pattern = editor.pattern;
+    final pattern = editor.playbackPattern;
     final startMeasureId = measureScopeId ?? editor.selectedMeasureId;
     final startIndex = pattern
         .indexOfMeasure(startMeasureId)

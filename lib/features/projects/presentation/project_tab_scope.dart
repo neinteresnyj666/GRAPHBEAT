@@ -9,6 +9,7 @@ final class ProjectTabsScope extends InheritedWidget {
   const ProjectTabsScope({
     super.key,
     required this.openProject,
+    this.onProjectRemoved,
     required super.child,
   });
 
@@ -20,10 +21,13 @@ final class ProjectTabsScope extends InheritedWidget {
   })
   openProject;
 
+  final ValueChanged<String>? onProjectRemoved;
+
   static ProjectTabsScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ProjectTabsScope>();
 
   @override
   bool updateShouldNotify(ProjectTabsScope oldWidget) =>
-      openProject != oldWidget.openProject;
+      openProject != oldWidget.openProject ||
+      onProjectRemoved != oldWidget.onProjectRemoved;
 }

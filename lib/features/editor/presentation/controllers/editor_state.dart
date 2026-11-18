@@ -7,6 +7,7 @@ import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/time_signature.dart';
 import '../../domain/entities/staff_voicing.dart';
+import '../../domain/entities/playback_filter.dart';
 
 final class NoteSelection {
   const NoteSelection({required this.measureId, required this.noteId});
@@ -69,6 +70,7 @@ final class EditorState {
     required this.canUndo,
     required this.canRedo,
     this.voicing = StaffVoicing.handsFeet,
+    this.playbackFilter = PlaybackFilter.all,
     this.placementDurationTicks = 240,
     this.placementDurationRevision = 0,
     this.placementIsRest = false,
@@ -117,6 +119,7 @@ final class EditorState {
   final bool canUndo;
   final bool canRedo;
   final StaffVoicing voicing;
+  final PlaybackFilter playbackFilter;
   final int placementDurationTicks;
   final int placementDurationRevision;
   final bool placementIsRest;
@@ -130,7 +133,9 @@ final class EditorState {
   static final _filteredMeasures = Expando<Map<String, Measure>>();
 
   DrumPattern _projectVisibleScore() {
-    final visible = visibleInstrumentIds.toSet();
+    final visible = visibleInstrumentIds
+        .where((id) => playbackFilter.includes(DrumKit.requireById(id)))
+        .toSet();
     final cached = _scoreProjections[pattern];
     if (cached != null &&
         cached.visible.length == visible.length &&
@@ -170,6 +175,36 @@ final class EditorState {
   List<DrumInstrument> get visibleInstruments => <DrumInstrument>[
     for (final String id in visibleInstrumentIds) DrumKit.requireById(id),
   ];
+
+  static final _auditions = Expando<Map<PlaybackFilter, DrumPattern>>();
+
+  /// Audio categories are independent of the user's visible grid rows.
+  late final DrumPattern playbackPattern = playbackFilter == PlaybackFilter.all
+      ? pattern
+      : (_auditions[pattern] ??= {}).putIfAbsent(
+          playbackFilter,
+          () => pattern.copyWith(
+            measures: [
+              for (final measure in pattern.measures)
+                measure.copyWith(
+                  notes: measure.notes
+                      .where(
+                        (n) => playbackFilter.includes(
+                          DrumKit.requireById(n.instrumentId),
+                        ),
+                      )
+                      .toList(),
+                  rests: measure.rests
+                      .where(
+                        (r) => playbackFilter.includes(
+                          DrumKit.requireById(r.instrumentId),
+                        ),
+                      )
+                      .toList(),
+                ),
+            ],
+          ),
+        );
 
   double get zoom => zoomPercent / 100;
 
@@ -235,6 +270,7 @@ final class EditorState {
     bool? canUndo,
     bool? canRedo,
     StaffVoicing? voicing,
+    PlaybackFilter? playbackFilter,
     int? placementDurationTicks,
     int? placementDurationRevision,
     bool? placementIsRest,
@@ -278,6 +314,7 @@ final class EditorState {
       canUndo: canUndo ?? this.canUndo,
       canRedo: canRedo ?? this.canRedo,
       voicing: voicing ?? this.voicing,
+      playbackFilter: playbackFilter ?? this.playbackFilter,
       placementDurationTicks:
           placementDurationTicks ?? this.placementDurationTicks,
       placementDurationRevision:

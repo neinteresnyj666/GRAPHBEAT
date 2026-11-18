@@ -1,3 +1,4 @@
+import 'package:ostinato/features/editor/domain/entities/playback_filter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -84,6 +85,89 @@ Offset noteCell(WidgetTester tester, {int row = 0, int tick = 0}) {
 }
 
 void main() {
+  testWidgets(
+    'Play context menu filters notation in Sheet and Sequencer without changing the project',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = await pumpApp(tester);
+      final original = container.read(editorControllerProvider).pattern;
+      await tester.tap(
+        find.byTooltip('Play pattern'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Feet only'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(editorControllerProvider).playbackFilter,
+        PlaybackFilter.feet,
+      );
+      List<StaffPainter> painters() => tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((w) => w.painter)
+          .whereType<StaffPainter>()
+          .toList();
+      expect(painters(), isNotEmpty);
+      for (final painter in painters()) {
+        expect(
+          painter.pattern.measures
+              .expand((m) => m.notes)
+              .every(
+                (n) => PlaybackFilter.feet.includes(
+                  DrumKit.requireById(n.instrumentId),
+                ),
+              ),
+          isTrue,
+        );
+      }
+      await selectSheetLayout(tester, 'Pages');
+      expect(painters(), isNotEmpty);
+      for (final painter in painters()) {
+        expect(
+          painter.pattern.measures
+              .expand((m) => m.notes)
+              .every(
+                (n) => PlaybackFilter.feet.includes(
+                  DrumKit.requireById(n.instrumentId),
+                ),
+              ),
+          isTrue,
+        );
+      }
+      await tester.tap(find.text('SEQUENCER'));
+      await tester.pumpAndSettle();
+      expect(painters(), isNotEmpty);
+      for (final painter in painters()) {
+        expect(
+          painter.pattern.measures
+              .expand((m) => m.notes)
+              .every(
+                (n) => PlaybackFilter.feet.includes(
+                  DrumKit.requireById(n.instrumentId),
+                ),
+              ),
+          isTrue,
+        );
+      }
+      await tester.tap(
+        find.byTooltip('Play pattern — Feet only'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Standard playback'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(editorControllerProvider).playbackFilter,
+        PlaybackFilter.all,
+      );
+      expect(
+        identical(container.read(editorControllerProvider).pattern, original),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('Sequencer stops exactly at its last instrument row', (
     tester,
   ) async {
@@ -1050,9 +1134,7 @@ void main() {
     ]) {
       await tester.tap(find.byTooltip('Score voicing'));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(CheckedPopupMenuItem<StaffVoicing>, mode.label),
-      );
+      await tester.tap(find.widgetWithText(MenuItemButton, mode.label));
       await tester.pumpAndSettle();
       final score = tester.widget<CustomPaint>(staff);
       expect((score.painter! as StaffPainter).voicing, mode);

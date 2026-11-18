@@ -6,6 +6,7 @@ import 'project_database.dart';
 /// should not depend on Drift schema or generated row classes for writes.
 abstract interface class ProjectRepository {
   Future<void> save(DrumPattern pattern);
+  Future<void> remove(String id);
   Future<DrumPattern> load(String id);
   Future<int> saveRevision(DrumPattern pattern, int? expectedRevision);
   Future<({DrumPattern pattern, int revision})> loadRevision(String id);
@@ -33,6 +34,8 @@ final class LocalProjectRepository implements ProjectRepository {
 
   @override
   Future<void> save(DrumPattern pattern) => database.save(pattern);
+  @override
+  Future<void> remove(String id) => database.remove(id);
   @override
   Future<DrumPattern> load(String id) => database.load(id);
   @override

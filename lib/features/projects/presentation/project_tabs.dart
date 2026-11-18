@@ -168,6 +168,16 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
             PatternCodec.encode(blank, pretty: false);
   }
 
+  void _forgetSavedProject(String id) {
+    for (final tab in _tabs) {
+      if (tab.container.read(editorControllerProvider).pattern.id == id) {
+        tab.container.read(savedPatternProvider.notifier).clearSavedCopy();
+        _writeDraft(tab);
+      }
+    }
+    _updateExitGuard();
+  }
+
   void _updateExitGuard() => _exit.guard(
     _tabs.any(
       (tab) => _dirty(tab) && (tab.draftId != null || tab.draftTimer != null),
@@ -370,6 +380,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
       if (!_initialTabScheduled) return const SizedBox.shrink();
       return ProjectTabsScope(
         openProject: _openProject,
+        onProjectRemoved: _forgetSavedProject,
         child: Scaffold(
           body: SafeArea(
             child: StudioBackdrop(
@@ -408,6 +419,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
                 container: tab.container,
                 child: ProjectTabsScope(
                   openProject: _openProject,
+                  onProjectRemoved: _forgetSavedProject,
                   child: EditorScreen(
                     active: tab.id == active.id,
                     focusNode: tab.focusNode,

@@ -166,6 +166,7 @@ class _EditorStructureSidebarState
         menu: studioMenuStyle(
           context.studio,
           alignment: AlignmentDirectional.topStart,
+          minimumSize: const Size(38, 0),
         ),
         item: studioMenuButtonStyle(context.studio),
       ),
@@ -173,12 +174,14 @@ class _EditorStructureSidebarState
         const AppMenuItem(
           value: 'add',
           label: 'Add measure after',
+          iconOnly: true,
           icon: Icons.add_rounded,
           accent: studioMenuAccent,
         ),
         AppMenuItem(
           value: 'delete',
           label: 'Delete measure',
+          iconOnly: true,
           icon: Icons.delete_outline_rounded,
           destructive: true,
           enabled: pattern.measureCount > 1,

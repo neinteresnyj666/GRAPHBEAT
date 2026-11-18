@@ -154,7 +154,7 @@ void main() {
       await mount(tester);
       await tester.tap(find.text('07'), buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add measure after'));
+      await tester.tap(find.byTooltip('Add measure after'));
       await tester.pumpAndSettle();
       final pattern = container.read(editorControllerProvider).pattern;
       expect(pattern.measureCount, 21);
@@ -177,7 +177,7 @@ void main() {
       await mount(tester);
       await tester.tap(find.text('07'), buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete measure'));
+      await tester.tap(find.byTooltip('Delete measure'));
       await tester.pumpAndSettle();
       expect(container.read(editorControllerProvider).pattern.measureCount, 20);
       await tester.tap(find.text('Delete measure'));
@@ -219,10 +219,10 @@ void main() {
       await tester.pumpAndSettle();
       await mouse.moveTo(const Offset(20, 20));
       await tester.pump(const Duration(seconds: 2));
-      expect(find.text('Add measure after'), findsOneWidget);
+      expect(find.byTooltip('Add measure after'), findsOneWidget);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
-      expect(find.text('Add measure after'), findsNothing);
+      expect(find.byTooltip('Add measure after'), findsNothing);
       await mouse.removePointer();
     },
   );
