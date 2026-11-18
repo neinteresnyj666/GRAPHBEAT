@@ -1361,13 +1361,12 @@ class StaffPainter extends CustomPainter {
                 );
               } else if (b >= backwardBeams) {
                 if (forwardBeams > 0 || backwardBeams > 0) {
-                  // If the primary beam passes through this note, end an
-                  // unmatched secondary beam at the stem instead of adding a
-                  // short forward stub that reads as a protruding corner.
-                  if (forwardBeams > 0 && backwardBeams > 0) continue;
-                  // Дополнительное ребро в смешанной группе — короткий крючок,
-                  // а не флажок, который пересекал бы уже существующую связку.
-                  final double direction = forwardBeams > 0 ? 1 : -1;
+                  final direction = StaffRhythm.beamletDirection(
+                    tokens,
+                    beamLinks,
+                    ti,
+                  );
+                  if (direction == null) continue;
                   _drawSnappedBeam(
                     canvas,
                     stemX - direction * stemWidth / 2,

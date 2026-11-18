@@ -891,6 +891,32 @@ abstract final class StaffRhythm {
     return overrides.single == StemDirection.up;
   }
 
+  /// Direction of an unmatched beamlet inside an existing primary beam.
+  /// Explicit secondary breaks retain a hook on each side of the cut, even
+  /// when the primary beam continues through the receiving stem.
+  static int? beamletDirection(
+    List<StaffToken> tokens,
+    List<StaffBeamLink> links,
+    int index,
+  ) {
+    final link = links[index];
+    if (link.backward > 0 &&
+        index > 0 &&
+        tokens[index - 1].notes.any(
+          (n) => n.beamDirective == BeamDirective.breakSecondary,
+        )) {
+      return -1;
+    }
+    if (link.forward > 0 &&
+        tokens[index].notes.any(
+          (n) => n.beamDirective == BeamDirective.breakSecondary,
+        )) {
+      return 1;
+    }
+    if (link.forward > 0 && link.backward > 0) return null;
+    return link.forward > 0 ? 1 : -1;
+  }
+
   static List<bool> stemDirections(
     List<StaffToken> tokens,
     List<StaffBeamLink> links, {

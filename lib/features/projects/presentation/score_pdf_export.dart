@@ -555,10 +555,13 @@ class _ScoreSvgPainter {
             _line(stemX, yy, nextStemX, yy, 3);
           } else if (beam >= backwardBeams) {
             if (forwardBeams > 0 || backwardBeams > 0) {
-              // Keep the secondary beam flush at a note where the primary beam
-              // already continues through from both sides.
-              if (forwardBeams > 0 && backwardBeams > 0) continue;
-              _line(stemX, yy, stemX + (forwardBeams > 0 ? 9 : -9), yy, 3);
+              final direction = StaffRhythm.beamletDirection(
+                tokens,
+                beamLinks,
+                index,
+              );
+              if (direction == null) continue;
+              _line(stemX, yy, stemX + direction * 9, yy, 3);
             } else if (beam == 0) {
               final int code = 0xE240 + (token.beams - 1) * 2 + (up ? 0 : 1);
               _drawGlyph('bravura', code, stemX, stemEnd, 40, centered: false);
