@@ -952,6 +952,7 @@ class StaffPainter extends CustomPainter {
       final bool showTimeSignature =
           index == 0 ||
           m.timeSignature != pattern.measures[index - 1].timeSignature;
+      final restExclusions = <Rect>[];
       if (showTempoMarks) {
         for (final TempoMark mark in pattern.tempoMarks) {
           if (mark.tick == 0 && !showTempoAtStart) continue;
@@ -959,7 +960,7 @@ class StaffPainter extends CustomPainter {
             continue;
           }
           final int localTick = mark.tick - absolute;
-          final double markerX = localTick == 0 ? left + 12 : x(localTick);
+          double markerX = localTick == 0 ? left + 12 : x(localTick);
           final String noteGlyph = String.fromCharCode(0xE1D5);
           final TextPainter noteMeasure = TextPainter(
             text: TextSpan(
@@ -968,13 +969,6 @@ class StaffPainter extends CustomPainter {
             ),
             textDirection: TextDirection.ltr,
           )..layout();
-          StaffGlyphs.drawCentered(
-            canvas,
-            noteGlyph,
-            Offset(markerX, 33),
-            palette.textPrimary,
-            size: 24,
-          );
           final TextPainter equals = TextPainter(
             text: TextSpan(
               text: '=',
@@ -998,7 +992,43 @@ class StaffPainter extends CustomPainter {
             textDirection: TextDirection.ltr,
           )..layout();
           const double labelGap = 5;
+          final labelRight =
+              noteMeasure.width / 2 +
+              labelGap * 2 +
+              equals.width +
+              bpmDigits.width;
+          // A sparse opening tuplet can occupy the tempo label's usual row.
+          // Keep both complete marks legible by using the available left margin.
+          for (final lane in StaffRhythm.plan(
+            m,
+            voicing,
+          ).voices.where((v) => v.defaultUp)) {
+            for (final group in lane.tuplets) {
+              final bracketLeft = x(group.start.approximateTicks) - 7;
+              final bracketRight =
+                  x((group.end - group.unit).approximateTicks) + 7;
+              if (markerX + labelRight + 4 > bracketLeft &&
+                  markerX - noteMeasure.width / 2 - 4 < bracketRight) {
+                markerX = bracketLeft - 8 - labelRight;
+              }
+            }
+          }
+          StaffGlyphs.drawCentered(
+            canvas,
+            noteGlyph,
+            Offset(markerX, 33),
+            palette.textPrimary,
+            size: 24,
+          );
           final double equalsLeft = markerX + noteMeasure.width / 2 + labelGap;
+          restExclusions.add(
+            Rect.fromLTRB(
+              markerX - noteMeasure.width / 2 - 4,
+              10,
+              equalsLeft + equals.width + labelGap + bpmDigits.width + 4,
+              44,
+            ),
+          );
           equals.paint(canvas, Offset(equalsLeft, 28 - equals.height / 2));
           bpmDigits.paint(
             canvas,
@@ -1056,7 +1086,11 @@ class StaffPainter extends CustomPainter {
       final notationPlan = StaffRhythm.plan(m, voicing);
       final restPositions = _restLayouts.putIfAbsent(
         index,
-        () => StaffRestLayout.positions(notationPlan, x),
+        () => StaffRestLayout.positions(
+          notationPlan,
+          x,
+          exclusions: restExclusions,
+        ),
       );
       for (final notationVoice in notationPlan.voices) {
         final voiceUp = notationVoice.defaultUp;
@@ -1081,6 +1115,7 @@ class StaffPainter extends CustomPainter {
         );
         for (var ti = 0; ti < tokens.length; ti++) {
           final t = tokens[ti];
+          if (t.isSpacer) continue;
           final up = stemDirections[ti];
           final stemEnd = up ? 47.0 : 169.0;
           // Staff note anchors can land between raster pixels after the

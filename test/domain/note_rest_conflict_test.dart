@@ -122,23 +122,21 @@ void main() {
     final p = restCollisionGroove();
     final oldPlan = StaffRhythm.plan(p.measures.single, StaffVoicing.handsFeet);
     final upperFootRest = oldPlan.voices
-        .singleWhere((v) => v.profileVoice == 1 && v.lane == 1)
+        .singleWhere((v) => v.profileVoice == 1 && v.lane == 0)
         .tokens
-        .first;
+        .firstWhere((t) => t.isRest && !t.isSpacer);
     expect(upperFootRest.isRest, isTrue);
-    expect(
-      StaffRestLayout.inkBounds(
-        upperFootRest,
-        const Offset(100, 77),
-      ).contains(const Offset(100, 78)),
-      isTrue,
-    );
+    expect(upperFootRest.isSpacer, isFalse);
     for (final mode in StaffVoicing.values) {
       final plan = StaffRhythm.plan(p.measures.single, mode);
       for (final width in [240.0, 608.0, 1200.0]) {
         double x(num t) => 100 + t / 3840 * width;
         final positions = StaffRestLayout.positions(plan, x);
-        expect(positions, isNotEmpty);
+        final visibleRests = plan.voices
+            .expand((v) => v.tokens)
+            .where((t) => t.isRest && !t.isSpacer && !t.isMeasureRest);
+        expect(positions.length, visibleRests.length);
+        expect(positions.keys.any((t) => t.isSpacer), isFalse);
         for (final entry in positions.entries) {
           final bounds = StaffRestLayout.inkBounds(entry.key, entry.value);
           for (final token

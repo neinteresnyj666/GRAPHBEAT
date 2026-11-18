@@ -364,6 +364,7 @@ class _ScoreSvgPainter {
     );
     for (var index = 0; index < tokens.length; index++) {
       final token = tokens[index];
+      if (token.isSpacer) continue;
       final up = directions[index];
       final double stemEnd = up ? 47 : 169;
       final double xx = x(token.positionTicks);

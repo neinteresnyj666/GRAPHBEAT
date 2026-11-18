@@ -441,6 +441,17 @@ abstract final class PatternEditing {
   }
 
   /// A written hit replaces the overlapping silence on its own instrument.
+  static List<StaffRest> restsAfterNotes(
+    List<StaffRest> rests,
+    Iterable<DrumNote> notes,
+  ) {
+    var result = rests;
+    for (final note in notes) {
+      result = _trimRestsForNote(result, note);
+    }
+    return result;
+  }
+
   static List<StaffRest> _trimRestsForNote(
     List<StaffRest> rests,
     DrumNote note,

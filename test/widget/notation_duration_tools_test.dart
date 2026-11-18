@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/app/theme/app_theme.dart';
 import 'package:ostinato/app/theme/app_colors.dart';
@@ -45,6 +46,7 @@ void main() {
     (tester) async {
       var ticks = 240;
       var rest = false;
+      bool? resetScope;
       late StateSetter update;
       await tester.pumpWidget(
         MaterialApp(
@@ -72,6 +74,7 @@ void main() {
                   onToggleStickingMode: () {},
                   onStemDirection: (_) {},
                   onRest: () => setState(() => rest = !rest),
+                  onResetDurations: (all) => resetScope = all,
                 );
               },
             ),
@@ -117,6 +120,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(rest, isTrue);
       expect(ticks, NoteDuration.dotted.last);
+      await tester.tap(
+        find.byTooltip('Automatic grouping'),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Automatic durations: whole project'));
+      await tester.pumpAndSettle();
+      expect(resetScope, isTrue);
     },
   );
 }

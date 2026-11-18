@@ -15,12 +15,16 @@ import 'package:ostinato/features/playback/domain/pattern_audio.dart';
 
 import '../fixtures/notation_examples.dart';
 
-Future<ui.Image> raster(DrumPattern p, StaffVoicing mode) async {
+Future<ui.Image> raster(
+  DrumPattern p,
+  StaffVoicing mode, {
+  bool showTempoMarks = false,
+}) async {
   final painter = StaffPainter(
     pattern: p,
     palette: StudioPalette.dark,
     voicing: mode,
-    showTempoMarks: false,
+    showTempoMarks: showTempoMarks,
   );
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);

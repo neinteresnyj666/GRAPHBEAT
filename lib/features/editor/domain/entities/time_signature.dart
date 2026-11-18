@@ -74,6 +74,9 @@ final class TimeSignature {
     if (denominator == 8 && numerator == 7) {
       return <int>[unit * 2, unit * 2, unit * 3];
     }
+    if (denominator == 8 && numerator == 8) {
+      return <int>[unit * 3, unit * 3, unit * 2];
+    }
     if (denominator == 8 && numerator == 11) {
       return <int>[unit * 3, unit * 3, unit * 3, unit * 2];
     }

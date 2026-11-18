@@ -29,6 +29,7 @@ class NotationToolsDock extends StatelessWidget {
     required this.onToggleStickingMode,
     required this.onStemDirection,
     required this.onRest,
+    this.onResetDurations,
   });
 
   final int selectedCount;
@@ -48,6 +49,7 @@ class NotationToolsDock extends StatelessWidget {
   final VoidCallback onToggleStickingMode;
   final ValueChanged<StemDirection> onStemDirection;
   final VoidCallback onRest;
+  final ValueChanged<bool>? onResetDurations;
 
   @override
   Widget build(BuildContext context) {
@@ -234,17 +236,48 @@ class NotationToolsDock extends StatelessWidget {
             _ToolGroup(
               title: 'GROUPING & PERFORMANCE',
               children: <Widget>[
-                _ToolButton(
-                  label: 'Automatic grouping',
-                  selected: false,
-                  enabled: hasSelection,
-                  palette: p,
-                  child: Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 18,
-                    color: p.textPrimary,
+                GestureDetector(
+                  onSecondaryTapUp: onResetDurations == null
+                      ? null
+                      : (details) async {
+                          final all = await showMenu<bool>(
+                            context: context,
+                            position: RelativeRect.fromLTRB(
+                              details.globalPosition.dx,
+                              details.globalPosition.dy,
+                              0,
+                              0,
+                            ),
+                            items: [
+                              PopupMenuItem(
+                                value: false,
+                                enabled: hasSelection,
+                                child: const Text(
+                                  'Automatic durations: selected notes',
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: true,
+                                child: Text(
+                                  'Automatic durations: whole project',
+                                ),
+                              ),
+                            ],
+                          );
+                          if (all != null) onResetDurations?.call(all);
+                        },
+                  child: _ToolButton(
+                    label: 'Automatic grouping',
+                    selected: false,
+                    enabled: hasSelection,
+                    palette: p,
+                    child: Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 18,
+                      color: p.textPrimary,
+                    ),
+                    onTap: () => onBeam(BeamDirective.automatic),
                   ),
-                  onTap: () => onBeam(BeamDirective.automatic),
                 ),
                 _ToolButton(
                   label: 'Beam selected notes',

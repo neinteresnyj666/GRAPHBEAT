@@ -104,3 +104,26 @@ DrumPattern restCollisionGroove() {
     ],
   );
 }
+
+DrumPattern shortNoteGroove(int duration) {
+  final p = elevenEightGroove();
+  return DrumPattern(
+    id: 'short-note-$duration',
+    name: 'Manual short notes $duration',
+    tempo: 120,
+    createdAt: p.createdAt,
+    modifiedAt: p.modifiedAt,
+    measures: [
+      p.measures.single.copyWith(
+        notes: [
+          for (final n in p.measures.single.notes)
+            if (n.tick == 0 &&
+                (n.instrumentId == 'hi-hat' || n.instrumentId == 'kick'))
+              n.copyWith(durationTicks: duration, durationIsExplicit: true)
+            else
+              n,
+        ],
+      ),
+    ],
+  );
+}

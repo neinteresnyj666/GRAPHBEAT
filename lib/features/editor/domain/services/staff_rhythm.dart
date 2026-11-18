@@ -21,6 +21,7 @@ class StaffToken {
     this.isContinuation = false,
     this.tieToNext = false,
     this.isMeasureRest = false,
+    this.isSpacer = false,
   });
   final int tick;
   final int duration;
@@ -32,6 +33,9 @@ class StaffToken {
   final bool isContinuation;
   final bool tieToNext;
   final bool isMeasureRest;
+
+  /// Time outside a local auxiliary voice; fills the plan without printed rests.
+  final bool isSpacer;
   MusicalPosition get position =>
       exactPosition ?? MusicalPosition.fromTicks(tick);
   MusicalPosition get length =>
@@ -95,7 +99,7 @@ final class NotationVoice {
   final List<StaffToken> tokens;
   final List<NotationTuplet> tuplets;
   final List<StaffBeamLink> beams;
-  bool get defaultUp => lane.isEven ? profileVoice == 0 : profileVoice != 0;
+  bool get defaultUp => profileVoice == 0;
 }
 
 final class NotationPlan {
@@ -155,7 +159,12 @@ abstract final class StaffRhythm {
                     profile,
               )
               .toList()
-            ..sort((a, b) => a.musicalPosition.compareTo(b.musicalPosition));
+            ..sort((a, b) {
+              final time = a.musicalPosition.compareTo(b.musicalPosition);
+              if (time != 0) return time;
+              final instrument = a.instrumentId.compareTo(b.instrumentId);
+              return instrument != 0 ? instrument : a.id.compareTo(b.id);
+            });
       final rests = bar.rests
           .where(
             (r) => mode.voiceOf(DrumKit.requireById(r.instrumentId)) == profile,
@@ -179,22 +188,31 @@ abstract final class StaffRhythm {
           final restStart = MusicalPosition.fromTicks(rest.tick);
           if (restStart.compareTo(onset) > 0) next = _min(next, restStart);
         }
-        final groups = <MusicalPosition?, List<DrumNote>>{};
+        var inferredEnd = _inferredEnd(onset, next, meter, tuplets);
+        // An inferred percussion value can follow a shorter explicit chord
+        // member. It must not manufacture a second, oppositely stemmed voice
+        // solely because the other member was edited in the duration dock.
+        // Longer or mutually different fixed values still need separate lanes.
+        for (final n in attacks[onset]!) {
+          if (n.durationIsExplicit || n.roll != null) {
+            inferredEnd = _min(inferredEnd, onset + n.musicalDuration);
+          }
+        }
+        final groups = <MusicalPosition, List<DrumNote>>{};
         for (final n in attacks[onset]!) {
           final explicit = n.durationIsExplicit || n.roll != null;
-          (groups[explicit ? n.musicalDuration : null] ??= []).add(n);
+          final end = explicit ? onset + n.musicalDuration : inferredEnd;
+          (groups[end] ??= []).add(n);
         }
         for (final entry in groups.entries) {
-          final full = entry.key;
-          final end = full == null
-              ? _inferredEnd(onset, next, meter, tuplets)
-              : onset + full;
           events.add(
             _NotationEvent(
               onset,
-              end,
+              entry.key,
               List.unmodifiable(entry.value),
-              sustained: full != null,
+              sustained: entry.value.any(
+                (n) => n.durationIsExplicit || n.roll != null,
+              ),
             ),
           );
         }
@@ -212,9 +230,16 @@ abstract final class StaffRhythm {
         for (final event in events.where(
           (e) => e.notes.any((n) => n.instrumentId == rest.instrumentId),
         )) {
+          // Returning a hit to inferred writing must not resurrect a stale
+          // rest inside its stored event interval (nt.ost: kick 0..720,
+          // overlapping saved rest 0..480, even in Linear's shorter spelling).
+          final occupiedEnd = event.notes
+              .where((n) => n.instrumentId == rest.instrumentId)
+              .map((n) => n.musicalEnd)
+              .fold(event.end, (a, b) => a.compareTo(b) >= 0 ? a : b);
           final next = <(MusicalPosition, MusicalPosition)>[];
           for (final (start, end) in spans) {
-            if (event.end.compareTo(start) <= 0 ||
+            if (occupiedEnd.compareTo(start) <= 0 ||
                 event.start.compareTo(end) >= 0) {
               next.add((start, end));
               continue;
@@ -222,7 +247,7 @@ abstract final class StaffRhythm {
             if (start.compareTo(event.start) < 0) {
               next.add((start, event.start));
             }
-            if (event.end.compareTo(end) < 0) next.add((event.end, end));
+            if (occupiedEnd.compareTo(end) < 0) next.add((occupiedEnd, end));
           }
           spans = next;
         }
@@ -250,9 +275,22 @@ abstract final class StaffRhythm {
         var cursor = _zero;
         for (final event in lanes[lane]) {
           if (cursor.compareTo(event.start) < 0) {
-            tokens.addAll(
-              _spell(cursor, event.start, const [], meter, tuplets),
-            );
+            if (lane > 0 && tokens.isEmpty) {
+              tokens.add(
+                StaffToken(
+                  cursor.approximateTicks.round(),
+                  (event.start - cursor).approximateTicks.round(),
+                  const [],
+                  exactPosition: cursor,
+                  exactDuration: event.start - cursor,
+                  isSpacer: true,
+                ),
+              );
+            } else {
+              tokens.addAll(
+                _spell(cursor, event.start, const [], meter, tuplets),
+              );
+            }
           }
           tokens.addAll(
             _spell(
@@ -268,7 +306,20 @@ abstract final class StaffRhythm {
         }
         final end = MusicalPosition.fromTicks(bar.lengthTicks);
         if (cursor.compareTo(end) < 0) {
-          tokens.addAll(_spell(cursor, end, const [], meter, tuplets));
+          if (lane > 0) {
+            tokens.add(
+              StaffToken(
+                cursor.approximateTicks.round(),
+                (end - cursor).approximateTicks.round(),
+                const [],
+                exactPosition: cursor,
+                exactDuration: end - cursor,
+                isSpacer: true,
+              ),
+            );
+          } else {
+            tokens.addAll(_spell(cursor, end, const [], meter, tuplets));
+          }
         }
         // Entered rests and inferred silence can meet at an arbitrary editor
         // boundary. Spell the continuous silent span once, without changing
@@ -276,7 +327,7 @@ abstract final class StaffRhythm {
         final compact = <StaffToken>[];
         for (var i = 0; i < tokens.length; i++) {
           final first = tokens[i];
-          if (!first.isRest) {
+          if (!first.isRest || first.isSpacer) {
             compact.add(first);
             continue;
           }
@@ -284,6 +335,7 @@ abstract final class StaffRhythm {
           var last = i;
           while (last + 1 < tokens.length &&
               tokens[last + 1].isRest &&
+              !tokens[last + 1].isSpacer &&
               tokens[last + 1].position == restEnd) {
             last++;
             restEnd = tokens[last].position + tokens[last].length;
@@ -390,6 +442,58 @@ abstract final class StaffRhythm {
         ...notes.map((n) => n.musicalPosition),
         ...rests.map((r) => MusicalPosition.fromTicks(r.tick)),
       };
+      final exactBoundaries = <MusicalPosition>{
+        ...positions,
+        ...notes.where((n) => n.durationIsExplicit).map((n) => n.musicalEnd),
+        ...rests.map(
+          (r) => MusicalPosition.fromTicks(r.tick + r.durationTicks),
+        ),
+      };
+      // A fixed triplet value is evidence even without three triplet attacks.
+      // Legacy files can contain e.g. an explicit 160-tick hit at zero followed
+      // by straight attacks at 240. Binary spelling must not turn that hit into
+      // tied 120+30+10 fragments. Use the smallest compatible local 3:2 span;
+      // retain exact timing and leave explicit hints in control.
+      void addFixedValueGroups() {
+        for (final note in notes.where((n) => n.durationIsExplicit)) {
+          final duration = note.musicalDuration;
+          final written = (duration * 3).dividedBy(2);
+          if ((duration.isWholeTick &&
+                  NoteDuration.isSupported(duration.wholeTicks)) ||
+              !written.isWholeTick ||
+              !NoteDuration.isSupported(written.wholeTicks)) {
+            continue;
+          }
+          for (final base in [60, 120, 240, 480, 960]) {
+            final span = MusicalPosition.fromTicks(base * 2);
+            final spanIndex =
+                (BigInt.from(note.musicalPosition.numerator) ~/
+                        (BigInt.from(note.musicalPosition.denominator) *
+                            BigInt.from(base * 2)))
+                    .toInt();
+            final start = span * spanIndex;
+            final end = start + span;
+            final unit = span.dividedBy(3);
+            if (note.musicalEnd.compareTo(end) > 0 ||
+                end.compareTo(MusicalPosition.fromTicks(bar.lengthTicks)) > 0 ||
+                !_multiple(note.musicalPosition - start, unit) ||
+                !_multiple(duration, unit) ||
+                result.any(
+                  (g) =>
+                      g.start.compareTo(end) < 0 && g.end.compareTo(start) > 0,
+                )) {
+              continue;
+            }
+            final boundaries = exactBoundaries.where(
+              (p) => p.compareTo(start) >= 0 && p.compareTo(end) < 0,
+            );
+            if (boundaries.any((p) => !_multiple(p - start, unit))) continue;
+            add(start, base);
+            break;
+          }
+        }
+      }
+
       for (final base in [960, 480, 240, 120, 60]) {
         final span = base * 2;
         final unit = MusicalPosition.fromTicks(span).dividedBy(3);
@@ -438,6 +542,9 @@ abstract final class StaffRhythm {
           add(a, base);
         }
       }
+      // Recognised attack groups take precedence over a sparse fixed value.
+      // Three explicit 160-tick hits must remain one ordinary 480-tick triplet.
+      addFixedValueGroups();
     }
     return result..sort((a, b) => a.start.compareTo(b.start));
   }
@@ -543,6 +650,69 @@ abstract final class StaffRhythm {
     return _min(remaining, boundary - start);
   }
 
+  /// Minimise a complete binary silent interval rather than greedily choosing
+  /// its next symbol. Offbeat alignment is a preference; crossing a saved
+  /// metric group remains constrained. The result is cached with NotationPlan.
+  static List<int>? _compactRestValues(
+    MusicalPosition start,
+    MusicalPosition end,
+    NotationMeter meter,
+  ) {
+    if (!start.isWholeTick || !end.isWholeTick) return null;
+    final from = start.wholeTicks, length = end.wholeTicks - from;
+    if (length <= 0 || length % 30 != 0) return null;
+    final steps = length ~/ 30;
+    final count = List<int>.filled(steps + 1, 1 << 30);
+    final penalty = List<int>.filled(steps + 1, 1 << 30);
+    final dots = List<int>.filled(steps + 1, 1 << 30);
+    final choice = List<int>.filled(steps, 0);
+    final boundaries = meter.boundaries.map((p) => p.wholeTicks).toList();
+    count[steps] = penalty[steps] = dots[steps] = 0;
+    int splitPenalty(int tick) {
+      if (tick == end.wholeTicks || boundaries.contains(tick)) return 0;
+      final groupStart = boundaries.lastWhere((b) => b <= tick);
+      final offset = tick - groupStart;
+      var unit = meter.signature.denominatorUnitTicks;
+      for (var depth = 0; depth < 8; depth++, unit = unit ~/ 2) {
+        if (unit > 0 && offset % unit == 0) return depth;
+      }
+      return 8;
+    }
+
+    for (var i = steps - 1; i >= 0; i--) {
+      final tick = from + i * 30;
+      for (final value in _binaryValues) {
+        final next = i + value ~/ 30;
+        if (next > steps || count[next] == 1 << 30) continue;
+        final finish = tick + value;
+        final dotted = NoteDuration.isDotted(value);
+        final crosses = boundaries.any((b) => b > tick && b < finish);
+        if (crosses && (dotted || tick % value != 0)) continue;
+        final candidateCount = count[next] + 1;
+        final candidatePenalty = penalty[next] + splitPenalty(finish);
+        final candidateDots = dots[next] + (dotted ? 1 : 0);
+        if (candidateCount < count[i] ||
+            (candidateCount == count[i] &&
+                (candidatePenalty < penalty[i] ||
+                    (candidatePenalty == penalty[i] &&
+                        candidateDots < dots[i])))) {
+          count[i] = candidateCount;
+          penalty[i] = candidatePenalty;
+          dots[i] = candidateDots;
+          choice[i] = value;
+        }
+      }
+    }
+    if (choice[0] == 0) return null;
+    final result = <int>[];
+    for (var i = 0; i < steps;) {
+      final value = choice[i];
+      result.add(value);
+      i += value ~/ 30;
+    }
+    return result;
+  }
+
   static List<StaffToken> _spell(
     MusicalPosition start,
     MusicalPosition end,
@@ -555,6 +725,25 @@ abstract final class StaffRhythm {
     var p = start;
     while (p.compareTo(end) < 0) {
       final limit = _limit(p, end, meter, groups);
+      if (notes.isEmpty && _groupAt(p, groups) == null) {
+        final compact = _compactRestValues(p, limit, meter);
+        if (compact != null) {
+          for (final ticks in compact) {
+            final value = MusicalPosition.fromTicks(ticks);
+            result.add(
+              StaffToken(
+                p.wholeTicks,
+                ticks,
+                const [],
+                exactPosition: p,
+                exactDuration: value,
+              ),
+            );
+            p = p + value;
+          }
+          continue;
+        }
+      }
       final value = _value(
         p,
         limit - p,

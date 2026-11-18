@@ -164,7 +164,7 @@ void main() {
       expect(tokens.singleWhere((t) => !t.isRest).duration, 360);
       expect(
         tokens.where((t) => t.isRest && t.tick >= 3480).map((t) => t.duration),
-        unorderedEquals([120, 240]),
+        [360],
       );
       expect(
         tokens

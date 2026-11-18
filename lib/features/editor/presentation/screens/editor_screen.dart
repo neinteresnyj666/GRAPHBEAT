@@ -828,6 +828,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                       crescendo: crescendo,
                                     ),
                                 onBeam: controller.setBeamDirective,
+                                onResetDurations: (all) =>
+                                    controller.useAutomaticNoteDurations(
+                                      entireProject: all,
+                                    ),
                                 onGrace: (bool enabled) =>
                                     controller.setGraceGroup(
                                       enabled ? GraceGroupKind.flam : null,

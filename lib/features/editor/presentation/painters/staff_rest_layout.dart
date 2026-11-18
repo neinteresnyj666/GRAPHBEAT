@@ -35,8 +35,9 @@ abstract final class StaffRestLayout {
     NotationPlan plan,
     double Function(num) x, {
     double staffTop = 88,
+    List<Rect> exclusions = const [],
   }) {
-    final occupied = <Rect>[];
+    final occupied = <Rect>[...exclusions];
     final heads = <Rect>[];
     for (final voice in plan.voices) {
       final directions = StaffRhythm.stemDirections(
@@ -50,9 +51,18 @@ abstract final class StaffRestLayout {
         final xx = x(token.positionTicks), rail = directions[i] ? 47.0 : 169.0;
         for (final note in token.notes) {
           final yy = staffTop + StaffRhythm.position(note.instrumentId) * 5;
+          final clustered = token.notes.any(
+            (other) =>
+                other.id != note.id &&
+                (StaffRhythm.position(other.instrumentId) -
+                            StaffRhythm.position(note.instrumentId))
+                        .abs() <=
+                    1,
+          );
           final head = Rect.fromCenter(
             center: Offset(xx, yy),
-            width: 40,
+            // Only adjacent chord heads need the extra displacement envelope.
+            width: clustered ? 40 : 20,
             height: 16,
           );
           heads.add(head);
@@ -67,6 +77,19 @@ abstract final class StaffRestLayout {
                 math.max(yy, rail) + 2,
               ),
             );
+            if (token.beams > 0 &&
+                voice.beams[i].forward == 0 &&
+                voice.beams[i].backward == 0) {
+              final overhang = token.beams >= 3 ? (token.beams - 2) * 7.0 : 1.0;
+              occupied.add(
+                Rect.fromLTRB(
+                  stemX - 1,
+                  rail - (directions[i] ? overhang : 34) - 1,
+                  stemX + 14,
+                  rail + (directions[i] ? 34 : overhang) + 1,
+                ),
+              );
+            }
           }
           final grace = note.graceGroup;
           if (grace != null) {
@@ -122,24 +145,57 @@ abstract final class StaffRestLayout {
     final result = <StaffToken, Offset>{};
     for (final voice in plan.voices) {
       final sign = voice.defaultUp ? -1 : 1;
-      for (final token in voice.tokens.where(
-        (t) => t.isRest && !t.isMeasureRest,
-      )) {
-        final initial = Offset(
-          x(token.positionTicks),
-          (voice.defaultUp ? 77.0 : 143.0) + sign * voice.lane * 14,
-        );
-        Offset? best;
-        var score = double.infinity;
-        for (final dx in [0.0, -18.0, 18.0]) {
-          for (final dy in [
-            0,
-            for (var n = 1; n <= 14; n++) ...[sign * n * 12, -sign * n * 12],
-          ]) {
-            final candidate = initial + Offset(dx, dy.toDouble());
+      final rests = voice.tokens
+          .where((t) => t.isRest && !t.isMeasureRest && !t.isSpacer)
+          .toList();
+      if (rests.isEmpty) continue;
+      final initialY =
+          (voice.defaultUp ? 77.0 : 143.0) + sign * voice.lane * 14;
+      final minY = rests
+          .map((t) => 5.1 - inkBounds(t, Offset.zero).top)
+          .reduce(math.max);
+      final maxY = rests
+          .map((t) => 262.9 - inkBounds(t, Offset.zero).bottom)
+          .reduce(math.min);
+      Map<StaffToken, Offset>? best;
+      var bestOverlap = double.infinity, bestMovement = double.infinity;
+      // Choose ONE row for the entire voice. A collision must never move a
+      // single rest onto a different vertical level from its neighbours.
+      for (final dy in [
+        0,
+        for (var n = 1; n <= 5; n++) ...[sign * n * 2, -sign * n * 2],
+        for (var n = 1; n <= 14; n++) ...[sign * n * 12, -sign * n * 12],
+      ]) {
+        final y = (initialY + dy).clamp(minY, maxY);
+        final row = <StaffToken, Offset>{};
+        final rowInk = <Rect>[];
+        var rowOverlap = 0.0, movement = (y - initialY).abs();
+        var previousX = double.negativeInfinity;
+        for (final token in rests) {
+          final xx = x(token.positionTicks);
+          Offset? placed;
+          var overlapScore = double.infinity, moveScore = double.infinity;
+          // Use actual obstacle edges: a small valid horizontal gap must not
+          // be missed because it lies between arbitrary search-grid steps.
+          final relative = inkBounds(token, Offset(0, y)).inflate(3);
+          final offsets = <double>{0};
+          for (final obstacle in [...occupied, ...rowInk]) {
+            if (relative.top >= obstacle.bottom ||
+                relative.bottom <= obstacle.top) {
+              continue;
+            }
+            final dx = obstacle.right - relative.left + .1 - xx;
+            if (dx > 0 && dx <= 36) offsets.add(dx);
+          }
+          // Never pull a rest behind the onset preceding its silent interval.
+          for (final dx in offsets.toList()..sort()) {
+            final candidate = Offset(xx + dx, y);
             final bounds = inkBounds(token, candidate).inflate(3);
-            if (bounds.top < 2 || bounds.bottom > 266) continue;
-            if (heads.any(bounds.overlaps)) continue;
+            if (candidate.dx <= previousX ||
+                heads.any(bounds.overlaps) ||
+                rowInk.any(bounds.overlaps)) {
+              continue;
+            }
             var overlap = 0.0;
             for (final other in occupied) {
               if (bounds.overlaps(other)) {
@@ -147,20 +203,53 @@ abstract final class StaffRestLayout {
                 overlap += intersection.width * intersection.height;
               }
             }
-            if (overlap < score) {
-              score = overlap;
-              best = candidate;
+            if (overlap < overlapScore ||
+                (overlap == overlapScore && dx.abs() < moveScore)) {
+              overlapScore = overlap;
+              moveScore = dx.abs();
+              placed = candidate;
             }
-            if (score == 0) break;
           }
-          if (score == 0) break;
+          if (placed == null) {
+            row.clear();
+            break;
+          }
+          row[token] = placed;
+          rowInk.add(inkBounds(token, placed).inflate(3));
+          previousX = placed.dx;
+          rowOverlap += overlapScore;
+          movement += moveScore * .2;
         }
-        // Even an exceptionally crowded column must keep rests off noteheads.
-        // The bottom reserve is below the lowest supported drum pitch/rail.
-        final origin = best ?? Offset(initial.dx, 240);
-        result[token] = origin;
-        occupied.add(inkBounds(token, origin).inflate(3));
+        if (row.length != rests.length) continue;
+        if (rowOverlap < bestOverlap ||
+            (rowOverlap == bestOverlap && movement < bestMovement)) {
+          bestOverlap = rowOverlap;
+          bestMovement = movement;
+          best = row;
+        }
+        if (bestOverlap == 0 && bestMovement == 0) break;
       }
+      // A dense reserve row also stays horizontal. Pack left-to-right rather
+      // than stacking individual signs vertically or reversing their order.
+      if (best == null) {
+        best = <StaffToken, Offset>{};
+        var right = double.negativeInfinity;
+        final y = 240.0.clamp(minY, maxY);
+        for (final token in rests) {
+          final relative = inkBounds(token, Offset.zero).inflate(3);
+          final xx = math.max(
+            x(token.positionTicks),
+            right - relative.left + 1,
+          );
+          final origin = Offset(xx, y);
+          best[token] = origin;
+          right = inkBounds(token, origin).inflate(3).right;
+        }
+      }
+      result.addAll(best);
+      occupied.addAll(
+        best.entries.map((e) => inkBounds(e.key, e.value).inflate(3)),
+      );
     }
     return result;
   }

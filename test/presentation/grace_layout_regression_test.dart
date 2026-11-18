@@ -17,6 +17,8 @@ import 'package:ostinato/features/projects/data/pattern_codec.dart';
 
 import '../fixtures/screenshot_rhythm.dart';
 import '../fixtures/syncopated_intro.dart';
+import '../fixtures/duration_edit_groove.dart';
+import '../fixtures/nt_project.dart';
 import 'notation_render_test.dart' as render;
 
 void main() {
@@ -132,6 +134,16 @@ void main() {
     syncopatedIntro(),
     elevenEightGroove(),
     restCollisionGroove(),
+    shortNoteGroove(60),
+    shortNoteGroove(120),
+    durationEditGroove(),
+    durationEditGroove(duration: 480),
+    durationEditGroove(duration: 240),
+    durationEditGroove(duration: 60),
+    ntProject(),
+    ntRestoredProject(),
+    meterTransitionProject(),
+    meterTransitionProject(changed: true),
   ]) {
     test('${p.id} is stable on all grids and voicings', () async {
       final directory = const bool.fromEnvironment('NOTATION_REVIEW')
@@ -140,10 +152,19 @@ void main() {
           : null;
       for (final mode in StaffVoicing.values) {
         final svg = await buildScoreSvg(pattern: p, voicing: mode);
-        final image = await render.raster(p, mode);
+        final image = await render.raster(
+          p,
+          mode,
+          showTempoMarks: p.id == 'nt-project-regression',
+        );
         final pixels = (await image.toByteData())!.buffer.asUint8List();
         if (directory != null) {
           File('${directory.path}/${mode.name}.svg').writeAsStringSync(svg);
+          if (p.id.startsWith('nt-')) {
+            File(
+              '${directory.path}/${mode.name}.pdf',
+            ).writeAsBytesSync(await buildScorePdf(pattern: p, voicing: mode));
+          }
           File('${directory.path}/${mode.name}.png').writeAsBytesSync(
             (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
                 .asUint8List(),
@@ -153,7 +174,11 @@ void main() {
         for (final grid in GridSubdivision.values) {
           final changed = p.copyWith(grid: grid);
           expect(await buildScoreSvg(pattern: changed, voicing: mode), svg);
-          final raster = await render.raster(changed, mode);
+          final raster = await render.raster(
+            changed,
+            mode,
+            showTempoMarks: p.id == 'nt-project-regression',
+          );
           expect((await raster.toByteData())!.buffer.asUint8List(), pixels);
           raster.dispose();
         }

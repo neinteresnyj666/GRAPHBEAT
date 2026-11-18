@@ -51,11 +51,13 @@ final class EditorController extends Notifier<EditorState> {
   List<_NoteMoveOrigin>? _noteMoveOrigins;
   DrumPattern? _noteMoveInitialPattern;
   bool _noteMoveCopyMode = false;
+  bool _noteMoveHasMoved = false;
 
   void beginNoteMoveGesture({bool copyMode = false}) {
     _beginGroupedEditGesture();
     _noteMoveInitialPattern = state.pattern;
     _noteMoveCopyMode = copyMode;
+    _noteMoveHasMoved = false;
     final Set<NoteSelection> selected = _selectedNoteRefs();
     _noteMoveOrigins = <_NoteMoveOrigin>[];
     var measureStartTick = 0;
@@ -86,6 +88,7 @@ final class EditorController extends Notifier<EditorState> {
     _noteMoveOrigins = null;
     _noteMoveInitialPattern = null;
     _noteMoveCopyMode = false;
+    _noteMoveHasMoved = false;
   }
 
   void beginGraceMoveGesture() => _beginGroupedEditGesture();
@@ -369,8 +372,14 @@ final class EditorController extends Notifier<EditorState> {
 
   /// Return selected hits to inferred spelling, preserving stored event gates
   /// and all source data. Rolls retain their explicit rhythmic duration.
-  void useAutomaticNoteDurations() {
-    final selections = _selectedNoteRefs();
+  void useAutomaticNoteDurations({bool entireProject = false}) {
+    final selections = entireProject
+        ? {
+            for (final m in state.pattern.measures)
+              for (final n in m.notes)
+                NoteSelection(measureId: m.id, noteId: n.id),
+          }
+        : _selectedNoteRefs();
     if (selections.isEmpty) return;
     var changed = false;
     final measures = <Measure>[];
@@ -1252,8 +1261,7 @@ final class EditorController extends Notifier<EditorState> {
     required String instrumentId,
     required int tick,
   }) {
-    if (_noteMoveOrigins != null &&
-        (_noteMoveOrigins!.length > 1 || _noteMoveCopyMode)) {
+    if (_noteMoveOrigins != null && _noteMoveOrigins!.isNotEmpty) {
       _moveNoteGroup(
         noteId: noteId,
         destinationMeasureId: destinationMeasureId,
@@ -1293,6 +1301,20 @@ final class EditorController extends Notifier<EditorState> {
       snappedTick,
     );
     if (occupied != null && occupied.id != noteId) return;
+    if (destinationMeasure.notes.any(
+      (other) =>
+          other.id != noteId &&
+          other.instrumentId == instrumentId &&
+          (other.durationIsExplicit || other.roll != null) &&
+          other.musicalPosition.compareTo(
+                MusicalPosition.fromTicks(snappedTick),
+              ) <
+              0 &&
+          MusicalPosition.fromTicks(snappedTick).compareTo(other.musicalEnd) <
+              0,
+    )) {
+      return;
+    }
     if (sourceMeasure.id == destinationMeasure.id &&
         note.instrumentId == instrumentId &&
         note.tick == snappedTick) {
@@ -1314,7 +1336,9 @@ final class EditorController extends Notifier<EditorState> {
       pattern: state.pattern,
       sourceMeasureId: sourceMeasure.id,
       destinationMeasureId: destinationMeasure.id,
-      note: noteToMove,
+      note: noteToMove.roll == null
+          ? noteToMove.copyWith(durationIsExplicit: false)
+          : noteToMove,
       instrumentId: instrumentId,
       tick: snappedTick,
       now: _now,
@@ -1373,6 +1397,12 @@ final class EditorController extends Notifier<EditorState> {
     final int targetRow = state.visibleInstrumentIds.indexOf(instrumentId);
     if (anchorRow < 0 || targetRow < 0) return;
     final int rowDelta = targetRow - anchorRow;
+    if (!_noteMoveHasMoved &&
+        !_noteMoveCopyMode &&
+        positionDelta == MusicalPosition.fromTicks(0) &&
+        rowDelta == 0) {
+      return;
+    }
     final Set<String> movingIds = _noteMoveCopyMode
         ? const <String>{}
         : <String>{
@@ -1437,8 +1467,13 @@ final class EditorController extends Notifier<EditorState> {
         (DrumNote note) =>
             !movingIds.contains(note.id) &&
             note.instrumentId == destinationInstrumentId &&
-            localPosition.compareTo(note.musicalEnd) < 0 &&
-            note.musicalPosition.compareTo(localEnd) < 0,
+            (note.musicalPosition == localPosition ||
+                ((note.durationIsExplicit || note.roll != null) &&
+                    note.musicalPosition.compareTo(localPosition) < 0 &&
+                    localPosition.compareTo(note.musicalEnd) < 0) ||
+                (origin.note.roll != null &&
+                    localPosition.compareTo(note.musicalPosition) < 0 &&
+                    note.musicalPosition.compareTo(localEnd) < 0)),
       );
       if (occupiedByUnselected) return;
 
@@ -1452,6 +1487,9 @@ final class EditorController extends Notifier<EditorState> {
       final int localTick = localPosition.approximateTicks.round();
       final DrumNote moved = origin.dragNote.copyWith(
         instrumentId: destinationInstrumentId,
+        durationIsExplicit: origin.note.roll == null
+            ? false
+            : origin.note.durationIsExplicit,
         tick: localTick,
         exactPosition: localPosition,
         articulation: keepsArticulation
@@ -1479,6 +1517,10 @@ final class EditorController extends Notifier<EditorState> {
         measures: <Measure>[
           for (final Measure measure in measures)
             measure.copyWith(
+              rests: PatternEditing.restsAfterNotes(
+                measure.rests,
+                additions[measure.id] ?? const <DrumNote>[],
+              ),
               notes: <DrumNote>[
                 ...measure.notes.where(
                   (DrumNote note) => !movingIds.contains(note.id),
@@ -1510,6 +1552,7 @@ final class EditorController extends Notifier<EditorState> {
               a.musicalPosition == b.musicalPosition &&
               a.instrumentId == b.instrumentId &&
               a.articulation == b.articulation &&
+              a.durationIsExplicit == b.durationIsExplicit &&
               a.velocity == b.velocity &&
               _measureForNote(next, id)?.id ==
                   _measureForNote(state.pattern, id)?.id;
@@ -1531,6 +1574,7 @@ final class EditorController extends Notifier<EditorState> {
         })) {
       return;
     }
+    _noteMoveHasMoved = true;
     _commit(
       next,
       selectedMeasureId: movedAnchor.measureId,
@@ -3594,6 +3638,16 @@ final class EditorController extends Notifier<EditorState> {
     if (n == null) return;
     final m = state.selectionMeasure!;
     final tick = n.tick + steps * state.grid.tickStep;
+    if (state.selectionOrigin == SelectionOrigin.grid ||
+        state.selectionOrigin == SelectionOrigin.gridNotes) {
+      moveNote(
+        noteId: n.id,
+        destinationMeasureId: m.id,
+        instrumentId: n.instrumentId,
+        tick: tick,
+      );
+      return;
+    }
     if (tick < 0 ||
         tick + n.durationTicks > m.lengthTicks ||
         m.noteAt(n.instrumentId, tick) != null) {
@@ -3756,6 +3810,16 @@ final class EditorController extends Notifier<EditorState> {
     }
     final String instrumentId = state.visibleInstrumentIds[destinationIndex];
     if (measure.noteAt(instrumentId, note.tick) != null) return;
+    if (measure.notes.any(
+      (other) =>
+          other.id != note.id &&
+          other.instrumentId == instrumentId &&
+          (other.durationIsExplicit || other.roll != null) &&
+          other.musicalPosition.compareTo(note.musicalPosition) < 0 &&
+          note.musicalPosition.compareTo(other.musicalEnd) < 0,
+    )) {
+      return;
+    }
     final DrumInstrument? instrument = DrumKit.byId(instrumentId);
     if (instrument == null) return;
 
@@ -3764,6 +3828,7 @@ final class EditorController extends Notifier<EditorState> {
     );
     final DrumNote moved = note.copyWith(
       instrumentId: instrumentId,
+      durationIsExplicit: note.roll == null ? false : note.durationIsExplicit,
       articulation: keepsArticulation
           ? note.articulation
           : NoteArticulation.normal,

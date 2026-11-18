@@ -29,8 +29,13 @@ from house-style choices, and preserve explicit user intent.
   articulations, techniques, dynamics, sticking, grace notes, and measured rolls.
 - Choosing a value for new score/piano-roll input does not make its written
   duration explicit. Only resizing an already selected note fixes its duration.
-  Preserve this distinction on movement and Undo/Redo; never silently clear
-  ambiguous legacy flags. The duration dock uses a dot modifier, with no Auto
+  On MIDI diamond movement, restore inferred written duration as explicitly
+  requested by the user; preserve stored gates, rolls, and all other events.
+  A genuine move followed by a return to the original cell stays automatic;
+  a pointer gesture that never left the original cell must not clear a value.
+  Undo restores the original manual value. Score-only movements retain their
+  explicit values. Never globally clear ambiguous legacy flags on load; use
+  the user's explicit duration-reset command instead. The dock has no Auto
   button. Its rest button always shows a quarter-rest icon independently of
   the actual input duration.
 - Distinguish a drum attack's inferred written duration from an explicit musical
@@ -57,7 +62,8 @@ out of musical engraving inputs and caches; they remain valid for input geometry
 Model meter hierarchically: measure, beat groups, beats, subdivisions. Distinguish
 3/4 from 6/8 and support saved additive groupings such as 7/8 = 2+2+3, 2+3+2, or 3+2+2.
 Represent tuplets with explicit boundaries, members, base values, and ratios.
-The default 11/8 engraving style is 3+3+3+2; saved beat groups override it.
+The default 11/8 engraving style is 3+3+3+2; 8/8 is 3+3+2 (user-confirmed).
+Saved beat groups override these defaults.
 Ordinary eighth notes in 6/8 are not triplets. A finer binary subdivision must not
 be mistaken for a tuplet. Preserve explicit interpretation for ambiguous cases.
 
@@ -65,11 +71,25 @@ Choose rhythmic spellings in this order: exact musical meaning, valid metric and
 tuplet structure, readable beats and syncopations, contextual consistency, then
 compactness. Use distinct rules for notes and rests, including whole-measure rests.
 Do not blindly minimize symbol count or split every note at every beat.
+Within valid binary silent spans, choose the smallest complete rest decomposition
+instead of greedy per-symbol filling. Keep strong metric/tuplet boundaries and
+explicit note durations. Weak rest alignment is a preference, not a reason to
+create chains of 32nd/64th rests. Never round away a fractional musical interval.
 
 Preserve `Linear`, `Hands / feet`, and `Drums / cymbals` profiles and manual stem/beam
 overrides. Resolve incompatible simultaneous rhythms or explicit durations without
 collapsing away their meaning. Keep notation settings persistent and undoable where
 appropriate; maintain compatible loading of older projects and explicit migrations.
+
+At a simultaneous attack, group by the actual engraved end, not by whether the
+duration is explicit. Automatic percussion members may adopt a shorter fixed
+member's value; never overwrite another explicit value. This avoids artificial
+auxiliary voices when editing one chord member. Derive every grid-drag preview,
+including a single note, from the pointer-down snapshot; returning to the original
+cell restores positions and entered rests. For automatic notes it also restores
+the notation plan; previously fixed MIDI values become automatic per the policy
+above. Do not trim
+unselected explicit notes as a side effect of passing through them during drag.
 
 Screen, Pages, and PDF must agree musically, although layout may differ. Coordinate
 mapping for selection, hit-testing, and playhead movement must match the rendered
@@ -81,7 +101,10 @@ notation also resolves legacy conflicts using exact positions without rewriting
 loaded source events. Independent voices may legitimately contain a rest and
 another instrument's note at the same time: do not globally hide such rests.
 Use the shared cached screen/PDF rest layout to prevent visual overlap with
-noteheads, stems and beams. The dot toolbar control is a centered geometric
+noteheads, flags, stems and beams. All rests of a notation voice in a measure
+must share one horizontal baseline. Resolve collisions for the complete row
+with ordered horizontal placement; never move individual rests vertically.
+The dot toolbar control is a centered geometric
 5-by-5 circle rather than a font glyph.
 
 ## Notation implementation and regression checks
@@ -111,6 +134,18 @@ in Web build output for observing actual Web Audio starts during grid changes.
 Automatic recognition supports non-nested 3:2 groups. Ambiguous sparse patterns
 use a deterministic broader valid group; explicit hints preserve user intent.
 Do not expand arbitrary or nested tuplets at the expense of core notation cases.
+After recognising attack groups, also consider isolated explicit triplet values
+in compatible local spans (e.g. nt.ost starts with an explicit 160-tick hi-hat).
+Preserve exact values and the larger recognised groups; never spell that 160 as
+tied binary 120+30+10 crumbs or silently replace it with 240. Keep opening tuplets
+and visible tempo labels from overlapping. The original nt.ost is a regression
+fixture in test/fixtures/nt_duration_regression.ost.
+The later user clarification explicitly requests the straight nt reference.
+Restore all its written-duration flags through the undoable automatic-duration
+command (or the supplied nt-restored.ost), retaining its event gates. This is a
+user-authorized recovery, not an implicit import migration. Auxiliary notation
+lanes retain their profile's stem direction; inactive leading/trailing padding
+uses nonprinting spacers, while actual internal silence remains printed.
 
 ## Validation and reporting
 

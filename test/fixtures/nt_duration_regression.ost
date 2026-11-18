@@ -1,0 +1,336 @@
+{
+  "version": 18,
+  "ppq": 960,
+  "name": "nt",
+  "tempo": 90,
+  "grid": "sixteenth",
+  "kit": [
+    "hi-hat",
+    "snare",
+    "kick"
+  ],
+  "mix": {},
+  "samples": {},
+  "tempoRegions": [
+    {
+      "startTick": 0,
+      "endTick": 5280,
+      "bpm": 121
+    }
+  ],
+  "measures": [
+    {
+      "numerator": 11,
+      "denominator": 8,
+      "notation": {
+        "beatGroups": [],
+        "detectTuplets": true,
+        "tuplets": []
+      },
+      "rests": [
+        {
+          "instrument": "kick",
+          "tick": 0,
+          "duration": 480
+        }
+      ],
+      "notes": [
+        {
+          "instrument": "hi-hat",
+          "tick": 960,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 1440,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 1920,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 2400,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 2880,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 3360,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 3840,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 4320,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 4800,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "kick",
+          "tick": 720,
+          "duration": 80,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "snare",
+          "tick": 960,
+          "duration": 80,
+          "velocity": 120,
+          "articulation": "accent",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "kick",
+          "tick": 1440,
+          "duration": 80,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "kick",
+          "tick": 2160,
+          "duration": 80,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "kick",
+          "tick": 2880,
+          "duration": 80,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "kick",
+          "tick": 3600,
+          "duration": 80,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "snare",
+          "tick": 3840,
+          "duration": 80,
+          "velocity": 120,
+          "articulation": "accent",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "snare",
+          "tick": 480,
+          "duration": 480,
+          "durationIsExplicit": true,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "connect",
+          "stemDirection": "up"
+        },
+        {
+          "instrument": "snare",
+          "tick": 1680,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "snare",
+          "tick": 2160,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "snare",
+          "tick": 2640,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "snare",
+          "tick": 3120,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "snare",
+          "tick": 3360,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "snare",
+          "tick": 4560,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "snare",
+          "tick": 5040,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "kick",
+          "tick": 4800,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "kick",
+          "tick": 4320,
+          "duration": 240,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "connect"
+        },
+        {
+          "instrument": "snare",
+          "tick": 4080,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "snare",
+          "tick": 1200,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "kick",
+          "tick": 0,
+          "duration": 720,
+          "durationIsExplicit": true,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 480,
+          "duration": 160,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "hi-hat",
+          "tick": 0,
+          "duration": 160,
+          "durationIsExplicit": true,
+          "velocity": 96,
+          "articulation": "normal",
+          "technique": "standard",
+          "beamDirective": "automatic"
+        },
+        {
+          "instrument": "snare",
+          "tick": 240,
+          "duration": 240,
+          "velocity": 42,
+          "articulation": "ghost",
+          "technique": "standard",
+          "beamDirective": "connect",
+          "stemDirection": "up"
+        }
+      ]
+    }
+  ],
+  "activeVariationIndex": null,
+  "variations": []
+}
