@@ -17,6 +17,12 @@ class NotationToolsDock extends StatelessWidget {
     required this.stickingMode,
     required this.restSelected,
     required this.rollEnabled,
+    this.accentSelected = false,
+    this.strongAccentSelected = false,
+    this.ghostSelected = false,
+    this.crescendoSelected = false,
+    this.diminuendoSelected = false,
+    this.graceSelected = false,
     required this.onDuration,
     required this.onToggleDot,
     required this.canSetDuration,
@@ -30,6 +36,8 @@ class NotationToolsDock extends StatelessWidget {
     required this.onStemDirection,
     required this.onRest,
     this.onResetDurations,
+    this.stemControlsEnabled = false,
+    this.selectedStemDirection,
   });
 
   final int selectedCount;
@@ -37,6 +45,12 @@ class NotationToolsDock extends StatelessWidget {
   final bool stickingMode;
   final bool restSelected;
   final bool rollEnabled;
+  final bool accentSelected;
+  final bool strongAccentSelected;
+  final bool ghostSelected;
+  final bool crescendoSelected;
+  final bool diminuendoSelected;
+  final bool graceSelected;
   final ValueChanged<int> onDuration;
   final VoidCallback onToggleDot;
   final bool Function(int ticks) canSetDuration;
@@ -50,6 +64,8 @@ class NotationToolsDock extends StatelessWidget {
   final ValueChanged<StemDirection> onStemDirection;
   final VoidCallback onRest;
   final ValueChanged<bool>? onResetDurations;
+  final bool stemControlsEnabled;
+  final StemDirection? selectedStemDirection;
 
   @override
   Widget build(BuildContext context) {
@@ -141,9 +157,10 @@ class NotationToolsDock extends StatelessWidget {
               children: <Widget>[
                 _ToolButton(
                   label: 'Accent',
-                  selected: false,
+                  selected: accentSelected,
                   enabled: hasSelection,
                   palette: p,
+                  selectedGlow: true,
                   child: Text(
                     '>',
                     style: TextStyle(
@@ -156,9 +173,10 @@ class NotationToolsDock extends StatelessWidget {
                 ),
                 _ToolButton(
                   label: 'Strong accent (marcato)',
-                  selected: false,
+                  selected: strongAccentSelected,
                   enabled: hasSelection,
                   palette: p,
+                  selectedGlow: true,
                   onTap: onStrongAccent,
                   child: Text(
                     '^',
@@ -171,17 +189,19 @@ class NotationToolsDock extends StatelessWidget {
                 ),
                 _ToolButton(
                   label: 'Crescendo',
-                  selected: false,
-                  enabled: multi,
+                  selected: crescendoSelected,
+                  enabled: multi || crescendoSelected,
                   palette: p,
+                  selectedGlow: true,
                   child: _HairpinGlyph(color: p.textPrimary, crescendo: true),
                   onTap: () => onDynamic(true),
                 ),
                 _ToolButton(
                   label: 'Diminuendo',
-                  selected: false,
-                  enabled: multi,
+                  selected: diminuendoSelected,
+                  enabled: multi || diminuendoSelected,
                   palette: p,
+                  selectedGlow: true,
                   child: _HairpinGlyph(color: p.textPrimary, crescendo: false),
                   onTap: () => onDynamic(false),
                 ),
@@ -192,9 +212,10 @@ class NotationToolsDock extends StatelessWidget {
               children: <Widget>[
                 _ToolButton(
                   label: 'Ghost note',
-                  selected: false,
+                  selected: ghostSelected,
                   enabled: hasSelection,
                   palette: p,
+                  selectedGlow: true,
                   child: Text(
                     '(•)',
                     style: TextStyle(fontSize: 14, color: p.textPrimary),
@@ -203,9 +224,10 @@ class NotationToolsDock extends StatelessWidget {
                 ),
                 _ToolButton(
                   label: 'Flam grace note',
-                  selected: false,
+                  selected: graceSelected,
                   enabled: hasSelection,
                   palette: p,
+                  selectedGlow: true,
                   child: _GraceGlyph(color: p.textPrimary),
                   onTap: () => onGrace(true),
                 ),
@@ -222,8 +244,10 @@ class NotationToolsDock extends StatelessWidget {
                     ])
                   _ToolButton(
                     label: label,
-                    selected: false,
-                    enabled: hasSelection,
+                    selected:
+                        stemControlsEnabled &&
+                        selectedStemDirection == direction,
+                    enabled: hasSelection && stemControlsEnabled,
                     palette: p,
                     child: _StemDirectionGlyph(
                       color: p.textPrimary,

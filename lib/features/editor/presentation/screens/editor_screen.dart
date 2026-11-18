@@ -24,6 +24,7 @@ import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/pattern.dart';
+import '../../domain/entities/staff_voicing.dart';
 import '../../domain/entities/time_signature.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
@@ -814,6 +815,52 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                 stickingMode: _stickingMode,
                                 restSelected: state.placementIsRest,
                                 rollEnabled: rollEligibleNotes.isNotEmpty,
+                                stemControlsEnabled:
+                                    state.voicing == StaffVoicing.linear,
+                                selectedStemDirection:
+                                    selectedNotes.isNotEmpty &&
+                                        selectedNotes
+                                                .map(
+                                                  (n) =>
+                                                      n.linearStemDirection ??
+                                                      n.stemDirection,
+                                                )
+                                                .toSet()
+                                                .length ==
+                                            1
+                                    ? selectedNotes.first.linearStemDirection ??
+                                          selectedNotes.first.stemDirection
+                                    : null,
+                                accentSelected: selectedNotes.any(
+                                  (note) =>
+                                      note.articulation ==
+                                      NoteArticulation.accent,
+                                ),
+                                strongAccentSelected: selectedNotes.any(
+                                  (note) =>
+                                      note.articulation ==
+                                          NoteArticulation.accent &&
+                                      note.velocity >= 127,
+                                ),
+                                ghostSelected: selectedNotes.any(
+                                  (note) =>
+                                      note.articulation ==
+                                      NoteArticulation.ghost,
+                                ),
+                                crescendoSelected: selectedNotes.any(
+                                  (note) =>
+                                      note.dynamicMark == DynamicMark.crescendo,
+                                ),
+                                diminuendoSelected: selectedNotes.any(
+                                  (note) =>
+                                      note.dynamicMark ==
+                                      DynamicMark.diminuendo,
+                                ),
+                                graceSelected: selectedNotes.any(
+                                  (note) =>
+                                      note.graceGroup?.kind ==
+                                      GraceGroupKind.flam,
+                                ),
                                 onDuration: controller.setPlacementDuration,
                                 onToggleDot: controller.togglePlacementDot,
                                 canSetDuration:

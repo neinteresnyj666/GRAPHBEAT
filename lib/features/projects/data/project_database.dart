@@ -82,7 +82,12 @@ class Hits extends Table {
   TextColumn get beamDirective =>
       text().withDefault(const Constant('automatic'))();
   TextColumn get dynamicMark => text().nullable()();
+  TextColumn get dynamicGroupId => text().nullable()();
+  IntColumn get dynamicBaseVelocity => integer().nullable()();
+  IntColumn get articulationBaseVelocity => integer().nullable()();
+  TextColumn get articulationBaseArticulation => text().nullable()();
   TextColumn get stemDirection => text().nullable()();
+  TextColumn get linearStemDirection => text().nullable()();
   TextColumn get teacherComment => text().nullable()();
   TextColumn get exactTime => text().nullable()();
   BoolColumn get durationIsExplicit =>
@@ -259,7 +264,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 27;
+  int get schemaVersion => 30;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -309,12 +314,36 @@ class ProjectDatabase extends _$ProjectDatabase {
       if (from < 25 && !await _hasColumn('hits', 'stem_direction')) {
         await m.addColumn(hits, hits.stemDirection);
       }
-      if (from < 27 && !await _hasColumn('bars', 'notation')) await m.addColumn(bars, bars.notation);
+      if (from < 27 && !await _hasColumn('bars', 'notation')) {
+        await m.addColumn(bars, bars.notation);
+      }
+      if (from < 28) {
+        if (!await _hasColumn('hits', 'dynamic_group_id')) {
+          await m.addColumn(hits, hits.dynamicGroupId);
+        }
+        if (!await _hasColumn('hits', 'dynamic_base_velocity')) {
+          await m.addColumn(hits, hits.dynamicBaseVelocity);
+        }
+        if (!await _hasColumn('hits', 'articulation_base_velocity')) {
+          await m.addColumn(hits, hits.articulationBaseVelocity);
+        }
+      }
+      if (from < 29 &&
+          !await _hasColumn('hits', 'articulation_base_articulation')) {
+        await m.addColumn(hits, hits.articulationBaseArticulation);
+      }
+      if (from < 30 && !await _hasColumn('hits', 'linear_stem_direction')) {
+        await m.addColumn(hits, hits.linearStemDirection);
+      }
       if (from < 26) {
         if (!await _hasColumn('hits', 'duration_is_explicit')) {
           await m.addColumn(hits, hits.durationIsExplicit);
         }
-        if ((await customSelect("SELECT name FROM sqlite_master WHERE type='table' AND name='rest_events'").get()).isEmpty) await m.createTable(restEvents);
+        if ((await customSelect(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='rest_events'",
+        ).get()).isEmpty) {
+          await m.createTable(restEvents);
+        }
       }
       if (from < 23 && !await _hasColumn('projects', 'revision')) {
         await m.addColumn(projects, projects.revision);
@@ -525,8 +554,21 @@ class ProjectDatabase extends _$ProjectDatabase {
                             'beamDirective': note.beamDirective.name,
                             if (note.stemDirection != StemDirection.automatic)
                               'stemDirection': note.stemDirection.name,
+                            if (note.linearStemDirection != null)
+                              'linearStemDirection':
+                                  note.linearStemDirection!.name,
                             if (note.dynamicMark != DynamicMark.none)
                               'dynamicMark': note.dynamicMark.name,
+                            if (note.dynamicGroupId != null)
+                              'dynamicGroupId': note.dynamicGroupId,
+                            if (note.dynamicBaseVelocity != null)
+                              'dynamicBaseVelocity': note.dynamicBaseVelocity,
+                            if (note.articulationBaseVelocity != null)
+                              'articulationBaseVelocity':
+                                  note.articulationBaseVelocity,
+                            if (note.articulationBaseArticulation != null)
+                              'articulationBaseArticulation':
+                                  note.articulationBaseArticulation!.name,
                             if (note.teacherComment != null)
                               'teacherComment': note.teacherComment,
                           },
@@ -583,11 +625,18 @@ class ProjectDatabase extends _$ProjectDatabase {
               dynamicMark: Value(
                 n.dynamicMark == DynamicMark.none ? null : n.dynamicMark.name,
               ),
+              dynamicGroupId: Value(n.dynamicGroupId),
+              dynamicBaseVelocity: Value(n.dynamicBaseVelocity),
+              articulationBaseVelocity: Value(n.articulationBaseVelocity),
+              articulationBaseArticulation: Value(
+                n.articulationBaseArticulation?.name,
+              ),
               stemDirection: Value(
                 n.stemDirection == StemDirection.automatic
                     ? null
                     : n.stemDirection.name,
               ),
+              linearStemDirection: Value(n.linearStemDirection?.name),
               teacherComment: Value(n.teacherComment),
             ),
         ]),
@@ -680,9 +729,21 @@ class ProjectDatabase extends _$ProjectDatabase {
                 dynamicMark: n.dynamicMark == null
                     ? DynamicMark.none
                     : DynamicMark.values.byName(n.dynamicMark!),
+                dynamicGroupId: n.dynamicGroupId,
+                dynamicBaseVelocity: n.dynamicBaseVelocity,
+                articulationBaseVelocity: n.articulationBaseVelocity,
+                articulationBaseArticulation:
+                    n.articulationBaseArticulation == null
+                    ? null
+                    : NoteArticulation.values.byName(
+                        n.articulationBaseArticulation!,
+                      ),
                 stemDirection: n.stemDirection == null
                     ? StemDirection.automatic
                     : StemDirection.values.byName(n.stemDirection!),
+                linearStemDirection: n.linearStemDirection == null
+                    ? null
+                    : StemDirection.values.byName(n.linearStemDirection!),
                 teacherComment: n.teacherComment,
               ),
           ],
@@ -815,11 +876,26 @@ class ProjectDatabase extends _$ProjectDatabase {
                         rawNote['dynamicMark'] as String,
                       )
                     : DynamicMark.none,
+                dynamicGroupId: rawNote['dynamicGroupId'] as String?,
+                dynamicBaseVelocity: rawNote['dynamicBaseVelocity'] as int?,
+                articulationBaseVelocity:
+                    rawNote['articulationBaseVelocity'] as int?,
+                articulationBaseArticulation:
+                    rawNote['articulationBaseArticulation'] is String
+                    ? NoteArticulation.values.byName(
+                        rawNote['articulationBaseArticulation'] as String,
+                      )
+                    : null,
                 stemDirection: rawNote['stemDirection'] is String
                     ? StemDirection.values.byName(
                         rawNote['stemDirection'] as String,
                       )
                     : StemDirection.automatic,
+                linearStemDirection: rawNote['linearStemDirection'] is String
+                    ? StemDirection.values.byName(
+                        rawNote['linearStemDirection'] as String,
+                      )
+                    : null,
                 teacherComment: rawNote['teacherComment'] as String?,
               )
             else

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../domain/entities/instrument.dart';
@@ -7,6 +9,8 @@ import '../../domain/services/staff_rhythm.dart';
 /// Bravura uses four staff spaces per em. Draw at the musical baseline,
 /// not the centre of the font's (much taller) text line box.
 abstract final class StaffGlyphs {
+  static final Map<int, double> _noteheadHalfWidths = <int, double>{};
+
   /// Chooses the notehead in a chord that actually sits on the shared stem.
   /// Collision-avoiding heads are shifted horizontally; anchoring to one of
   /// those shifted heads makes beams miss the note column.
@@ -159,25 +163,7 @@ abstract final class StaffGlyphs {
     bool selected = false,
     double size = 40,
   }) {
-    final whole = baseDuration >= 3840;
-    final half = baseDuration >= 1920;
-    final code = switch (instrument.noteheadFor(technique)) {
-      NoteheadGlyph.solid =>
-        whole
-            ? 0xE0A2
-            : half
-            ? 0xE0A3
-            : 0xE0A4,
-      NoteheadGlyph.cross =>
-        whole
-            ? 0xE0A7
-            : half
-            ? 0xE0A8
-            : 0xE0A9,
-      NoteheadGlyph.circleCross => 0xE0B3,
-      NoteheadGlyph.diamond => half ? 0xE0D9 : 0xE0DB,
-      NoteheadGlyph.triangle => half ? 0xE0BC : 0xE0BE,
-    };
+    final code = headCode(instrument, baseDuration, technique);
     draw(
       canvas,
       String.fromCharCode(code),
@@ -210,6 +196,60 @@ abstract final class StaffGlyphs {
     if (technique == DrumTechnique.choked) {
       canvas.drawCircle(center.translate(0, -14), 2.2, Paint()..color = color);
     }
+  }
+
+  /// Horizontal ink extent of the same Bravura notehead used by [head].
+  /// Hairpins use it to meet the outer edge of their first and last noteheads.
+  static double headHalfWidth(
+    DrumInstrument instrument,
+    int baseDuration,
+    DrumTechnique technique, {
+    double size = 40,
+  }) {
+    final int code = headCode(instrument, baseDuration, technique);
+    return _noteheadHalfWidths.putIfAbsent(code, () {
+      final text = TextPainter(
+        text: TextSpan(
+          text: String.fromCharCode(code),
+          style: TextStyle(fontFamily: 'Bravura', fontSize: size),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final boxes = text.getBoxesForSelection(
+        const TextSelection(baseOffset: 0, extentOffset: 1),
+      );
+      if (boxes.isEmpty) return text.width / 2;
+      final double left = boxes.map((box) => box.left).reduce(math.min);
+      final double right = boxes.map((box) => box.right).reduce(math.max);
+      final double glyphCenter = text.width / 2;
+      return math.max((left - glyphCenter).abs(), (right - glyphCenter).abs());
+    });
+  }
+
+  static int headCode(
+    DrumInstrument instrument,
+    int baseDuration,
+    DrumTechnique technique,
+  ) {
+    final whole = baseDuration >= 3840;
+    final half = baseDuration >= 1920;
+    return switch (instrument.noteheadFor(technique)) {
+      NoteheadGlyph.solid =>
+        whole
+            ? 0xE0A2
+            : half
+            ? 0xE0A3
+            : 0xE0A4,
+      NoteheadGlyph.cross =>
+        whole
+            ? 0xE0A7
+            : half
+            ? 0xE0A8
+            : 0xE0A9,
+      NoteheadGlyph.circleCross => 0xE0B3,
+      NoteheadGlyph.diamond => half ? 0xE0D9 : 0xE0DB,
+      NoteheadGlyph.triangle => half ? 0xE0BC : 0xE0BE,
+    };
   }
 
   static void flag(

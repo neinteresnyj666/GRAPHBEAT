@@ -1563,6 +1563,49 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _dynamicGroupIdMeta = const VerificationMeta(
+    'dynamicGroupId',
+  );
+  @override
+  late final GeneratedColumn<String> dynamicGroupId = GeneratedColumn<String>(
+    'dynamic_group_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dynamicBaseVelocityMeta =
+      const VerificationMeta('dynamicBaseVelocity');
+  @override
+  late final GeneratedColumn<int> dynamicBaseVelocity = GeneratedColumn<int>(
+    'dynamic_base_velocity',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _articulationBaseVelocityMeta =
+      const VerificationMeta('articulationBaseVelocity');
+  @override
+  late final GeneratedColumn<int> articulationBaseVelocity =
+      GeneratedColumn<int>(
+        'articulation_base_velocity',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _articulationBaseArticulationMeta =
+      const VerificationMeta('articulationBaseArticulation');
+  @override
+  late final GeneratedColumn<String> articulationBaseArticulation =
+      GeneratedColumn<String>(
+        'articulation_base_articulation',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _stemDirectionMeta = const VerificationMeta(
     'stemDirection',
   );
@@ -1574,6 +1617,17 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _linearStemDirectionMeta =
+      const VerificationMeta('linearStemDirection');
+  @override
+  late final GeneratedColumn<String> linearStemDirection =
+      GeneratedColumn<String>(
+        'linear_stem_direction',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _teacherCommentMeta = const VerificationMeta(
     'teacherComment',
   );
@@ -1625,7 +1679,12 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     sticking,
     beamDirective,
     dynamicMark,
+    dynamicGroupId,
+    dynamicBaseVelocity,
+    articulationBaseVelocity,
+    articulationBaseArticulation,
     stemDirection,
+    linearStemDirection,
     teacherComment,
     exactTime,
     durationIsExplicit,
@@ -1740,12 +1799,57 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         ),
       );
     }
+    if (data.containsKey('dynamic_group_id')) {
+      context.handle(
+        _dynamicGroupIdMeta,
+        dynamicGroupId.isAcceptableOrUnknown(
+          data['dynamic_group_id']!,
+          _dynamicGroupIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('dynamic_base_velocity')) {
+      context.handle(
+        _dynamicBaseVelocityMeta,
+        dynamicBaseVelocity.isAcceptableOrUnknown(
+          data['dynamic_base_velocity']!,
+          _dynamicBaseVelocityMeta,
+        ),
+      );
+    }
+    if (data.containsKey('articulation_base_velocity')) {
+      context.handle(
+        _articulationBaseVelocityMeta,
+        articulationBaseVelocity.isAcceptableOrUnknown(
+          data['articulation_base_velocity']!,
+          _articulationBaseVelocityMeta,
+        ),
+      );
+    }
+    if (data.containsKey('articulation_base_articulation')) {
+      context.handle(
+        _articulationBaseArticulationMeta,
+        articulationBaseArticulation.isAcceptableOrUnknown(
+          data['articulation_base_articulation']!,
+          _articulationBaseArticulationMeta,
+        ),
+      );
+    }
     if (data.containsKey('stem_direction')) {
       context.handle(
         _stemDirectionMeta,
         stemDirection.isAcceptableOrUnknown(
           data['stem_direction']!,
           _stemDirectionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('linear_stem_direction')) {
+      context.handle(
+        _linearStemDirectionMeta,
+        linearStemDirection.isAcceptableOrUnknown(
+          data['linear_stem_direction']!,
+          _linearStemDirectionMeta,
         ),
       );
     }
@@ -1834,9 +1938,29 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         DriftSqlType.string,
         data['${effectivePrefix}dynamic_mark'],
       ),
+      dynamicGroupId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}dynamic_group_id'],
+      ),
+      dynamicBaseVelocity: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}dynamic_base_velocity'],
+      ),
+      articulationBaseVelocity: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}articulation_base_velocity'],
+      ),
+      articulationBaseArticulation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}articulation_base_articulation'],
+      ),
       stemDirection: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}stem_direction'],
+      ),
+      linearStemDirection: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}linear_stem_direction'],
       ),
       teacherComment: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -1873,7 +1997,12 @@ class Hit extends DataClass implements Insertable<Hit> {
   final String? sticking;
   final String beamDirective;
   final String? dynamicMark;
+  final String? dynamicGroupId;
+  final int? dynamicBaseVelocity;
+  final int? articulationBaseVelocity;
+  final String? articulationBaseArticulation;
   final String? stemDirection;
+  final String? linearStemDirection;
   final String? teacherComment;
   final String? exactTime;
   final bool durationIsExplicit;
@@ -1891,7 +2020,12 @@ class Hit extends DataClass implements Insertable<Hit> {
     this.sticking,
     required this.beamDirective,
     this.dynamicMark,
+    this.dynamicGroupId,
+    this.dynamicBaseVelocity,
+    this.articulationBaseVelocity,
+    this.articulationBaseArticulation,
     this.stemDirection,
+    this.linearStemDirection,
     this.teacherComment,
     this.exactTime,
     required this.durationIsExplicit,
@@ -1920,8 +2054,27 @@ class Hit extends DataClass implements Insertable<Hit> {
     if (!nullToAbsent || dynamicMark != null) {
       map['dynamic_mark'] = Variable<String>(dynamicMark);
     }
+    if (!nullToAbsent || dynamicGroupId != null) {
+      map['dynamic_group_id'] = Variable<String>(dynamicGroupId);
+    }
+    if (!nullToAbsent || dynamicBaseVelocity != null) {
+      map['dynamic_base_velocity'] = Variable<int>(dynamicBaseVelocity);
+    }
+    if (!nullToAbsent || articulationBaseVelocity != null) {
+      map['articulation_base_velocity'] = Variable<int>(
+        articulationBaseVelocity,
+      );
+    }
+    if (!nullToAbsent || articulationBaseArticulation != null) {
+      map['articulation_base_articulation'] = Variable<String>(
+        articulationBaseArticulation,
+      );
+    }
     if (!nullToAbsent || stemDirection != null) {
       map['stem_direction'] = Variable<String>(stemDirection);
+    }
+    if (!nullToAbsent || linearStemDirection != null) {
+      map['linear_stem_direction'] = Variable<String>(linearStemDirection);
     }
     if (!nullToAbsent || teacherComment != null) {
       map['teacher_comment'] = Variable<String>(teacherComment);
@@ -1956,9 +2109,25 @@ class Hit extends DataClass implements Insertable<Hit> {
       dynamicMark: dynamicMark == null && nullToAbsent
           ? const Value.absent()
           : Value(dynamicMark),
+      dynamicGroupId: dynamicGroupId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dynamicGroupId),
+      dynamicBaseVelocity: dynamicBaseVelocity == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dynamicBaseVelocity),
+      articulationBaseVelocity: articulationBaseVelocity == null && nullToAbsent
+          ? const Value.absent()
+          : Value(articulationBaseVelocity),
+      articulationBaseArticulation:
+          articulationBaseArticulation == null && nullToAbsent
+          ? const Value.absent()
+          : Value(articulationBaseArticulation),
       stemDirection: stemDirection == null && nullToAbsent
           ? const Value.absent()
           : Value(stemDirection),
+      linearStemDirection: linearStemDirection == null && nullToAbsent
+          ? const Value.absent()
+          : Value(linearStemDirection),
       teacherComment: teacherComment == null && nullToAbsent
           ? const Value.absent()
           : Value(teacherComment),
@@ -1988,7 +2157,20 @@ class Hit extends DataClass implements Insertable<Hit> {
       sticking: serializer.fromJson<String?>(json['sticking']),
       beamDirective: serializer.fromJson<String>(json['beamDirective']),
       dynamicMark: serializer.fromJson<String?>(json['dynamicMark']),
+      dynamicGroupId: serializer.fromJson<String?>(json['dynamicGroupId']),
+      dynamicBaseVelocity: serializer.fromJson<int?>(
+        json['dynamicBaseVelocity'],
+      ),
+      articulationBaseVelocity: serializer.fromJson<int?>(
+        json['articulationBaseVelocity'],
+      ),
+      articulationBaseArticulation: serializer.fromJson<String?>(
+        json['articulationBaseArticulation'],
+      ),
       stemDirection: serializer.fromJson<String?>(json['stemDirection']),
+      linearStemDirection: serializer.fromJson<String?>(
+        json['linearStemDirection'],
+      ),
       teacherComment: serializer.fromJson<String?>(json['teacherComment']),
       exactTime: serializer.fromJson<String?>(json['exactTime']),
       durationIsExplicit: serializer.fromJson<bool>(json['durationIsExplicit']),
@@ -2011,7 +2193,16 @@ class Hit extends DataClass implements Insertable<Hit> {
       'sticking': serializer.toJson<String?>(sticking),
       'beamDirective': serializer.toJson<String>(beamDirective),
       'dynamicMark': serializer.toJson<String?>(dynamicMark),
+      'dynamicGroupId': serializer.toJson<String?>(dynamicGroupId),
+      'dynamicBaseVelocity': serializer.toJson<int?>(dynamicBaseVelocity),
+      'articulationBaseVelocity': serializer.toJson<int?>(
+        articulationBaseVelocity,
+      ),
+      'articulationBaseArticulation': serializer.toJson<String?>(
+        articulationBaseArticulation,
+      ),
       'stemDirection': serializer.toJson<String?>(stemDirection),
+      'linearStemDirection': serializer.toJson<String?>(linearStemDirection),
       'teacherComment': serializer.toJson<String?>(teacherComment),
       'exactTime': serializer.toJson<String?>(exactTime),
       'durationIsExplicit': serializer.toJson<bool>(durationIsExplicit),
@@ -2032,7 +2223,12 @@ class Hit extends DataClass implements Insertable<Hit> {
     Value<String?> sticking = const Value.absent(),
     String? beamDirective,
     Value<String?> dynamicMark = const Value.absent(),
+    Value<String?> dynamicGroupId = const Value.absent(),
+    Value<int?> dynamicBaseVelocity = const Value.absent(),
+    Value<int?> articulationBaseVelocity = const Value.absent(),
+    Value<String?> articulationBaseArticulation = const Value.absent(),
     Value<String?> stemDirection = const Value.absent(),
+    Value<String?> linearStemDirection = const Value.absent(),
     Value<String?> teacherComment = const Value.absent(),
     Value<String?> exactTime = const Value.absent(),
     bool? durationIsExplicit,
@@ -2050,9 +2246,24 @@ class Hit extends DataClass implements Insertable<Hit> {
     sticking: sticking.present ? sticking.value : this.sticking,
     beamDirective: beamDirective ?? this.beamDirective,
     dynamicMark: dynamicMark.present ? dynamicMark.value : this.dynamicMark,
+    dynamicGroupId: dynamicGroupId.present
+        ? dynamicGroupId.value
+        : this.dynamicGroupId,
+    dynamicBaseVelocity: dynamicBaseVelocity.present
+        ? dynamicBaseVelocity.value
+        : this.dynamicBaseVelocity,
+    articulationBaseVelocity: articulationBaseVelocity.present
+        ? articulationBaseVelocity.value
+        : this.articulationBaseVelocity,
+    articulationBaseArticulation: articulationBaseArticulation.present
+        ? articulationBaseArticulation.value
+        : this.articulationBaseArticulation,
     stemDirection: stemDirection.present
         ? stemDirection.value
         : this.stemDirection,
+    linearStemDirection: linearStemDirection.present
+        ? linearStemDirection.value
+        : this.linearStemDirection,
     teacherComment: teacherComment.present
         ? teacherComment.value
         : this.teacherComment,
@@ -2084,9 +2295,24 @@ class Hit extends DataClass implements Insertable<Hit> {
       dynamicMark: data.dynamicMark.present
           ? data.dynamicMark.value
           : this.dynamicMark,
+      dynamicGroupId: data.dynamicGroupId.present
+          ? data.dynamicGroupId.value
+          : this.dynamicGroupId,
+      dynamicBaseVelocity: data.dynamicBaseVelocity.present
+          ? data.dynamicBaseVelocity.value
+          : this.dynamicBaseVelocity,
+      articulationBaseVelocity: data.articulationBaseVelocity.present
+          ? data.articulationBaseVelocity.value
+          : this.articulationBaseVelocity,
+      articulationBaseArticulation: data.articulationBaseArticulation.present
+          ? data.articulationBaseArticulation.value
+          : this.articulationBaseArticulation,
       stemDirection: data.stemDirection.present
           ? data.stemDirection.value
           : this.stemDirection,
+      linearStemDirection: data.linearStemDirection.present
+          ? data.linearStemDirection.value
+          : this.linearStemDirection,
       teacherComment: data.teacherComment.present
           ? data.teacherComment.value
           : this.teacherComment,
@@ -2113,7 +2339,14 @@ class Hit extends DataClass implements Insertable<Hit> {
           ..write('sticking: $sticking, ')
           ..write('beamDirective: $beamDirective, ')
           ..write('dynamicMark: $dynamicMark, ')
+          ..write('dynamicGroupId: $dynamicGroupId, ')
+          ..write('dynamicBaseVelocity: $dynamicBaseVelocity, ')
+          ..write('articulationBaseVelocity: $articulationBaseVelocity, ')
+          ..write(
+            'articulationBaseArticulation: $articulationBaseArticulation, ',
+          )
           ..write('stemDirection: $stemDirection, ')
+          ..write('linearStemDirection: $linearStemDirection, ')
           ..write('teacherComment: $teacherComment, ')
           ..write('exactTime: $exactTime, ')
           ..write('durationIsExplicit: $durationIsExplicit')
@@ -2122,7 +2355,7 @@ class Hit extends DataClass implements Insertable<Hit> {
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     barId,
     instrument,
@@ -2136,11 +2369,16 @@ class Hit extends DataClass implements Insertable<Hit> {
     sticking,
     beamDirective,
     dynamicMark,
+    dynamicGroupId,
+    dynamicBaseVelocity,
+    articulationBaseVelocity,
+    articulationBaseArticulation,
     stemDirection,
+    linearStemDirection,
     teacherComment,
     exactTime,
     durationIsExplicit,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2158,7 +2396,13 @@ class Hit extends DataClass implements Insertable<Hit> {
           other.sticking == this.sticking &&
           other.beamDirective == this.beamDirective &&
           other.dynamicMark == this.dynamicMark &&
+          other.dynamicGroupId == this.dynamicGroupId &&
+          other.dynamicBaseVelocity == this.dynamicBaseVelocity &&
+          other.articulationBaseVelocity == this.articulationBaseVelocity &&
+          other.articulationBaseArticulation ==
+              this.articulationBaseArticulation &&
           other.stemDirection == this.stemDirection &&
+          other.linearStemDirection == this.linearStemDirection &&
           other.teacherComment == this.teacherComment &&
           other.exactTime == this.exactTime &&
           other.durationIsExplicit == this.durationIsExplicit);
@@ -2178,7 +2422,12 @@ class HitsCompanion extends UpdateCompanion<Hit> {
   final Value<String?> sticking;
   final Value<String> beamDirective;
   final Value<String?> dynamicMark;
+  final Value<String?> dynamicGroupId;
+  final Value<int?> dynamicBaseVelocity;
+  final Value<int?> articulationBaseVelocity;
+  final Value<String?> articulationBaseArticulation;
   final Value<String?> stemDirection;
+  final Value<String?> linearStemDirection;
   final Value<String?> teacherComment;
   final Value<String?> exactTime;
   final Value<bool> durationIsExplicit;
@@ -2197,7 +2446,12 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.sticking = const Value.absent(),
     this.beamDirective = const Value.absent(),
     this.dynamicMark = const Value.absent(),
+    this.dynamicGroupId = const Value.absent(),
+    this.dynamicBaseVelocity = const Value.absent(),
+    this.articulationBaseVelocity = const Value.absent(),
+    this.articulationBaseArticulation = const Value.absent(),
     this.stemDirection = const Value.absent(),
+    this.linearStemDirection = const Value.absent(),
     this.teacherComment = const Value.absent(),
     this.exactTime = const Value.absent(),
     this.durationIsExplicit = const Value.absent(),
@@ -2217,7 +2471,12 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.sticking = const Value.absent(),
     this.beamDirective = const Value.absent(),
     this.dynamicMark = const Value.absent(),
+    this.dynamicGroupId = const Value.absent(),
+    this.dynamicBaseVelocity = const Value.absent(),
+    this.articulationBaseVelocity = const Value.absent(),
+    this.articulationBaseArticulation = const Value.absent(),
     this.stemDirection = const Value.absent(),
+    this.linearStemDirection = const Value.absent(),
     this.teacherComment = const Value.absent(),
     this.exactTime = const Value.absent(),
     this.durationIsExplicit = const Value.absent(),
@@ -2243,7 +2502,12 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Expression<String>? sticking,
     Expression<String>? beamDirective,
     Expression<String>? dynamicMark,
+    Expression<String>? dynamicGroupId,
+    Expression<int>? dynamicBaseVelocity,
+    Expression<int>? articulationBaseVelocity,
+    Expression<String>? articulationBaseArticulation,
     Expression<String>? stemDirection,
+    Expression<String>? linearStemDirection,
     Expression<String>? teacherComment,
     Expression<String>? exactTime,
     Expression<bool>? durationIsExplicit,
@@ -2263,7 +2527,16 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       if (sticking != null) 'sticking': sticking,
       if (beamDirective != null) 'beam_directive': beamDirective,
       if (dynamicMark != null) 'dynamic_mark': dynamicMark,
+      if (dynamicGroupId != null) 'dynamic_group_id': dynamicGroupId,
+      if (dynamicBaseVelocity != null)
+        'dynamic_base_velocity': dynamicBaseVelocity,
+      if (articulationBaseVelocity != null)
+        'articulation_base_velocity': articulationBaseVelocity,
+      if (articulationBaseArticulation != null)
+        'articulation_base_articulation': articulationBaseArticulation,
       if (stemDirection != null) 'stem_direction': stemDirection,
+      if (linearStemDirection != null)
+        'linear_stem_direction': linearStemDirection,
       if (teacherComment != null) 'teacher_comment': teacherComment,
       if (exactTime != null) 'exact_time': exactTime,
       if (durationIsExplicit != null)
@@ -2286,7 +2559,12 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Value<String?>? sticking,
     Value<String>? beamDirective,
     Value<String?>? dynamicMark,
+    Value<String?>? dynamicGroupId,
+    Value<int?>? dynamicBaseVelocity,
+    Value<int?>? articulationBaseVelocity,
+    Value<String?>? articulationBaseArticulation,
     Value<String?>? stemDirection,
+    Value<String?>? linearStemDirection,
     Value<String?>? teacherComment,
     Value<String?>? exactTime,
     Value<bool>? durationIsExplicit,
@@ -2306,7 +2584,14 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       sticking: sticking ?? this.sticking,
       beamDirective: beamDirective ?? this.beamDirective,
       dynamicMark: dynamicMark ?? this.dynamicMark,
+      dynamicGroupId: dynamicGroupId ?? this.dynamicGroupId,
+      dynamicBaseVelocity: dynamicBaseVelocity ?? this.dynamicBaseVelocity,
+      articulationBaseVelocity:
+          articulationBaseVelocity ?? this.articulationBaseVelocity,
+      articulationBaseArticulation:
+          articulationBaseArticulation ?? this.articulationBaseArticulation,
       stemDirection: stemDirection ?? this.stemDirection,
+      linearStemDirection: linearStemDirection ?? this.linearStemDirection,
       teacherComment: teacherComment ?? this.teacherComment,
       exactTime: exactTime ?? this.exactTime,
       durationIsExplicit: durationIsExplicit ?? this.durationIsExplicit,
@@ -2356,8 +2641,29 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     if (dynamicMark.present) {
       map['dynamic_mark'] = Variable<String>(dynamicMark.value);
     }
+    if (dynamicGroupId.present) {
+      map['dynamic_group_id'] = Variable<String>(dynamicGroupId.value);
+    }
+    if (dynamicBaseVelocity.present) {
+      map['dynamic_base_velocity'] = Variable<int>(dynamicBaseVelocity.value);
+    }
+    if (articulationBaseVelocity.present) {
+      map['articulation_base_velocity'] = Variable<int>(
+        articulationBaseVelocity.value,
+      );
+    }
+    if (articulationBaseArticulation.present) {
+      map['articulation_base_articulation'] = Variable<String>(
+        articulationBaseArticulation.value,
+      );
+    }
     if (stemDirection.present) {
       map['stem_direction'] = Variable<String>(stemDirection.value);
+    }
+    if (linearStemDirection.present) {
+      map['linear_stem_direction'] = Variable<String>(
+        linearStemDirection.value,
+      );
     }
     if (teacherComment.present) {
       map['teacher_comment'] = Variable<String>(teacherComment.value);
@@ -2390,7 +2696,14 @@ class HitsCompanion extends UpdateCompanion<Hit> {
           ..write('sticking: $sticking, ')
           ..write('beamDirective: $beamDirective, ')
           ..write('dynamicMark: $dynamicMark, ')
+          ..write('dynamicGroupId: $dynamicGroupId, ')
+          ..write('dynamicBaseVelocity: $dynamicBaseVelocity, ')
+          ..write('articulationBaseVelocity: $articulationBaseVelocity, ')
+          ..write(
+            'articulationBaseArticulation: $articulationBaseArticulation, ',
+          )
           ..write('stemDirection: $stemDirection, ')
+          ..write('linearStemDirection: $linearStemDirection, ')
           ..write('teacherComment: $teacherComment, ')
           ..write('exactTime: $exactTime, ')
           ..write('durationIsExplicit: $durationIsExplicit, ')
@@ -5865,7 +6178,12 @@ typedef $$HitsTableCreateCompanionBuilder = HitsCompanion Function({
   Value<String?> sticking,
   Value<String> beamDirective,
   Value<String?> dynamicMark,
+  Value<String?> dynamicGroupId,
+  Value<int?> dynamicBaseVelocity,
+  Value<int?> articulationBaseVelocity,
+  Value<String?> articulationBaseArticulation,
   Value<String?> stemDirection,
+  Value<String?> linearStemDirection,
   Value<String?> teacherComment,
   Value<String?> exactTime,
   Value<bool> durationIsExplicit,
@@ -5885,7 +6203,12 @@ typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
   Value<String?> sticking,
   Value<String> beamDirective,
   Value<String?> dynamicMark,
+  Value<String?> dynamicGroupId,
+  Value<int?> dynamicBaseVelocity,
+  Value<int?> articulationBaseVelocity,
+  Value<String?> articulationBaseArticulation,
   Value<String?> stemDirection,
+  Value<String?> linearStemDirection,
   Value<String?> teacherComment,
   Value<String?> exactTime,
   Value<bool> durationIsExplicit,
@@ -5983,8 +6306,33 @@ class $$HitsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get dynamicGroupId => $composableBuilder(
+    column: $table.dynamicGroupId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dynamicBaseVelocity => $composableBuilder(
+    column: $table.dynamicBaseVelocity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get articulationBaseVelocity => $composableBuilder(
+    column: $table.articulationBaseVelocity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get articulationBaseArticulation => $composableBuilder(
+    column: $table.articulationBaseArticulation,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get stemDirection => $composableBuilder(
     column: $table.stemDirection,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get linearStemDirection => $composableBuilder(
+    column: $table.linearStemDirection,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6096,8 +6444,34 @@ class $$HitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get dynamicGroupId => $composableBuilder(
+    column: $table.dynamicGroupId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dynamicBaseVelocity => $composableBuilder(
+    column: $table.dynamicBaseVelocity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get articulationBaseVelocity => $composableBuilder(
+    column: $table.articulationBaseVelocity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get articulationBaseArticulation =>
+      $composableBuilder(
+        column: $table.articulationBaseArticulation,
+        builder: (column) => ColumnOrderings(column),
+      );
+
   ColumnOrderings<String> get stemDirection => $composableBuilder(
     column: $table.stemDirection,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get linearStemDirection => $composableBuilder(
+    column: $table.linearStemDirection,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -6195,8 +6569,34 @@ class $$HitsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get dynamicGroupId => $composableBuilder(
+    column: $table.dynamicGroupId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get dynamicBaseVelocity => $composableBuilder(
+    column: $table.dynamicBaseVelocity,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get articulationBaseVelocity => $composableBuilder(
+    column: $table.articulationBaseVelocity,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get articulationBaseArticulation =>
+      $composableBuilder(
+        column: $table.articulationBaseArticulation,
+        builder: (column) => column,
+      );
+
   GeneratedColumn<String> get stemDirection => $composableBuilder(
     column: $table.stemDirection,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get linearStemDirection => $composableBuilder(
+    column: $table.linearStemDirection,
     builder: (column) => column,
   );
 
@@ -6278,7 +6678,13 @@ class $$HitsTableTableManager
                 Value<String?> sticking = const Value.absent(),
                 Value<String> beamDirective = const Value.absent(),
                 Value<String?> dynamicMark = const Value.absent(),
+                Value<String?> dynamicGroupId = const Value.absent(),
+                Value<int?> dynamicBaseVelocity = const Value.absent(),
+                Value<int?> articulationBaseVelocity = const Value.absent(),
+                Value<String?> articulationBaseArticulation =
+                    const Value.absent(),
                 Value<String?> stemDirection = const Value.absent(),
+                Value<String?> linearStemDirection = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
                 Value<String?> exactTime = const Value.absent(),
                 Value<bool> durationIsExplicit = const Value.absent(),
@@ -6297,7 +6703,12 @@ class $$HitsTableTableManager
                 sticking: sticking,
                 beamDirective: beamDirective,
                 dynamicMark: dynamicMark,
+                dynamicGroupId: dynamicGroupId,
+                dynamicBaseVelocity: dynamicBaseVelocity,
+                articulationBaseVelocity: articulationBaseVelocity,
+                articulationBaseArticulation: articulationBaseArticulation,
                 stemDirection: stemDirection,
+                linearStemDirection: linearStemDirection,
                 teacherComment: teacherComment,
                 exactTime: exactTime,
                 durationIsExplicit: durationIsExplicit,
@@ -6318,7 +6729,13 @@ class $$HitsTableTableManager
                 Value<String?> sticking = const Value.absent(),
                 Value<String> beamDirective = const Value.absent(),
                 Value<String?> dynamicMark = const Value.absent(),
+                Value<String?> dynamicGroupId = const Value.absent(),
+                Value<int?> dynamicBaseVelocity = const Value.absent(),
+                Value<int?> articulationBaseVelocity = const Value.absent(),
+                Value<String?> articulationBaseArticulation =
+                    const Value.absent(),
                 Value<String?> stemDirection = const Value.absent(),
+                Value<String?> linearStemDirection = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
                 Value<String?> exactTime = const Value.absent(),
                 Value<bool> durationIsExplicit = const Value.absent(),
@@ -6337,7 +6754,12 @@ class $$HitsTableTableManager
                 sticking: sticking,
                 beamDirective: beamDirective,
                 dynamicMark: dynamicMark,
+                dynamicGroupId: dynamicGroupId,
+                dynamicBaseVelocity: dynamicBaseVelocity,
+                articulationBaseVelocity: articulationBaseVelocity,
+                articulationBaseArticulation: articulationBaseArticulation,
                 stemDirection: stemDirection,
+                linearStemDirection: linearStemDirection,
                 teacherComment: teacherComment,
                 exactTime: exactTime,
                 durationIsExplicit: durationIsExplicit,

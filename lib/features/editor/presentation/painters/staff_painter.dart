@@ -260,12 +260,7 @@ class StaffPainter extends CustomPainter {
       final offsets = <String, double>{};
       for (final lane in StaffRhythm.plan(measure, voicing).voices) {
         final tokens = lane.tokens;
-        final links = lane.beams;
-        final directions = StaffRhythm.stemDirections(
-          tokens,
-          links,
-          defaultUp: lane.defaultUp,
-        );
+        final directions = lane.directions;
         for (var index = 0; index < tokens.length; index++) {
           offsets.addAll(
             _headOffsets(tokens[index].notes, stemsUp: directions[index]),
@@ -284,11 +279,7 @@ class StaffPainter extends CustomPainter {
   Iterable<({DrumNote note, MusicalPosition position, double offset})>
   _headsForMeasure(Measure measure) sync* {
     for (final lane in StaffRhythm.plan(measure, voicing).voices) {
-      final directions = StaffRhythm.stemDirections(
-        lane.tokens,
-        lane.beams,
-        defaultUp: lane.defaultUp,
-      );
+      final directions = lane.directions;
       for (var i = 0; i < lane.tokens.length; i++) {
         final token = lane.tokens[i];
         final offsets = _headOffsets(token.notes, stemsUp: directions[i]);
@@ -1093,7 +1084,6 @@ class StaffPainter extends CustomPainter {
         ),
       );
       for (final notationVoice in notationPlan.voices) {
-        final voiceUp = notationVoice.defaultUp;
         if (m.notes.isEmpty && m.rests.isEmpty) {
           text(
             canvas,
@@ -1108,11 +1098,7 @@ class StaffPainter extends CustomPainter {
         }
         final tokens = notationVoice.tokens;
         final beamLinks = notationVoice.beams;
-        final stemDirections = StaffRhythm.stemDirections(
-          tokens,
-          beamLinks,
-          defaultUp: voiceUp,
-        );
+        final stemDirections = notationVoice.directions;
         for (var ti = 0; ti < tokens.length; ti++) {
           final t = tokens[ti];
           if (t.isSpacer) continue;
@@ -1429,13 +1415,14 @@ class StaffPainter extends CustomPainter {
             first,
             last,
             group.actualCount,
-            voiceUp,
+            notationVoice.tupletUp(group),
             palette,
             centerX: (first + last) / 2,
           );
         }
       }
-      for (final accent in StaffRhythm.plan(m, voicing).accents) {
+      final NotationPlan measurePlan = StaffRhythm.plan(m, voicing);
+      for (final accent in measurePlan.accents) {
         final accentY = top - 53;
         final accentX = x(accent.position.approximateTicks);
         final marcato = accent.marcato;
@@ -1455,11 +1442,68 @@ class StaffPainter extends CustomPainter {
             ..strokeWidth = 1.3,
         );
       }
-      for (final hairpin in StaffRhythm.plan(m, voicing).hairpins) {
-        final startX = x(hairpin.start.approximateTicks);
-        final endX = x(hairpin.end.approximateTicks);
+      final Map<String, double> headOffsets = _offsetsForMeasure(m);
+      final Map<String, int> writtenDurations = <String, int>{
+        for (final voice in measurePlan.voices)
+          for (
+            var tokenIndex = 0;
+            tokenIndex < voice.tokens.length;
+            tokenIndex++
+          )
+            for (final note in voice.tokens[tokenIndex].notes)
+              note.id: voice.tokens[tokenIndex].baseDuration,
+      };
+      for (final hairpin in measurePlan.hairpins) {
+        const double hairpinOverhang = 2.0;
+        final DynamicMark dynamicMark = hairpin.crescendo
+            ? DynamicMark.crescendo
+            : DynamicMark.diminuendo;
+        final List<DrumNote> startNotes = m.notes
+            .where(
+              (note) =>
+                  note.dynamicMark == dynamicMark &&
+                  note.musicalPosition == hairpin.start,
+            )
+            .toList();
+        final List<DrumNote> endNotes = m.notes
+            .where(
+              (note) =>
+                  note.dynamicMark == dynamicMark &&
+                  note.musicalPosition == hairpin.end,
+            )
+            .toList();
+        double noteheadEdge(List<DrumNote> notes, {required bool leftEdge}) {
+          if (notes.isEmpty) {
+            return x((leftEdge ? hairpin.start : hairpin.end).approximateTicks);
+          }
+          final List<double> edges = notes
+              .map((note) {
+                final DrumInstrument instrument = DrumKit.requireById(
+                  note.instrumentId,
+                );
+                final double center = _snapStaffCoordinate(
+                  x(note.musicalPosition.approximateTicks) +
+                      (headOffsets[note.id] ?? 0),
+                );
+                final double halfWidth = StaffGlyphs.headHalfWidth(
+                  instrument,
+                  writtenDurations[note.id] ?? note.durationTicks,
+                  note.technique,
+                );
+                return center + (leftEdge ? -halfWidth : halfWidth);
+              })
+              .toList(growable: false);
+          return leftEdge ? edges.reduce(math.min) : edges.reduce(math.max);
+        }
+
+        final double startX =
+            noteheadEdge(startNotes, leftEdge: true) - hairpinOverhang;
+        final double endX =
+            noteheadEdge(endNotes, leftEdge: false) + hairpinOverhang;
         if (endX - startX < 10) continue;
-        const centerY = 52.0;
+        // Keep the dynamic hairpin below downward stems and lower tuplet
+        // brackets; drawing it near the staff edge made long stems cross it.
+        const centerY = 124.0;
         const opening = 7.0;
         final startOpening = hairpin.crescendo ? 0.0 : opening;
         final endOpening = hairpin.crescendo ? opening : 0.0;
@@ -1468,14 +1512,14 @@ class StaffPainter extends CustomPainter {
           Offset(endX, top + centerY - endOpening),
           Paint()
             ..color = palette.textPrimary
-            ..strokeWidth = 1.1,
+            ..strokeWidth = 1.5,
         );
         canvas.drawLine(
           Offset(startX, top + centerY + startOpening),
           Offset(endX, top + centerY + endOpening),
           Paint()
             ..color = palette.textPrimary
-            ..strokeWidth = 1.1,
+            ..strokeWidth = 1.5,
         );
       }
       canvas.drawLine(

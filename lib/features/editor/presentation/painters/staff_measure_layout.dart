@@ -10,7 +10,7 @@ final class StaffMeasureLayout {
   final double width;
   static const double standardStartInset = 42;
   static const double trailingInset = 18;
-  static const double graceLead = 36;
+  static const double graceLead = 22;
   static const double graceSeparation = 14;
 
   /// Leave room for the meter, a clear gap, and up to 9 units of chord-head

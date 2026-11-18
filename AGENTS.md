@@ -170,3 +170,16 @@ readability; provide representative visual examples for review.
 
 Report implemented behavior, adopted musical/style rules, verification actually
 performed, and remaining limitations. Never claim checks that were not run.
+
+## Manual Linear stem buttons
+
+Manual stem buttons are enabled only in Linear. New commands store nullable
+linearStemDirection separately from legacy stemDirection; other profiles ignore
+the new field and retain their established rendering. Null preserves legacy
+behaviour; automatic explicitly resets a Linear column. Notes sharing one stem
+column turn together. Resolve manual Linear directions after rhythmic analysis,
+partition existing beam links where directions differ, and retain beam levels
+within each fragment. Never change tokens, durations, rests, tuplet membership,
+source IDs, MIDI timing or voicing allocation to implement a stem flip. Screen,
+hit-testing, rest collision layout and PDF use NotationVoice.directions.
+Overrides persist in JSON v21 and SQLite schema 30 (nullable migration).

@@ -175,7 +175,12 @@ final class DrumNote {
     this.velocity = 96,
     this.beamDirective = BeamDirective.automatic,
     this.stemDirection = StemDirection.automatic,
+    this.linearStemDirection,
     this.dynamicMark = DynamicMark.none,
+    this.dynamicGroupId,
+    this.dynamicBaseVelocity,
+    this.articulationBaseArticulation,
+    this.articulationBaseVelocity,
     this.teacherComment,
     this.exactPosition,
     this.exactDuration,
@@ -199,7 +204,23 @@ final class DrumNote {
   final int velocity;
   final BeamDirective beamDirective;
   final StemDirection stemDirection;
+
+  /// Optional manual direction used only by Linear engraving. Null keeps the
+  /// legacy behaviour; automatic explicitly restores Linear's default.
+  final StemDirection? linearStemDirection;
   final DynamicMark dynamicMark;
+
+  /// Shared identity for all notes belonging to one applied dynamic contour.
+  final String? dynamicGroupId;
+
+  /// Original velocity retained while a dynamic contour is active.
+  final int? dynamicBaseVelocity;
+
+  /// Articulation that was present before a toggleable accent/ghost modifier.
+  final NoteArticulation? articulationBaseArticulation;
+
+  /// Velocity before an accent/ghost modifier, so toggling it off is lossless.
+  final int? articulationBaseVelocity;
   final String? teacherComment;
 
   /// Lossless PPQ-tick position for rhythmic values between integer ticks.
@@ -241,7 +262,16 @@ final class DrumNote {
     int? velocity,
     BeamDirective? beamDirective,
     StemDirection? stemDirection,
+    StemDirection? linearStemDirection,
+    bool clearLinearStemDirection = false,
     DynamicMark? dynamicMark,
+    String? dynamicGroupId,
+    int? dynamicBaseVelocity,
+    NoteArticulation? articulationBaseArticulation,
+    int? articulationBaseVelocity,
+    bool clearDynamicContour = false,
+    bool clearArticulationBaseVelocity = false,
+    bool clearArticulationBase = false,
     String? teacherComment,
     bool clearTeacherComment = false,
     MusicalPosition? exactPosition,
@@ -261,7 +291,24 @@ final class DrumNote {
       velocity: velocity ?? this.velocity,
       beamDirective: beamDirective ?? this.beamDirective,
       stemDirection: stemDirection ?? this.stemDirection,
-      dynamicMark: dynamicMark ?? this.dynamicMark,
+      linearStemDirection: clearLinearStemDirection
+          ? null
+          : linearStemDirection ?? this.linearStemDirection,
+      dynamicMark: clearDynamicContour
+          ? DynamicMark.none
+          : dynamicMark ?? this.dynamicMark,
+      dynamicGroupId: clearDynamicContour
+          ? null
+          : dynamicGroupId ?? this.dynamicGroupId,
+      dynamicBaseVelocity: clearDynamicContour
+          ? null
+          : dynamicBaseVelocity ?? this.dynamicBaseVelocity,
+      articulationBaseArticulation: clearArticulationBase
+          ? null
+          : articulationBaseArticulation ?? this.articulationBaseArticulation,
+      articulationBaseVelocity: clearArticulationBaseVelocity
+          ? null
+          : articulationBaseVelocity ?? this.articulationBaseVelocity,
       teacherComment: clearTeacherComment
           ? null
           : teacherComment ?? this.teacherComment,

@@ -214,7 +214,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   bool _beginNoteDrag(Offset position) {
-    final NotationCell? cell = _cellFor(position);
+    final NotationCell? cell = _cellFor(position, requireMarkerShape: true);
     if (cell == null) return false;
     final DrumNote? note = cell.existingNote;
     if (note == null) return false;
@@ -505,7 +505,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   /// Сначала ищет близкую реальную головку, затем ячейку: старые ноты доступны и на более грубой сетке.
-  NotationCell? _cellFor(Offset position) {
+  NotationCell? _cellFor(Offset position, {bool requireMarkerShape = false}) {
     final cell = widget.geometry.cellAt(position);
     if (cell == null) return null;
     final layout = widget.geometry.measures[cell.measureIndex];
@@ -514,10 +514,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     for (final n in cell.measure.notes.where(
       (n) => n.instrumentId == cell.instrument.id,
     )) {
-      final d =
-          (layout.centerXForTick(n.musicalPosition.approximateTicks) -
-                  position.dx)
-              .abs();
+      final double noteX = layout.centerXForTick(
+        n.musicalPosition.approximateTicks,
+      );
+      final double horizontalDistance = (noteX - position.dx).abs();
+      final double d = horizontalDistance;
       final width = widget.geometry
           .cellRectFor(
             measureIndex: cell.measureIndex,
@@ -525,8 +526,22 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
             tick: n.tick,
           )
           .width;
-      final radius = math.min(widget.geometry.rowHeight * .36, width * .4);
-      if (d < distance && d <= math.max(12, radius)) {
+      // Keep the drag/tap target close to the visible marker. In particular,
+      // constrain the vertical distance too: a row-wide target made empty-space
+      // marquee starts feel as if they were stealing the gesture.
+      final double markerRadius = NotationMetrics.gridMarkerDiameter * .5;
+      final double noteY =
+          widget.geometry.gridTop +
+          cell.rowIndex * widget.geometry.rowHeight +
+          widget.geometry.rowHeight / 2;
+      final double verticalDistance = (position.dy - noteY).abs();
+      final double hitRadius = requireMarkerShape
+          ? markerRadius
+          : math.min(markerRadius * .88, math.max(4, width * .36));
+      final bool withinTarget = requireMarkerShape
+          ? horizontalDistance + verticalDistance <= hitRadius
+          : d <= hitRadius && verticalDistance <= hitRadius;
+      if (d < distance && withinTarget) {
         closest = n;
         distance = d;
       }
@@ -543,9 +558,14 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     );
   }
 
-  _GraceHitTarget? _graceHitAt(Offset position) {
+  _GraceHitTarget? _graceHitAt(
+    Offset position, {
+    bool requireMarkerShape = false,
+  }) {
     final double diameter = NotationMetrics.gridMarkerDiameter * .62;
-    final double hitRadius = diameter * .5 + 5;
+    final double hitRadius = requireMarkerShape
+        ? diameter * .5
+        : diameter * .5 + 5;
     for (final MeasureLayout layout in widget.geometry.measures) {
       for (final DrumNote principal in layout.measure.notes) {
         final GraceGroup? group = principal.graceGroup;
@@ -564,7 +584,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                 row * widget.geometry.rowHeight +
                 widget.geometry.rowHeight / 2,
           );
-          if ((position - center).distance <= hitRadius) {
+          final Offset delta = position - center;
+          final bool withinTarget = requireMarkerShape
+              ? delta.dx.abs() + delta.dy.abs() <= hitRadius
+              : delta.distance <= hitRadius;
+          if (withinTarget) {
             return _GraceHitTarget(
               measureId: layout.measure.id,
               noteId: principal.id,
@@ -851,7 +875,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       }
       return;
     }
-    final NotationCell? cell = _cellFor(details.localPosition);
+    final NotationCell? cell = _cellFor(
+      details.localPosition,
+      requireMarkerShape: true,
+    );
     final DrumNote? note = cell?.existingNote;
     final bool preserveRangeSelection =
         note != null &&
@@ -1006,13 +1033,16 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   bool _hasNoteAt(Offset position) {
-    if (_graceHitAt(position) != null) return true;
-    final NotationCell? cell = _cellFor(position);
+    if (_graceHitAt(position, requireMarkerShape: true) != null) return true;
+    final NotationCell? cell = _cellFor(position, requireMarkerShape: true);
     return cell?.existingNote != null;
   }
 
   bool _beginGraceHitDrag(Offset position) {
-    final _GraceHitTarget? target = _graceHitAt(position);
+    final _GraceHitTarget? target = _graceHitAt(
+      position,
+      requireMarkerShape: true,
+    );
     if (target == null) return false;
     _noteMoveController = ref.read(editorControllerProvider.notifier);
     _noteMoveController!.beginGraceMoveGesture();

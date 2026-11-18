@@ -59,6 +59,7 @@ final class EditorController extends Notifier<EditorState> {
     _noteMoveCopyMode = copyMode;
     _noteMoveHasMoved = false;
     final Set<NoteSelection> selected = _selectedNoteRefs();
+    final Map<String, String> copiedDynamicGroups = <String, String>{};
     _noteMoveOrigins = <_NoteMoveOrigin>[];
     var measureStartTick = 0;
     for (final Measure measure in state.pattern.measures) {
@@ -68,13 +69,23 @@ final class EditorController extends Notifier<EditorState> {
           noteId: note.id,
         );
         if (selected.contains(selection)) {
+          final DrumNote dragNote = copyMode ? _cloneNote(note) : note;
+          final String? groupId = note.dynamicGroupId;
+          final DrumNote independentCopy = copyMode && groupId != null
+              ? dragNote.copyWith(
+                  dynamicGroupId: copiedDynamicGroups.putIfAbsent(
+                    groupId,
+                    () => IdFactory.next('dynamic'),
+                  ),
+                )
+              : dragNote;
           _noteMoveOrigins!.add(
             _NoteMoveOrigin(
               note: note,
               absolutePosition:
                   MusicalPosition.fromTicks(measureStartTick) +
                   note.musicalPosition,
-              dragNote: copyMode ? _cloneNote(note) : note,
+              dragNote: independentCopy,
             ),
           );
         }
@@ -666,21 +677,78 @@ final class EditorController extends Notifier<EditorState> {
   /// and survives project save/export without a separate playback overlay.
   void applySelectedDynamicContour({required bool crescendo}) {
     final Set<NoteSelection> selections = _selectedNoteRefs();
-    if (selections.length < 2) return;
+    if (selections.isEmpty) return;
+    final DynamicMark requestedMark = crescendo
+        ? DynamicMark.crescendo
+        : DynamicMark.diminuendo;
+    final DynamicMark oppositeMark = crescendo
+        ? DynamicMark.diminuendo
+        : DynamicMark.crescendo;
+    final List<({String measureId, DrumNote note})> selected =
+        <({String measureId, DrumNote note})>[];
+    for (final NoteSelection selection in selections) {
+      final Measure? measure = state.pattern.measureById(selection.measureId);
+      final DrumNote? note = measure?.noteById(selection.noteId);
+      if (measure == null || note == null) continue;
+      selected.add((measureId: measure.id, note: note));
+    }
+
+    // The same contour button removes the entire contour touched by the
+    // selection, even when only one member of that contour is selected.
+    final Set<String> matchingGroups = _dynamicGroupKeys(
+      selected,
+      requestedMark,
+    );
+    if (matchingGroups.isNotEmpty) {
+      final DrumPattern cleared = _clearDynamicGroups(
+        state.pattern,
+        matchingGroups,
+        requestedMark,
+      );
+      _commit(
+        cleared.copyWith(modifiedAt: _now),
+        selectedMeasureId: state.selectedMeasureId,
+        selection: state.selection,
+        selectedNotes: selections,
+      );
+      return;
+    }
+
+    // Switching the direction replaces any opposite contour touched by the
+    // selection as one undoable operation.
+    final Set<String> oppositeGroups = _dynamicGroupKeys(
+      selected,
+      oppositeMark,
+    );
+    if (oppositeGroups.isNotEmpty) {
+      _commit(
+        _changeDynamicGroupDirection(
+          state.pattern,
+          oppositeGroups,
+          from: oppositeMark,
+          to: requestedMark,
+        ).copyWith(modifiedAt: _now),
+        selectedMeasureId: state.selectedMeasureId,
+        selection: state.selection,
+        selectedNotes: selections,
+      );
+      return;
+    }
+    final DrumPattern basePattern = state.pattern;
     final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
     final List<({String measureId, DrumNote note, int absoluteTick})> ordered =
         <({String measureId, DrumNote note, int absoluteTick})>[];
-    for (final NoteSelection selected in selections) {
-      final Measure? measure = state.pattern.measureById(selected.measureId);
-      final DrumNote? note = measure?.noteById(selected.noteId);
-      if (measure == null || note == null) continue;
+    for (final ({String measureId, DrumNote note}) item in selected) {
+      final DrumNote note =
+          basePattern.measureById(item.measureId)?.noteById(item.note.id) ??
+          item.note;
       selectedByMeasure
-          .putIfAbsent(selected.measureId, () => <String>{})
-          .add(selected.noteId);
+          .putIfAbsent(item.measureId, () => <String>{})
+          .add(note.id);
       ordered.add((
-        measureId: measure.id,
+        measureId: item.measureId,
         note: note,
-        absoluteTick: _absoluteTickFor(measure.id, note.tick),
+        absoluteTick: _absoluteTickFor(item.measureId, note.tick),
       ));
     }
     ordered.sort((a, b) => a.absoluteTick.compareTo(b.absoluteTick));
@@ -691,6 +759,7 @@ final class EditorController extends Notifier<EditorState> {
     // position share one dynamic value instead of being treated as successive
     // points in the ramp.
     if (lastTick == firstTick) return;
+    final String groupId = IdFactory.next('dynamic');
     final Map<NoteSelection, int> targetVelocities = <NoteSelection, int>{
       for (final item in ordered)
         NoteSelection(
@@ -703,7 +772,7 @@ final class EditorController extends Notifier<EditorState> {
           crescendo: crescendo,
         ),
     };
-    final DrumPattern next = state.pattern.copyWith(
+    final DrumPattern next = basePattern.copyWith(
       measures: <Measure>[
         for (final Measure measure in state.pattern.measures)
           if (!selectedByMeasure.containsKey(measure.id))
@@ -716,9 +785,9 @@ final class EditorController extends Notifier<EditorState> {
                     note
                   else
                     note.copyWith(
-                      dynamicMark: crescendo
-                          ? DynamicMark.crescendo
-                          : DynamicMark.diminuendo,
+                      dynamicMark: requestedMark,
+                      dynamicGroupId: groupId,
+                      dynamicBaseVelocity: note.velocity,
                       velocity:
                           targetVelocities[NoteSelection(
                             measureId: measure.id,
@@ -739,8 +808,7 @@ final class EditorController extends Notifier<EditorState> {
                 lastTick: lastTick,
                 crescendo: crescendo,
               ) &&
-          item.note.dynamicMark ==
-              (crescendo ? DynamicMark.crescendo : DynamicMark.diminuendo),
+          item.note.dynamicMark == requestedMark,
     )) {
       return;
     }
@@ -749,6 +817,169 @@ final class EditorController extends Notifier<EditorState> {
       selectedMeasureId: state.selectedMeasureId,
       selection: state.selection,
       selectedNotes: selections,
+    );
+  }
+
+  Set<String> _dynamicGroupKeys(
+    Iterable<({String measureId, DrumNote note})> notes,
+    DynamicMark mark,
+  ) => <String>{
+    for (final ({String measureId, DrumNote note}) item in notes)
+      if (item.note.dynamicMark == mark)
+        item.note.dynamicGroupId == null
+            ? 'legacy:${item.measureId}:${mark.name}'
+            : 'group:${item.note.dynamicGroupId}',
+  };
+
+  DrumPattern _clearDynamicGroups(
+    DrumPattern source,
+    Set<String> groups,
+    DynamicMark mark,
+  ) => source.copyWith(
+    measures: <Measure>[
+      for (final Measure measure in source.measures)
+        measure.copyWith(
+          notes: <DrumNote>[
+            for (final DrumNote note in measure.notes)
+              if (note.dynamicMark != mark ||
+                  !groups.contains(
+                    note.dynamicGroupId == null
+                        ? 'legacy:${measure.id}:${mark.name}'
+                        : 'group:${note.dynamicGroupId}',
+                  ))
+                note
+              else
+                note.copyWith(
+                  velocity:
+                      note.articulation != NoteArticulation.normal &&
+                          note.articulationBaseArticulation != null
+                      ? note.articulation.defaultVelocity
+                      : note.dynamicBaseVelocity ??
+                            note.articulationBaseVelocity ??
+                            note.articulation.defaultVelocity,
+                  clearDynamicContour: true,
+                ),
+          ],
+        ),
+    ],
+  );
+
+  DrumPattern _changeDynamicGroupDirection(
+    DrumPattern source,
+    Set<String> groups, {
+    required DynamicMark from,
+    required DynamicMark to,
+  }) {
+    final Map<String, List<({String measureId, DrumNote note})>> members =
+        <String, List<({String measureId, DrumNote note})>>{};
+    for (final Measure measure in source.measures) {
+      for (final DrumNote note in measure.notes) {
+        if (note.dynamicMark != from) continue;
+        final String key = note.dynamicGroupId == null
+            ? 'legacy:${measure.id}:${from.name}'
+            : 'group:${note.dynamicGroupId}';
+        if (groups.contains(key)) {
+          members
+              .putIfAbsent(key, () => <({String measureId, DrumNote note})>[])
+              .add((measureId: measure.id, note: note));
+        }
+      }
+    }
+    final Map<String, int> targetVelocities = <String, int>{};
+    final Map<String, String> groupIds = <String, String>{};
+    for (final MapEntry<String, List<({String measureId, DrumNote note})>> entry
+        in members.entries) {
+      final items =
+          entry.value
+              .map(
+                (item) => (
+                  measureId: item.measureId,
+                  note: item.note,
+                  absoluteTick: _absoluteTickFor(
+                    item.measureId,
+                    item.note.tick,
+                  ),
+                ),
+              )
+              .toList()
+            ..sort((a, b) => a.absoluteTick.compareTo(b.absoluteTick));
+      final int firstTick = items.first.absoluteTick;
+      final int lastTick = items.last.absoluteTick;
+      final String newGroupId =
+          entry.value.first.note.dynamicGroupId ?? IdFactory.next('dynamic');
+      for (final item in items) {
+        targetVelocities[item.note.id] = firstTick == lastTick
+            ? item.note.velocity
+            : _contourVelocity(
+                item: item,
+                firstTick: firstTick,
+                lastTick: lastTick,
+                crescendo: to == DynamicMark.crescendo,
+              );
+        groupIds[item.note.id] = newGroupId;
+      }
+    }
+    return source.copyWith(
+      measures: <Measure>[
+        for (final Measure measure in source.measures)
+          measure.copyWith(
+            notes: <DrumNote>[
+              for (final DrumNote note in measure.notes)
+                if (!targetVelocities.containsKey(note.id))
+                  note
+                else
+                  note.copyWith(
+                    dynamicMark: to,
+                    dynamicGroupId: groupIds[note.id],
+                    dynamicBaseVelocity:
+                        note.dynamicBaseVelocity ??
+                        note.articulationBaseVelocity ??
+                        note.articulation.defaultVelocity,
+                    velocity: targetVelocities[note.id],
+                  ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  int _velocityForDynamicNote(
+    DrumPattern source,
+    String measureId,
+    DrumNote note,
+  ) {
+    if (note.dynamicMark == DynamicMark.none) return note.velocity;
+    final List<({String measureId, DrumNote note, int absoluteTick})> members =
+        <({String measureId, DrumNote note, int absoluteTick})>[];
+    for (final Measure measure in source.measures) {
+      for (final DrumNote candidate in measure.notes) {
+        final bool sameGroup = note.dynamicGroupId != null
+            ? candidate.dynamicGroupId == note.dynamicGroupId
+            : measure.id == measureId &&
+                  candidate.dynamicGroupId == null &&
+                  candidate.dynamicMark == note.dynamicMark;
+        if (!sameGroup || candidate.dynamicMark != note.dynamicMark) continue;
+        members.add((
+          measureId: measure.id,
+          note: candidate,
+          absoluteTick: _absoluteTickFor(measure.id, candidate.tick),
+        ));
+      }
+    }
+    members.sort((a, b) => a.absoluteTick.compareTo(b.absoluteTick));
+    if (members.length < 2 ||
+        members.first.absoluteTick == members.last.absoluteTick) {
+      return note.velocity;
+    }
+    return _contourVelocity(
+      item: (
+        measureId: measureId,
+        note: note,
+        absoluteTick: _absoluteTickFor(measureId, note.tick),
+      ),
+      firstTick: members.first.absoluteTick,
+      lastTick: members.last.absoluteTick,
+      crescendo: note.dynamicMark == DynamicMark.crescendo,
     );
   }
 
@@ -799,9 +1030,32 @@ final class EditorController extends Notifier<EditorState> {
   void setSelectedMarcato() {
     final Set<NoteSelection> selections = _selectedNoteRefs();
     if (selections.isEmpty) return;
+    final List<({NoteSelection selection, DrumNote note})> eligible =
+        <({NoteSelection selection, DrumNote note})>[];
+    for (final NoteSelection selection in selections) {
+      final DrumNote? note = state.pattern
+          .measureById(selection.measureId)
+          ?.noteById(selection.noteId);
+      if (note != null &&
+          DrumKit.requireById(note.instrumentId).supportsAccent) {
+        eligible.add((selection: selection, note: note));
+      }
+    }
+    if (eligible.isEmpty) return;
+    final bool remove = eligible.any(
+      (item) =>
+          item.note.articulation == NoteArticulation.accent &&
+          item.note.velocity >= 127,
+    );
     final Map<String, Set<String>> byMeasure = <String, Set<String>>{};
-    for (final NoteSelection ref in selections) {
-      byMeasure.putIfAbsent(ref.measureId, () => <String>{}).add(ref.noteId);
+    for (final item in eligible) {
+      if (!remove ||
+          (item.note.articulation == NoteArticulation.accent &&
+              item.note.velocity >= 127)) {
+        byMeasure
+            .putIfAbsent(item.selection.measureId, () => <String>{})
+            .add(item.selection.noteId);
+      }
     }
     final DrumPattern next = state.pattern.copyWith(
       measures: <Measure>[
@@ -812,13 +1066,33 @@ final class EditorController extends Notifier<EditorState> {
             measure.copyWith(
               notes: <DrumNote>[
                 for (final DrumNote note in measure.notes)
-                  if (!byMeasure[measure.id]!.contains(note.id) ||
-                      !DrumKit.requireById(note.instrumentId).supportsAccent)
+                  if (!byMeasure[measure.id]!.contains(note.id))
                     note
+                  else if (remove)
+                    note.copyWith(
+                      articulation:
+                          note.articulationBaseArticulation ??
+                          NoteArticulation.normal,
+                      velocity: note.dynamicMark == DynamicMark.none
+                          ? note.articulationBaseVelocity ??
+                                NoteArticulation.normal.defaultVelocity
+                          : _velocityForDynamicNote(
+                              state.pattern,
+                              measure.id,
+                              note,
+                            ),
+                      clearArticulationBase: true,
+                      clearArticulationBaseVelocity: true,
+                    )
                   else
                     note.copyWith(
                       articulation: NoteArticulation.accent,
                       velocity: 127,
+                      articulationBaseArticulation:
+                          note.articulationBaseArticulation ??
+                          note.articulation,
+                      articulationBaseVelocity:
+                          note.articulationBaseVelocity ?? note.velocity,
                     ),
               ],
             ),
@@ -1047,14 +1321,15 @@ final class EditorController extends Notifier<EditorState> {
   }) {
     final span = selectedNoteSpan(state, notes);
     final range = rulerRange ?? span?.onsets;
-    selectNotes(
-      notes,
-      origin: origin,
-      range: range,
-      loopRange: range == null
-          ? null
-          : _loopForNoteRange(state, range, span?.loop, origin: origin),
-    );
+    // A single object selection remains an edit selection, not a loop range.
+    // Ruler-originated selections keep their explicit timeline loop semantics.
+    final TimelineRangeSelection? loopRange =
+        origin == SelectionOrigin.gridNotes && notes.length == 1
+        ? null
+        : range == null
+        ? null
+        : _loopForNoteRange(state, range, span?.loop, origin: origin);
+    selectNotes(notes, origin: origin, range: range, loopRange: loopRange);
   }
 
   /// Selects all still-existing notes in a marquee range. The first note stays
@@ -1065,14 +1340,17 @@ final class EditorController extends Notifier<EditorState> {
     required TimelineRangeSelection? range,
     TimelineRangeSelection? loopRange,
   }) {
-    final TimelineRangeSelection? effectiveLoopRange =
-        _isLoopSelectionOrigin(origin) ? loopRange ?? range : null;
     final Set<NoteSelection> valid = <NoteSelection>{
       for (final NoteSelection note in notes)
         if (state.pattern.measureById(note.measureId)?.noteById(note.noteId) !=
             null)
           note,
     };
+    final TimelineRangeSelection? effectiveLoopRange =
+        !_isLoopSelectionOrigin(origin) ||
+            (origin == SelectionOrigin.gridNotes && valid.length == 1)
+        ? null
+        : loopRange ?? range;
     if (valid.isEmpty) {
       state = state.copyWith(
         selectedNotes: const <NoteSelection>{},
@@ -1161,7 +1439,6 @@ final class EditorController extends Notifier<EditorState> {
       selectedMeasureId: measureId,
       selection: NoteSelection(measureId: measureId, noteId: note.id),
     );
-    setGridInsertionCursor(measureId: measureId, tick: snapped);
   }
 
   /// Adds a note from the score surface. The chosen value controls input
@@ -1669,7 +1946,12 @@ final class EditorController extends Notifier<EditorState> {
             velocity: note.velocity,
             beamDirective: note.beamDirective,
             stemDirection: note.stemDirection,
+            linearStemDirection: note.linearStemDirection,
             dynamicMark: note.dynamicMark,
+            dynamicGroupId: note.dynamicGroupId,
+            dynamicBaseVelocity: note.dynamicBaseVelocity,
+            articulationBaseArticulation: note.articulationBaseArticulation,
+            articulationBaseVelocity: note.articulationBaseVelocity,
             graceGroup: note.graceGroup,
           ),
         );
@@ -1822,6 +2104,7 @@ final class EditorController extends Notifier<EditorState> {
       for (final String sourceId in placements.keys)
         sourceId: IdFactory.next('note'),
     };
+    final Map<String, String> pastedDynamicGroups = <String, String>{};
     final Map<String, List<DrumNote>> additions = <String, List<DrumNote>>{};
     final Set<NoteSelection> pasted = <NoteSelection>{};
     for (final MapEntry<String, _PastedNotePlacement> entry
@@ -1841,7 +2124,17 @@ final class EditorController extends Notifier<EditorState> {
         velocity: item.velocity,
         beamDirective: item.beamDirective,
         stemDirection: item.stemDirection,
+        linearStemDirection: item.linearStemDirection,
         dynamicMark: item.dynamicMark,
+        dynamicGroupId: item.dynamicGroupId == null
+            ? null
+            : pastedDynamicGroups.putIfAbsent(
+                item.dynamicGroupId!,
+                () => IdFactory.next('dynamic'),
+              ),
+        dynamicBaseVelocity: item.dynamicBaseVelocity,
+        articulationBaseArticulation: item.articulationBaseArticulation,
+        articulationBaseVelocity: item.articulationBaseVelocity,
         graceGroup: _cloneGraceGroup(item.graceGroup),
       );
       additions
@@ -1902,44 +2195,69 @@ final class EditorController extends Notifier<EditorState> {
     final Set<NoteSelection> selections = _selectedNoteRefs();
     if (selections.isEmpty) return;
 
-    final Map<String, Set<String>> selectedIdsByMeasure =
-        <String, Set<String>>{};
-    for (final NoteSelection selected in selections) {
-      selectedIdsByMeasure
-          .putIfAbsent(selected.measureId, () => <String>{})
-          .add(selected.noteId);
-    }
-
-    final bool changed = selections.any((NoteSelection selected) {
+    final bool toggleable =
+        articulation == NoteArticulation.accent ||
+        articulation == NoteArticulation.ghost;
+    final List<({String measureId, DrumNote note})> eligible =
+        <({String measureId, DrumNote note})>[];
+    for (final NoteSelection selection in selections) {
       final DrumNote? note = state.pattern
-          .measureById(selected.measureId)
-          ?.noteById(selected.noteId);
-      return note != null &&
-          note.articulation != articulation &&
+          .measureById(selection.measureId)
+          ?.noteById(selection.noteId);
+      if (note != null &&
           DrumKit.byId(note.instrumentId)?.supportsArticulation(articulation) ==
-              true;
-    });
-    if (!changed) return;
+              true) {
+        eligible.add((measureId: selection.measureId, note: note));
+      }
+    }
+    if (eligible.isEmpty) return;
+    final bool remove =
+        toggleable &&
+        eligible.any((item) => item.note.articulation == articulation);
+    final Set<String> changedIds = <String>{
+      for (final item in eligible)
+        if (!remove || item.note.articulation == articulation) item.note.id,
+    };
+    if (changedIds.isEmpty) return;
 
     final DrumPattern next = state.pattern.copyWith(
       measures: <Measure>[
         for (final Measure measure in state.pattern.measures)
-          if (!selectedIdsByMeasure.containsKey(measure.id))
+          if (!eligible.any((item) => item.measureId == measure.id))
             measure
           else
             measure.copyWith(
               notes: <DrumNote>[
                 for (final DrumNote note in measure.notes)
-                  if (!selectedIdsByMeasure[measure.id]!.contains(note.id) ||
-                      DrumKit.byId(note.instrumentId)
-                              ?.supportsArticulation(articulation) !=
-                          true ||
-                      note.articulation == articulation)
+                  if (!changedIds.contains(note.id))
                     note
+                  else if (remove)
+                    note.copyWith(
+                      articulation:
+                          note.articulationBaseArticulation ??
+                          NoteArticulation.normal,
+                      velocity: note.dynamicMark == DynamicMark.none
+                          ? note.articulationBaseVelocity ??
+                                NoteArticulation.normal.defaultVelocity
+                          : _velocityForDynamicNote(
+                              state.pattern,
+                              measure.id,
+                              note,
+                            ),
+                      clearArticulationBase: true,
+                      clearArticulationBaseVelocity: true,
+                    )
                   else
                     note.copyWith(
                       articulation: articulation,
-                      velocity: articulation.defaultVelocity,
+                      velocity: note.dynamicMark == DynamicMark.none
+                          ? articulation.defaultVelocity
+                          : note.velocity,
+                      articulationBaseVelocity:
+                          note.articulationBaseVelocity ?? note.velocity,
+                      articulationBaseArticulation:
+                          note.articulationBaseArticulation ??
+                          note.articulation,
                     ),
               ],
             ),
@@ -2010,8 +2328,27 @@ final class EditorController extends Notifier<EditorState> {
   void setGraceGroup(GraceGroupKind? kind) {
     final Set<NoteSelection> selections = _selectedNoteRefs();
     if (selections.isEmpty) return;
+    final bool remove =
+        kind != null &&
+        selections.any((selection) {
+          final DrumNote? note = state.pattern
+              .measureById(selection.measureId)
+              ?.noteById(selection.noteId);
+          return note?.graceGroup?.kind == kind;
+        });
+    final Set<String> targetIds = <String>{};
+    for (final NoteSelection selection in selections) {
+      final DrumNote? note = state.pattern
+          .measureById(selection.measureId)
+          ?.noteById(selection.noteId);
+      if (kind == null ||
+          (remove ? note?.graceGroup?.kind == kind : note != null)) {
+        targetIds.add(selection.noteId);
+      }
+    }
     final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
     for (final NoteSelection selected in selections) {
+      if (!targetIds.contains(selected.noteId)) continue;
       selectedByMeasure
           .putIfAbsent(selected.measureId, () => <String>{})
           .add(selected.noteId);
@@ -2027,7 +2364,7 @@ final class EditorController extends Notifier<EditorState> {
                 for (final DrumNote note in measure.notes)
                   if (!selectedByMeasure[measure.id]!.contains(note.id))
                     note
-                  else if (kind == null)
+                  else if (kind == null || remove)
                     note.copyWith(clearGraceGroup: true)
                   else
                     note.copyWith(graceGroup: _graceGroupFor(note, kind)),
@@ -2411,9 +2748,10 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Changes only score engraving for selected neighbouring hits. The
-  /// directive is stored on the earlier hit as a rule for its outgoing beam.
+  /// Manual Linear directions affect shared stem columns, never rhythm or
+  /// the automatic hands/feet and drums/cymbals engraving.
   void setSelectedStemDirection(StemDirection direction) {
+    if (state.voicing != StaffVoicing.linear) return;
     final Set<NoteSelection> selections = _selectedNoteRefs();
     if (selections.isEmpty) return;
     final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
@@ -2421,6 +2759,18 @@ final class EditorController extends Notifier<EditorState> {
       selectedByMeasure
           .putIfAbsent(selected.measureId, () => <String>{})
           .add(selected.noteId);
+    }
+    for (final measure in state.pattern.measures) {
+      final ids = selectedByMeasure[measure.id];
+      if (ids == null) continue;
+      for (final voice in StaffRhythm.plan(
+        measure,
+        StaffVoicing.linear,
+      ).voices) {
+        for (final token in voice.tokens) {
+          if (token.sourceIds.any(ids.contains)) ids.addAll(token.sourceIds);
+        }
+      }
     }
     final DrumPattern next = state.pattern.copyWith(
       measures: <Measure>[
@@ -2434,18 +2784,19 @@ final class EditorController extends Notifier<EditorState> {
                   if (!selectedByMeasure[measure.id]!.contains(note.id))
                     note
                   else
-                    note.copyWith(stemDirection: direction),
+                    note.copyWith(linearStemDirection: direction),
               ],
             ),
       ],
       modifiedAt: _now,
     );
-    if (selections.every((NoteSelection ref) {
-      final DrumNote? note = state.pattern
-          .measureById(ref.measureId)
-          ?.noteById(ref.noteId);
-      return note?.stemDirection == direction;
-    })) {
+    if (state.pattern.measures.every(
+      (m) => m.notes.every(
+        (n) =>
+            !(selectedByMeasure[m.id]?.contains(n.id) ?? false) ||
+            n.linearStemDirection == direction,
+      ),
+    )) {
       return;
     }
     _commit(
@@ -2941,6 +3292,7 @@ final class EditorController extends Notifier<EditorState> {
         : state.pattern.indexOfMeasure(measureId);
     if (sourceIndex < 0) return;
     final Measure source = state.pattern.measures[sourceIndex];
+    final Map<String, String> duplicatedDynamicGroups = <String, String>{};
     final copy = Measure(
       id: IdFactory.next('measure'),
       timeSignature: source.timeSignature,
@@ -2959,7 +3311,17 @@ final class EditorController extends Notifier<EditorState> {
             velocity: n.velocity,
             beamDirective: n.beamDirective,
             stemDirection: n.stemDirection,
+            linearStemDirection: n.linearStemDirection,
             dynamicMark: n.dynamicMark,
+            dynamicGroupId: n.dynamicGroupId == null
+                ? null
+                : duplicatedDynamicGroups.putIfAbsent(
+                    n.dynamicGroupId!,
+                    () => IdFactory.next('dynamic'),
+                  ),
+            dynamicBaseVelocity: n.dynamicBaseVelocity,
+            articulationBaseArticulation: n.articulationBaseArticulation,
+            articulationBaseVelocity: n.articulationBaseVelocity,
             graceGroup: _cloneGraceGroup(n.graceGroup),
             exactPosition: n.exactPosition,
             exactDuration: n.exactDuration,
@@ -4334,7 +4696,12 @@ DrumNote _cloneNote(DrumNote note, {String? id}) => DrumNote(
   velocity: note.velocity,
   beamDirective: note.beamDirective,
   stemDirection: note.stemDirection,
+  linearStemDirection: note.linearStemDirection,
   dynamicMark: note.dynamicMark,
+  dynamicGroupId: note.dynamicGroupId,
+  dynamicBaseVelocity: note.dynamicBaseVelocity,
+  articulationBaseArticulation: note.articulationBaseArticulation,
+  articulationBaseVelocity: note.articulationBaseVelocity,
   teacherComment: note.teacherComment,
   exactPosition: note.exactPosition,
   exactDuration: note.exactDuration,
@@ -4451,7 +4818,12 @@ final class _ClipboardNote {
     required this.velocity,
     required this.beamDirective,
     required this.stemDirection,
+    this.linearStemDirection,
     required this.dynamicMark,
+    this.dynamicGroupId,
+    this.dynamicBaseVelocity,
+    this.articulationBaseArticulation,
+    this.articulationBaseVelocity,
     this.graceGroup,
   });
 
@@ -4465,7 +4837,12 @@ final class _ClipboardNote {
   final int velocity;
   final BeamDirective beamDirective;
   final StemDirection stemDirection;
+  final StemDirection? linearStemDirection;
   final DynamicMark dynamicMark;
+  final String? dynamicGroupId;
+  final int? dynamicBaseVelocity;
+  final NoteArticulation? articulationBaseArticulation;
+  final int? articulationBaseVelocity;
   final GraceGroup? graceGroup;
 
   _ClipboardNote copyWith({MusicalPosition? relativePosition}) =>
@@ -4480,7 +4857,12 @@ final class _ClipboardNote {
         velocity: velocity,
         beamDirective: beamDirective,
         stemDirection: stemDirection,
+        linearStemDirection: linearStemDirection,
         dynamicMark: dynamicMark,
+        dynamicGroupId: dynamicGroupId,
+        dynamicBaseVelocity: dynamicBaseVelocity,
+        articulationBaseArticulation: articulationBaseArticulation,
+        articulationBaseVelocity: articulationBaseVelocity,
         graceGroup: graceGroup,
       );
 }

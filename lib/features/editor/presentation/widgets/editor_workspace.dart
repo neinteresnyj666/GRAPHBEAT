@@ -21,9 +21,8 @@ import 'notation_canvas.dart';
 
 /// The scrollable score surface.
 ///
-/// Voice labels stay pinned while the notation scrolls horizontally, and the
-/// entire writing surface scrolls vertically together so row labels can never
-/// drift away from their staff rows.
+/// The notation and instrument rail scroll together to keep row labels aligned.
+/// The editing tools dock is pinned to the viewport and scrolls independently.
 class EditorWorkspace extends ConsumerStatefulWidget {
   const EditorWorkspace({
     super.key,
@@ -59,6 +58,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   final ScrollController _vertical = ScrollController();
   final GlobalKey _canvasViewportKey = GlobalKey();
   final GlobalKey _workspaceViewportKey = GlobalKey();
+  final GlobalKey _toolsDockViewportKey = GlobalKey();
   VoidCallback? _removeWheelListener;
   late int _measureCount;
   bool _canScrollMeasures = false;
@@ -178,6 +178,14 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           wheel.position,
         );
         if ((Offset.zero & workspaceObject.size).contains(workspaceLocal)) {
+          final RenderObject? toolsObject = _toolsDockViewportKey.currentContext
+              ?.findRenderObject();
+          if (toolsObject is RenderBox) {
+            final Offset toolsLocal = toolsObject.globalToLocal(wheel.position);
+            if ((Offset.zero & toolsObject.size).contains(toolsLocal)) {
+              return;
+            }
+          }
           final double verticalDelta = wheel.pixels(
             workspaceObject.size.height,
           );
@@ -475,166 +483,183 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
               child: SizedBox(
                 key: _workspaceViewportKey,
                 height: viewportHeight,
-                child: Scrollbar(
-                  controller: _vertical,
-                  child: SingleChildScrollView(
-                    controller: _vertical,
-                    physics: const ClampingScrollPhysics(),
-                    child: SizedBox(
-                      width: surfaceWidth,
-                      height: contentHeight,
-                      child: Stack(
-                        children: <Widget>[
-                          Center(
-                            child: Container(
-                              width: centeredPanelWidth,
-                              height: contentHeight,
-                              foregroundDecoration: BoxDecoration(
-                                border: Border.symmetric(
-                                  vertical: BorderSide(
-                                    color: palette.borderStrong.withValues(
-                                      alpha: .55,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              decoration: BoxDecoration(
-                                color: palette.canvas,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: .46),
-                                    blurRadius: 13,
-                                    spreadRadius: 1,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: <Widget>[
-                                  InstrumentRail(
-                                    geometry: geometry,
-                                    palette: palette,
-                                    height: contentHeight,
-                                    highlightedInstrumentId:
-                                        _hoveredPreviewInstrumentId,
-                                  ),
-                                  Expanded(
-                                    child: ClipRect(
-                                      key: _canvasViewportKey,
-                                      child: Scrollbar(
-                                        controller: _horizontal,
-                                        interactive: _canScrollMeasures,
-                                        thumbVisibility: _canScrollMeasures,
-                                        child: SingleChildScrollView(
-                                          controller: _horizontal,
-                                          scrollDirection: Axis.horizontal,
-                                          physics: _canScrollMeasures
-                                              ? const ClampingScrollPhysics()
-                                              : const NeverScrollableScrollPhysics(),
-                                          child: SizedBox(
-                                            width: canvasWidth,
-                                            height: contentHeight,
-                                            child: Stack(
-                                              children: [
-                                                Positioned.fill(
-                                                  child: GestureDetector(
-                                                    behavior:
-                                                        HitTestBehavior.opaque,
-                                                    onTap: () {
-                                                      final controller = ref.read(
-                                                        editorControllerProvider
-                                                            .notifier,
-                                                      );
-                                                      controller
-                                                          .clearSelection();
-                                                      controller
-                                                          .clearGridInsertionCursor();
-                                                    },
-                                                    child:
-                                                        const SizedBox.expand(),
-                                                  ),
-                                                ),
-                                                Positioned(
-                                                  left: 0,
-                                                  top: 0,
-                                                  child: NotationCanvas(
-                                                    geometry: geometry,
-                                                    pattern:
-                                                        widget.state.pattern,
-                                                    selectedMeasureId: widget
-                                                        .state
-                                                        .selectedMeasureId,
-                                                    stickingMode:
-                                                        widget.stickingMode,
-                                                    selection:
-                                                        widget.state.selection,
-                                                    selectedNotes: widget
-                                                        .state
-                                                        .selectedNotes,
-                                                    selectionOrigin: widget
-                                                        .state
-                                                        .selectionOrigin,
-                                                    selectionRange: widget
-                                                        .state
-                                                        .selectionRange,
-                                                    loopRange:
-                                                        widget.state.loopRange,
-                                                    insertionCursorTick:
-                                                        widget
-                                                                .state
-                                                                .insertionCursorSurface ==
-                                                            CursorSurface.grid
-                                                        ? widget
-                                                              .state
-                                                              .insertionCursorTick
-                                                        : null,
-                                                    onMeasureTap:
-                                                        widget.onMeasureTap,
-                                                    onCellTap: widget.onCellTap,
-                                                    onKeyboardCellChanged:
-                                                        _revealKeyboardCell,
-                                                    onCellContext:
-                                                        widget.onCellContext,
-                                                    onMeasureContext:
-                                                        _openMeasureContext,
-                                                    onHoverInstrumentChanged:
-                                                        (instrumentId) {
-                                                          if (_hoveredPreviewInstrumentId ==
-                                                              instrumentId) {
-                                                            return;
-                                                          }
-                                                          setState(() {
-                                                            _hoveredPreviewInstrumentId =
-                                                                instrumentId;
-                                                          });
-                                                        },
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
+                child: Stack(
+                  children: <Widget>[
+                    Scrollbar(
+                      controller: _vertical,
+                      child: SingleChildScrollView(
+                        controller: _vertical,
+                        physics: const ClampingScrollPhysics(),
+                        child: SizedBox(
+                          width: surfaceWidth,
+                          height: contentHeight,
+                          child: Stack(
+                            children: <Widget>[
+                              Center(
+                                child: Container(
+                                  width: centeredPanelWidth,
+                                  height: contentHeight,
+                                  foregroundDecoration: BoxDecoration(
+                                    border: Border.symmetric(
+                                      vertical: BorderSide(
+                                        color: palette.borderStrong.withValues(
+                                          alpha: .55,
                                         ),
                                       ),
                                     ),
                                   ),
-                                ],
+                                  decoration: BoxDecoration(
+                                    color: palette.canvas,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: .46,
+                                        ),
+                                        blurRadius: 13,
+                                        spreadRadius: 1,
+                                        offset: const Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: <Widget>[
+                                      InstrumentRail(
+                                        geometry: geometry,
+                                        palette: palette,
+                                        height: contentHeight,
+                                        highlightedInstrumentId:
+                                            _hoveredPreviewInstrumentId,
+                                      ),
+                                      Expanded(
+                                        child: ClipRect(
+                                          key: _canvasViewportKey,
+                                          child: Scrollbar(
+                                            controller: _horizontal,
+                                            interactive: _canScrollMeasures,
+                                            thumbVisibility: _canScrollMeasures,
+                                            child: SingleChildScrollView(
+                                              controller: _horizontal,
+                                              scrollDirection: Axis.horizontal,
+                                              physics: _canScrollMeasures
+                                                  ? const ClampingScrollPhysics()
+                                                  : const NeverScrollableScrollPhysics(),
+                                              child: SizedBox(
+                                                width: canvasWidth,
+                                                height: contentHeight,
+                                                child: Stack(
+                                                  children: [
+                                                    Positioned.fill(
+                                                      child: GestureDetector(
+                                                        behavior:
+                                                            HitTestBehavior
+                                                                .opaque,
+                                                        onTap: () {
+                                                          final controller = ref
+                                                              .read(
+                                                                editorControllerProvider
+                                                                    .notifier,
+                                                              );
+                                                          controller
+                                                              .clearSelection();
+                                                          controller
+                                                              .clearGridInsertionCursor();
+                                                        },
+                                                        child:
+                                                            const SizedBox.expand(),
+                                                      ),
+                                                    ),
+                                                    Positioned(
+                                                      left: 0,
+                                                      top: 0,
+                                                      child: NotationCanvas(
+                                                        geometry: geometry,
+                                                        pattern: widget
+                                                            .state
+                                                            .pattern,
+                                                        selectedMeasureId: widget
+                                                            .state
+                                                            .selectedMeasureId,
+                                                        stickingMode:
+                                                            widget.stickingMode,
+                                                        selection: widget
+                                                            .state
+                                                            .selection,
+                                                        selectedNotes: widget
+                                                            .state
+                                                            .selectedNotes,
+                                                        selectionOrigin: widget
+                                                            .state
+                                                            .selectionOrigin,
+                                                        selectionRange: widget
+                                                            .state
+                                                            .selectionRange,
+                                                        loopRange: widget
+                                                            .state
+                                                            .loopRange,
+                                                        insertionCursorTick:
+                                                            widget
+                                                                    .state
+                                                                    .insertionCursorSurface ==
+                                                                CursorSurface
+                                                                    .grid
+                                                            ? widget
+                                                                  .state
+                                                                  .insertionCursorTick
+                                                            : null,
+                                                        onMeasureTap:
+                                                            widget.onMeasureTap,
+                                                        onCellTap:
+                                                            widget.onCellTap,
+                                                        onKeyboardCellChanged:
+                                                            _revealKeyboardCell,
+                                                        onCellContext: widget
+                                                            .onCellContext,
+                                                        onMeasureContext:
+                                                            _openMeasureContext,
+                                                        onHoverInstrumentChanged:
+                                                            (instrumentId) {
+                                                              if (_hoveredPreviewInstrumentId ==
+                                                                  instrumentId) {
+                                                                return;
+                                                              }
+                                                              setState(() {
+                                                                _hoveredPreviewInstrumentId =
+                                                                    instrumentId;
+                                                              });
+                                                            },
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
-                          if (widget.toolsDock != null &&
-                              surfaceWidth - centeredPanelWidth >= 60)
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              bottom: 0,
-                              width: (surfaceWidth - centeredPanelWidth) / 2,
-                              child: Center(child: widget.toolsDock!),
-                            ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                    if (widget.toolsDock != null &&
+                        surfaceWidth - centeredPanelWidth >= 60)
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: (surfaceWidth - centeredPanelWidth) / 2,
+                        child: SizedBox.expand(
+                          key: _toolsDockViewportKey,
+                          child: Center(child: widget.toolsDock!),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import '../../domain/services/staff_rhythm.dart';
+import 'staff_measure_layout.dart';
 
 /// Shared screen/PDF placement. Rests in independent voices are valid, but
 /// their ink must not cover noteheads, stems, beams or another rest.
@@ -40,11 +41,7 @@ abstract final class StaffRestLayout {
     final occupied = <Rect>[...exclusions];
     final heads = <Rect>[];
     for (final voice in plan.voices) {
-      final directions = StaffRhythm.stemDirections(
-        voice.tokens,
-        voice.beams,
-        defaultUp: voice.defaultUp,
-      );
+      final directions = voice.directions;
       for (var i = 0; i < voice.tokens.length; i++) {
         final token = voice.tokens[i];
         if (token.isRest) continue;
@@ -97,7 +94,7 @@ abstract final class StaffRestLayout {
               occupied.add(
                 Rect.fromCenter(
                   center: Offset(
-                    xx - 36 - j * 14,
+                    StaffMeasureLayout.graceX(xx, j),
                     staffTop +
                         StaffRhythm.position(grace.hits[j].instrumentId) * 5,
                   ),
@@ -122,7 +119,7 @@ abstract final class StaffRestLayout {
         }
       }
       for (final group in voice.tuplets) {
-        final y = voice.defaultUp ? 22.0 : 182.0;
+        final y = voice.tupletUp(group) ? 22.0 : 182.0;
         occupied.add(
           Rect.fromLTRB(
             x(group.start.approximateTicks) - 10,

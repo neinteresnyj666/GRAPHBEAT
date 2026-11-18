@@ -93,13 +93,27 @@ final class NotationVoice {
     required this.tuplets,
     required this.beams,
     this.lane = 0,
+    this.resolvedDirections,
   });
   final int index, profileVoice;
   final int lane;
   final List<StaffToken> tokens;
   final List<NotationTuplet> tuplets;
   final List<StaffBeamLink> beams;
+  final List<bool>? resolvedDirections;
   bool get defaultUp => profileVoice == 0;
+  List<bool> get directions =>
+      resolvedDirections ??
+      StaffRhythm.stemDirections(tokens, beams, defaultUp: defaultUp);
+  bool tupletUp(NotationTuplet group) {
+    if (resolvedDirections == null) return defaultUp;
+    final up = directions;
+    final members = <bool>{
+      for (var i = 0; i < tokens.length; i++)
+        if (!tokens[i].isRest && tokens[i].tupletId == group.id) up[i],
+    };
+    return members.length == 1 ? members.single : defaultUp;
+  }
 }
 
 final class NotationPlan {
@@ -350,6 +364,38 @@ abstract final class StaffRhythm {
         final activeTuplets = tuplets
             .where((g) => tokens.any((t) => t.tupletId == g.id))
             .toList();
+        final links = beamPlan(compact, bar.timeSignature, meter: meter);
+        final manualLinear =
+            mode == StaffVoicing.linear &&
+            compact.any(
+              (t) => t.notes.any((n) => n.linearStemDirection != null),
+            );
+        final baseline = manualLinear
+            ? stemDirections(compact, links, defaultUp: profile == 0)
+            : null;
+        final directions = baseline == null
+            ? null
+            : <bool>[
+                for (var i = 0; i < compact.length; i++)
+                  _linearDirection(compact[i], baseline[i], profile == 0),
+              ];
+        // Only manual Linear engraving partitions existing beams. Musical
+        // tokens, spelling, rests, ties and the other voicings stay unchanged.
+        final drawnLinks = directions == null
+            ? links
+            : <StaffBeamLink>[
+                for (var i = 0; i < compact.length; i++)
+                  StaffBeamLink(
+                    backward: i > 0 && directions[i] == directions[i - 1]
+                        ? links[i].backward
+                        : 0,
+                    forward:
+                        i + 1 < compact.length &&
+                            directions[i] == directions[i + 1]
+                        ? links[i].forward
+                        : 0,
+                  ),
+              ];
         voices.add(
           NotationVoice(
             index: voices.length,
@@ -357,7 +403,10 @@ abstract final class StaffRhythm {
             lane: lane,
             tokens: List.unmodifiable(compact),
             tuplets: List.unmodifiable(activeTuplets),
-            beams: beamPlan(compact, bar.timeSignature, meter: meter),
+            beams: List.unmodifiable(drawnLinks),
+            resolvedDirections: directions == null
+                ? null
+                : List.unmodifiable(directions),
           ),
         );
       }
@@ -384,14 +433,22 @@ abstract final class StaffRhythm {
     }
     final hairpins =
         <({MusicalPosition start, MusicalPosition end, bool crescendo})>[];
-    for (final mark in [DynamicMark.crescendo, DynamicMark.diminuendo]) {
-      final marked = bar.notes.where((n) => n.dynamicMark == mark).toList()
-        ..sort((a, b) => a.musicalPosition.compareTo(b.musicalPosition));
+    final Map<String, List<DrumNote>> dynamicGroups =
+        <String, List<DrumNote>>{};
+    for (final DrumNote note in bar.notes) {
+      if (note.dynamicMark == DynamicMark.none) continue;
+      final String key = note.dynamicGroupId == null
+          ? 'legacy:${note.dynamicMark.name}'
+          : 'group:${note.dynamicGroupId}';
+      dynamicGroups.putIfAbsent(key, () => <DrumNote>[]).add(note);
+    }
+    for (final List<DrumNote> marked in dynamicGroups.values) {
+      marked.sort((a, b) => a.musicalPosition.compareTo(b.musicalPosition));
       if (marked.length > 1) {
         hairpins.add((
           start: marked.first.musicalPosition,
-          end: marked.last.musicalEnd,
-          crescendo: mark == DynamicMark.crescendo,
+          end: marked.last.musicalPosition,
+          crescendo: marked.first.dynamicMark == DynamicMark.crescendo,
         ));
       }
     }
@@ -817,6 +874,22 @@ abstract final class StaffRhythm {
     for (final e in engravedNoteEndPositions(bar, mode).entries)
       e.key: e.value.approximateTicks.round(),
   };
+
+  static bool _linearDirection(
+    StaffToken token,
+    bool baseline,
+    bool defaultUp,
+  ) {
+    final overrides = token.notes
+        .map((n) => n.linearStemDirection)
+        .whereType<StemDirection>()
+        .toSet();
+    if (overrides.isEmpty) return baseline;
+    if (overrides.length != 1 || overrides.single == StemDirection.automatic) {
+      return defaultUp;
+    }
+    return overrides.single == StemDirection.up;
+  }
 
   static List<bool> stemDirections(
     List<StaffToken> tokens,

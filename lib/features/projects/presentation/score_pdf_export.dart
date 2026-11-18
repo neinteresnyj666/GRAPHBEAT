@@ -357,11 +357,7 @@ class _ScoreSvgPainter {
   ) {
     final tokens = lane.tokens;
     final beamLinks = lane.beams;
-    final directions = StaffRhythm.stemDirections(
-      tokens,
-      beamLinks,
-      defaultUp: lane.defaultUp,
-    );
+    final directions = lane.directions;
     for (var index = 0; index < tokens.length; index++) {
       final token = tokens[index];
       if (token.isSpacer) continue;
@@ -589,7 +585,7 @@ class _ScoreSvgPainter {
         x(group.start.approximateTicks),
         x((group.end - group.unit).approximateTicks),
         group.actualCount,
-        lane.defaultUp ? 0 : 1,
+        lane.tupletUp(group) ? 0 : 1,
       );
     }
   }

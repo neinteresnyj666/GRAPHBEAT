@@ -26,13 +26,13 @@ abstract final class PatternCodec {
   static const int maxInstrumentSampleBytes = 2 * 1024 * 1024;
   static const int maxProjectSampleBytes = 8 * 1024 * 1024;
 
-  /// Serializes project data as portable JSON v18 without local note IDs.
+  /// Serializes project data as portable JSON v21 without local note IDs.
   static String encode(
     DrumPattern p, {
     bool pretty = true,
   }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
       .convert({
-        'version': 18,
+        'version': 21,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -93,8 +93,19 @@ abstract final class PatternCodec {
                     'beamDirective': n.beamDirective.name,
                     if (n.stemDirection != StemDirection.automatic)
                       'stemDirection': n.stemDirection.name,
+                    if (n.linearStemDirection != null)
+                      'linearStemDirection': n.linearStemDirection!.name,
                     if (n.dynamicMark != DynamicMark.none)
                       'dynamicMark': n.dynamicMark.name,
+                    if (n.dynamicGroupId != null)
+                      'dynamicGroupId': n.dynamicGroupId,
+                    if (n.dynamicBaseVelocity != null)
+                      'dynamicBaseVelocity': n.dynamicBaseVelocity,
+                    if (n.articulationBaseVelocity != null)
+                      'articulationBaseVelocity': n.articulationBaseVelocity,
+                    if (n.articulationBaseArticulation != null)
+                      'articulationBaseArticulation':
+                          n.articulationBaseArticulation!.name,
                     if (n.teacherComment != null)
                       'teacherComment': n.teacherComment,
                   },
@@ -138,8 +149,21 @@ abstract final class PatternCodec {
                           'beamDirective': note.beamDirective.name,
                           if (note.stemDirection != StemDirection.automatic)
                             'stemDirection': note.stemDirection.name,
+                          if (note.linearStemDirection != null)
+                            'linearStemDirection':
+                                note.linearStemDirection!.name,
                           if (note.dynamicMark != DynamicMark.none)
                             'dynamicMark': note.dynamicMark.name,
+                          if (note.dynamicGroupId != null)
+                            'dynamicGroupId': note.dynamicGroupId,
+                          if (note.dynamicBaseVelocity != null)
+                            'dynamicBaseVelocity': note.dynamicBaseVelocity,
+                          if (note.articulationBaseVelocity != null)
+                            'articulationBaseVelocity':
+                                note.articulationBaseVelocity,
+                          if (note.articulationBaseArticulation != null)
+                            'articulationBaseArticulation':
+                                note.articulationBaseArticulation!.name,
                           if (note.teacherComment != null)
                             'teacherComment': note.teacherComment,
                         },
@@ -191,7 +215,10 @@ abstract final class PatternCodec {
               version != 15 &&
               version != 16 &&
               version != 17 &&
-              version != 18) ||
+              version != 18 &&
+              version != 19 &&
+              version != 20 &&
+              version != 21) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -363,9 +390,29 @@ abstract final class PatternCodec {
               stemDirection: fileVersion >= 16 && n['stemDirection'] is String
                   ? StemDirection.values.byName(n['stemDirection'] as String)
                   : StemDirection.automatic,
+              linearStemDirection:
+                  fileVersion >= 21 && n['linearStemDirection'] is String
+                  ? StemDirection.values.byName(
+                      n['linearStemDirection'] as String,
+                    )
+                  : null,
               dynamicMark: fileVersion >= 15 && n['dynamicMark'] is String
                   ? DynamicMark.values.byName(n['dynamicMark'] as String)
                   : DynamicMark.none,
+              dynamicGroupId: fileVersion >= 19
+                  ? n['dynamicGroupId'] as String?
+                  : null,
+              dynamicBaseVelocity: fileVersion >= 19
+                  ? _decodeOptionalVelocity(n['dynamicBaseVelocity'])
+                  : null,
+              articulationBaseVelocity: fileVersion >= 19
+                  ? _decodeOptionalVelocity(n['articulationBaseVelocity'])
+                  : null,
+              articulationBaseArticulation: fileVersion >= 20
+                  ? _decodeOptionalArticulation(
+                      n['articulationBaseArticulation'],
+                    )
+                  : null,
               teacherComment: fileVersion >= 8
                   ? n['teacherComment'] as String?
                   : null,
@@ -651,9 +698,29 @@ abstract final class PatternCodec {
           stemDirection: fileVersion >= 16 && item['stemDirection'] is String
               ? StemDirection.values.byName(item['stemDirection'] as String)
               : StemDirection.automatic,
+          linearStemDirection:
+              fileVersion >= 21 && item['linearStemDirection'] is String
+              ? StemDirection.values.byName(
+                  item['linearStemDirection'] as String,
+                )
+              : null,
           dynamicMark: fileVersion >= 15 && item['dynamicMark'] is String
               ? DynamicMark.values.byName(item['dynamicMark'] as String)
               : DynamicMark.none,
+          dynamicGroupId: fileVersion >= 19
+              ? item['dynamicGroupId'] as String?
+              : null,
+          dynamicBaseVelocity: fileVersion >= 19
+              ? _decodeOptionalVelocity(item['dynamicBaseVelocity'])
+              : null,
+          articulationBaseVelocity: fileVersion >= 19
+              ? _decodeOptionalVelocity(item['articulationBaseVelocity'])
+              : null,
+          articulationBaseArticulation: fileVersion >= 20
+              ? _decodeOptionalArticulation(
+                  item['articulationBaseArticulation'],
+                )
+              : null,
           teacherComment: item['teacherComment'] as String?,
         ),
       );
@@ -855,5 +922,25 @@ abstract final class PatternCodec {
       throw const FormatException('Invalid exact note time.');
     }
     return position;
+  }
+
+  static int? _decodeOptionalVelocity(Object? raw) {
+    if (raw == null) return null;
+    if (raw is! int || raw < 1 || raw > 127) {
+      throw const FormatException('Invalid stored velocity.');
+    }
+    return raw;
+  }
+
+  static NoteArticulation? _decodeOptionalArticulation(Object? raw) {
+    if (raw == null) return null;
+    if (raw is! String) {
+      throw const FormatException('Invalid stored articulation.');
+    }
+    try {
+      return NoteArticulation.values.byName(raw);
+    } on ArgumentError {
+      throw const FormatException('Invalid stored articulation.');
+    }
   }
 }
