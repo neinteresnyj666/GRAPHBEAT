@@ -299,27 +299,7 @@ class _ScoreSvgPainter {
     DrumInstrument instrument,
     int duration,
     DrumTechnique technique,
-  ) {
-    final whole = duration >= 3840;
-    final half = duration >= 1920;
-    return switch (instrument.noteheadFor(technique)) {
-      NoteheadGlyph.solid =>
-        whole
-            ? 0xE0A2
-            : half
-            ? 0xE0A3
-            : 0xE0A4,
-      NoteheadGlyph.cross =>
-        whole
-            ? 0xE0A7
-            : half
-            ? 0xE0A8
-            : 0xE0A9,
-      NoteheadGlyph.circleCross => 0xE0B3,
-      NoteheadGlyph.diamond => half ? 0xE0D9 : 0xE0DB,
-      NoteheadGlyph.triangle => half ? 0xE0BC : 0xE0BE,
-    };
-  }
+  ) => StaffGlyphs.headCode(instrument, duration, technique);
 
   void _rest(double x, double y, int duration) {
     final code = switch (duration) {
@@ -340,14 +320,26 @@ class _ScoreSvgPainter {
     DrumInstrument instrument,
     Offset center,
     int duration,
-    DrumTechnique technique,
-  ) => _drawGlyph(
-    'bravura',
-    _headCode(instrument, duration, technique),
-    center.dx,
-    center.dy,
-    40,
-  );
+    DrumTechnique technique, {
+    double size = 40,
+  }) {
+    _drawGlyph(
+      'bravura',
+      _headCode(instrument, duration, technique),
+      center.dx,
+      center.dy,
+      size,
+    );
+    if (instrument.id == 'china') {
+      _line(
+        center.dx - size * .1925,
+        center.dy,
+        center.dx + size * .1925,
+        center.dy,
+        size * .035,
+      );
+    }
+  }
 
   void _drawVoice(
     Measure measure,
@@ -438,12 +430,12 @@ class _ScoreSvgPainter {
                 final graceX = StaffMeasureLayout.graceX(headX, graceIndex);
                 final double graceY =
                     _top + StaffRhythm.position(grace.instrumentId) * 5;
-                _drawGlyph(
-                  'bravura',
-                  _headCode(graceInstrument, 240, grace.technique),
-                  graceX,
-                  graceY,
-                  24,
+                _drawNotehead(
+                  graceInstrument,
+                  Offset(graceX, graceY),
+                  240,
+                  grace.technique,
+                  size: 24,
                 );
                 final double graceStemX = graceX + 3.2;
                 final double graceStemEnd = graceY - 23;
@@ -639,7 +631,12 @@ class _ScoreSvgPainter {
       }
       _drawInterText('${index + 1}', left + 12, 24, 12);
       if (measure.notation.tripletFeel != null) {
-        _drawInterText(measure.notation.tripletFeel!.label,left+width-85,7,9);
+        _drawInterText(
+          measure.notation.tripletFeel!.label,
+          left + width - 85,
+          7,
+          9,
+        );
       }
       final bool showMeter =
           index == 0 ||

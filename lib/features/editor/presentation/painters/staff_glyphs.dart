@@ -41,6 +41,14 @@ abstract final class StaffGlyphs {
   }) {
     final bool whole = baseDuration >= 3840;
     final bool half = baseDuration >= 1920;
+    final code = headCode(instrument, baseDuration, technique);
+    final double? specialAdvance = switch (code) {
+      0xE0F7 => 250,
+      0xE0F8 || 0xE0F9 => 385,
+      0xE0D9 || 0xE0DB => 245,
+      _ => null,
+    };
+    if (specialAdvance != null) return specialAdvance * size / 2000;
     final double advance = switch (instrument.noteheadFor(technique)) {
       NoteheadGlyph.solid => whole ? 422 : 295,
       NoteheadGlyph.cross =>
@@ -65,6 +73,14 @@ abstract final class StaffGlyphs {
     required bool stemsUp,
     double size = 40,
   }) {
+    if (technique == DrumTechnique.rimshot && instrument.id == 'snare') {
+      return 0;
+    }
+    if (instrument.id == 'china' ||
+        instrument.id == 'crash' ||
+        instrument.id == 'splash') {
+      return (stemsUp ? -1 : 1) * size * .10;
+    }
     return switch (instrument.noteheadFor(technique)) {
       NoteheadGlyph.solid => 0,
       NoteheadGlyph.cross => (stemsUp ? -1 : 1) * size * .10,
@@ -173,6 +189,15 @@ abstract final class StaffGlyphs {
       glow: selected,
       glowStrength: selected ? 4 : 1,
     );
+    if (instrument.id == 'china') {
+      canvas.drawLine(
+        center.translate(-size * .1925, 0),
+        center.translate(size * .1925, 0),
+        Paint()
+          ..color = color
+          ..strokeWidth = size * .035,
+      );
+    }
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -207,6 +232,8 @@ abstract final class StaffGlyphs {
     double size = 40,
   }) {
     final int code = headCode(instrument, baseDuration, technique);
+    // The Splash hat extends beyond its glyph advance on both sides.
+    if (code == 0xE0F9) return size * .266;
     return _noteheadHalfWidths.putIfAbsent(code, () {
       final text = TextPainter(
         text: TextSpan(
@@ -231,6 +258,14 @@ abstract final class StaffGlyphs {
     int baseDuration,
     DrumTechnique technique,
   ) {
+    if (instrument.isHiHat && technique == DrumTechnique.halfOpen) {
+      return 0xE0F7;
+    }
+    if (instrument.id == 'snare' && technique == DrumTechnique.rimshot) {
+      return baseDuration >= 1920 ? 0xE0D9 : 0xE0DB;
+    }
+    if (instrument.id == 'china' || instrument.id == 'crash') return 0xE0F8;
+    if (instrument.id == 'splash') return 0xE0F9;
     final whole = baseDuration >= 3840;
     final half = baseDuration >= 1920;
     return switch (instrument.noteheadFor(technique)) {
