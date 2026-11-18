@@ -1452,11 +1452,10 @@ final class EditorController extends Notifier<EditorState> {
     );
     _commit(
       next.copyWith(
-        kitInstrumentIds: <String>[
-          ...state.pattern.kitInstrumentIds,
-          if (!state.pattern.kitInstrumentIds.contains(instrument.id))
-            instrument.id,
-        ],
+        kitInstrumentIds: _withStaffOrderedInstrument(
+          state.pattern.kitInstrumentIds,
+          instrument.id,
+        ),
       ),
       selectedMeasureId: measureId,
       selection: NoteSelection(measureId: measureId, noteId: note.id),
@@ -1480,10 +1479,10 @@ final class EditorController extends Notifier<EditorState> {
         ((tick + durationTicks ~/ 2) ~/ durationTicks) * durationTicks;
     final int safeTick = snapped.clamp(0, measure.lengthTicks - 1);
     final DrumNote? existing = measure.noteAt(instrument.id, safeTick);
-    final List<String> visibleInstrumentIds = <String>[
-      ...state.visibleInstrumentIds,
-      if (!state.visibleInstrumentIds.contains(instrument.id)) instrument.id,
-    ];
+    final List<String> visibleInstrumentIds = _withStaffOrderedInstrument(
+      state.visibleInstrumentIds,
+      instrument.id,
+    );
     if (existing != null) {
       if (!state.visibleInstrumentIds.contains(instrument.id)) {
         _commit(
@@ -1511,7 +1510,12 @@ final class EditorController extends Notifier<EditorState> {
       now: _now,
     );
     _commit(
-      next,
+      next.copyWith(
+        kitInstrumentIds: _withStaffOrderedInstrument(
+          state.pattern.kitInstrumentIds,
+          instrument.id,
+        ),
+      ),
       selectedMeasureId: measureId,
       selection: NoteSelection(measureId: measureId, noteId: note.id),
       visibleInstrumentIds: visibleInstrumentIds,
@@ -4151,6 +4155,32 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Insert beside the nearest higher staff row without sorting existing rows.
+  /// Saved kits and explicit row drags retain their relative order.
+  List<String> _withStaffOrderedInstrument(List<String> ids, String id) {
+    if (ids.contains(id)) return [...ids];
+    int rank(String value) =>
+        StaffRhythm.position(value) * (DrumKit.all.length + 1) +
+        DrumKit.all.indexWhere((item) => item.id == value);
+    final target = rank(id);
+    String? above, below;
+    for (final existing in ids) {
+      final value = rank(existing);
+      if (value <= target && (above == null || value > rank(above))) {
+        above = existing;
+      }
+      if (value > target && (below == null || value < rank(below))) {
+        below = existing;
+      }
+    }
+    final at = above != null
+        ? ids.indexOf(above) + 1
+        : below != null
+        ? ids.indexOf(below)
+        : ids.length;
+    return [...ids]..insert(at, id);
+  }
+
   /// Переключает видимость строки. Не удаляет ноты и не является mute; минимум одна строка.
   void toggleInstrument(String id) {
     final visible = [...state.visibleInstrumentIds];
@@ -4158,11 +4188,27 @@ final class EditorController extends Notifier<EditorState> {
       if (visible.length == 1) return;
       visible.remove(id);
     } else {
-      visible.add(id);
+      if (DrumKit.byId(id) == null) return;
+      if (state.pattern.kitInstrumentIds.contains(id)) {
+        // Re-enable a hidden row in its saved (possibly manually moved) place.
+        final kit = state.pattern.kitInstrumentIds;
+        final next = visible.indexWhere(
+          (other) => kit.indexOf(other) > kit.indexOf(id),
+        );
+        visible.insert(next < 0 ? visible.length : next, id);
+      } else {
+        final ordered = _withStaffOrderedInstrument(visible, id);
+        visible
+          ..clear()
+          ..addAll(ordered);
+      }
       if (!state.pattern.kitInstrumentIds.contains(id)) {
         _commit(
           state.pattern.copyWith(
-            kitInstrumentIds: <String>[...state.pattern.kitInstrumentIds, id],
+            kitInstrumentIds: _withStaffOrderedInstrument(
+              state.pattern.kitInstrumentIds,
+              id,
+            ),
             modifiedAt: _now,
           ),
           selectedMeasureId: state.selectedMeasureId,

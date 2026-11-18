@@ -67,6 +67,58 @@ void main() {
     expect(state().pattern.totalNotes, initialNotes);
   });
 
+  test(
+    'new instrument rows follow staff height regardless of addition order',
+    () {
+      for (final id in ['low-tom', 'ride', 'high-tom', 'crash', 'mid-tom']) {
+        controller.toggleInstrument(id);
+      }
+      const expected = [
+        'crash',
+        'hi-hat',
+        'ride',
+        'high-tom',
+        'mid-tom',
+        'snare',
+        'low-tom',
+        'kick',
+      ];
+      expect(state().visibleInstrumentIds, expected);
+      expect(state().pattern.kitInstrumentIds, expected);
+      controller.undo();
+      expect(state().visibleInstrumentIds, isNot(contains('mid-tom')));
+      controller.redo();
+      expect(state().visibleInstrumentIds, expected);
+    },
+  );
+  test('adding a row preserves manual ordering and hidden rows return to their saved place', () {
+    controller.moveInstrument('kick', 'hi-hat');
+    final manual = [...state().visibleInstrumentIds];
+    controller.toggleInstrument('ride');
+    expect(state().visibleInstrumentIds.where((id) => id != 'ride'), manual);
+    controller.moveInstrument('ride', 'kick');
+    final saved = [...state().visibleInstrumentIds];
+    controller.toggleInstrument('ride');
+    controller.toggleInstrument('ride');
+    expect(state().visibleInstrumentIds, saved);
+    expect(state().pattern.kitInstrumentIds, saved);
+  });
+  test(
+    'a new instrument entered on the score retains staff order on reopen',
+    () {
+      controller.addScoreNote(
+        measureId: 'measure-1',
+        instrument: DrumKit.highTom,
+        tick: 480,
+        durationTicks: 240,
+      );
+      const expected = ['hi-hat', 'high-tom', 'snare', 'kick'];
+      expect(state().visibleInstrumentIds, expected);
+      expect(state().pattern.kitInstrumentIds, expected);
+      controller.openPattern(state().pattern);
+      expect(state().visibleInstrumentIds, expected);
+    },
+  );
   test('new edits clear the redo stack', () {
     controller.addNote(
       measureId: 'measure-1',
@@ -93,7 +145,12 @@ void main() {
     expect(state().pattern.kitInstrumentIds, originalKit);
 
     controller.toggleInstrument('cowbell');
-    expect(state().pattern.kitInstrumentIds.last, 'cowbell');
+    expect(state().pattern.kitInstrumentIds, [
+      'hi-hat',
+      'cowbell',
+      'snare',
+      'kick',
+    ]);
     controller.undo();
     expect(state().pattern.kitInstrumentIds, originalKit);
 
