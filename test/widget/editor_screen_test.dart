@@ -260,9 +260,7 @@ void main() {
         isNull,
       );
 
-      final sticking = find.byTooltip(
-        'Sticking: click a note head to set L or right-click to set R',
-      );
+      final sticking = find.byTooltip('Sticking marks');
       await tester.ensureVisible(sticking);
       await tester.pumpAndSettle();
       await tester.tap(sticking);
@@ -278,7 +276,7 @@ void main() {
         StickingHand.right,
       );
       final position = box.localToGlobal(
-        Offset(painter.xForTimelineTick(0), 73 * StaffPainter.scale),
+        Offset(painter.xForTimelineTick(0), 83 * StaffPainter.scale),
       );
       await tester.tapAt(position, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
@@ -499,7 +497,9 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final container = await pumpApp(tester);
-    await tester.tap(find.byTooltip('Add section'));
+    await tester.tap(find.text('Structure'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New Part'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Part name'),

@@ -572,6 +572,8 @@ void main() {
 
   test('duplicating a section copies variations and local tempos', () {
     controller.setMeasureSection('measure-1', 'Verse');
+    // Naming the initial untitled section names both bars; delimit the source.
+    controller.setMeasureSection('measure-2', 'Outro');
     controller.setTempoForMeasure('measure-1', 100);
     controller.setTempoForMeasure('measure-2', 80);
     controller.createVariation();

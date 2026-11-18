@@ -37,6 +37,7 @@ import '../widgets/editor_score_header.dart';
 import '../widgets/editor_selection_bar.dart';
 import '../widgets/editor_status_bar.dart';
 import '../widgets/editor_workspace.dart';
+import '../widgets/editor_structure_sidebar.dart';
 import '../widgets/help_dialog.dart';
 import '../widgets/note_context_menu.dart';
 import '../widgets/measure_time_menu.dart';
@@ -141,6 +142,20 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     final BuildContext? focusContext =
         FocusManager.instance.primaryFocus?.context;
     return focusContext?.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  Future<void> _openStructureMeasure(String measureId) async {
+    await ref.read(playbackProvider.notifier).stop();
+    if (!mounted ||
+        ref.read(editorControllerProvider).pattern.indexOfMeasure(measureId) <
+            0) {
+      return;
+    }
+    ref.read(editorControllerProvider.notifier).selectMeasure(measureId);
+    setState(() {
+      _focusedMeasureId = measureId;
+      _staffEditMode = true;
+    });
   }
 
   void _navigateFocusedMeasure(int delta) {
@@ -809,6 +824,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       },
                       grid: EditorWorkspace(
                         state: state,
+                        structureDock: !_sheetView && _staffEditMode
+                            ? EditorStructureSidebar(
+                                focusedMeasureId:
+                                    _focusedMeasureId ??
+                                    state.selectedMeasureId,
+                                onNavigate: _openStructureMeasure,
+                              )
+                            : null,
                         stickingMode: _stickingMode && _staffEditMode,
                         toolsDock: !_sheetView && _staffEditMode
                             ? NotationToolsDock(

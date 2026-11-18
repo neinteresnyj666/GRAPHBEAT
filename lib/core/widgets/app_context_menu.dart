@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_spacing.dart';
@@ -57,6 +58,9 @@ Future<T?> showAppContextMenu<T>({
   required List<AppMenuItem<T>> items,
   AppContextMenuSkin? skin,
   ValueChanged<bool>? onHoverChanged,
+  // Structural actions stay open until explicitly dismissed; note hover menus
+  // retain their established leave-to-close behavior.
+  bool closeOnPointerExit = true,
 }) {
   final Completer<T?> result = Completer<T?>();
   late final OverlayEntry entry;
@@ -66,6 +70,7 @@ Future<T?> showAppContextMenu<T>({
       items: items,
       skin: skin,
       onHoverChanged: onHoverChanged,
+      closeOnPointerExit: closeOnPointerExit,
       onDismiss: (value) {
         entry.remove();
         entry.dispose();
@@ -93,12 +98,14 @@ class _AppContextMenuLayer<T> extends StatefulWidget {
     required this.onDismiss,
     this.skin,
     this.onHoverChanged,
+    required this.closeOnPointerExit,
   });
 
   final Offset globalPosition;
   final List<AppMenuItem<T>> items;
   final AppContextMenuSkin? skin;
   final ValueChanged<bool>? onHoverChanged;
+  final bool closeOnPointerExit;
   final ValueChanged<T?> onDismiss;
 
   @override
@@ -127,7 +134,7 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
   void _onHover(bool hovering) {
     _closeTimer?.cancel();
     widget.onHoverChanged?.call(hovering);
-    if (!hovering) {
+    if (!hovering && widget.closeOnPointerExit) {
       _closeTimer = Timer(_closeDelay, () {
         if (!mounted || _dismissed) return;
         if (_controller.isOpen) {
@@ -215,40 +222,51 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
         );
 
     return Positioned.fill(
-      child: Stack(
-        children: [
-          GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: () => _dismiss(),
-            child: const SizedBox.expand(),
-          ),
-          Positioned(
-            left: widget.globalPosition.dx - _anchorSize / 2,
-            top: widget.globalPosition.dy - _anchorSize / 2,
-            child: MouseRegion(
-              onEnter: (_) => _onHover(true),
-              onExit: (_) => _onHover(false),
-              child: MenuAnchor(
-                controller: _controller,
-                style: menuStyle,
-                animated: true,
-                onClose: _dismiss,
-                menuChildren: [
-                  for (final AppMenuItem<T> item in widget.items)
-                    _buildMenuItem(
-                      item,
-                      palette: palette,
-                      theme: theme,
-                      itemStyle: itemStyle,
-                      menuStyle: menuStyle,
-                    ),
-                ],
-                builder: (context, controller, child) =>
-                    SizedBox.square(dimension: _anchorSize),
+      child: Focus(
+        autofocus: !widget.closeOnPointerExit,
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            _dismiss();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Stack(
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => _dismiss(),
+              child: const SizedBox.expand(),
+            ),
+            Positioned(
+              left: widget.globalPosition.dx - _anchorSize / 2,
+              top: widget.globalPosition.dy - _anchorSize / 2,
+              child: MouseRegion(
+                onEnter: (_) => _onHover(true),
+                onExit: (_) => _onHover(false),
+                child: MenuAnchor(
+                  controller: _controller,
+                  style: menuStyle,
+                  animated: true,
+                  onClose: _dismiss,
+                  menuChildren: [
+                    for (final AppMenuItem<T> item in widget.items)
+                      _buildMenuItem(
+                        item,
+                        palette: palette,
+                        theme: theme,
+                        itemStyle: itemStyle,
+                        menuStyle: menuStyle,
+                      ),
+                  ],
+                  builder: (context, controller, child) =>
+                      SizedBox.square(dimension: _anchorSize),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -300,6 +318,9 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
     }
     return MenuItemButton(
       key: item.key,
+      autofocus:
+          !widget.closeOnPointerExit &&
+          identical(item, widget.items.where((i) => i.enabled).firstOrNull),
       onPressed: item.enabled && item.value != null
           ? () => _dismiss(item.value)
           : null,

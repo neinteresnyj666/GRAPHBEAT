@@ -33,6 +33,7 @@ class EditorWorkspace extends ConsumerStatefulWidget {
     this.focusedMeasureId,
     this.stickingMode = false,
     this.toolsDock,
+    this.structureDock,
     required this.onMeasureTap,
     required this.onCellTap,
     required this.onCellContext,
@@ -45,6 +46,7 @@ class EditorWorkspace extends ConsumerStatefulWidget {
   final String? focusedMeasureId;
   final bool stickingMode;
   final Widget? toolsDock;
+  final Widget? structureDock;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
@@ -59,6 +61,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   final GlobalKey _canvasViewportKey = GlobalKey();
   final GlobalKey _workspaceViewportKey = GlobalKey();
   final GlobalKey _toolsDockViewportKey = GlobalKey();
+  final GlobalKey _structureDockViewportKey = GlobalKey();
   VoidCallback? _removeWheelListener;
   late int _measureCount;
   bool _canScrollMeasures = false;
@@ -164,6 +167,14 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     if (!mounted ||
         !widget.wheelInputEnabled ||
         ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final sidebar = _structureDockViewportKey.currentContext
+        ?.findRenderObject();
+    if (sidebar is RenderBox &&
+        (Offset.zero & sidebar.size).contains(
+          sidebar.globalToLocal(wheel.position),
+        )) {
       return;
     }
     if (_canScrollInstruments &&
@@ -389,10 +400,16 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         );
         // Center the sequencer block on wide screens, and use the full width
         // when the viewport is compact.
-        final double centeredPanelWidth = math.min(
+        final double originalPanelWidth = math.min(
           surfaceWidth,
           math.max(960, surfaceWidth * .742),
         );
+        final double leftDockWidth = widget.structureDock != null
+            ? math.min(220, surfaceWidth * .16)
+            : (surfaceWidth - originalPanelWidth) / 2;
+        final double centeredPanelWidth = widget.structureDock != null
+            ? math.max(0, surfaceWidth - leftDockWidth - 220)
+            : originalPanelWidth;
         final double viewportHeight = math.max(
           0,
           constraints.maxHeight - margin.vertical,
@@ -495,7 +512,11 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                           height: contentHeight,
                           child: Stack(
                             children: <Widget>[
-                              Center(
+                              Positioned(
+                                left: leftDockWidth,
+                                top: 0,
+                                bottom: 0,
+                                width: centeredPanelWidth,
                                 child: Container(
                                   width: centeredPanelWidth,
                                   height: contentHeight,
@@ -653,10 +674,21 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                         left: 0,
                         top: 0,
                         bottom: 0,
-                        width: (surfaceWidth - centeredPanelWidth) / 2,
+                        width: leftDockWidth,
                         child: SizedBox.expand(
                           key: _toolsDockViewportKey,
                           child: Center(child: widget.toolsDock!),
+                        ),
+                      ),
+                    if (widget.structureDock != null)
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: 220,
+                        child: SizedBox.expand(
+                          key: _structureDockViewportKey,
+                          child: widget.structureDock!,
                         ),
                       ),
                   ],

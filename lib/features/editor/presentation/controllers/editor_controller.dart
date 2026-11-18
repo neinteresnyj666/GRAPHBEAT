@@ -3759,6 +3759,32 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Merge a section into its previous neighbour (or next for the first).
+  /// Only labels change; all measures, musical events and IDs stay intact.
+  void removeSectionBoundary(String firstMeasureId) {
+    final sections = state.pattern.sections;
+    final index = sections.indexWhere(
+      (s) => s.firstMeasureId == firstMeasureId,
+    );
+    if (index < 0 || sections.length < 2) return;
+    final section = sections[index];
+    final neighbor = sections[index > 0 ? index - 1 : 1];
+    final measures = [
+      for (var i = 0; i < state.pattern.measureCount; i++)
+        if (i >= section.startIndex && i < section.endIndex)
+          state.pattern.measures[i].copyWith(
+            sectionName: neighbor.name,
+            clearSectionName: neighbor.name == null,
+          )
+        else
+          state.pattern.measures[i],
+    ];
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
   void renameSection(String firstMeasureId, String name) {
     final MeasureSection? section = state.pattern.sections
         .where((MeasureSection item) => item.firstMeasureId == firstMeasureId)
