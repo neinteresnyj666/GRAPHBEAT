@@ -1021,6 +1021,9 @@ class _ScoreAndGrid extends StatefulWidget {
 }
 
 class _ScoreAndGridState extends State<_ScoreAndGrid> {
+  // Reserve a small engraving gutter below the staff so low notation marks
+  // (such as crescendo hairpins and tuplet brackets) stay above the grid.
+  static const double _scorePanelHeight = StaffPainter.height + 14;
   final _sheetPageSettings = <String, SheetPageSettings>{};
   bool _gridCollapsed = false;
   bool _sequencerOpened = false;
@@ -1029,7 +1032,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
 
   Widget _scorePanel({required double staffVerticalOffset}) => SizedBox(
     width: double.infinity,
-    height: StaffPainter.height,
+    height: _scorePanelHeight,
     child: Stack(
       children: [
         Positioned.fill(
@@ -1104,23 +1107,22 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
   Widget _sequencerPanels(double availableHeight) {
     const Duration duration = Duration(milliseconds: 320);
     const Curve curve = Curves.easeInOutCubic;
-    final double gridHeight = (availableHeight - StaffPainter.height)
+    final double gridHeight = (availableHeight - _scorePanelHeight)
         .clamp(280, 1200)
         .toDouble();
-    final double contentHeight = availableHeight < StaffPainter.height + 280
-        ? StaffPainter.height + 280
+    final double contentHeight = availableHeight < _scorePanelHeight + 280
+        ? _scorePanelHeight + 280
         : availableHeight;
-    final double centeredScoreTop =
-        ((availableHeight - StaffPainter.height) / 2)
-            .clamp(0, double.infinity)
-            .toDouble();
+    final double centeredScoreTop = ((availableHeight - _scorePanelHeight) / 2)
+        .clamp(0, double.infinity)
+        .toDouble();
     final double scoreTop = _gridCollapsed ? centeredScoreTop : 0;
     final bool compact =
         MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
     final double gridTopInset = compact ? AppSpacing.sm : AppSpacing.md;
     final double staffTargetCenterY = _gridCollapsed
         ? StaffPainter.height / 2
-        : (StaffPainter.height + gridTopInset) / 2 + 9;
+        : (StaffPainter.height + gridTopInset) / 2 - 2;
     final double staffVerticalOffset =
         staffTargetCenterY - StaffPainter.staffCenterY;
     final double handleLeftInset = _gridCollapsed
@@ -1128,7 +1130,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
         : (compact ? AppSpacing.sm + 2 : 22);
     final double handleTop = _gridCollapsed
         ? availableHeight - 36
-        : StaffPainter.height + gridTopInset;
+        : _scorePanelHeight + gridTopInset;
 
     return SingleChildScrollView(
       child: SizedBox(
@@ -1142,13 +1144,13 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               top: scoreTop,
               left: 0,
               right: 0,
-              height: StaffPainter.height,
+              height: _scorePanelHeight,
               child: _scorePanel(staffVerticalOffset: staffVerticalOffset),
             ),
             AnimatedPositioned(
               duration: duration,
               curve: curve,
-              top: _gridCollapsed ? contentHeight : StaffPainter.height,
+              top: _gridCollapsed ? contentHeight : _scorePanelHeight,
               left: 0,
               right: 0,
               height: _gridCollapsed ? 0 : gridHeight,
