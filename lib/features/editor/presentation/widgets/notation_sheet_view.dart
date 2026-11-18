@@ -1,3 +1,4 @@
+import '../../../playback/presentation/playback_controller.dart';
 import '../painters/staff_header_layout.dart';
 
 import 'dart:math' as math;
@@ -878,29 +879,41 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             fit: StackFit.expand,
             children: <Widget>[
               RepaintBoundary(
-                child: CustomPaint(
-                  painter: StaffPainter(
-                    pattern: fragment,
-                    tieContext: widget.pattern,
-                    palette: palette,
-                    zoom: paperScale == null ? widget.zoom : 1,
-                    sheetBarWidths: barWidths,
-                    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                    voicing: editorState.voicing,
-                    sheetSelectionStyle: true,
-                    showHeaderAnnotations: false,
-                    selectionRect: selectionRect,
-                    selectionRange: localRange,
-                    insertionCursorTick:
-                        caret != null &&
-                            caret >= system.startTick &&
-                            caret < system.endTick
-                        ? caret - system.startTick
-                        : null,
-                    measureNumberOffset: system.firstMeasureIndex,
-                    showTempoAtStart: showTempoAtStart,
-                    firstMeasureContinuesSection: system.continuesSection,
-                  ),
+                child: Consumer(
+                  builder: (context, playbackRef, _) {
+                    final playing =
+                        widget.active &&
+                        playbackRef.watch(
+                          playbackProvider.select((state) => state.playing),
+                        );
+                    return CustomPaint(
+                      painter: StaffPainter(
+                        pattern: fragment,
+                        tieContext: widget.pattern,
+                        palette: palette,
+                        zoom: paperScale == null ? widget.zoom : 1,
+                        sheetBarWidths: barWidths,
+                        devicePixelRatio: MediaQuery.devicePixelRatioOf(
+                          context,
+                        ),
+                        voicing: editorState.voicing,
+                        sheetSelectionStyle: true,
+                        showHeaderAnnotations: false,
+                        selectionRect: selectionRect,
+                        selectionRange: localRange,
+                        insertionCursorTick:
+                            !playing &&
+                                caret != null &&
+                                caret >= system.startTick &&
+                                caret < system.endTick
+                            ? caret - system.startTick
+                            : null,
+                        measureNumberOffset: system.firstMeasureIndex,
+                        showTempoAtStart: showTempoAtStart,
+                        firstMeasureContinuesSection: system.continuesSection,
+                      ),
+                    );
+                  },
                 ),
               ),
               if (widget.active)
