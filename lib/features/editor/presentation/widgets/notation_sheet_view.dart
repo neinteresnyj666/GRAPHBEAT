@@ -1,6 +1,8 @@
+import '../painters/staff_header_layout.dart';
+
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals, setEquals;
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -315,7 +317,10 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
         final double horizontalPadding = compact ? 12 : 28;
         final double contentInset = compact ? 8 : 18;
         final double devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
-        final double rawStaffHeight = StaffPainter.height * StaffPainter.scale;
+        final double rawStaffHeight =
+            (StaffPainter.height +
+                StaffHeaderLayout.heightFor(widget.pattern)) *
+            StaffPainter.scale;
         final double staffHeight =
             (rawStaffHeight * devicePixelRatio).ceil() / devicePixelRatio;
         final double preferredSystemGap = compact ? 14 : 24;
@@ -436,16 +441,6 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                       child: CustomPaint(
                         painter: _SheetMarqueePainter(
                           selection,
-                          palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                  if (_rangeSelectionGapRects(editorState)
-                      case final List<Rect> gaps when gaps.isNotEmpty)
-                    IgnorePointer(
-                      child: CustomPaint(
-                        painter: _SheetRangeGapsPainter(
-                          gaps,
                           palette.textPrimary,
                         ),
                       ),
@@ -756,9 +751,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
       sheetBarWidths: barWidths,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: editorState.voicing,
-      highlightedMeasureId: _measureSelectionCleared
-          ? null
-          : widget.selectedMeasureId,
+      showHeaderAnnotations: false,
       measureNumberOffset: system.firstMeasureIndex,
       showTempoAtStart: showTempoAtStart,
       firstMeasureContinuesSection: system.continuesSection,
@@ -796,17 +789,25 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             system.startTick,
       );
     }
-    final selectionRect = _selectionRect == null && localRange == null
-        ? painter.boundsForNotes(selectedNotes)
+    final selectionRect = _selectionRect == null
+        ? painter.pinnedSheetSelectionRect(selectedNotes, range: localRange)
         : null;
     final caret = editorState.insertionCursorSurface == CursorSurface.score
         ? editorState.insertionCursorTick
         : null;
     final double painterWidth = math.max(painter.width, 180);
-    final score = SizedBox(
+    final header = StaffHeaderLayout(
+      fragment,
+      painter.barWidth,
+      showTempoAtStart: showTempoAtStart,
+      continuesSection: system.continuesSection,
+    );
+    final headerHeight =
+        StaffHeaderLayout.heightFor(widget.pattern) * StaffPainter.scale;
+    final scoreBody = SizedBox(
       key: key,
       width: math.max(painterWidth, 1),
-      height: staffHeight,
+      height: staffHeight - headerHeight,
       child: MouseRegion(
         onHover: (event) =>
             _hoveredMeasure.value = painter.measureAtStaff(event.localPosition),
@@ -827,8 +828,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                   HardwareKeyboard.instance.isMetaPressed;
               final extend =
                   !toggle && HardwareKeyboard.instance.isShiftPressed;
-              final note = painter.noteAt(details.localPosition);
-              final placeCursor = !toggle && !extend && note == null;
+              final placeCursor = !toggle && !extend;
               widget.onMeasureSelected(
                 measureId,
                 extend: extend,
@@ -840,17 +840,13 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                     .read(editorControllerProvider.notifier)
                     .setGridInsertionCursor(
                       measureId: measureId,
-                      tick: painter.snappedMeasureTickForX(
+                      tick: painter.scoreCursorTickForPoint(
                         measureId,
-                        details.localPosition.dx,
+                        details.localPosition,
                         editorState.grid.tickStep,
                       ),
                       surface: CursorSurface.score,
                     );
-              } else if (!toggle && !extend && note != null) {
-                ref
-                    .read(editorControllerProvider.notifier)
-                    .selectNote(measureId: note.measureId, noteId: note.noteId);
               }
             } else {
               _clearSheetSelection();
@@ -891,7 +887,8 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                     sheetBarWidths: barWidths,
                     devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
                     voicing: editorState.voicing,
-                    selectedNotes: selectedNotes,
+                    sheetSelectionStyle: true,
+                    showHeaderAnnotations: false,
                     selectionRect: selectionRect,
                     selectionRange: localRange,
                     insertionCursorTick:
@@ -900,18 +897,6 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                             caret < system.endTick
                         ? caret - system.startTick
                         : null,
-                    highlightedMeasureId: _measureSelectionCleared
-                        ? null
-                        : widget.selectedMeasureId,
-                    highlightedMeasureIds: _measureSelectionCleared
-                        ? const <String>{}
-                        : editorState.selectedMeasureIds
-                              .where(
-                                (String id) => system.measures.any(
-                                  (Measure measure) => measure.id == id,
-                                ),
-                              )
-                              .toSet(),
                     measureNumberOffset: system.firstMeasureIndex,
                     showTempoAtStart: showTempoAtStart,
                     firstMeasureContinuesSection: system.continuesSection,
@@ -957,6 +942,22 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
         ),
       ),
     );
+    final score = SizedBox(
+      width: math.max(painterWidth, 1),
+      height: staffHeight,
+      child: Column(
+        children: [
+          SizedBox(
+            height: headerHeight,
+            width: double.infinity,
+            child: CustomPaint(
+              painter: StaffHeaderPainter(header, palette.textPrimary),
+            ),
+          ),
+          scoreBody,
+        ],
+      ),
+    );
     if (paperScale != null) {
       return SizedBox(
         width: availableWidth,
@@ -988,7 +989,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     ) {
       measureLeft += painter.barWidth(boundary - 1);
       final double dividerX =
-          (measureLeft * StaffPainter.scale * devicePixelRatio).round() /
+          ((measureLeft - 8) * StaffPainter.scale * devicePixelRatio).round() /
           devicePixelRatio;
       const double handleWidth = 32 * StaffPainter.scale;
       handles.add(
@@ -1135,68 +1136,6 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
       }
     }
     return measureIds;
-  }
-
-  List<Rect> _rangeSelectionGapRects(EditorState editorState) {
-    if (widget.paginated ||
-        editorState.selectionOrigin != SelectionOrigin.scoreTime ||
-        editorState.selectionRange == null) {
-      return const <Rect>[];
-    }
-    final RenderObject? sheetObject = _sheetKey.currentContext
-        ?.findRenderObject();
-    if (sheetObject is! RenderBox || !sheetObject.attached) {
-      return const <Rect>[];
-    }
-    final TimelineRangeSelection range = editorState.selectionRange!;
-    final segments = <(int startTick, Rect selection, Rect system)>[];
-    for (final _SheetSystem system in _systems) {
-      if (range.startTick >= system.endTick ||
-          range.endTick <= system.startTick) {
-        continue;
-      }
-      final slot = _selectionSystems[system.measures.first.id];
-      final render = slot?.key.currentContext?.findRenderObject();
-      if (slot == null || render is! RenderBox || !render.attached) continue;
-      final TimelineRangeSelection localRange = TimelineRangeSelection(
-        startTick: math.max(0, range.startTick - system.startTick),
-        endTick:
-            math.min(system.endTick.toDouble(), range.endTick) -
-            system.startTick,
-      );
-      final Rect? localSelection = slot.painter.rangeSelectionRectForTimeline(
-        localRange,
-      );
-      if (localSelection == null) continue;
-      Rect toSheet(Rect localRect) => Rect.fromPoints(
-        sheetObject.globalToLocal(render.localToGlobal(localRect.topLeft)),
-        sheetObject.globalToLocal(render.localToGlobal(localRect.bottomRight)),
-      );
-      segments.add((
-        system.startTick,
-        toSheet(localSelection),
-        toSheet(Rect.fromLTWH(0, 0, render.size.width, render.size.height)),
-      ));
-    }
-    segments.sort((a, b) => a.$1.compareTo(b.$1));
-    final gaps = <Rect>[];
-    for (var index = 0; index + 1 < segments.length; index++) {
-      final current = segments[index];
-      final next = segments[index + 1];
-      if (current.$2.bottom >= next.$2.top ||
-          next.$2.top - current.$2.bottom > 80 ||
-          (current.$3.left - next.$3.left).abs() > 4) {
-        continue;
-      }
-      final Rect gap = Rect.fromLTRB(
-        math.min(current.$2.left, next.$2.left),
-        current.$2.bottom,
-        math.max(current.$2.right, next.$2.right),
-        next.$2.top,
-      ).intersect(Offset.zero & sheetObject.size);
-      if (!gap.isEmpty) gaps.add(gap);
-    }
-    return gaps;
   }
 
   void _resetMarquee() => setState(() {
@@ -1595,25 +1534,6 @@ class _SheetMarqueePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SheetMarqueePainter oldDelegate) =>
       selection != oldDelegate.selection || color != oldDelegate.color;
-}
-
-class _SheetRangeGapsPainter extends CustomPainter {
-  const _SheetRangeGapsPainter(this.gaps, this.color);
-
-  final List<Rect> gaps;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint fill = Paint()..color = color.withValues(alpha: .11);
-    for (final Rect gap in gaps) {
-      if (!gap.isEmpty) canvas.drawRect(gap, fill);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SheetRangeGapsPainter oldDelegate) =>
-      color != oldDelegate.color || !listEquals(gaps, oldDelegate.gaps);
 }
 
 class _MeasureKeyboardTarget extends StatefulWidget {

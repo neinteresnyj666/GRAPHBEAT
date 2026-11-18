@@ -339,6 +339,57 @@ void main() {
 
   for (final pages in [false, true]) {
     testWidgets(
+      'Sheet note click places a caret without selecting a note (pages=$pages)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final container = await pumpApp(tester);
+        final editor = container.read(editorControllerProvider.notifier);
+        final original = container.read(editorControllerProvider).pattern;
+        final first = original.measures.first.copyWith(
+          notes: [
+            ...original.measures.first.notes,
+            const DrumNote(
+              id: 'off-grid',
+              instrumentId: 'snare',
+              tick: 320,
+              durationTicks: 240,
+            ),
+          ],
+        );
+        editor.openPattern(original.copyWith(measures: [first]));
+        await tester.pumpAndSettle();
+        if (pages) await selectSheetLayout(tester, 'Pages');
+        final painter =
+            tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+        final box = tester.renderObject<RenderBox>(staff);
+        final note = first.notes.firstWhere((n) => n.id == 'off-grid');
+        await tester.tapAt(
+          box.localToGlobal(
+            Offset(
+              painter.xForTimelineTick(note.tick.toDouble()),
+              103 * StaffPainter.scale,
+            ),
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        final state = container.read(editorControllerProvider);
+        expect(state.selectedNotes, isEmpty);
+        expect(state.selection, isNull);
+        expect(state.insertionCursorSurface, CursorSurface.score);
+        expect(state.insertionCursorTick, note.tick);
+        final painted =
+            tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+        expect(painted.highlightedMeasureId, isNull);
+        expect(painted.highlightedMeasureIds, isEmpty);
+        expect(painted.showHeaderAnnotations, isFalse);
+      },
+    );
+  }
+  for (final pages in [false, true]) {
+    testWidgets(
       'Sheet ${pages ? 'Pages' : 'Continuous'} keeps a silent loop and caret',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(1440, 900));
@@ -589,23 +640,23 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('1/4'), findsOneWidget);
     // Pages are virtualized: offscreen paper rows are created only while
     // scrolling to them, so the viewport should expose the current page only.
     expect(find.byKey(const ValueKey('sheet-page-1')), findsNothing);
     await tester.drag(firstPage, const Offset(0, -1100));
     await tester.pumpAndSettle();
-    expect(find.text('2/3'), findsOneWidget);
+    expect(find.text('2/4'), findsOneWidget);
     await tester.drag(find.byType(ListView).first, const Offset(0, -1100));
     await tester.pumpAndSettle();
-    expect(find.text('3/3'), findsOneWidget);
+    expect(find.text('3/4'), findsOneWidget);
     expect(container.read(editorControllerProvider).zoomPercent, 100);
 
     await selectSheetLayout(tester, 'Continuous');
     expect(firstPage, findsNothing);
     await selectSheetLayout(tester, 'Pages');
     expect(find.byType(NotationSheetView), findsOneWidget);
-    expect(find.text('3/3'), findsOneWidget);
+    expect(find.text('3/4'), findsOneWidget);
   });
 
   testWidgets('Pages fills rows and resizes one barline or a whole column', (
@@ -688,6 +739,23 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    final initialPainter =
+        tester.widget<CustomPaint>(staff.first).painter! as StaffPainter;
+    final initialStaffBox = tester.renderObject<RenderBox>(staff.first);
+    expect(
+      tester.getCenter(handle(0)).dx,
+      closeTo(
+        initialStaffBox
+            .localToGlobal(
+              Offset(
+                (60 + initialPainter.barWidth(0) - 8) * StaffPainter.scale,
+                0,
+              ),
+            )
+            .dx,
+        .75,
+      ),
+    );
     await resize(0, 65);
     expect(width(0), greaterThan(fullWidth / 4 + 30));
     expect(width(0) + width(1), closeTo(fullWidth / 2, .01));

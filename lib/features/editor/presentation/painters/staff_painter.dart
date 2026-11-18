@@ -78,7 +78,11 @@ class StaffPainter extends CustomPainter {
     this.showTempoAtStart = true,
     this.showTempoMarks = true,
     this.firstMeasureContinuesSection = false,
+    this.showHeaderAnnotations = true,
+    this.sheetSelectionStyle = false,
   });
+  final bool showHeaderAnnotations;
+  final bool sheetSelectionStyle;
   final DrumPattern pattern;
   final DrumPattern? tieContext;
   final StudioPalette palette;
@@ -567,6 +571,36 @@ class StaffPainter extends CustomPainter {
     return stepIndex.clamp(0, lastStep) * step;
   }
 
+  /// A notehead click follows its engraved column, including off-grid tuplets
+  /// and tied continuations. Only blank-space clicks use the input grid.
+  int scoreCursorTickForPoint(String measureId, Offset point, int step) {
+    final index = pattern.indexOfMeasure(measureId);
+    if (index < 0) return 0;
+    var left = 60.0;
+    for (var i = 0; i < index; i++) {
+      left += barWidth(i);
+    }
+    final local = point / scale;
+    double nearest = 12;
+    int? tick;
+    final measure = pattern.measures[index];
+    for (final head in _headsForMeasure(measure)) {
+      final center = Offset(
+        left +
+            measureLayout(index).x(head.position.approximateTicks) +
+            head.offset,
+        staffLinesTop + StaffRhythm.position(head.note.instrumentId) * 5.0,
+      );
+      final distance = (local - center).distance;
+      if (distance < nearest) {
+        nearest = distance;
+        tick = head.position.approximateTicks.round();
+      }
+    }
+    return tick?.clamp(0, measure.lengthTicks - 1) ??
+        snappedMeasureTickForX(measureId, point.dx, step);
+  }
+
   double _cursorXBeforeNote(int measureIndex, int localTick, double onsetX) {
     final Measure measure = pattern.measures[measureIndex];
     final List<DrumNote> notesAtTick = measure.notes
@@ -765,6 +799,36 @@ class StaffPainter extends CustomPainter {
     return bounds?.inflate(8);
   }
 
+  /// Only the pinned overlay expands vertically. Hit testing keeps its narrow band.
+  Rect? pinnedSheetSelectionRect(
+    Set<NoteSelection> selected, {
+    TimelineRangeSelection? range,
+  }) {
+    final rect =
+        rangeSelectionRectForTimeline(range) ?? boundsForNotes(selected);
+    if (rect == null) return null;
+    var left = 60.0, tick = 0;
+    double? firstEdge, lastEdge;
+    for (var i = 0; i < pattern.measureCount; i++) {
+      final bar = pattern.measures[i];
+      final touched = range != null
+          ? range.startTick < tick + bar.lengthTicks && range.endTick > tick
+          : selected.any((n) => n.measureId == bar.id);
+      if (touched) {
+        firstEdge ??= (left - 8) * scale;
+        lastEdge = (left + barWidth(i) - 8) * scale;
+      }
+      tick += bar.lengthTicks;
+      left += barWidth(i);
+    }
+    return Rect.fromLTRB(
+      math.max(rect.left, firstEdge ?? rect.left),
+      2,
+      math.min(rect.right, lastEdge ?? rect.right),
+      height - 26,
+    );
+  }
+
   Rect? _rangeRectForTimeline() {
     return rangeSelectionRectForTimeline(selectionRange);
   }
@@ -893,18 +957,30 @@ class StaffPainter extends CustomPainter {
     canvas.scale(scale);
     final Rect? marquee = selectionRect ?? _rangeRectForTimeline();
     if (marquee != null && !marquee.isEmpty) {
-      final double leftInset = selectionRect == null ? 14 : 0;
-      final double rightInset = selectionRect == null ? 40 : 0;
+      final double leftInset = !sheetSelectionStyle && selectionRect == null
+          ? 14
+          : 0;
+      final double rightInset = !sheetSelectionStyle && selectionRect == null
+          ? 40
+          : 0;
       final Rect scaledRect = Rect.fromLTRB(
-        marquee.left / scale - leftInset / scale,
-        marquee.top / scale,
-        marquee.right / scale + rightInset / scale,
-        marquee.bottom / scale,
+        (marquee.left / scale - leftInset / scale).clamp(
+          sheetSelectionStyle ? 52.0 : double.negativeInfinity,
+          double.infinity,
+        ),
+        sheetSelectionStyle ? 2 / scale : marquee.top / scale,
+        (marquee.right / scale + rightInset / scale).clamp(
+          double.negativeInfinity,
+          sheetSelectionStyle ? layoutWidth - 20 : double.infinity,
+        ),
+        sheetSelectionStyle ? (height - 26) / scale : marquee.bottom / scale,
       );
       final RRect selection = RRect.fromRectAndRadius(
         scaledRect,
         Radius.circular(11 / scale),
       );
+      canvas.save();
+      if (sheetSelectionStyle) canvas.clipRect(scaledRect);
       canvas.drawRRect(
         selection,
         Paint()..color = palette.textPrimary.withValues(alpha: .11),
@@ -916,6 +992,7 @@ class StaffPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1 / scale,
       );
+      canvas.restore();
     }
     final ink = Paint()
       ..color = palette.textPrimary
@@ -982,7 +1059,7 @@ class StaffPainter extends CustomPainter {
           (index == 0
               ? !firstMeasureContinuesSection
               : pattern.measures[index - 1].sectionName != sectionName);
-      if (startsSection) {
+      if (showHeaderAnnotations && startsSection) {
         text(
           canvas,
           sectionName.toUpperCase(),
@@ -993,7 +1070,7 @@ class StaffPainter extends CustomPainter {
           color: palette.textSecondary,
         );
       }
-      if (m.notation.tripletFeel != null) {
+      if (showHeaderAnnotations && m.notation.tripletFeel != null) {
         text(
           canvas,
           m.notation.tripletFeel!.label,
@@ -1014,7 +1091,7 @@ class StaffPainter extends CustomPainter {
           index == 0 ||
           m.timeSignature != pattern.measures[index - 1].timeSignature;
       final restExclusions = <Rect>[];
-      if (showTempoMarks) {
+      if (showHeaderAnnotations && showTempoMarks) {
         for (final TempoMark mark in pattern.tempoMarks) {
           if (mark.tick == 0 && !showTempoAtStart) continue;
           if (mark.tick < absolute || mark.tick >= absolute + m.lengthTicks) {
@@ -1724,6 +1801,8 @@ class StaffPainter extends CustomPainter {
       !listEquals(pattern.measures, old.pattern.measures) ||
       pattern.tempo != old.pattern.tempo ||
       !listEquals(pattern.tempoRegions, old.pattern.tempoRegions) ||
+      showHeaderAnnotations != old.showHeaderAnnotations ||
+      sheetSelectionStyle != old.sheetSelectionStyle ||
       selection != old.selection ||
       !setEquals(selectedNotes, old.selectedNotes) ||
       selectionRect != old.selectionRect ||

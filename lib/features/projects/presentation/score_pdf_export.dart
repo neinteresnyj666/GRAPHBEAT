@@ -1,3 +1,4 @@
+import '../../editor/presentation/painters/staff_header_layout.dart';
 import '../../editor/presentation/painters/staff_measure_layout.dart';
 import '../../editor/presentation/painters/staff_rest_layout.dart';
 
@@ -31,7 +32,9 @@ Future<Uint8List> buildScorePdf({
   );
   final svg = await buildScoreSvg(pattern: pattern, voicing: voicing);
   final double width = layout.width;
-  final double height = StaffPainter.height * StaffPainter.scale;
+  final double height =
+      (StaffPainter.height + StaffHeaderLayout.heightFor(pattern)) *
+      StaffPainter.scale;
   final document = pw.Document();
   document.addPage(
     pw.Page(
@@ -600,7 +603,10 @@ class _ScoreSvgPainter {
   }
 
   String render() {
-    final double height = StaffPainter.height * _scale;
+    final header = StaffHeaderLayout(pattern, barWidth);
+    final headerOffset = header.height * _scale;
+    final double height = StaffPainter.height * _scale + headerOffset;
+    _body.write('<g transform="translate(0 ${_n(headerOffset)})">');
     // The canvas painter's staff has the same five lines and percussion clef.
     for (var line = 0; line < 5; line++) {
       _body.write(
@@ -617,27 +623,7 @@ class _ScoreSvgPainter {
       final double start = left + geometry.startInset;
       final double usable = geometry.usable;
       double x(num tick) => start + tick / measure.lengthTicks * usable;
-      final sectionName = measure.sectionName;
-      if (sectionName != null &&
-          (index == 0 ||
-              sectionName != pattern.measures[index - 1].sectionName)) {
-        _drawInterText(
-          sectionName.toUpperCase(),
-          left + 12,
-          7,
-          9,
-          alignLeft: true,
-        );
-      }
-      _drawInterText('${index + 1}', left + 12, 24, 12);
-      if (measure.notation.tripletFeel != null) {
-        _drawInterText(
-          measure.notation.tripletFeel!.label,
-          left + width - 85,
-          7,
-          9,
-        );
-      }
+      _drawInterText('${index + 1}', left - 5, 76, 12);
       final bool showMeter =
           index == 0 ||
           measure.timeSignature != pattern.measures[index - 1].timeSignature;
@@ -689,6 +675,32 @@ class _ScoreSvgPainter {
       _body.write(
         '<path d="M${_n(_x(curve.start.dx))} ${_n(_y(curve.start.dy))} Q${_n(_x(curve.control.dx))} ${_n(_y(curve.control.dy))} ${_n(_x(curve.end.dx))} ${_n(_y(curve.end.dy))}" fill="none" stroke="$_ink" stroke-width="${_n(_x(1.2))}"/>',
       );
+    }
+    _body.write('</g>');
+    for (final item in header.primitives) {
+      switch (item) {
+        case HeaderGlyph():
+          _drawGlyph(
+            'bravura',
+            item.code,
+            item.at.dx,
+            item.at.dy,
+            item.size,
+            centered: item.code != 0xE240,
+          );
+        case HeaderLine():
+          _line(item.a.dx, item.a.dy, item.b.dx, item.b.dy, item.width);
+        case HeaderDot():
+          _circle(item.at.dx, item.at.dy, item.radius);
+        case HeaderText():
+          _drawInterText(
+            item.text,
+            item.at.dx,
+            item.at.dy + item.size * .6,
+            item.size,
+            alignLeft: true,
+          );
+      }
     }
     return '<svg xmlns="http://www.w3.org/2000/svg" width="${_n(width)}" height="${_n(height)}" viewBox="0 0 ${_n(width)} ${_n(height)}"><rect width="100%" height="100%" fill="#ffffff"/>$_body</svg>';
   }
