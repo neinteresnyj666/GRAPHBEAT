@@ -625,6 +625,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
           );
     final previewMapper = StaffPainter(
       pattern: displayPattern,
+      tieContext: state.scorePattern,
       palette: context.studio,
       zoom: displayZoom,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
@@ -653,6 +654,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     };
     final painter = StaffPainter(
       pattern: displayPattern,
+      tieContext: state.scorePattern,
       palette: context.studio,
       selection: state.selection,
       selectedNotes: previewSelectedNotes,

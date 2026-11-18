@@ -1,3 +1,5 @@
+import '../../editor/domain/services/rhythmic_performance.dart';
+
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -70,6 +72,9 @@ abstract final class PatternAudio {
     var scanOffset = 0;
     for (final measure in pattern.measures) {
       for (final note in measure.notes) {
+        if (RhythmicPerformance(pattern).isContinuation(measure.id, note.id)) {
+          continue;
+        }
         if (const <String>{
               'hi-hat',
               'closed-hi-hat',
@@ -91,6 +96,7 @@ abstract final class PatternAudio {
     var offset = 0;
     for (final m in pattern.measures) {
       for (final n in m.notes) {
+        if (RhythmicPerformance(pattern).isContinuation(m.id, n.id)) continue;
         final instrument = DrumKit.requireById(n.instrumentId);
         for (final GraceHit grace in n.graceGroup?.hits ?? const <GraceHit>[]) {
           final Float32List? graceSample = bank[DrumSamples.keyForGrace(grace)];
@@ -143,8 +149,9 @@ abstract final class PatternAudio {
           if (chokeTick != null) {
             duration = math.min(
               duration,
-              pattern.secondsAtTick(chokeTick) -
-                  pattern.secondsAtTick(
+              RhythmicPerformance(pattern).secondsAt(pattern, chokeTick) -
+                  RhythmicPerformance(pattern).secondsAt(
+                    pattern,
                     offset + n.musicalPosition.approximateTicks,
                   ),
             );
@@ -269,7 +276,9 @@ abstract final class PatternAudio {
   ) {
     final int leadingSamples = sampleForPatternTick(pattern, leadTicks);
     if (tick >= 0) {
-      return leadingSamples + sampleForPatternPosition(pattern, tick);
+      return leadingSamples +
+          (RhythmicPerformance(pattern).secondsAt(pattern, tick) * sampleRate)
+              .round();
     }
     final int samplesBeforeStart =
         (-tick * 60 * sampleRate / (pattern.tempo * 960)).round();

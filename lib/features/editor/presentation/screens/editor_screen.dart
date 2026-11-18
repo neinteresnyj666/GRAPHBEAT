@@ -1,3 +1,5 @@
+import '../widgets/rhythm_tools.dart';
+import '../../domain/services/rhythmic_performance.dart';
 import '../widgets/notation_settings_dialog.dart';
 
 import 'dart:async';
@@ -862,6 +864,40 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                       GraceGroupKind.flam,
                                 ),
                                 onDuration: controller.setPlacementDuration,
+                                onTriplet: () {
+                                  final error = controller
+                                      .makeSelectedTriplets();
+                                  if (error != null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(error)),
+                                    );
+                                  }
+                                },
+                                onTie: () {
+                                  final error = controller.toggleSelectedTies();
+                                  if (error != null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(error)),
+                                    );
+                                  }
+                                },
+                                tieSelected: selectedNotes.any(
+                                  (n) => n.tieToNext,
+                                ),
+                                onTripletFeel: () async {
+                                  final feel = await showTripletFeel(
+                                    context,
+                                    RhythmicPerformance(state.pattern)
+                                        .feelAtMeasure(
+                                          state.pattern.indexOfMeasure(
+                                            state.selectedMeasure.id,
+                                          ),
+                                        ),
+                                  );
+                                  if (feel != null && mounted) {
+                                    controller.setTripletFeel(feel);
+                                  }
+                                },
                                 onToggleDot: controller.togglePlacementDot,
                                 canSetDuration:
                                     controller.canSetPlacementDuration,

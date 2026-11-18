@@ -750,6 +750,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     final barWidths = pageRowIndex == null ? null : _paperBarWidths(system);
     final StaffPainter painter = StaffPainter(
       pattern: fragment,
+      tieContext: widget.pattern,
       palette: palette,
       zoom: paperScale == null ? widget.zoom : 1,
       sheetBarWidths: barWidths,
@@ -884,6 +885,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                 child: CustomPaint(
                   painter: StaffPainter(
                     pattern: fragment,
+                    tieContext: widget.pattern,
                     palette: palette,
                     zoom: paperScale == null ? widget.zoom : 1,
                     sheetBarWidths: barWidths,

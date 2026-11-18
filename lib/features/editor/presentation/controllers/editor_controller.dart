@@ -1,3 +1,5 @@
+import '../../domain/entities/triplet_feel.dart';
+import '../../domain/services/rhythmic_performance.dart';
 import '../../domain/entities/notation_settings.dart';
 
 import 'dart:math' as math;
@@ -1320,7 +1322,13 @@ final class EditorController extends Notifier<EditorState> {
     TimelineRangeSelection? rulerRange,
   }) {
     final span = selectedNoteSpan(state, notes);
-    final range = rulerRange ?? span?.onsets;
+    // A single free-selected grid note is an object selection only. Do not
+    // derive a score range from it: the staff range overlay represents a
+    // loopable time span, and a lone hit has no such span.
+    final TimelineRangeSelection? range =
+        origin == SelectionOrigin.gridNotes && notes.length == 1
+        ? null
+        : rulerRange ?? span?.onsets;
     // A single object selection remains an edit selection, not a loop range.
     // Ruler-originated selections keep their explicit timeline loop semantics.
     final TimelineRangeSelection? loopRange =
@@ -1902,6 +1910,18 @@ final class EditorController extends Notifier<EditorState> {
 
   bool copySelectedNotes() {
     final Set<NoteSelection> selected = _selectedNoteRefs();
+    final copiedTieSources = RhythmicPerformance(state.pattern).ties
+        .where(
+          (t) =>
+              selected.contains(
+                NoteSelection(measureId: t.fromBar.id, noteId: t.from.id),
+              ) &&
+              selected.contains(
+                NoteSelection(measureId: t.toBar.id, noteId: t.to.id),
+              ),
+        )
+        .map((t) => t.from.id)
+        .toSet();
     final copied = <_ClipboardNote>[];
     var measureOffset = 0;
     var minTick = state.pattern.totalTicks;
@@ -1947,6 +1967,7 @@ final class EditorController extends Notifier<EditorState> {
             beamDirective: note.beamDirective,
             stemDirection: note.stemDirection,
             linearStemDirection: note.linearStemDirection,
+            tieToNext: copiedTieSources.contains(note.id),
             dynamicMark: note.dynamicMark,
             dynamicGroupId: note.dynamicGroupId,
             dynamicBaseVelocity: note.dynamicBaseVelocity,
@@ -2125,6 +2146,8 @@ final class EditorController extends Notifier<EditorState> {
         beamDirective: item.beamDirective,
         stemDirection: item.stemDirection,
         linearStemDirection: item.linearStemDirection,
+        tieToNext: item.tieToNext,
+        durationIsExplicit: item.tieToNext,
         dynamicMark: item.dynamicMark,
         dynamicGroupId: item.dynamicGroupId == null
             ? null
@@ -3101,6 +3124,251 @@ final class EditorController extends Notifier<EditorState> {
     _commit(next, selectedMeasureId: measure.id, clearSelection: true);
   }
 
+  String? makeSelectedTriplets() {
+    final refs = _selectedNoteRefs();
+    if (refs.isEmpty) {
+      return 'Select three equally spaced attacks (or complete groups of three).';
+    }
+    final measures = <Measure>[];
+    try {
+      for (final bar in state.pattern.measures) {
+        final ids = refs
+            .where((r) => r.measureId == bar.id)
+            .map((r) => r.noteId)
+            .toSet();
+        if (ids.isEmpty) {
+          measures.add(bar);
+          continue;
+        }
+        final chosen = bar.notes.where((n) => ids.contains(n.id)).toList();
+        final positions = chosen.map((n) => n.musicalPosition).toSet().toList()
+          ..sort();
+        if (positions.length % 3 != 0) {
+          return 'Select complete groups of three attacks in each measure.';
+        }
+        final updates = <String, DrumNote>{};
+        final hints = <TupletHint>[];
+        for (var i = 0; i < positions.length; i += 3) {
+          final start = positions[i];
+          final step = positions[i + 1] - start;
+          if (!step.isWholeTick ||
+              ![960, 480, 240, 120, 60].contains(step.wholeTicks) ||
+              positions[i + 2] - positions[i + 1] != step) {
+            return 'Choose three equally spaced straight attacks of the same value.';
+          }
+          final unit = (step * 2).dividedBy(3);
+          var hint = TupletHint(
+            start: start,
+            baseDuration: step.wholeTicks,
+            instruments: chosen
+                .where(
+                  (n) =>
+                      positions.sublist(i, i + 3).contains(n.musicalPosition),
+                )
+                .map((n) => n.instrumentId)
+                .toSet()
+                .toList(),
+          );
+          if (hint.end.compareTo(MusicalPosition.fromTicks(bar.lengthTicks)) >
+              0) {
+            return 'The triplet must fit inside the measure.';
+          }
+          for (final old in bar.notation.tuplets) {
+            if (old.start.compareTo(hint.end) >= 0 ||
+                old.end.compareTo(hint.start) <= 0) {
+              continue;
+            }
+            if (old.start != hint.start ||
+                old.baseDuration != hint.baseDuration) {
+              return 'This conversion overlaps an existing triplet group.';
+            }
+            hint = TupletHint(
+              start: hint.start,
+              baseDuration: hint.baseDuration,
+              instruments: old.instruments.isEmpty
+                  ? const []
+                  : {...old.instruments, ...hint.instruments}.toList(),
+            );
+          }
+          hints.add(hint);
+          for (var j = 0; j < 3; j++) {
+            for (final note in chosen.where(
+              (n) => n.musicalPosition == positions[i + j],
+            )) {
+              if (note.durationIsExplicit && note.musicalDuration != step) {
+                return 'Choose three straight attacks with the same written duration.';
+              }
+              final p = start + unit * j;
+              // Only selected events move; unrelated attacks are never shifted.
+              if (bar.notes.any(
+                (n) =>
+                    !ids.contains(n.id) &&
+                    n.instrumentId == note.instrumentId &&
+                    n.musicalPosition.compareTo(p + unit) < 0 &&
+                    n.musicalEnd.compareTo(p) > 0,
+              )) {
+                return 'The triplet would overlap an unselected note of the same instrument.';
+              }
+              updates[note.id] = note.copyWith(
+                tick: p.approximateTicks.round(),
+                exactPosition: p,
+                durationTicks: unit.approximateTicks.round(),
+                exactDuration: unit,
+                durationIsExplicit: true,
+                tieToNext: false,
+              );
+            }
+          }
+        }
+        final notes = [for (final n in bar.notes) updates[n.id] ?? n];
+        measures.add(
+          bar.copyWith(
+            notes: notes,
+            rests: PatternEditing.restsAfterNotes(bar.rests, updates.values),
+            notation: bar.notation.copyWith(
+              tuplets: [
+                for (final h in bar.notation.tuplets)
+                  if (!hints.any(
+                    (n) =>
+                        h.start.compareTo(n.end) < 0 &&
+                        h.end.compareTo(n.start) > 0,
+                  ))
+                    h,
+                ...hints,
+              ],
+            ),
+          ),
+        );
+      }
+      _commit(
+        state.pattern.copyWith(measures: measures, modifiedAt: _now),
+        selectedMeasureId: state.selectedMeasureId,
+        selectedNotes: refs,
+      );
+      selectNoteRange(
+        refs,
+        origin: state.selectionOrigin ?? SelectionOrigin.scoreObjects,
+      );
+      return null;
+    } on ArgumentError {
+      return 'This selection cannot form a valid triplet. Check rolls and overlapping events.';
+    }
+  }
+
+  String? toggleSelectedTies() {
+    final refs = _selectedNoteRefs();
+    if (refs.isEmpty) return 'Select consecutive notes of the same instrument.';
+    final pattern = state.pattern;
+    final selected = <({Measure bar, DrumNote note, int offset})>[];
+    var offset = 0;
+    for (final bar in pattern.measures) {
+      for (final n in bar.notes) {
+        if (refs.contains(NoteSelection(measureId: bar.id, noteId: n.id))) {
+          selected.add((bar: bar, note: n, offset: offset));
+        }
+      }
+      offset += bar.lengthTicks;
+    }
+    final updates = <String, DrumNote>{};
+    if (selected.any((v) => v.note.tieToNext)) {
+      for (final v in selected) {
+        updates[v.note.id] = v.note.copyWith(tieToNext: false);
+      }
+    } else {
+      final byInstrument =
+          <String, List<({Measure bar, DrumNote note, int offset})>>{};
+      for (final v in selected) {
+        byInstrument.putIfAbsent(v.note.instrumentId, () => []).add(v);
+      }
+      for (final values in byInstrument.values) {
+        values.sort(
+          (a, b) => (a.offset + a.note.tick).compareTo(b.offset + b.note.tick),
+        );
+        for (var i = 0; i + 1 < values.length; i++) {
+          final a = values[i], b = values[i + 1];
+          final end = StaffRhythm.engravedNoteEndPositions(
+            a.bar,
+            state.voicing,
+          )[a.note.id]!;
+          if (MusicalPosition.fromTicks(a.offset) + end !=
+                  MusicalPosition.fromTicks(b.offset) +
+                      b.note.musicalPosition ||
+              a.note.roll != null ||
+              b.note.roll != null ||
+              b.note.graceGroup != null) {
+            return 'Ties require contiguous notes of one instrument without intervening rests, rolls or grace attacks.';
+          }
+          final duration = end - a.note.musicalPosition;
+          updates[a.note.id] = a.note.copyWith(
+            tieToNext: true,
+            durationIsExplicit: true,
+            durationTicks: duration.approximateTicks.round(),
+            exactDuration: duration,
+          );
+        }
+      }
+      if (updates.isEmpty) {
+        return 'Select at least two consecutive notes of the same instrument.';
+      }
+    }
+    final next = pattern.copyWith(
+      measures: [
+        for (final bar in pattern.measures)
+          bar.copyWith(notes: [for (final n in bar.notes) updates[n.id] ?? n]),
+      ],
+      modifiedAt: _now,
+    );
+    // Reject links that would skip a non-selected attack.
+    final resolved = RhythmicPerformance(next).ties
+        .map((t) => t.from.id)
+        .toSet();
+    if (updates.values.any((n) => n.tieToNext && !resolved.contains(n.id))) {
+      return 'A tie cannot skip an intervening attack.';
+    }
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selectedNotes: refs,
+    );
+    return null;
+  }
+
+  void setTripletFeel(TripletFeel feel) {
+    final ids = state.selectedMeasureIds;
+    final indexes = [
+      for (var i = 0; i < state.pattern.measures.length; i++)
+        if (ids.contains(state.pattern.measures[i].id)) i,
+    ];
+    final first = indexes.isEmpty
+        ? state.pattern.indexOfMeasure(state.selectedMeasureId)
+        : indexes.first;
+    final last = indexes.isEmpty ? first : indexes.last;
+    final performance = RhythmicPerformance(state.pattern);
+    final measures = [...state.pattern.measures];
+    if (indexes.length > 1) {
+      for (var i = first; i <= last; i++) {
+        measures[i] = measures[i].copyWith(
+          notation: measures[i].notation.copyWith(tripletFeel: feel),
+        );
+      }
+      if (last + 1 < measures.length) {
+        measures[last + 1] = measures[last + 1].copyWith(
+          notation: measures[last + 1].notation.copyWith(
+            tripletFeel: performance.feelAtMeasure(last + 1),
+          ),
+        );
+      }
+    } else {
+      measures[first] = measures[first].copyWith(
+        notation: measures[first].notation.copyWith(tripletFeel: feel),
+      );
+    }
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+    );
+  }
+
   /// Saved, undoable interpretation; does not edit musical events.
   void setMeasureNotation(String measureId, NotationSettings settings) {
     final measure = state.pattern.measureById(measureId);
@@ -3312,6 +3580,7 @@ final class EditorController extends Notifier<EditorState> {
             beamDirective: n.beamDirective,
             stemDirection: n.stemDirection,
             linearStemDirection: n.linearStemDirection,
+            tieToNext: n.tieToNext && n.endTick < source.lengthTicks,
             dynamicMark: n.dynamicMark,
             dynamicGroupId: n.dynamicGroupId == null
                 ? null
@@ -3405,7 +3674,15 @@ final class EditorController extends Notifier<EditorState> {
           ],
           sectionName: copyName,
           teacherNote: source.teacherNote,
-          notes: [for (final DrumNote note in source.notes) _cloneNote(note)],
+          notes: [
+            for (final DrumNote note in source.notes)
+              _cloneNote(
+                note,
+                preserveTie:
+                    note.endTick < source.lengthTicks ||
+                    source != sourceMeasures.last,
+              ),
+          ],
         ),
     ];
     final List<Measure> measures = [...state.pattern.measures]
@@ -3420,7 +3697,12 @@ final class EditorController extends Notifier<EditorState> {
                 for (final DrumNote note in variation.notesFor(
                   sourceMeasures[index],
                 ))
-                  _cloneNote(note),
+                  _cloneNote(
+                    note,
+                    preserveTie:
+                        note.endTick < sourceMeasures[index].lengthTicks ||
+                        index + 1 < sourceMeasures.length,
+                  ),
               ],
           },
         ),
@@ -4683,30 +4965,32 @@ List<_TickRange> _subtractTickRanges(
   return result;
 }
 
-DrumNote _cloneNote(DrumNote note, {String? id}) => DrumNote(
-  id: id ?? IdFactory.next('note'),
-  instrumentId: note.instrumentId,
-  tick: note.tick,
-  durationTicks: note.durationTicks,
-  articulation: note.articulation,
-  technique: note.technique,
-  graceGroup: _cloneGraceGroup(note.graceGroup),
-  roll: note.roll,
-  sticking: note.sticking,
-  velocity: note.velocity,
-  beamDirective: note.beamDirective,
-  stemDirection: note.stemDirection,
-  linearStemDirection: note.linearStemDirection,
-  dynamicMark: note.dynamicMark,
-  dynamicGroupId: note.dynamicGroupId,
-  dynamicBaseVelocity: note.dynamicBaseVelocity,
-  articulationBaseArticulation: note.articulationBaseArticulation,
-  articulationBaseVelocity: note.articulationBaseVelocity,
-  teacherComment: note.teacherComment,
-  exactPosition: note.exactPosition,
-  exactDuration: note.exactDuration,
-  durationIsExplicit: note.durationIsExplicit,
-);
+DrumNote _cloneNote(DrumNote note, {String? id, bool preserveTie = false}) =>
+    DrumNote(
+      id: id ?? IdFactory.next('note'),
+      instrumentId: note.instrumentId,
+      tick: note.tick,
+      durationTicks: note.durationTicks,
+      articulation: note.articulation,
+      technique: note.technique,
+      graceGroup: _cloneGraceGroup(note.graceGroup),
+      roll: note.roll,
+      sticking: note.sticking,
+      velocity: note.velocity,
+      beamDirective: note.beamDirective,
+      stemDirection: note.stemDirection,
+      linearStemDirection: note.linearStemDirection,
+      tieToNext: preserveTie && note.tieToNext,
+      dynamicMark: note.dynamicMark,
+      dynamicGroupId: note.dynamicGroupId,
+      dynamicBaseVelocity: note.dynamicBaseVelocity,
+      articulationBaseArticulation: note.articulationBaseArticulation,
+      articulationBaseVelocity: note.articulationBaseVelocity,
+      teacherComment: note.teacherComment,
+      exactPosition: note.exactPosition,
+      exactDuration: note.exactDuration,
+      durationIsExplicit: note.durationIsExplicit,
+    );
 
 List<TempoRegion> _mergeTempoPoints(
   List<TempoRegion> existing,
@@ -4819,6 +5103,7 @@ final class _ClipboardNote {
     required this.beamDirective,
     required this.stemDirection,
     this.linearStemDirection,
+    this.tieToNext = false,
     required this.dynamicMark,
     this.dynamicGroupId,
     this.dynamicBaseVelocity,
@@ -4838,6 +5123,7 @@ final class _ClipboardNote {
   final BeamDirective beamDirective;
   final StemDirection stemDirection;
   final StemDirection? linearStemDirection;
+  final bool tieToNext;
   final DynamicMark dynamicMark;
   final String? dynamicGroupId;
   final int? dynamicBaseVelocity;
@@ -4858,6 +5144,7 @@ final class _ClipboardNote {
         beamDirective: beamDirective,
         stemDirection: stemDirection,
         linearStemDirection: linearStemDirection,
+        tieToNext: tieToNext,
         dynamicMark: dynamicMark,
         dynamicGroupId: dynamicGroupId,
         dynamicBaseVelocity: dynamicBaseVelocity,

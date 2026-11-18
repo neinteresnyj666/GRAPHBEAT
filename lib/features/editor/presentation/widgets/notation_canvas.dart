@@ -214,7 +214,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   bool _beginNoteDrag(Offset position) {
-    final NotationCell? cell = _cellFor(position, requireMarkerShape: true);
+    final NotationCell? cell = _cellFor(
+      position,
+      requireMarkerShape: true,
+      markerHitScale: .72,
+    );
     if (cell == null) return false;
     final DrumNote? note = cell.existingNote;
     if (note == null) return false;
@@ -505,7 +509,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   /// Сначала ищет близкую реальную головку, затем ячейку: старые ноты доступны и на более грубой сетке.
-  NotationCell? _cellFor(Offset position, {bool requireMarkerShape = false}) {
+  NotationCell? _cellFor(
+    Offset position, {
+    bool requireMarkerShape = false,
+    double markerHitScale = 1,
+  }) {
     final cell = widget.geometry.cellAt(position);
     if (cell == null) return null;
     final layout = widget.geometry.measures[cell.measureIndex];
@@ -536,7 +544,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
           widget.geometry.rowHeight / 2;
       final double verticalDistance = (position.dy - noteY).abs();
       final double hitRadius = requireMarkerShape
-          ? markerRadius
+          ? markerRadius * markerHitScale
           : math.min(markerRadius * .88, math.max(4, width * .36));
       final bool withinTarget = requireMarkerShape
           ? horizontalDistance + verticalDistance <= hitRadius
@@ -1034,7 +1042,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   bool _hasNoteAt(Offset position) {
     if (_graceHitAt(position, requireMarkerShape: true) != null) return true;
-    final NotationCell? cell = _cellFor(position, requireMarkerShape: true);
+    final NotationCell? cell = _cellFor(
+      position,
+      requireMarkerShape: true,
+      markerHitScale: .72,
+    );
     return cell?.existingNote != null;
   }
 

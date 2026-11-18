@@ -492,6 +492,10 @@ abstract final class StaffRhythm {
     }
 
     for (final hint in bar.notation.tuplets) {
+      if (hint.instruments.isNotEmpty &&
+          !notes.any((n) => hint.instruments.contains(n.instrumentId))) {
+        continue;
+      }
       add(hint.start, hint.baseDuration);
     }
     if (bar.notation.detectTuplets) {

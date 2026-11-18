@@ -26,13 +26,13 @@ abstract final class PatternCodec {
   static const int maxInstrumentSampleBytes = 2 * 1024 * 1024;
   static const int maxProjectSampleBytes = 8 * 1024 * 1024;
 
-  /// Serializes project data as portable JSON v21 without local note IDs.
+  /// Serializes project data as portable JSON v22 without local note IDs.
   static String encode(
     DrumPattern p, {
     bool pretty = true,
   }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
       .convert({
-        'version': 21,
+        'version': 22,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -93,6 +93,7 @@ abstract final class PatternCodec {
                     'beamDirective': n.beamDirective.name,
                     if (n.stemDirection != StemDirection.automatic)
                       'stemDirection': n.stemDirection.name,
+                    if (n.tieToNext) 'tieToNext': true,
                     if (n.linearStemDirection != null)
                       'linearStemDirection': n.linearStemDirection!.name,
                     if (n.dynamicMark != DynamicMark.none)
@@ -149,6 +150,7 @@ abstract final class PatternCodec {
                           'beamDirective': note.beamDirective.name,
                           if (note.stemDirection != StemDirection.automatic)
                             'stemDirection': note.stemDirection.name,
+                          if (note.tieToNext) 'tieToNext': true,
                           if (note.linearStemDirection != null)
                             'linearStemDirection':
                                 note.linearStemDirection!.name,
@@ -218,7 +220,8 @@ abstract final class PatternCodec {
               version != 18 &&
               version != 19 &&
               version != 20 &&
-              version != 21) ||
+              version != 21 &&
+              version != 22) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -390,6 +393,7 @@ abstract final class PatternCodec {
               stemDirection: fileVersion >= 16 && n['stemDirection'] is String
                   ? StemDirection.values.byName(n['stemDirection'] as String)
                   : StemDirection.automatic,
+              tieToNext: fileVersion >= 22 && n['tieToNext'] == true,
               linearStemDirection:
                   fileVersion >= 21 && n['linearStemDirection'] is String
                   ? StemDirection.values.byName(
@@ -698,6 +702,7 @@ abstract final class PatternCodec {
           stemDirection: fileVersion >= 16 && item['stemDirection'] is String
               ? StemDirection.values.byName(item['stemDirection'] as String)
               : StemDirection.automatic,
+          tieToNext: fileVersion >= 22 && item['tieToNext'] == true,
           linearStemDirection:
               fileVersion >= 21 && item['linearStemDirection'] is String
               ? StemDirection.values.byName(
@@ -750,7 +755,7 @@ abstract final class PatternCodec {
         '${note.musicalPosition.numerator}/${note.musicalPosition.denominator}:'
         '${note.musicalDuration.numerator}/${note.musicalDuration.denominator}:'
         '${note.velocity}:${note.articulation.name}:${note.technique.name}:'
-        '${note.sticking?.name}:'
+        '${note.sticking?.name}:${note.tieToNext}:'
         '${note.beamDirective.name}:${_encodeGraceGroup(note.graceGroup)}:'
         '${_encodeRollSpec(note.roll)}';
     final List<String> left = a.map(key).toList()..sort();

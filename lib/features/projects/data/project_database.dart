@@ -88,6 +88,7 @@ class Hits extends Table {
   TextColumn get articulationBaseArticulation => text().nullable()();
   TextColumn get stemDirection => text().nullable()();
   TextColumn get linearStemDirection => text().nullable()();
+  BoolColumn get tieToNext => boolean().withDefault(const Constant(false))();
   TextColumn get teacherComment => text().nullable()();
   TextColumn get exactTime => text().nullable()();
   BoolColumn get durationIsExplicit =>
@@ -264,7 +265,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 30;
+  int get schemaVersion => 31;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -331,6 +332,9 @@ class ProjectDatabase extends _$ProjectDatabase {
       if (from < 29 &&
           !await _hasColumn('hits', 'articulation_base_articulation')) {
         await m.addColumn(hits, hits.articulationBaseArticulation);
+      }
+      if (from < 31 && !await _hasColumn('hits', 'tie_to_next')) {
+        await m.addColumn(hits, hits.tieToNext);
       }
       if (from < 30 && !await _hasColumn('hits', 'linear_stem_direction')) {
         await m.addColumn(hits, hits.linearStemDirection);
@@ -554,6 +558,7 @@ class ProjectDatabase extends _$ProjectDatabase {
                             'beamDirective': note.beamDirective.name,
                             if (note.stemDirection != StemDirection.automatic)
                               'stemDirection': note.stemDirection.name,
+                            if (note.tieToNext) 'tieToNext': true,
                             if (note.linearStemDirection != null)
                               'linearStemDirection':
                                   note.linearStemDirection!.name,
@@ -637,6 +642,7 @@ class ProjectDatabase extends _$ProjectDatabase {
                     : n.stemDirection.name,
               ),
               linearStemDirection: Value(n.linearStemDirection?.name),
+              tieToNext: Value(n.tieToNext),
               teacherComment: Value(n.teacherComment),
             ),
         ]),
@@ -741,6 +747,7 @@ class ProjectDatabase extends _$ProjectDatabase {
                 stemDirection: n.stemDirection == null
                     ? StemDirection.automatic
                     : StemDirection.values.byName(n.stemDirection!),
+                tieToNext: n.tieToNext,
                 linearStemDirection: n.linearStemDirection == null
                     ? null
                     : StemDirection.values.byName(n.linearStemDirection!),
@@ -891,6 +898,7 @@ class ProjectDatabase extends _$ProjectDatabase {
                         rawNote['stemDirection'] as String,
                       )
                     : StemDirection.automatic,
+                tieToNext: rawNote['tieToNext'] == true,
                 linearStemDirection: rawNote['linearStemDirection'] is String
                     ? StemDirection.values.byName(
                         rawNote['linearStemDirection'] as String,

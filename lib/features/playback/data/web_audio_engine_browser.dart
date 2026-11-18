@@ -1,3 +1,4 @@
+import '../../editor/domain/services/rhythmic_performance.dart';
 import 'audio_output_clock.dart';
 
 import 'dart:async';
@@ -100,6 +101,9 @@ final class WebAudioEngine {
     var offset = 0;
     for (final measure in pattern.measures) {
       for (final note in measure.notes) {
+        if (RhythmicPerformance(pattern).isContinuation(measure.id, note.id)) {
+          continue;
+        }
         if (_closesHiHat(note)) {
           closeHatTicks.add(offset + note.musicalPosition.approximateTicks);
         }
@@ -111,6 +115,9 @@ final class WebAudioEngine {
     offset = 0;
     for (final measure in pattern.measures) {
       for (final note in measure.notes) {
+        if (RhythmicPerformance(pattern).isContinuation(measure.id, note.id)) {
+          continue;
+        }
         final double tick = offset + note.musicalPosition.approximateTicks;
         final defaultSampleKey = DrumSamples.keyFor(note);
         final String sampleKey =
@@ -1065,7 +1072,9 @@ final class WebAudioEngine {
     if (audioTime <= _anchorAudioTime) return _anchorTransportTick;
     final double elapsed = audioTime - _anchorAudioTime;
     final pattern = _pattern;
-    if (pattern != null && pattern.tempoRegions.isEmpty) {
+    if (pattern != null &&
+        pattern.tempoRegions.isEmpty &&
+        !RhythmicPerformance(pattern).hasFeel) {
       return _anchorTransportTick +
           elapsed * pattern.tempo * _ticksPerQuarter / 60;
     }
@@ -1141,7 +1150,16 @@ final class WebAudioEngine {
     DrumPattern pattern,
     double startTick,
     double span,
-  ) => span * 60 / (pattern.tempoAtTick(startTick.floor()) * _ticksPerQuarter);
+  ) {
+    final performance = RhythmicPerformance(pattern);
+    if (!performance.hasFeel) {
+      return span *
+          60 /
+          (pattern.tempoAtTick(startTick.floor()) * _ticksPerQuarter);
+    }
+    return performance.secondsAt(pattern, startTick + span) -
+        performance.secondsAt(pattern, startTick);
+  }
 
   _TempoLoopRegion? _tempoLoopRegionAt(double transportTick) {
     final double? pendingAt = _pendingLoopActivationTick;

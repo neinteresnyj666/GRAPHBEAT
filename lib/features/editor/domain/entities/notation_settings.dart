@@ -1,5 +1,6 @@
 import 'musical_position.dart';
 import 'time_signature.dart';
+import 'triplet_feel.dart';
 
 /// Saved musical interpretation; independent of the editor's snapping grid.
 final class NotationSettings {
@@ -7,10 +8,14 @@ final class NotationSettings {
     this.beatGroups = const [],
     this.detectTuplets = true,
     this.tuplets = const [],
+    this.tripletFeel,
   });
   final List<int> beatGroups;
   final bool detectTuplets;
   final List<TupletHint> tuplets;
+
+  /// Null inherits the preceding bar; none explicitly restores straight time.
+  final TripletFeel? tripletFeel;
   void validate(TimeSignature meter) {
     if (beatGroups.isNotEmpty &&
         (beatGroups.any((n) => n <= 0) ||
@@ -50,15 +55,19 @@ final class NotationSettings {
     List<int>? beatGroups,
     bool? detectTuplets,
     List<TupletHint>? tuplets,
+    TripletFeel? tripletFeel,
+    bool clearTripletFeel = false,
   }) => NotationSettings(
     beatGroups: List.unmodifiable(beatGroups ?? this.beatGroups),
     detectTuplets: detectTuplets ?? this.detectTuplets,
     tuplets: List.unmodifiable(tuplets ?? this.tuplets),
+    tripletFeel: clearTripletFeel ? null : tripletFeel ?? this.tripletFeel,
   );
   Map<String, Object> toJson() => {
     'beatGroups': beatGroups,
     'detectTuplets': detectTuplets,
     'tuplets': [for (final t in tuplets) t.toJson()],
+    if (tripletFeel != null) 'tripletFeel': tripletFeel!.name,
   };
   factory NotationSettings.fromJson(Object? value) {
     if (value == null) return const NotationSettings();
@@ -66,6 +75,9 @@ final class NotationSettings {
       throw const FormatException('Invalid notation settings.');
     }
     return NotationSettings(
+      tripletFeel: value['tripletFeel'] == null
+          ? null
+          : TripletFeel.values.byName(value['tripletFeel'] as String),
       beatGroups: List<int>.unmodifiable(
         (value['beatGroups'] as List? ?? []).cast<int>(),
       ),
@@ -79,17 +91,29 @@ final class NotationSettings {
 
 /// Three values of baseDuration in the time of two. No nested tuplets.
 final class TupletHint {
-  const TupletHint({required this.start, required this.baseDuration});
+  const TupletHint({
+    required this.start,
+    required this.baseDuration,
+    this.instruments = const [],
+  });
   final MusicalPosition start;
   final int baseDuration;
+
+  /// Empty retains legacy measure-wide interpretation. Editing commands may
+  /// scope a hint to the selected instruments without forcing another voice.
+  final List<String> instruments;
   MusicalPosition get end =>
       start + MusicalPosition.fromTicks(baseDuration * 2);
   Map<String, Object> toJson() => {
     'start': start.toJson(),
     'baseDuration': baseDuration,
+    if (instruments.isNotEmpty) 'instruments': instruments,
   };
   factory TupletHint.fromJson(dynamic v) => TupletHint(
     start: MusicalPosition.fromJson(v['start']),
     baseDuration: v['baseDuration'] as int,
+    instruments: List<String>.unmodifiable(
+      (v['instruments'] as List? ?? []).cast<String>(),
+    ),
   );
 }

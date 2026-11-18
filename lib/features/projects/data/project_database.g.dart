@@ -1628,6 +1628,21 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _tieToNextMeta = const VerificationMeta(
+    'tieToNext',
+  );
+  @override
+  late final GeneratedColumn<bool> tieToNext = GeneratedColumn<bool>(
+    'tie_to_next',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("tie_to_next" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _teacherCommentMeta = const VerificationMeta(
     'teacherComment',
   );
@@ -1685,6 +1700,7 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     articulationBaseArticulation,
     stemDirection,
     linearStemDirection,
+    tieToNext,
     teacherComment,
     exactTime,
     durationIsExplicit,
@@ -1853,6 +1869,12 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         ),
       );
     }
+    if (data.containsKey('tie_to_next')) {
+      context.handle(
+        _tieToNextMeta,
+        tieToNext.isAcceptableOrUnknown(data['tie_to_next']!, _tieToNextMeta),
+      );
+    }
     if (data.containsKey('teacher_comment')) {
       context.handle(
         _teacherCommentMeta,
@@ -1962,6 +1984,10 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         DriftSqlType.string,
         data['${effectivePrefix}linear_stem_direction'],
       ),
+      tieToNext: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}tie_to_next'],
+      )!,
       teacherComment: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}teacher_comment'],
@@ -2003,6 +2029,7 @@ class Hit extends DataClass implements Insertable<Hit> {
   final String? articulationBaseArticulation;
   final String? stemDirection;
   final String? linearStemDirection;
+  final bool tieToNext;
   final String? teacherComment;
   final String? exactTime;
   final bool durationIsExplicit;
@@ -2026,6 +2053,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     this.articulationBaseArticulation,
     this.stemDirection,
     this.linearStemDirection,
+    required this.tieToNext,
     this.teacherComment,
     this.exactTime,
     required this.durationIsExplicit,
@@ -2076,6 +2104,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     if (!nullToAbsent || linearStemDirection != null) {
       map['linear_stem_direction'] = Variable<String>(linearStemDirection);
     }
+    map['tie_to_next'] = Variable<bool>(tieToNext);
     if (!nullToAbsent || teacherComment != null) {
       map['teacher_comment'] = Variable<String>(teacherComment);
     }
@@ -2128,6 +2157,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       linearStemDirection: linearStemDirection == null && nullToAbsent
           ? const Value.absent()
           : Value(linearStemDirection),
+      tieToNext: Value(tieToNext),
       teacherComment: teacherComment == null && nullToAbsent
           ? const Value.absent()
           : Value(teacherComment),
@@ -2171,6 +2201,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       linearStemDirection: serializer.fromJson<String?>(
         json['linearStemDirection'],
       ),
+      tieToNext: serializer.fromJson<bool>(json['tieToNext']),
       teacherComment: serializer.fromJson<String?>(json['teacherComment']),
       exactTime: serializer.fromJson<String?>(json['exactTime']),
       durationIsExplicit: serializer.fromJson<bool>(json['durationIsExplicit']),
@@ -2203,6 +2234,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       ),
       'stemDirection': serializer.toJson<String?>(stemDirection),
       'linearStemDirection': serializer.toJson<String?>(linearStemDirection),
+      'tieToNext': serializer.toJson<bool>(tieToNext),
       'teacherComment': serializer.toJson<String?>(teacherComment),
       'exactTime': serializer.toJson<String?>(exactTime),
       'durationIsExplicit': serializer.toJson<bool>(durationIsExplicit),
@@ -2229,6 +2261,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     Value<String?> articulationBaseArticulation = const Value.absent(),
     Value<String?> stemDirection = const Value.absent(),
     Value<String?> linearStemDirection = const Value.absent(),
+    bool? tieToNext,
     Value<String?> teacherComment = const Value.absent(),
     Value<String?> exactTime = const Value.absent(),
     bool? durationIsExplicit,
@@ -2264,6 +2297,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     linearStemDirection: linearStemDirection.present
         ? linearStemDirection.value
         : this.linearStemDirection,
+    tieToNext: tieToNext ?? this.tieToNext,
     teacherComment: teacherComment.present
         ? teacherComment.value
         : this.teacherComment,
@@ -2313,6 +2347,7 @@ class Hit extends DataClass implements Insertable<Hit> {
       linearStemDirection: data.linearStemDirection.present
           ? data.linearStemDirection.value
           : this.linearStemDirection,
+      tieToNext: data.tieToNext.present ? data.tieToNext.value : this.tieToNext,
       teacherComment: data.teacherComment.present
           ? data.teacherComment.value
           : this.teacherComment,
@@ -2347,6 +2382,7 @@ class Hit extends DataClass implements Insertable<Hit> {
           )
           ..write('stemDirection: $stemDirection, ')
           ..write('linearStemDirection: $linearStemDirection, ')
+          ..write('tieToNext: $tieToNext, ')
           ..write('teacherComment: $teacherComment, ')
           ..write('exactTime: $exactTime, ')
           ..write('durationIsExplicit: $durationIsExplicit')
@@ -2375,6 +2411,7 @@ class Hit extends DataClass implements Insertable<Hit> {
     articulationBaseArticulation,
     stemDirection,
     linearStemDirection,
+    tieToNext,
     teacherComment,
     exactTime,
     durationIsExplicit,
@@ -2403,6 +2440,7 @@ class Hit extends DataClass implements Insertable<Hit> {
               this.articulationBaseArticulation &&
           other.stemDirection == this.stemDirection &&
           other.linearStemDirection == this.linearStemDirection &&
+          other.tieToNext == this.tieToNext &&
           other.teacherComment == this.teacherComment &&
           other.exactTime == this.exactTime &&
           other.durationIsExplicit == this.durationIsExplicit);
@@ -2428,6 +2466,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
   final Value<String?> articulationBaseArticulation;
   final Value<String?> stemDirection;
   final Value<String?> linearStemDirection;
+  final Value<bool> tieToNext;
   final Value<String?> teacherComment;
   final Value<String?> exactTime;
   final Value<bool> durationIsExplicit;
@@ -2452,6 +2491,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.articulationBaseArticulation = const Value.absent(),
     this.stemDirection = const Value.absent(),
     this.linearStemDirection = const Value.absent(),
+    this.tieToNext = const Value.absent(),
     this.teacherComment = const Value.absent(),
     this.exactTime = const Value.absent(),
     this.durationIsExplicit = const Value.absent(),
@@ -2477,6 +2517,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.articulationBaseArticulation = const Value.absent(),
     this.stemDirection = const Value.absent(),
     this.linearStemDirection = const Value.absent(),
+    this.tieToNext = const Value.absent(),
     this.teacherComment = const Value.absent(),
     this.exactTime = const Value.absent(),
     this.durationIsExplicit = const Value.absent(),
@@ -2508,6 +2549,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Expression<String>? articulationBaseArticulation,
     Expression<String>? stemDirection,
     Expression<String>? linearStemDirection,
+    Expression<bool>? tieToNext,
     Expression<String>? teacherComment,
     Expression<String>? exactTime,
     Expression<bool>? durationIsExplicit,
@@ -2537,6 +2579,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       if (stemDirection != null) 'stem_direction': stemDirection,
       if (linearStemDirection != null)
         'linear_stem_direction': linearStemDirection,
+      if (tieToNext != null) 'tie_to_next': tieToNext,
       if (teacherComment != null) 'teacher_comment': teacherComment,
       if (exactTime != null) 'exact_time': exactTime,
       if (durationIsExplicit != null)
@@ -2565,6 +2608,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Value<String?>? articulationBaseArticulation,
     Value<String?>? stemDirection,
     Value<String?>? linearStemDirection,
+    Value<bool>? tieToNext,
     Value<String?>? teacherComment,
     Value<String?>? exactTime,
     Value<bool>? durationIsExplicit,
@@ -2592,6 +2636,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
           articulationBaseArticulation ?? this.articulationBaseArticulation,
       stemDirection: stemDirection ?? this.stemDirection,
       linearStemDirection: linearStemDirection ?? this.linearStemDirection,
+      tieToNext: tieToNext ?? this.tieToNext,
       teacherComment: teacherComment ?? this.teacherComment,
       exactTime: exactTime ?? this.exactTime,
       durationIsExplicit: durationIsExplicit ?? this.durationIsExplicit,
@@ -2665,6 +2710,9 @@ class HitsCompanion extends UpdateCompanion<Hit> {
         linearStemDirection.value,
       );
     }
+    if (tieToNext.present) {
+      map['tie_to_next'] = Variable<bool>(tieToNext.value);
+    }
     if (teacherComment.present) {
       map['teacher_comment'] = Variable<String>(teacherComment.value);
     }
@@ -2704,6 +2752,7 @@ class HitsCompanion extends UpdateCompanion<Hit> {
           )
           ..write('stemDirection: $stemDirection, ')
           ..write('linearStemDirection: $linearStemDirection, ')
+          ..write('tieToNext: $tieToNext, ')
           ..write('teacherComment: $teacherComment, ')
           ..write('exactTime: $exactTime, ')
           ..write('durationIsExplicit: $durationIsExplicit, ')
@@ -6184,6 +6233,7 @@ typedef $$HitsTableCreateCompanionBuilder = HitsCompanion Function({
   Value<String?> articulationBaseArticulation,
   Value<String?> stemDirection,
   Value<String?> linearStemDirection,
+  Value<bool> tieToNext,
   Value<String?> teacherComment,
   Value<String?> exactTime,
   Value<bool> durationIsExplicit,
@@ -6209,6 +6259,7 @@ typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
   Value<String?> articulationBaseArticulation,
   Value<String?> stemDirection,
   Value<String?> linearStemDirection,
+  Value<bool> tieToNext,
   Value<String?> teacherComment,
   Value<String?> exactTime,
   Value<bool> durationIsExplicit,
@@ -6333,6 +6384,11 @@ class $$HitsTableFilterComposer
 
   ColumnFilters<String> get linearStemDirection => $composableBuilder(
     column: $table.linearStemDirection,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get tieToNext => $composableBuilder(
+    column: $table.tieToNext,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6475,6 +6531,11 @@ class $$HitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get tieToNext => $composableBuilder(
+    column: $table.tieToNext,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get teacherComment => $composableBuilder(
     column: $table.teacherComment,
     builder: (column) => ColumnOrderings(column),
@@ -6600,6 +6661,9 @@ class $$HitsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get tieToNext =>
+      $composableBuilder(column: $table.tieToNext, builder: (column) => column);
+
   GeneratedColumn<String> get teacherComment => $composableBuilder(
     column: $table.teacherComment,
     builder: (column) => column,
@@ -6685,6 +6749,7 @@ class $$HitsTableTableManager
                     const Value.absent(),
                 Value<String?> stemDirection = const Value.absent(),
                 Value<String?> linearStemDirection = const Value.absent(),
+                Value<bool> tieToNext = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
                 Value<String?> exactTime = const Value.absent(),
                 Value<bool> durationIsExplicit = const Value.absent(),
@@ -6709,6 +6774,7 @@ class $$HitsTableTableManager
                 articulationBaseArticulation: articulationBaseArticulation,
                 stemDirection: stemDirection,
                 linearStemDirection: linearStemDirection,
+                tieToNext: tieToNext,
                 teacherComment: teacherComment,
                 exactTime: exactTime,
                 durationIsExplicit: durationIsExplicit,
@@ -6736,6 +6802,7 @@ class $$HitsTableTableManager
                     const Value.absent(),
                 Value<String?> stemDirection = const Value.absent(),
                 Value<String?> linearStemDirection = const Value.absent(),
+                Value<bool> tieToNext = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
                 Value<String?> exactTime = const Value.absent(),
                 Value<bool> durationIsExplicit = const Value.absent(),
@@ -6760,6 +6827,7 @@ class $$HitsTableTableManager
                 articulationBaseArticulation: articulationBaseArticulation,
                 stemDirection: stemDirection,
                 linearStemDirection: linearStemDirection,
+                tieToNext: tieToNext,
                 teacherComment: teacherComment,
                 exactTime: exactTime,
                 durationIsExplicit: durationIsExplicit,

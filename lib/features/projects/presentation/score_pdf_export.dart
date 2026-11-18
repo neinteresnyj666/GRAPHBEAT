@@ -638,6 +638,9 @@ class _ScoreSvgPainter {
         );
       }
       _drawInterText('${index + 1}', left + 12, 24, 12);
+      if (measure.notation.tripletFeel != null) {
+        _drawInterText(measure.notation.tripletFeel!.label,left+width-85,7,9);
+      }
       final bool showMeter =
           index == 0 ||
           measure.timeSignature != pattern.measures[index - 1].timeSignature;
@@ -679,6 +682,16 @@ class _ScoreSvgPainter {
       }
       _line(left + width - 8, _top, left + width - 8, _top + 40, 1.1);
       left += width;
+    }
+    final geometry = StaffPainter(
+      pattern: pattern,
+      palette: StudioPalette.dark,
+      voicing: voicing,
+    );
+    for (final curve in geometry.manualTieCurves) {
+      _body.write(
+        '<path d="M${_n(_x(curve.start.dx))} ${_n(_y(curve.start.dy))} Q${_n(_x(curve.control.dx))} ${_n(_y(curve.control.dy))} ${_n(_x(curve.end.dx))} ${_n(_y(curve.end.dy))}" fill="none" stroke="$_ink" stroke-width="${_n(_x(1.2))}"/>',
+      );
     }
     return '<svg xmlns="http://www.w3.org/2000/svg" width="${_n(width)}" height="${_n(height)}" viewBox="0 0 ${_n(width)} ${_n(height)}"><rect width="100%" height="100%" fill="#ffffff"/>$_body</svg>';
   }

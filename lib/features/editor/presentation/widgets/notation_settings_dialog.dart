@@ -42,7 +42,7 @@ class _NotationDialogState extends State<_NotationDialog> {
       final groups = text.isEmpty
           ? <int>[]
           : text.split('+').map((s) => int.parse(s.trim())).toList();
-      final settings = NotationSettings(
+      final settings = widget.measure.notation.copyWith(
         beatGroups: List.unmodifiable(groups),
         detectTuplets: _auto,
         tuplets: List.unmodifiable(_tuplets),

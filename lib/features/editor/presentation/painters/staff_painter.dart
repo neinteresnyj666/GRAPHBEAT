@@ -1,5 +1,6 @@
 import 'staff_measure_layout.dart';
 import 'staff_rest_layout.dart';
+import '../../domain/services/rhythmic_performance.dart';
 
 import 'dart:math' as math;
 
@@ -56,6 +57,7 @@ class StaffPainter extends CustomPainter {
   StaffPainter({
     required this.pattern,
     required this.palette,
+    this.tieContext,
     this.selection,
     this.selectedNotes = const <NoteSelection>{},
     this.selectionRect,
@@ -78,6 +80,7 @@ class StaffPainter extends CustomPainter {
     this.firstMeasureContinuesSection = false,
   });
   final DrumPattern pattern;
+  final DrumPattern? tieContext;
   final StudioPalette palette;
   final NoteSelection? selection;
   final Set<NoteSelection> selectedNotes;
@@ -275,6 +278,63 @@ class StaffPainter extends CustomPainter {
 
   late final double layoutWidth = 72 + _barWidths.fold(0.0, (a, b) => a + b);
   late final int timelineLength = pattern.totalTicks;
+
+  /// Unscaled curves shared with PDF, including fragments at system breaks.
+  List<({Offset start, Offset control, Offset end})> get manualTieCurves {
+    final ties = RhythmicPerformance(tieContext ?? pattern).ties;
+    if (ties.isEmpty) return const [];
+    final first = <String, Offset>{}, last = <String, Offset>{};
+    final ups = <String, bool>{};
+    final edges = <String, ({double left, double right})>{};
+    var left = 60.0;
+    for (var i = 0; i < pattern.measures.length; i++) {
+      final bar = pattern.measures[i];
+      edges[bar.id] = (left: left + 4, right: left + barWidth(i) - 10);
+      for (final voice in StaffRhythm.plan(bar, voicing).voices) {
+        for (var j = 0; j < voice.tokens.length; j++) {
+          final token = voice.tokens[j];
+          final offsets = _headOffsets(
+            token.notes,
+            stemsUp: voice.directions[j],
+          );
+          for (final note in token.notes) {
+            final point = Offset(
+              left +
+                  measureLayout(i).x(token.positionTicks) +
+                  (offsets[note.id] ?? 0),
+              staffLinesTop + StaffRhythm.position(note.instrumentId) * 5.0,
+            );
+            first.putIfAbsent(note.id, () => point);
+            last[note.id] = point;
+            ups[note.id] = voice.directions[j];
+          }
+        }
+      }
+      left += barWidth(i);
+    }
+    final result = <({Offset start, Offset control, Offset end})>[];
+    for (final tie in ties) {
+      final a = last[tie.from.id], b = first[tie.to.id];
+      if (a == null && b == null) continue;
+      final side = (ups[tie.from.id] ?? ups[tie.to.id] ?? true) ? 1.0 : -1.0;
+      final start = a == null
+          ? Offset(edges[tie.toBar.id]!.left, b!.dy + side * 8)
+          : a.translate(5, side * 8);
+      final end = b == null
+          ? Offset(edges[tie.fromBar.id]!.right, a!.dy + side * 8)
+          : b.translate(-5, side * 8);
+      if (end.dx <= start.dx) continue;
+      result.add((
+        start: start,
+        end: end,
+        control: Offset(
+          (start.dx + end.dx) / 2,
+          (start.dy + end.dy) / 2 + side * 12,
+        ),
+      ));
+    }
+    return result;
+  }
 
   Iterable<({DrumNote note, MusicalPosition position, double offset})>
   _headsForMeasure(Measure measure) sync* {
@@ -933,6 +993,16 @@ class StaffPainter extends CustomPainter {
           color: palette.textSecondary,
         );
       }
+      if (m.notation.tripletFeel != null) {
+        text(
+          canvas,
+          m.notation.tripletFeel!.label,
+          left + w - 85,
+          7,
+          size: 9,
+          color: palette.textSecondary,
+        );
+      }
       text(
         canvas,
         '${measureNumberOffset + index + 1}',
@@ -1529,6 +1599,22 @@ class StaffPainter extends CustomPainter {
       absolute += m.lengthTicks;
       left += w;
     }
+    for (final curve in manualTieCurves) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(curve.start.dx, curve.start.dy)
+          ..quadraticBezierTo(
+            curve.control.dx,
+            curve.control.dy,
+            curve.end.dx,
+            curve.end.dy,
+          ),
+        Paint()
+          ..color = palette.textPrimary
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
+    }
     final StaffNotePreview? preview = notePreview;
     if (preview != null && preview.existingNoteId == null) {
       final Color previewColor = palette.textPrimary.withValues(alpha: .24);
@@ -1621,6 +1707,7 @@ class StaffPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(StaffPainter old) =>
+      tieContext != old.tieContext ||
       voicing != old.voicing ||
       hoveredTimeSignatureMeasureId != old.hoveredTimeSignatureMeasureId ||
       notePreview != old.notePreview ||

@@ -183,3 +183,27 @@ within each fragment. Never change tokens, durations, rests, tuplet membership,
 source IDs, MIDI timing or voicing allocation to implement a stem flip. Screen,
 hit-testing, rest collision layout and PDF use NotationVoice.directions.
 Overrides persist in JSON v21 and SQLite schema 30 (nullable migration).
+
+## Explicit triplets, Triplet Feel and manual ties
+
+These are independent commands. Make triplet changes selected onsets and written
+durations by 2:3 about the first attack, in complete groups of three equally
+spaced straight attacks; simultaneous selected members move together. Reject
+partial/incompatible selections and collisions atomically. Instrument-scoped
+TupletHint metadata forces interpretation even when automatic detection is off.
+Recalculate selection/loop bounds after moving attacks.
+
+TripletFeel is an inherited measure marker, separate from input GridMode and
+stored event times. The six modes use 2:1, 3:1 and 1:3 binary pair interpretation
+at eighth/sixteenth level; none cancels inheritance. Multi-measure application
+restores the prior effective feel after the selected range. RhythmicPerformance
+is the shared cached monotonic timing map for real-time scheduling, playhead,
+tempo changes and PCM export. Pairs intersecting true tuplets stay unchanged.
+
+DrumNote.tieToNext links contiguous attacks of the same instrument; invalid or
+stale links are ignored, never used to suppress unrelated hits. Rolls and
+receiving grace groups cannot be tied. The first sample decays naturally;
+continuations do not retrigger samples or choke a hi-hat. Screen and PDF share
+manualTieCurves; fragmented systems receive the full tieContext to draw both
+continuation stubs. Commands, clipboard and duplication preserve metadata.
+JSON v22 and SQLite schema 31 store these additions with backward defaults.

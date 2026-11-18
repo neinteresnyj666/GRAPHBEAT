@@ -185,6 +185,7 @@ final class DrumNote {
     this.exactPosition,
     this.exactDuration,
     this.durationIsExplicit = false,
+    this.tieToNext = false,
   }) : assert(tick >= 0, 'Note ticks cannot be negative.'),
        assert(durationTicks > 0, 'A note must have a positive duration.'),
        assert(
@@ -236,6 +237,10 @@ final class DrumNote {
   /// Older notes keep inferred engraving so existing grooves do not change.
   final bool durationIsExplicit;
 
+  /// Tie to the contiguous next event of this instrument. Invalid stale links
+  /// are ignored by the shared performance/engraving resolver.
+  final bool tieToNext;
+
   MusicalPosition get musicalPosition =>
       exactPosition ?? MusicalPosition.fromTicks(tick);
 
@@ -277,6 +282,7 @@ final class DrumNote {
     MusicalPosition? exactPosition,
     MusicalPosition? exactDuration,
     bool? durationIsExplicit,
+    bool? tieToNext,
   }) {
     return DrumNote(
       id: id,
@@ -319,6 +325,7 @@ final class DrumNote {
           ? exactDuration
           : exactDuration ?? this.exactDuration,
       durationIsExplicit: durationIsExplicit ?? this.durationIsExplicit,
+      tieToNext: tieToNext ?? this.tieToNext,
     );
   }
 

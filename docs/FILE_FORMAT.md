@@ -271,3 +271,17 @@ Hands/feet и Drums/cymbals сохраняется. Ручное направл�
 паузы, триоли и музыкальные события. Для локальной библиотеки используется nullable
 колонка `hits.linear_stem_direction`, SQLite schema 30; при миграции старые записи
 получают NULL. Импорт версий 1–20 остаётся совместимым.
+## JSON v22 / SQLite schema 31: rhythmic editing
+
+Notes may include `tieToNext: true`; its default is false. A tie is effective only
+when the next same-instrument attack is contiguous with the exact stored end.
+Invalid stale flags do not suppress playback. SQLite adds a default-false
+`hits.tie_to_next` column; variation JSON carries the same field.
+
+Measure notation settings may include a nullable `tripletFeel` marker:
+`none`, `triplet8th`, `triplet16th`, `dotted8th`, `dotted16th`,
+`scottish8th`, `scottish16th`. Missing inherits the previous measure's marker;
+before the first marker, playback is straight. This does not change event ticks.
+Tuplet hints optionally include an `instruments` list; an empty or missing list
+retains legacy measure-wide interpretation. The explicit triplet command writes
+real converted timing and scoped hints, independently of the editing grid.

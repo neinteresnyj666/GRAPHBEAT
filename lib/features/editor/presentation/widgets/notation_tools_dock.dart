@@ -6,6 +6,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/note_duration.dart';
 import '../painters/staff_glyphs.dart';
+import 'rhythm_tools.dart';
 
 /// Editing commands shown in the existing empty gutter left of the instrument
 /// rail. Symbols use the same Bravura SMuFL note/rest glyph set as the score.
@@ -38,6 +39,10 @@ class NotationToolsDock extends StatelessWidget {
     this.onResetDurations,
     this.stemControlsEnabled = false,
     this.selectedStemDirection,
+    this.onTriplet,
+    this.onTripletFeel,
+    this.onTie,
+    this.tieSelected = false,
   });
 
   final int selectedCount;
@@ -66,6 +71,8 @@ class NotationToolsDock extends StatelessWidget {
   final ValueChanged<bool>? onResetDurations;
   final bool stemControlsEnabled;
   final StemDirection? selectedStemDirection;
+  final VoidCallback? onTriplet, onTripletFeel, onTie;
+  final bool tieSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +85,64 @@ class NotationToolsDock extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final buttonWidth = ((constraints.maxWidth - 4) / 3).clamp(
+                  36.0,
+                  64.0,
+                );
+                return _ToolGroup(
+                  title: 'RHYTHM',
+                  children: <Widget>[
+                    _ToolButton(
+                      width: buttonWidth,
+                      height: 48,
+                      label: 'Make triplet',
+                      selected: false,
+                      enabled: multi && onTriplet != null,
+                      palette: p,
+                      onTap: () => onTriplet?.call(),
+                      child: RhythmSymbol(
+                        kind: RhythmSymbolKind.triplet,
+                        color: p.textPrimary,
+                        width: buttonWidth - 8,
+                        height: 40,
+                      ),
+                    ),
+                    _ToolButton(
+                      width: buttonWidth,
+                      height: 48,
+                      label: 'Triplet Feel',
+                      selected: false,
+                      enabled: onTripletFeel != null,
+                      palette: p,
+                      onTap: () => onTripletFeel?.call(),
+                      child: RhythmSymbol(
+                        kind: RhythmSymbolKind.feelButton,
+                        color: p.textPrimary,
+                        width: buttonWidth - 8,
+                        height: 40,
+                      ),
+                    ),
+                    _ToolButton(
+                      width: buttonWidth,
+                      height: 48,
+                      label: 'Tie selected notes',
+                      selected: tieSelected,
+                      enabled: (multi || tieSelected) && onTie != null,
+                      palette: p,
+                      onTap: () => onTie?.call(),
+                      child: RhythmSymbol(
+                        kind: RhythmSymbolKind.tie,
+                        color: p.textPrimary,
+                        width: buttonWidth - 8,
+                        height: 40,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
             _ToolGroup(
               title: 'DURATION',
               children: <Widget>[
@@ -465,6 +530,8 @@ class _ToolButton extends StatefulWidget {
     required this.enabled,
     required this.palette,
     this.selectedGlow = false,
+    this.width = 30,
+    this.height = 30,
     required this.child,
     required this.onTap,
   });
@@ -473,6 +540,7 @@ class _ToolButton extends StatefulWidget {
   final bool enabled;
   final StudioPalette palette;
   final bool selectedGlow;
+  final double width, height;
   final Widget child;
   final VoidCallback onTap;
   @override
@@ -493,8 +561,8 @@ class _ToolButtonState extends State<_ToolButton> {
         onTap: widget.enabled ? widget.onTap : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 110),
-          width: 30,
-          height: 30,
+          width: widget.width,
+          height: widget.height,
           decoration: BoxDecoration(
             color: widget.selectedGlow
                 ? Colors.transparent
