@@ -12,6 +12,7 @@ final class WebMidiInput {
   Future<String> connect(
     MidiInputMessageHandler onMessage, {
     String? deviceId,
+    void Function(bool connected)? onConnectionChanged,
   }) async => throw UnsupportedError(
     'Web MIDI is available only in a supported browser.',
   );

@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Launchkey MIDI diagnostics</title>
+<style>body{background:#171717;color:#eee;font:17px system-ui;padding:30px}button{padding:12px 20px;font:inherit}pre{white-space:pre-wrap;line-height:1.6}.port{border:1px solid #555;padding:16px;margin:14px 0}</style>
+<h1>Launchkey MIDI diagnostics</h1>
+<p>Local test: receive only. No MIDI output or SysEx is sent.</p>
+<button id="connect">Connect and monitor Launchkey</button>
+<pre id="status">Press Connect, then play keys and pads.</pre><div id="ports"></div>
+<script>
+const status=document.querySelector('#status'), ports=document.querySelector('#ports');
+document.querySelector('#connect').onclick=async()=>{
+ try{
+  const access=await navigator.requestMIDIAccess({sysex:false});
+  const all=[...access.inputs.values()];
+  status.textContent='Available inputs: '+all.map(p=>p.name+' ['+p.state+', '+p.connection+']').join('; ');
+  ports.replaceChildren();
+  for(const p of all.filter(p=>/launchkey/i.test(p.name))){
+   const out=document.createElement('pre');out.className='port';ports.append(out);
+   let count=0,notes=0,last='none';
+   const draw=()=>out.textContent=p.name+'\nState: '+p.state+' / '+p.connection+'\nPackets: '+count+'; Note On: '+notes+'\nLast packet: '+last;
+   p.onmidimessage=e=>{count++;const a=Array.from(e.data??[]);if(a.length>=3&&(a[0]&240)===144&&a[2]>0)notes++;last=a.map(n=>n.toString(16).padStart(2,'0')).join(' ')+' @ '+e.timeStamp.toFixed(3)+' ms';draw()};
+   p.addEventListener('statechange',draw);await p.open();draw();
+  }
+ }catch(e){status.textContent=e.name+': '+e.message}
+};
+</script>

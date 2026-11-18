@@ -410,6 +410,11 @@ final class RhythmDictationController extends Notifier<RhythmDictationState> {
       final String device = await _midiInput.connect(
         _onMidiMessage,
         deviceId: selectedId.isEmpty ? null : selectedId,
+        onConnectionChanged: (connected) {
+          if (ref.mounted && state.midiConnected != connected) {
+            state = state.copyWith(midiConnected: connected);
+          }
+        },
       );
       if (!ref.mounted) return;
       state = state.copyWith(
