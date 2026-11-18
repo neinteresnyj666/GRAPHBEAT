@@ -54,6 +54,9 @@ class _RhythmSymbolPainter extends CustomPainter {
       (size.height - design.height * scale) / 2,
     );
     canvas.scale(scale);
+    // Optical centering leaves breathing room above the raised tuplet digit.
+    // Use the same baseline shift for every equation so the menu stays aligned.
+    if (kind == RhythmSymbolKind.feel) canvas.translate(0, 8);
     final stroke = Paint()
       ..color = color
       ..strokeWidth = 1.2
@@ -176,7 +179,11 @@ class _RhythmSymbolPainter extends CustomPainter {
             : dotted
             ? beams + 1
             : beams,
-        leftBeams: scottish ? beams + 1 : beams,
+        leftBeams: triplet
+            ? beams - 1
+            : scottish
+            ? beams + 1
+            : beams,
         dotLeft: dotted,
         dotRight: scottish,
       );
