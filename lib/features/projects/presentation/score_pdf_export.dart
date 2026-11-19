@@ -394,7 +394,7 @@ class _ScoreSvgPainter {
           if (!token.isContinuation && note.sticking != null) {
             final sticking = note.sticking!;
             _drawInterText(
-              sticking == StickingHand.right ? 'R' : 'L',
+              sticking.label,
               headX,
               yy + (up ? -18 : 18),
               8,

@@ -85,6 +85,123 @@ Offset noteCell(WidgetTester tester, {int row = 0, int tick = 0}) {
 }
 
 void main() {
+  for (final surface in ['grid', 'staff', 'sheet', 'pages']) {
+    testWidgets(
+      'Sticking context preserves selected notes and commits once from $surface',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final container = await pumpApp(
+          tester,
+          sequencer: surface == 'grid' || surface == 'staff',
+        );
+        if (surface == 'pages') await selectSheetLayout(tester, 'Pages');
+        final editor = container.read(editorControllerProvider.notifier);
+        final original = container.read(editorControllerProvider).pattern;
+        final selected = {
+          for (final n in original.measures.first.notes)
+            if (n.instrumentId == 'hi-hat')
+              NoteSelection(measureId: 'measure-1', noteId: n.id),
+        };
+        if (surface != 'grid') {
+          editor.selectNotes(
+            selected,
+            origin: SelectionOrigin.objects,
+            range: null,
+          );
+        }
+        final externalSelection = surface == 'grid'
+            ? {
+                const NoteSelection(
+                  measureId: 'measure-1',
+                  noteId: 'note-hh-1-0',
+                ),
+              }
+            : selected;
+        await tester.pumpAndSettle();
+        Offset target;
+        if (surface == 'grid') {
+          final canvas = tester.widget<NotationCanvas>(
+            find.byType(NotationCanvas),
+          );
+          final box = tester.renderObject<RenderBox>(
+            find.byType(NotationCanvas),
+          );
+          final row = canvas.geometry.instruments.indexWhere(
+            (i) => i.id == 'hi-hat',
+          );
+          target = box.localToGlobal(
+            canvas.geometry
+                .cellRectFor(measureIndex: 0, rowIndex: row, tick: 0)
+                .center,
+          );
+        } else if (surface == 'staff') {
+          final painter =
+              tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+          final box = tester.renderObject<RenderBox>(staff);
+          target = box.localToGlobal(
+            painter.noteCenterFor(
+              const NoteSelection(
+                measureId: 'measure-1',
+                noteId: 'note-hh-1-0',
+              ),
+            )!,
+          );
+        } else {
+          target = measurePoint(tester, 0);
+        }
+        await tester.tapAt(
+          target,
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sticking'), findsOneWidget);
+        expect(
+          container.read(editorControllerProvider).selectedNotes,
+          externalSelection,
+        );
+        await tester.tap(find.text('Sticking'));
+        await tester.pumpAndSettle();
+        expect(find.text('0 NOTES SELECTED'), findsOneWidget);
+        await tester.tap(find.text('Select instrument'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Hi-Hat').last);
+        await tester.pumpAndSettle();
+        expect(find.text('8 NOTES SELECTED'), findsOneWidget);
+        expect(find.byTooltip('Sticking marks'), findsNothing);
+        await tester.ensureVisible(find.text('ALL LEFT'));
+        await tester.tap(find.text('ALL LEFT'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(editorControllerProvider).pattern,
+          same(original),
+        );
+        await tester.tap(find.text('Apply changes'));
+        await tester.pumpAndSettle();
+        final after = container.read(editorControllerProvider);
+        expect(after.selectedNotes, externalSelection);
+        expect(
+          after.pattern.measures.first.notes
+              .where((n) => n.instrumentId == 'hi-hat')
+              .every((n) => n.sticking == StickingHand.left),
+          isTrue,
+        );
+        expect(
+          after.pattern.measures.first.notes
+              .where((n) => n.instrumentId != 'hi-hat')
+              .every((n) => n.sticking == null),
+          isTrue,
+        );
+        editor.undo();
+        expect(
+          PatternCodec.encode(container.read(editorControllerProvider).pattern),
+          PatternCodec.encode(original),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   testWidgets(
     'flam toolbar dims distant selections silently and re-enables nearby notes',
     (tester) async {
@@ -379,14 +496,12 @@ void main() {
   });
 
   testWidgets(
-    'Focused staff and grid share the caret and both assign sticking',
+    'Focused staff and grid share the caret without the old sticking tool',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final container = await pumpApp(tester);
-      final editor = container.read(editorControllerProvider.notifier);
       EditorState state() => container.read(editorControllerProvider);
-      final target = state().pattern.measures[1];
       final point = measurePoint(tester, 1);
       await tester.tapAt(point, kind: PointerDeviceKind.mouse);
       await tester.pump(const Duration(milliseconds: 50));
@@ -429,36 +544,8 @@ void main() {
         isNull,
       );
 
-      final sticking = find.byTooltip('Sticking marks');
-      await tester.ensureVisible(sticking);
-      await tester.pumpAndSettle();
-      await tester.tap(sticking);
-      await tester.pumpAndSettle();
-      await tester.tapAt(
-        gridBox.localToGlobal(cell),
-        buttons: kSecondaryButton,
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pumpAndSettle();
-      expect(
-        state().pattern.measureById(target.id)!.noteAt('hi-hat', 0)?.sticking,
-        StickingHand.right,
-      );
-      final position = box.localToGlobal(
-        Offset(painter.xForTimelineTick(0), 83 * StaffPainter.scale),
-      );
-      await tester.tapAt(position, kind: PointerDeviceKind.mouse);
-      await tester.pumpAndSettle();
-      expect(
-        state().pattern.measureById(target.id)!.noteAt('hi-hat', 0)?.sticking,
-        StickingHand.left,
-      );
+      expect(find.byTooltip('Sticking marks'), findsNothing);
       expect(state().pattern.totalNotes, totalNotes);
-      editor.undo();
-      expect(
-        state().pattern.measureById(target.id)!.noteAt('hi-hat', 0)?.sticking,
-        StickingHand.right,
-      );
     },
   );
 

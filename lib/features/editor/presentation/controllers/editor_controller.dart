@@ -2544,6 +2544,58 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Commits a modal's explicit draft atomically, without changing selection,
+  /// rhythm or any other note attributes. A stale target rejects the draft.
+  bool applyStickingAssignments(Map<NoteSelection, StickingHand?> assignments) {
+    if (assignments.isEmpty) return true;
+    final changed = <NoteSelection, StickingHand?>{};
+    for (final entry in assignments.entries) {
+      final note = state.pattern
+          .measureById(entry.key.measureId)
+          ?.noteById(entry.key.noteId);
+      if (note == null) return false;
+      if (note.sticking != entry.value) changed[entry.key] = entry.value;
+    }
+    if (changed.isEmpty) return true;
+    final affected = changed.keys.map((r) => r.measureId).toSet();
+    final next = state.pattern.copyWith(
+      measures: [
+        for (final m in state.pattern.measures)
+          if (!affected.contains(m.id))
+            m
+          else
+            m.copyWith(
+              notes: [
+                for (final n in m.notes)
+                  if (changed.containsKey(
+                    NoteSelection(measureId: m.id, noteId: n.id),
+                  ))
+                    n.copyWith(
+                      sticking:
+                          changed[NoteSelection(measureId: m.id, noteId: n.id)],
+                      clearSticking:
+                          changed[NoteSelection(
+                            measureId: m.id,
+                            noteId: n.id,
+                          )] ==
+                          null,
+                    )
+                  else
+                    n,
+              ],
+            ),
+      ],
+      modifiedAt: _now,
+    );
+    _commit(
+      next,
+      selectedMeasureId: state.selectedMeasureId,
+      selection: state.selection,
+      selectedNotes: state.selectedNotes,
+    );
+    return true;
+  }
+
   /// Applies a repeating rudiment pattern across selected note times.
   /// Simultaneous hits receive the same hand and advance the pattern once.
   void setStickingPattern(List<StickingHand> hands) {

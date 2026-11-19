@@ -20,6 +20,41 @@ import 'package:ostinato/features/projects/data/pattern_codec.dart';
 import 'package:ostinato/features/projects/data/project_database.dart';
 
 void main() {
+  test('K/F sticking survives database save and reload', () async {
+    final db = ProjectDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final source = createInitialPattern();
+    final pattern = source.copyWith(
+      kitInstrumentIds: ['kick', 'pedal-hi-hat'],
+      measures: [
+        source.measures.first.copyWith(
+          notes: [
+            const DrumNote(
+              id: 'k',
+              instrumentId: 'kick',
+              tick: 0,
+              durationTicks: 480,
+              sticking: StickingHand.kick,
+            ),
+            const DrumNote(
+              id: 'f',
+              instrumentId: 'pedal-hi-hat',
+              tick: 480,
+              durationTicks: 480,
+              sticking: StickingHand.foot,
+            ),
+          ],
+        ),
+      ],
+    );
+    await db.save(pattern);
+    final loaded = await db.load(pattern.id);
+    expect(loaded.measures.single.notes.map((n) => n.sticking), [
+      StickingHand.kick,
+      StickingHand.foot,
+    ]);
+    expect(PatternCodec.encode(loaded), PatternCodec.encode(pattern));
+  });
   test('rejects a stale save without replacing the winning notes', () async {
     final db = ProjectDatabase(NativeDatabase.memory());
     addTearDown(db.close);

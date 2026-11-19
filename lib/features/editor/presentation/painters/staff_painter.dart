@@ -358,6 +358,39 @@ class StaffPainter extends CustomPainter {
     }
   }
 
+  /// Exact rendered head anchor for overlays, using the same engraving and
+  /// chord offsets as painting/hit-testing. Continuation heads are excluded.
+  Offset? noteCenterFor(NoteSelection reference) {
+    return noteCentersFor({reference})[reference];
+  }
+
+  Map<NoteSelection, Offset> noteCentersFor(Set<NoteSelection> references) {
+    final centers = <NoteSelection, Offset>{};
+    var left = 60.0;
+    for (var i = 0; i < pattern.measureCount; i++) {
+      final measure = pattern.measures[i];
+      for (final head in _headsForMeasure(measure)) {
+        final reference = NoteSelection(
+          measureId: measure.id,
+          noteId: head.note.id,
+        );
+        if (references.contains(reference) &&
+            head.position == head.note.musicalPosition) {
+          centers[reference] =
+              Offset(
+                left +
+                    measureLayout(i).x(head.position.approximateTicks) +
+                    head.offset,
+                88 + StaffRhythm.position(head.note.instrumentId) * 5.0,
+              ) *
+              scale;
+        }
+      }
+      left += barWidth(i);
+    }
+    return centers;
+  }
+
   /// Hit-test исходных головок в локальных координатах canvas; радиус выбора 12 px.
   NoteSelection? noteAt(Offset point) {
     point = point / scale;
@@ -1318,7 +1351,7 @@ class StaffPainter extends CustomPainter {
                 final sticking = n.sticking!;
                 text(
                   canvas,
-                  sticking == StickingHand.right ? 'R' : 'L',
+                  sticking.label,
                   headX,
                   yy + (up ? -21 : 21),
                   size: 9,

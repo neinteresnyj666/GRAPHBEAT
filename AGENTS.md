@@ -226,3 +226,23 @@ existing SQLite grace-group JSON column preserve the pair and cycle phase.
 
 The flam dock button uses the same exact-distance predicate to dim and disable
 ineligible selections silently; the command retains its defensive timing guard.
+
+
+## Sticking assignment modal
+
+Sticking is assigned through the context-menu Sticking command in the grid,
+focused staff, Sheet and Pages. Do not reintroduce the left-dock sticking mode.
+Capture all stable note IDs in the context-clicked measure when opening; the
+modal always starts with no internal selection, independent of the editor's
+selection. Click selects, Ctrl/Meta adds or removes, Shift selects an ordered
+range and a drag selects note heads using StaffPainter geometry. Provide all,
+none and instrument selection. Do not infer selected objects from time ranges.
+The sole staff uses full measure context and exact shared engraving; never add
+a duplicate preview. Pattern commands operate only on internal selection and
+draft assignments survive selection changes. Click a selected badge to cycle
+R/L/clear; kick uses K/clear and pedal hi-hat F/clear. K/F never advance a hand
+pattern. Opening or selecting alone must not assign any marks. Clear selected
+and clear all are distinct draft operations. Persist K/F as StickingHand.kick /
+foot in the existing nullable sticking field; screen and PDF use its label.
+Cancel/close must not alter the project. Apply changes in one undo step, reject
+stale IDs atomically and preserve all musical fields. No input-grid dependency.

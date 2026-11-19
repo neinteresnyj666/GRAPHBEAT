@@ -145,7 +145,19 @@ enum StickingLead { right, left }
 
 /// Optional written sticking for an individual hit. It is editorial metadata;
 /// it does not alter the instrument sample or the hit's timing.
-enum StickingHand { right, left }
+enum StickingHand {
+  right,
+  left,
+  kick,
+  foot;
+
+  String get label => switch (this) {
+    right => 'R',
+    left => 'L',
+    kick => 'K',
+    foot => 'F',
+  };
+}
 
 /// A double-stroke roll occupies the note's existing duration and expands
 /// into an exact number of repeated strokes during playback/export.

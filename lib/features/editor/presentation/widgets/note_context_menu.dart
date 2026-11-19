@@ -25,6 +25,7 @@ enum NoteMenuAction {
   clearRoll,
   flam,
   clearGraceGroup,
+  assignSticking,
   stickingRight,
   stickingLeft,
   clearSticking,
@@ -90,6 +91,11 @@ Future<NoteMenuAction?> showNoteContextMenu({
             ),
         ],
       ),
+    const AppMenuItem<NoteMenuAction>(
+      value: NoteMenuAction.assignSticking,
+      label: 'Sticking',
+      icon: Icons.front_hand_outlined,
+    ),
     AppMenuItem<NoteMenuAction>(
       value: NoteMenuAction.delete,
       label: 'Delete hit',

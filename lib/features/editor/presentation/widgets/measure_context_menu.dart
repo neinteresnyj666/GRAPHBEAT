@@ -9,6 +9,7 @@ enum MeasureMenuAction { addInstrument }
 
 enum SheetMeasureActionType {
   notation,
+  sticking,
   addAfter,
   delete,
   setSection,
@@ -22,6 +23,7 @@ class SheetMeasureAction {
   final SheetMeasureActionType type;
   final String? sectionName;
 
+  static const sticking = SheetMeasureAction(SheetMeasureActionType.sticking);
   static const notation = SheetMeasureAction(SheetMeasureActionType.notation);
   static const addAfter = SheetMeasureAction(SheetMeasureActionType.addAfter);
   static const delete = SheetMeasureAction(SheetMeasureActionType.delete);
@@ -39,6 +41,7 @@ Future<SheetMeasureAction?> showSheetMeasureContextMenu({
   required bool canDelete,
   required String? currentSection,
   int selectedMeasureCount = 1,
+  bool canAssignSticking = false,
 }) {
   final StudioPalette palette = Theme.of(context).extension<StudioPalette>()!;
   return showAppContextMenu<SheetMeasureAction>(
@@ -53,6 +56,12 @@ Future<SheetMeasureAction?> showSheetMeasureContextMenu({
         value: SheetMeasureAction.notation,
         label: 'Notation settings',
         icon: Icons.music_note_outlined,
+      ),
+      AppMenuItem<SheetMeasureAction>(
+        value: SheetMeasureAction.sticking,
+        label: 'Sticking',
+        icon: Icons.front_hand_outlined,
+        enabled: canAssignSticking,
       ),
       const AppMenuItem<SheetMeasureAction>(
         value: SheetMeasureAction.addAfter,

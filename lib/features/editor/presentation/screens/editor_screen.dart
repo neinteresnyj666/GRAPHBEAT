@@ -1,3 +1,5 @@
+import '../widgets/sticking_assignment_dialog.dart';
+import '../controllers/sticking_assignment.dart';
 import '../widgets/rhythm_tools.dart';
 import '../../domain/services/rhythmic_performance.dart';
 import '../widgets/notation_settings_dialog.dart';
@@ -66,7 +68,6 @@ class EditorScreen extends ConsumerStatefulWidget {
 
 class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _staffEditMode = false;
-  bool _stickingMode = false;
   bool _sheetView = true;
   bool _paginatedSheet = false;
   bool _editingPageLayout = false;
@@ -78,6 +79,30 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   Timer? _zoomIndicatorTimer;
   final int _resetGridZoomSignal = 0;
   final _sheetKey = GlobalKey<NotationSheetViewState>();
+
+  Future<void> _openStickingAssignment(String measureId) async {
+    final snapshot = ref
+        .read(editorControllerProvider)
+        .copyWith(selectedMeasureId: measureId);
+    if (StickingAssignment(snapshot, measureId: measureId).targets.isEmpty) {
+      return;
+    }
+    await ref.read(playbackProvider.notifier).stop();
+    if (!mounted) return;
+    final draft = await showStickingAssignmentDialog(context, snapshot);
+    if (!mounted || draft == null) return;
+    if (!ref
+        .read(editorControllerProvider.notifier)
+        .applyStickingAssignments(draft)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Selected notes changed. Reopen Sticking to edit the current selection.',
+          ),
+        ),
+      );
+    }
+  }
 
   void _handleArrow({int horizontal = 0, int vertical = 0, bool swap = false}) {
     if (_keyboardIsInTextField) return;
@@ -330,14 +355,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       controller.setSelectedTimeSignature(signature);
     }
 
-    Future<void> openNoteMenu(NotationCell cell, Offset globalPosition) async {
-      final DrumNote? note = cell.measure.noteAt(cell.instrument.id, cell.tick);
+    Future<void> openNoteActions(
+      String measureId,
+      DrumNote? note,
+      Offset globalPosition,
+    ) async {
       final DrumInstrument? instrument = note == null
           ? null
           : DrumKit.byId(note.instrumentId);
       if (note == null || instrument == null) return;
       final NoteSelection target = NoteSelection(
-        measureId: cell.measure.id,
+        measureId: measureId,
         noteId: note.id,
       );
       final EditorState currentState = ref.read(editorControllerProvider);
@@ -345,7 +373,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           currentState.selection == target ||
           currentState.selectedNotes.contains(target);
       if (!noteIsSelected) {
-        controller.selectNote(measureId: cell.measure.id, noteId: note.id);
+        controller.selectNote(measureId: measureId, noteId: note.id);
       }
       final NoteMenuAction? action = await showNoteContextMenu(
         context: context,
@@ -357,6 +385,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       if (action == null) return;
       if (!context.mounted) return;
       switch (action) {
+        case NoteMenuAction.assignSticking:
+          await _openStickingAssignment(measureId);
         case NoteMenuAction.normal:
           controller.setArticulation(NoteArticulation.normal);
         case NoteMenuAction.accent:
@@ -407,9 +437,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         case NoteMenuAction.clearSticking:
           controller.setSticking(null);
         case NoteMenuAction.delete:
-          controller.removeNote(measureId: cell.measure.id, noteId: note.id);
+          controller.removeNote(measureId: measureId, noteId: note.id);
       }
     }
+
+    Future<void> openNoteMenu(NotationCell cell, Offset position) =>
+        openNoteActions(
+          cell.measure.id,
+          cell.measure.noteAt(cell.instrument.id, cell.tick),
+          position,
+        );
 
     Future<void> editNotation(String measureId) async {
       final measure = ref
@@ -463,12 +500,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         canDelete: currentState.pattern.measureCount > 1,
         currentSection: measure.sectionName,
         selectedMeasureCount: targetIds.length,
+        canAssignSticking: measure.notes.isNotEmpty,
       );
       if (!context.mounted || action == null) return;
       final EditorController editor = ref.read(
         editorControllerProvider.notifier,
       );
       switch (action.type) {
+        case SheetMeasureActionType.sticking:
+          await _openStickingAssignment(measureId);
         case SheetMeasureActionType.notation:
           await editNotation(measureId);
         case SheetMeasureActionType.addAfter:
@@ -784,7 +824,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       onZoomStep: _zoomSheet,
                       selectedMeasureId: state.selectedMeasureId,
                       focusedMeasureId: _focusedMeasureId,
-                      stickingMode: _stickingMode && _staffEditMode,
+                      stickingMode: false,
+                      onNoteContext: (target, position) => openNoteActions(
+                        target.measureId,
+                        ref
+                            .read(editorControllerProvider)
+                            .pattern
+                            .measureById(target.measureId)
+                            ?.noteById(target.noteId),
+                        position,
+                      ),
                       sheetView: _sheetView,
                       onSheetMeasureContext: openSheetMeasureMenu,
                       onMeasureSelected:
@@ -836,12 +885,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                 onNavigate: _openStructureMeasure,
                               )
                             : null,
-                        stickingMode: _stickingMode && _staffEditMode,
+                        stickingMode: false,
                         toolsDock: !_sheetView && _staffEditMode
                             ? NotationToolsDock(
                                 selectedCount: selectedNoteRefs.length,
                                 durationTicks: state.placementDurationTicks,
-                                stickingMode: _stickingMode,
                                 restSelected: state.placementIsRest,
                                 rollEnabled: rollEligibleNotes.isNotEmpty,
                                 stemControlsEnabled:
@@ -976,9 +1024,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                     ),
                                   );
                                 },
-                                onToggleStickingMode: () => setState(
-                                  () => _stickingMode = !_stickingMode,
-                                ),
                                 onStemDirection:
                                     controller.setSelectedStemDirection,
                               )
@@ -1066,6 +1111,7 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.onMeasureTimeRequest,
     required this.onClearSelection,
     required this.stickingMode,
+    required this.onNoteContext,
   });
   final DrumPattern pattern;
   final GlobalKey<NotationSheetViewState> sheetKey;
@@ -1091,6 +1137,7 @@ class _ScoreAndGrid extends StatefulWidget {
   final Widget grid;
   final VoidCallback onClearSelection;
   final bool stickingMode;
+  final void Function(NoteSelection, Offset) onNoteContext;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
   @override
@@ -1127,6 +1174,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
                 active: widget.active && !widget.sheetView,
                 focusedMeasureId: widget.focusedMeasureId,
                 stickingMode: widget.stickingMode,
+                onNoteContext: widget.onNoteContext,
                 showTempoMarks: false,
                 onMeasureTimeRequest: widget.onMeasureTimeRequest,
               ),

@@ -58,7 +58,6 @@ void main() {
                 return NotationToolsDock(
                   selectedCount: 1,
                   durationTicks: ticks,
-                  stickingMode: false,
                   restSelected: rest,
                   rollEnabled: false,
                   onDuration: (value) => setState(() => ticks = value),
@@ -71,7 +70,6 @@ void main() {
                   onBeam: (_) {},
                   onGrace: (_) {},
                   onRoll: (_) {},
-                  onToggleStickingMode: () {},
                   onStemDirection: (_) {},
                   onRest: () => setState(() => rest = !rest),
                   onResetDurations: (all) => resetScope = all,

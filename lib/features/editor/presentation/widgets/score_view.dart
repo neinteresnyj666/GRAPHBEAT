@@ -30,12 +30,14 @@ class ScoreView extends ConsumerStatefulWidget {
     super.key,
     this.focusedMeasureId,
     this.stickingMode = false,
+    this.onNoteContext,
     required this.onMeasureTimeRequest,
     this.active = true,
     this.showTempoMarks = true,
   });
   final String? focusedMeasureId;
   final bool stickingMode;
+  final void Function(NoteSelection, Offset)? onNoteContext;
   final void Function(String measureId, Offset globalPosition)
   onMeasureTimeRequest;
   final bool active;
@@ -853,6 +855,16 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                                 note.noteId,
                                 StickingHand.right,
                               );
+                          return;
+                        }
+                        if (widget.onNoteContext != null &&
+                            (note != null ||
+                                (insideSelection &&
+                                    state.selectedNotes.isNotEmpty))) {
+                          widget.onNoteContext!(
+                            note ?? state.selectedNotes.first,
+                            details.globalPosition,
+                          );
                           return;
                         }
                         final String? measureId = painter.measureAt(

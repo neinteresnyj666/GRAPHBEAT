@@ -15,7 +15,6 @@ class NotationToolsDock extends StatelessWidget {
     super.key,
     required this.selectedCount,
     required this.durationTicks,
-    required this.stickingMode,
     required this.restSelected,
     required this.rollEnabled,
     this.accentSelected = false,
@@ -34,7 +33,6 @@ class NotationToolsDock extends StatelessWidget {
     required this.onBeam,
     required this.onGrace,
     required this.onRoll,
-    required this.onToggleStickingMode,
     required this.onStemDirection,
     required this.onRest,
     this.onResetDurations,
@@ -48,7 +46,6 @@ class NotationToolsDock extends StatelessWidget {
 
   final int selectedCount;
   final int durationTicks;
-  final bool stickingMode;
   final bool restSelected;
   final bool rollEnabled;
   final bool accentSelected;
@@ -67,7 +64,6 @@ class NotationToolsDock extends StatelessWidget {
   final ValueChanged<BeamDirective> onBeam;
   final ValueChanged<bool> onGrace;
   final ValueChanged<bool> onRoll;
-  final VoidCallback onToggleStickingMode;
   final ValueChanged<StemDirection> onStemDirection;
   final VoidCallback onRest;
   final ValueChanged<bool>? onResetDurations;
@@ -405,19 +401,6 @@ class NotationToolsDock extends StatelessWidget {
                     color: p.textPrimary,
                   ),
                   onTap: () => onBeam(BeamDirective.breakSecondary),
-                ),
-                _ToolButton(
-                  label: 'Sticking marks',
-                  selected: stickingMode,
-                  enabled: true,
-                  palette: p,
-                  selectedGlow: true,
-                  onTap: onToggleStickingMode,
-                  child: Icon(
-                    Icons.front_hand_outlined,
-                    size: 18,
-                    color: p.textPrimary,
-                  ),
                 ),
                 _ToolButton(
                   label: 'Double-stroke roll',
