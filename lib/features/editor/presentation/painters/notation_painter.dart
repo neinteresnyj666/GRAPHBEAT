@@ -290,7 +290,7 @@ class NotationNotesPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     for (final layout in geometry.measures) {
       for (final note in layout.measure.notes) {
-        final row = geometry.rowIndexById[note.instrumentId];
+        final row = geometry.rowForNote(note);
         if (row == null) continue;
         final double x = layout.centerXForTick(
           note.musicalPosition.approximateTicks,

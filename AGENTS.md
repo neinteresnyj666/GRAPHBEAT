@@ -246,3 +246,32 @@ and clear all are distinct draft operations. Persist K/F as StickingHand.kick /
 foot in the existing nullable sticking field; screen and PDF use its label.
 Cancel/close must not alter the project. Apply changes in one undo step, reject
 stale IDs atomically and preserve all musical fields. No input-grid dependency.
+
+
+## Physical instrument families
+
+DrumKit.variants/familyId/variantId/defaultTechnique are the shared contract for
+Hi-Hat (standard, half-open, open, pedal), Ride (standard, bell, choke), Snare
+(standard, side stick, rimshot), Crash/Splash/China (standard, choke). Hi-hat is
+the canonical closed instrument; closed-hi-hat is a compatible legacy alias.
+Technique edits change physical instrumentId, keeping event IDs and exact timing.
+Direct input on child rows has the same intrinsic technique and sample identity.
+Stack offers only normal/accent and has no technique or expand command.
+EditorState stores ordered family visibility and view-only expanded family IDs;
+expansion must not mutate music, notation, scheduling, history or persisted kit.
+Grid row lookup/hit testing uses exact physical variants when expanded and folds
+all family members when collapsed. Horizontal moves in collapsed rows preserve
+the source variant. Row drags reorder whole families. Clearing an expanded row
+only clears that variant; deleting a collapsed row removes the complete family.
+Opening legacy projects canonicalizes technique-only notes while preserving IDs,
+timing and unrelated note references. If conversion would merge occupied physical
+cells or invalidate an articulation, preserve the original legacy notes instead
+of dropping/coalescing attacks. Legacy row projection still resolves their variant.
+Screen/PDF, MIDI pitch, samples and family mix inheritance share these definitions.
+Do not fold grace-note editing into this feature; grace pair recovery stays intact.
+
+Instrument family controls use independent single-click zones: the left 30%
+arrow toggles expansion, while the right 70% opens fill actions. Only the arrow
+zone glows on hover/focus, matching loop playback shadows; do not restore double
+click expansion. Secondary click on either zone retains instrument actions.
+Non-family rows retain a full-width action button; toms are not a grouped family.

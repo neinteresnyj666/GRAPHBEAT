@@ -738,11 +738,11 @@ void main() {
     controller.moveSelectedNoteRow(1);
     expect(state().selectedNote?.instrumentId, 'cowbell');
     expect(state().visibleInstrumentIds, isNot(contains('open-hi-hat')));
-    expect(state().visibleInstrumentIds.length, kitSizeAfterFirstMove);
+    expect(state().visibleInstrumentIds.length, kitSizeAfterFirstMove + 1);
 
     controller.undo();
     expect(state().selectedNote?.instrumentId, 'open-hi-hat');
-    expect(state().visibleInstrumentIds, contains('open-hi-hat'));
+    expect(state().visibleInstrumentIds, contains('hi-hat'));
     expect(state().visibleInstrumentIds, isNot(contains('cowbell')));
   });
 

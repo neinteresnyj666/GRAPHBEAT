@@ -1066,7 +1066,7 @@ abstract final class StaffRhythm {
   }
 
   // Half-space offsets from the top (F5) staff line. Cymbals sit above drums.
-  static int position(String id) => switch (id) {
+  static int position(String id) => switch (id == 'pedal-hi-hat' ? id : DrumKit.familyId(id)) {
     'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' => -1,
     'crash' || 'splash' => -4,
     'china' || 'stack' => -3,

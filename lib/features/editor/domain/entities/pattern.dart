@@ -166,7 +166,9 @@ final class DrumPattern {
   }
 
   InstrumentMixSettings mixForInstrument(String instrumentId) =>
-      instrumentMix[instrumentId] ?? InstrumentMixSettings.defaults;
+      instrumentMix[instrumentId] ??
+      instrumentMix[DrumKit.familyId(instrumentId)] ??
+      InstrumentMixSettings.defaults;
 
   int tempoAtTick(int tick) {
     var activeTempo = tempo;

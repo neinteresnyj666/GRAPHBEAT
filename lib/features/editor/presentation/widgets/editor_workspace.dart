@@ -284,7 +284,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     final MeasureMenuResult? result = await showMeasureContextMenu(
       context: context,
       globalPosition: globalPosition,
-      visibleInstrumentIds: currentState.visibleInstrumentIds.toSet(),
+      visibleInstrumentIds: currentState.visibleNoteInstrumentIds,
     );
     if (!mounted || result == null) return;
     final controller = ref.read(editorControllerProvider.notifier);

@@ -1,3 +1,5 @@
+import '../../editor/domain/entities/instrument.dart';
+
 import 'dart:typed_data';
 
 import '../../editor/domain/entities/note.dart';
@@ -62,6 +64,15 @@ abstract final class DrumSamples {
     NoteArticulation articulation,
     DrumTechnique technique,
   ) {
+    if (technique == DrumTechnique.standard) {
+      technique = DrumKit.defaultTechnique(instrumentId);
+    }
+    if (technique == DrumTechnique.pedal) {
+      return articulation == NoteArticulation.footSplash
+          ? 'splash'
+          : 'pedal-hi-hat';
+    }
+    instrumentId = DrumKit.familyId(instrumentId);
     if (technique == DrumTechnique.bell && instrumentId == 'ride') {
       return 'ride-bell';
     }

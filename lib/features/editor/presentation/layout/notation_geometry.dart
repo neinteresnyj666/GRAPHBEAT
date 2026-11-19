@@ -40,6 +40,7 @@ final class NotationCell {
     required this.tick,
     required this.cellRect,
     this.existingNoteId,
+    this.familyRow = false,
   });
 
   final Measure measure;
@@ -49,10 +50,21 @@ final class NotationCell {
   final int tick;
   final Rect cellRect;
   final String? existingNoteId;
+  final bool familyRow;
 
   Offset get center => cellRect.center;
   DrumNote? get existingNote => existingNoteId == null
-      ? measure.noteAt(instrument.id, tick)
+      ? measure.notes
+            .where(
+              (n) =>
+                  n.tick == tick &&
+                  (familyRow
+                      ? DrumKit.familyId(n.instrumentId) ==
+                            DrumKit.familyId(instrument.id)
+                      : DrumKit.variantId(n.instrumentId, n.technique) ==
+                            instrument.id),
+            )
+            .firstOrNull
       : measure.noteById(existingNoteId!);
 
   @override
@@ -285,8 +297,21 @@ final class NotationGeometry {
   final double rowLabelWidth;
 
   late final Map<String, int> rowIndexById = <String, int>{
-    for (var i = 0; i < instruments.length; i++) instruments[i].id: i,
+    for (var i = 0; i < instruments.length; i++) ...{
+      if (instruments[i].id == 'hi-hat') 'closed-hi-hat': i,
+      instruments[i].id: i,
+      if (!instruments.any(
+        (other) =>
+            other.id != instruments[i].id &&
+            DrumKit.familyId(other.id) == DrumKit.familyId(instruments[i].id),
+      ))
+        for (final id in DrumKit.members(instruments[i].id)) id: i,
+    },
   };
+
+  int? rowForNote(DrumNote note) =>
+      rowIndexById[DrumKit.variantId(note.instrumentId, note.technique)] ??
+      rowIndexById[note.instrumentId];
 
   double get gridTop => measureHeaderHeight + beatLabelHeight;
 
@@ -415,6 +440,12 @@ final class NotationGeometry {
       measure: measure.measure,
       measureIndex: measure.index,
       instrument: instruments[rowIndex],
+      familyRow: !instruments.any(
+        (other) =>
+            other.id != instruments[rowIndex].id &&
+            DrumKit.familyId(other.id) ==
+                DrumKit.familyId(instruments[rowIndex].id),
+      ),
       rowIndex: rowIndex,
       tick: tick,
       cellRect: cellRect,

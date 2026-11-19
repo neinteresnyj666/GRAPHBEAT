@@ -1,4 +1,5 @@
 import 'musical_position.dart';
+import 'instrument.dart';
 
 /// The expressive variants a drummer can apply to a hit.
 ///
@@ -202,13 +203,14 @@ enum DynamicMark { none, crescendo, diminuendo }
 /// A single musical event, positioned in ticks relative to the start of its
 /// measure. Pixel coordinates are deliberately absent from this model.
 final class DrumNote {
+  // ignore: prefer_initializing_formals
   const DrumNote({
     required this.id,
     required this.instrumentId,
     required this.tick,
     required this.durationTicks,
     this.articulation = NoteArticulation.normal,
-    this.technique = DrumTechnique.standard,
+    DrumTechnique technique = DrumTechnique.standard,
     this.graceGroup,
     this.roll,
     this.sticking,
@@ -226,7 +228,9 @@ final class DrumNote {
     this.exactDuration,
     this.durationIsExplicit = false,
     this.tieToNext = false,
-  }) : assert(tick >= 0, 'Note ticks cannot be negative.'),
+    // ignore: prefer_initializing_formals
+  }) : _technique = technique,
+       assert(tick >= 0, 'Note ticks cannot be negative.'),
        assert(durationTicks > 0, 'A note must have a positive duration.'),
        assert(
          velocity >= 1 && velocity <= 127,
@@ -238,7 +242,12 @@ final class DrumNote {
   final int tick;
   final int durationTicks;
   final NoteArticulation articulation;
-  final DrumTechnique technique;
+  final DrumTechnique _technique;
+  DrumTechnique get technique => instrumentId == 'stack'
+      ? DrumTechnique.standard
+      : _technique == DrumTechnique.standard
+      ? DrumKit.defaultTechnique(instrumentId)
+      : _technique;
   final GraceGroup? graceGroup;
   final RollSpec? roll;
   final StickingHand? sticking;
@@ -325,13 +334,21 @@ final class DrumNote {
     bool? durationIsExplicit,
     bool? tieToNext,
   }) {
+    final nextInstrument = technique != null
+        ? DrumKit.variantId(instrumentId ?? this.instrumentId, technique)
+        : instrumentId ?? this.instrumentId;
+    final nextTechnique =
+        technique ??
+        (instrumentId != null && instrumentId != this.instrumentId
+            ? DrumKit.defaultTechnique(instrumentId)
+            : this.technique);
     return DrumNote(
       id: id ?? this.id,
-      instrumentId: instrumentId ?? this.instrumentId,
+      instrumentId: nextInstrument,
       tick: tick ?? this.tick,
       durationTicks: durationTicks ?? this.durationTicks,
       articulation: articulation ?? this.articulation,
-      technique: technique ?? this.technique,
+      technique: nextTechnique,
       graceGroup: clearGraceGroup ? null : graceGroup ?? this.graceGroup,
       roll: clearRoll ? null : roll ?? this.roll,
       sticking: clearSticking ? null : sticking ?? this.sticking,

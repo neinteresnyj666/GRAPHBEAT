@@ -639,15 +639,16 @@ class _StickingAssignmentDialogState extends State<StickingAssignmentDialog> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(28, 12, 28, 22),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                crossAxisAlignment: CrossAxisAlignment.center,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 16,
+                runSpacing: 8,
                 children: [
                   SizedBox(
                     height: 36,
                     child: _button('Cancel', () => Navigator.pop(context)),
                   ),
-                  const SizedBox(width: 16),
                   SizedBox(
                     height: 36,
                     child: FilledButton(

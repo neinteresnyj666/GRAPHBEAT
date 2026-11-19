@@ -1001,7 +1001,9 @@ final class WebAudioEngine {
     if (!_scheduledKeys.add(key)) return;
     if (!event.metronome) {
       final InstrumentMixSettings mix =
-          _instrumentMix[event.instrumentId] ?? InstrumentMixSettings.defaults;
+          _instrumentMix[event.instrumentId] ??
+          _instrumentMix[DrumKit.familyId(event.instrumentId)] ??
+          InstrumentMixSettings.defaults;
       final bool anySolo = _instrumentMix.values.any(
         (InstrumentMixSettings value) => value.solo,
       );
@@ -1025,7 +1027,9 @@ final class WebAudioEngine {
     } else {
       final gain = _context!.createGain();
       final InstrumentMixSettings mix =
-          _instrumentMix[event.instrumentId] ?? InstrumentMixSettings.defaults;
+          _instrumentMix[event.instrumentId] ??
+          _instrumentMix[DrumKit.familyId(event.instrumentId)] ??
+          InstrumentMixSettings.defaults;
       gain.gain.value =
           event.gain * mix.gain * (event.accented ? mix.accentGain : 1);
       source.connect(gain);

@@ -290,12 +290,12 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     return <NoteSelection>{
       for (final MeasureLayout layout in widget.geometry.measures)
         for (final DrumNote note in layout.measure.notes)
-          if (widget.geometry.rowIndexById.containsKey(note.instrumentId))
+          if (widget.geometry.rowForNote(note) != null)
             if (rect.contains(
               Offset(
                 layout.centerXForTick(note.musicalPosition.approximateTicks),
                 widget.geometry.gridTop +
-                    widget.geometry.rowIndexById[note.instrumentId]! *
+                    widget.geometry.rowForNote(note)! *
                         widget.geometry.rowHeight +
                     widget.geometry.rowHeight / 2,
               ),
@@ -312,7 +312,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     for (final layout in widget.geometry.measures) {
       final measure = layout.measure;
       for (final note in measure.notes) {
-        if (!widget.geometry.rowIndexById.containsKey(note.instrumentId)) {
+        if (widget.geometry.rowForNote(note) == null) {
           continue;
         }
         final double absoluteTick =
@@ -520,7 +520,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     DrumNote? closest;
     var distance = double.infinity;
     for (final n in cell.measure.notes.where(
-      (n) => n.instrumentId == cell.instrument.id,
+      (n) => widget.geometry.rowForNote(n) == cell.rowIndex,
     )) {
       final double noteX = layout.centerXForTick(
         n.musicalPosition.approximateTicks,

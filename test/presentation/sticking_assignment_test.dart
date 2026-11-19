@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:ostinato/app/theme/app_colors.dart';
 import 'package:ostinato/features/editor/presentation/painters/staff_painter.dart';
@@ -251,7 +252,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('K'), findsOneWidget);
       expect(find.text('F'), findsOneWidget);
-      await tester.tap(kick);
+      await tester.tap(kick, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
       expect(find.text('K'), findsNothing);
       await tester.tap(find.text('Apply changes'));

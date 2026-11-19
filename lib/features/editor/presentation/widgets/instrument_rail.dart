@@ -28,21 +28,9 @@ class _InstrumentGroup {
 const _instrumentGroups = <_InstrumentGroup>[
   _InstrumentGroup('Snare', ['snare'], direct: true),
   _InstrumentGroup('Kick', ['kick'], direct: true),
-  _InstrumentGroup('Hi-Hat', [
-    'hi-hat',
-    'closed-hi-hat',
-    'open-hi-hat',
-    'pedal-hi-hat',
-  ]),
+  _InstrumentGroup('Hi-Hat', ['hi-hat'], direct: true),
   _InstrumentGroup('Toms', ['high-tom', 'mid-tom', 'low-tom']),
-  _InstrumentGroup('Cymbals', [
-    'crash',
-    'ride',
-    'ride-bell',
-    'china',
-    'splash',
-    'stack',
-  ]),
+  _InstrumentGroup('Cymbals', ['crash', 'ride', 'china', 'splash', 'stack']),
   _InstrumentGroup('Perc', ['cowbell']),
 ];
 
@@ -392,7 +380,11 @@ class _InstrumentMenuAnchor extends StatefulWidget {
     GlobalKey Function(String) groupKey,
   )?
   deleteMenuChildrenBuilder;
-  final Widget Function(VoidCallback onPressed, VoidCallback onSecondaryTap)
+  final Widget Function(
+    VoidCallback onPressed,
+    VoidCallback onSecondaryTap,
+    VoidCallback closeMenu,
+  )
   buttonBuilder;
   final double buttonVerticalInset;
   final bool preferBelow;
@@ -484,6 +476,7 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
   }
 
   void _toggleRootMenu(MenuController controller) {
+    _closeTimer?.cancel();
     if (controller.isOpen) {
       controller.close();
       return;
@@ -502,6 +495,7 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
   }
 
   void _openDeleteMenu(MenuController controller) {
+    _closeTimer?.cancel();
     if (widget.deleteMenuChildrenBuilder == null) return;
     _closeTimer?.cancel();
     final placement = _rootMenuPlacement();
@@ -567,6 +561,7 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
           child: widget.buttonBuilder(
             () => _toggleRootMenu(controller),
             () => _openDeleteMenu(controller),
+            _closeRootMenu,
           ),
         );
       },
@@ -582,6 +577,8 @@ class _InstrumentRailButton extends StatefulWidget {
     required this.highlighted,
     required this.onPressed,
     required this.onSecondaryTap,
+    this.onToggleExpanded,
+    this.expanded = false,
   });
 
   final DrumInstrument instrument;
@@ -590,6 +587,8 @@ class _InstrumentRailButton extends StatefulWidget {
   final bool highlighted;
   final VoidCallback onPressed;
   final VoidCallback onSecondaryTap;
+  final VoidCallback? onToggleExpanded;
+  final bool expanded;
 
   @override
   State<_InstrumentRailButton> createState() => _InstrumentRailButtonState();
@@ -597,57 +596,141 @@ class _InstrumentRailButton extends StatefulWidget {
 
 class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
   bool _hovered = false;
+  bool _arrowHovered = false;
+  bool _arrowFocused = false;
 
   @override
   Widget build(BuildContext context) {
     final bool emphasized = _hovered || widget.highlighted;
+    final family = DrumKit.familyId(widget.instrument.id);
     final label = switch (widget.instrument.id) {
+      'hi-hat' when widget.expanded => 'Closed',
+      'closed-hi-hat' => 'Closed',
+      'half-open-hi-hat' => 'Half-open',
+      'open-hi-hat' => 'Open',
+      'snare-side-stick' => 'Side stick',
+      'snare-rimshot' => 'Rimshot',
+      'ride-bell' => 'Bell',
+      'ride-choked' ||
+      'crash-choked' ||
+      'splash-choked' ||
+      'china-choked' => 'Choke',
       'high-tom' => 'Tom-H',
       'mid-tom' => 'Tom-M',
       'low-tom' => 'Tom-L',
       'pedal-hi-hat' => 'Pedal-HH',
       _ => widget.instrument.name,
     };
-    return InkWell(
-      onTap: widget.onPressed,
-      onSecondaryTap: widget.onSecondaryTap,
-      onHover: (hovered) {
-        if (_hovered == hovered) return;
-        setState(() => _hovered = hovered);
-      },
-      splashFactory: NoSplash.splashFactory,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOut,
-        decoration: BoxDecoration(
-          color: emphasized ? widget.palette.hoverOverlay : Colors.transparent,
-        ),
-        child: CustomPaint(
-          painter: const _RailInsetShadow(opacity: .24, blur: 2.5),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: widget.compact ? 5 : 7),
+    final text = Text(
+      label,
+      semanticsLabel: widget.instrument.name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: family != widget.instrument.id
+            ? 12
+            : widget.compact
+            ? 12
+            : widget.instrument.id == 'pedal-hi-hat'
+            ? 18
+            : 20,
+        letterSpacing: 0,
+        fontWeight: emphasized ? FontWeight.w600 : FontWeight.w400,
+        color: emphasized
+            ? widget.palette.textPrimary
+            : widget.palette.textSecondary,
+      ),
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onSecondaryTap: widget.onSecondaryTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            color: emphasized
+                ? widget.palette.hoverOverlay
+                : Colors.transparent,
+          ),
+          child: CustomPaint(
+            painter: const _RailInsetShadow(opacity: .24, blur: 2.5),
             child: Row(
               children: [
+                if (widget.onToggleExpanded != null)
+                  Expanded(
+                    flex: 3,
+                    child: Tooltip(
+                      message:
+                          '${widget.expanded ? 'Collapse' : 'Expand'} ${DrumKit.requireById(family).name}',
+                      child: InkWell(
+                        key: ValueKey(
+                          'instrument-expand-${widget.instrument.id}',
+                        ),
+                        onTap: widget.onToggleExpanded,
+                        onHover: (v) => setState(() => _arrowHovered = v),
+                        onFocusChange: (v) => setState(() => _arrowFocused = v),
+                        mouseCursor: SystemMouseCursors.click,
+                        splashFactory: NoSplash.splashFactory,
+                        child: SizedBox.expand(
+                          child: Center(
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(
+                                end: _arrowHovered || _arrowFocused ? 1 : 0,
+                              ),
+                              duration: const Duration(milliseconds: 110),
+                              curve: Curves.easeOut,
+                              builder: (_, glow, _) => Icon(
+                                widget.expanded
+                                    ? Icons.keyboard_arrow_down_rounded
+                                    : Icons.keyboard_arrow_right_rounded,
+                                size: 16,
+                                semanticLabel:
+                                    '${widget.expanded ? 'Collapse' : 'Expand'} ${DrumKit.requireById(family).name}',
+                                color: Color.lerp(
+                                  widget.palette.textSecondary,
+                                  widget.palette.textPrimary,
+                                  glow,
+                                ),
+                                shadows: [
+                                  Shadow(
+                                    color: widget.palette.textPrimary
+                                        .withValues(alpha: .28 * glow),
+                                    blurRadius: 3,
+                                  ),
+                                  Shadow(
+                                    color: widget.palette.textPrimary
+                                        .withValues(alpha: .32 * glow),
+                                    blurRadius: 1.3,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 Expanded(
-                  child: Text(
-                    label,
-                    semanticsLabel: widget.instrument.name,
-                    textAlign: TextAlign.left,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: widget.compact
-                          ? 12
-                          : widget.instrument.id == 'pedal-hi-hat'
-                          ? 18
-                          : 20,
-                      letterSpacing: 0,
-                      fontWeight: emphasized
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: emphasized
-                          ? widget.palette.textPrimary
-                          : widget.palette.textSecondary,
+                  flex: 7,
+                  child: InkWell(
+                    key: ValueKey('instrument-actions-${widget.instrument.id}'),
+                    onTap: widget.onPressed,
+                    mouseCursor: SystemMouseCursors.click,
+                    splashFactory: NoSplash.splashFactory,
+                    child: SizedBox.expand(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: widget.onToggleExpanded == null
+                                ? (widget.compact ? 5 : 7)
+                                : 3,
+                          ),
+                          child: text,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1076,6 +1159,17 @@ class InstrumentRail extends ConsumerWidget {
 
     Future<void> deleteInstrument(String id) async {
       final current = ref.read(editorControllerProvider);
+      if (current.expandedInstrumentFamilies.contains(DrumKit.familyId(id))) {
+        final confirmed = await showAppConfirmation(
+          context: context,
+          title: 'Clear ${DrumKit.requireById(id).name}?',
+          description: 'Remove this variant’s notes from the project? You can undo this action.',
+          confirmLabel: 'Clear variant',
+          destructive: true,
+        );
+        if (confirmed) controller.clearInstrumentNotes(id);
+        return;
+      }
       if (!current.visibleInstrumentIds.contains(id) ||
           current.visibleInstrumentIds.length <= 1) {
         return;
@@ -1084,7 +1178,13 @@ class InstrumentRail extends ConsumerWidget {
         0,
         (count, measure) =>
             count +
-            measure.notes.where((note) => note.instrumentId == id).length,
+            measure.notes
+                .where(
+                  (note) =>
+                      DrumKit.familyId(note.instrumentId) ==
+                      DrumKit.familyId(id),
+                )
+                .length,
       );
       if (hitCount == 0) {
         controller.deleteInstrument(id);
@@ -1197,7 +1297,13 @@ class InstrumentRail extends ConsumerWidget {
                               Icons.delete_outline_rounded,
                               size: 16,
                             ),
-                            child: const Text('Delete instrument'),
+                            child: Text(
+                              state.expandedInstrumentFamilies.contains(
+                                    DrumKit.familyId(instrument.id),
+                                  )
+                                  ? 'Clear variant notes'
+                                  : 'Delete instrument',
+                            ),
                           ),
                         ],
                     menuChildrenBuilder: (onHover, _, _, _, closeMenu) =>
@@ -1215,13 +1321,27 @@ class InstrumentRail extends ConsumerWidget {
                           onHover: onHover,
                           onClose: closeMenu,
                         ),
-                    buttonBuilder: (onPressed, onSecondaryTap) =>
+                    buttonBuilder: (onPressed, onSecondaryTap, closeMenu) =>
                         _InstrumentRailButton(
                           instrument: instrument,
                           palette: palette,
                           compact: geometry.isCompact,
+                          expanded: state.expandedInstrumentFamilies.contains(
+                            DrumKit.familyId(instrument.id),
+                          ),
                           highlighted: highlightedInstrumentId == instrument.id,
                           onPressed: onPressed,
+                          onToggleExpanded:
+                              DrumKit.variants.containsKey(
+                                DrumKit.familyId(instrument.id),
+                              )
+                              ? () {
+                                  closeMenu();
+                                  controller.toggleInstrumentFamily(
+                                    instrument.id,
+                                  );
+                                }
+                              : null,
                           onSecondaryTap: onSecondaryTap,
                         ),
                   ),

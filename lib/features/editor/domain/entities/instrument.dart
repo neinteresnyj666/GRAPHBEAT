@@ -44,19 +44,21 @@ final class DrumInstrument {
   /// [supportedArticulations] because technique and dynamics may combine.
   List<DrumTechnique> get supportedTechniques => <DrumTechnique>[
     DrumTechnique.standard,
-    if (id == 'snare') ...<DrumTechnique>[
+    if (DrumKit.familyId(id) == 'snare') ...<DrumTechnique>[
       DrumTechnique.sideStick,
       DrumTechnique.rimshot,
     ],
-    if (family == InstrumentFamily.hiHat &&
-        id != 'pedal-hi-hat') ...<DrumTechnique>[
+    if (family == InstrumentFamily.hiHat) ...<DrumTechnique>[
       DrumTechnique.halfOpen,
       DrumTechnique.open,
       DrumTechnique.pedal,
     ],
-    if (id == 'ride') DrumTechnique.bell,
-    if (family == InstrumentFamily.cymbal) DrumTechnique.choked,
+    if (DrumKit.familyId(id) == 'ride') DrumTechnique.bell,
+    if (family == InstrumentFamily.cymbal && id != 'stack')
+      DrumTechnique.choked,
   ];
+
+  DrumTechnique get defaultTechnique => DrumKit.defaultTechnique(id);
 
   bool supportsTechnique(DrumTechnique technique) =>
       supportedTechniques.contains(technique);
@@ -73,14 +75,15 @@ final class DrumInstrument {
   /// GM percussion pitch when the technique has a clear standard mapping.
   /// Rimshot keeps the instrument pitch because GM does not
   /// define portable dedicated drum-key notes for those techniques.
-  int midiNoteFor(DrumTechnique technique) => switch ((id, technique)) {
-    ('snare', DrumTechnique.sideStick) => 37,
-    ('hi-hat' || 'closed-hi-hat', DrumTechnique.halfOpen) => 46,
-    ('hi-hat' || 'closed-hi-hat', DrumTechnique.open) => 46,
-    ('hi-hat' || 'closed-hi-hat', DrumTechnique.pedal) => 44,
-    ('ride', DrumTechnique.bell) => 53,
-    _ => midiNote,
-  };
+  int midiNoteFor(DrumTechnique technique) =>
+      switch ((DrumKit.familyId(id), technique)) {
+        ('snare', DrumTechnique.sideStick) => 37,
+        ('hi-hat' || 'closed-hi-hat', DrumTechnique.halfOpen) => 46,
+        ('hi-hat' || 'closed-hi-hat', DrumTechnique.open) => 46,
+        ('hi-hat' || 'closed-hi-hat', DrumTechnique.pedal) => 44,
+        ('ride', DrumTechnique.bell) => 53,
+        _ => midiNote,
+      };
 
   /// Articulations offered by the editor for this instrument. Open hats are
   /// meaningful for the hat family, while accents and ghost notes are useful
@@ -277,7 +280,84 @@ abstract final class DrumKit {
     supportsGhost: false,
   );
 
+  static const halfOpenHiHat = DrumInstrument(
+    id: 'half-open-hi-hat',
+    name: 'Half-open Hi-Hat',
+    shortName: 'HO',
+    family: InstrumentFamily.hiHat,
+    voice: DrumVoice.hand,
+    midiNote: 46,
+    glyph: NoteheadGlyph.circleCross,
+    supportsGhost: false,
+  );
+  static const sideStick = DrumInstrument(
+    id: 'snare-side-stick',
+    name: 'Side stick',
+    shortName: 'SS',
+    family: InstrumentFamily.snare,
+    voice: DrumVoice.hand,
+    midiNote: 37,
+    glyph: NoteheadGlyph.cross,
+    supportsGhost: true,
+  );
+  static const rimshot = DrumInstrument(
+    id: 'snare-rimshot',
+    name: 'Rimshot',
+    shortName: 'RS',
+    family: InstrumentFamily.snare,
+    voice: DrumVoice.hand,
+    midiNote: 38,
+    glyph: NoteheadGlyph.diamond,
+    supportsGhost: true,
+  );
+  static const rideChoke = DrumInstrument(
+    id: 'ride-choked',
+    name: 'Ride Choke',
+    shortName: 'RC',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 51,
+    glyph: NoteheadGlyph.cross,
+    supportsGhost: false,
+  );
+  static const crashChoke = DrumInstrument(
+    id: 'crash-choked',
+    name: 'Crash Choke',
+    shortName: 'CC',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 49,
+    glyph: NoteheadGlyph.circleCross,
+    supportsGhost: false,
+  );
+  static const splashChoke = DrumInstrument(
+    id: 'splash-choked',
+    name: 'Splash Choke',
+    shortName: 'SC',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 55,
+    glyph: NoteheadGlyph.circleCross,
+    supportsGhost: false,
+  );
+  static const chinaChoke = DrumInstrument(
+    id: 'china-choked',
+    name: 'China Choke',
+    shortName: 'NC',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 52,
+    glyph: NoteheadGlyph.circleCross,
+    supportsGhost: false,
+  );
   static const List<DrumInstrument> all = <DrumInstrument>[
+    halfOpenHiHat,
+    sideStick,
+    rimshot,
+    rideChoke,
+    crashChoke,
+    splashChoke,
+    chinaChoke,
     hiHat,
     snare,
     kick,
@@ -300,6 +380,13 @@ abstract final class DrumKit {
   static const List<String> initialRowIds = <String>['hi-hat', 'snare', 'kick'];
 
   static const Map<String, DrumInstrument> _byId = <String, DrumInstrument>{
+    'half-open-hi-hat': halfOpenHiHat,
+    'snare-side-stick': sideStick,
+    'snare-rimshot': rimshot,
+    'ride-choked': rideChoke,
+    'crash-choked': crashChoke,
+    'splash-choked': splashChoke,
+    'china-choked': chinaChoke,
     'hi-hat': hiHat,
     'snare': snare,
     'kick': kick,
@@ -316,6 +403,63 @@ abstract final class DrumKit {
     'splash': splash,
     'cowbell': cowbell,
     'stack': stack,
+  };
+
+  static const variants = <String, List<String>>{
+    'hi-hat': ['hi-hat', 'half-open-hi-hat', 'open-hi-hat', 'pedal-hi-hat'],
+    'ride': ['ride', 'ride-bell', 'ride-choked'],
+    'snare': ['snare', 'snare-side-stick', 'snare-rimshot'],
+    'crash': ['crash', 'crash-choked'],
+    'splash': ['splash', 'splash-choked'],
+    'china': ['china', 'china-choked'],
+  };
+
+  static String familyId(String id) {
+    if (id == 'closed-hi-hat') return 'hi-hat';
+    for (final entry in variants.entries) {
+      if (entry.key == id || entry.value.contains(id)) return entry.key;
+    }
+    return id;
+  }
+
+  static DrumTechnique defaultTechnique(String id) => switch (id) {
+    'half-open-hi-hat' => DrumTechnique.halfOpen,
+    'open-hi-hat' => DrumTechnique.open,
+    'pedal-hi-hat' => DrumTechnique.pedal,
+    'ride-bell' => DrumTechnique.bell,
+    'snare-side-stick' => DrumTechnique.sideStick,
+    'snare-rimshot' => DrumTechnique.rimshot,
+    'ride-choked' ||
+    'crash-choked' ||
+    'splash-choked' ||
+    'china-choked' => DrumTechnique.choked,
+    _ => DrumTechnique.standard,
+  };
+
+  static String variantId(String id, DrumTechnique technique) =>
+      switch ((familyId(id), technique)) {
+        ('hi-hat', DrumTechnique.standard) => 'hi-hat',
+        ('hi-hat', DrumTechnique.halfOpen) => 'half-open-hi-hat',
+        ('hi-hat', DrumTechnique.open) => 'open-hi-hat',
+        ('hi-hat', DrumTechnique.pedal) => 'pedal-hi-hat',
+        ('snare', DrumTechnique.sideStick) => 'snare-side-stick',
+        ('snare', DrumTechnique.rimshot) => 'snare-rimshot',
+        ('ride', DrumTechnique.bell) => 'ride-bell',
+        (final family, DrumTechnique.choked)
+            when variants.containsKey(family) &&
+                family != 'hi-hat' &&
+                family != 'snare' =>
+          '$family-choked',
+        (final family, DrumTechnique.standard) => family,
+        _ => id,
+      };
+
+  static List<String> families(Iterable<String> ids) =>
+      ids.map(familyId).toSet().toList();
+  static Set<String> members(String id) => {
+    familyId(id),
+    if (familyId(id) == 'hi-hat') 'closed-hi-hat',
+    ...?variants[familyId(id)],
   };
 
   /// Безопасный lookup известного инструмента; неизвестный ID возвращает null.

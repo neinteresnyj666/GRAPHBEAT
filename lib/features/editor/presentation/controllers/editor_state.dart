@@ -58,6 +58,7 @@ final class EditorState {
     required this.grid,
     required this.zoomPercent,
     required this.selectedMeasureId,
+    this.expandedInstrumentFamilies = const {},
     Set<String> selectedMeasureIds = const <String>{},
     this.measureSelectionAnchorId,
     required this.selection,
@@ -74,7 +75,9 @@ final class EditorState {
     this.placementDurationTicks = 240,
     this.placementDurationRevision = 0,
     this.placementIsRest = false,
-  }) : visibleInstrumentIds = List<String>.unmodifiable(visibleInstrumentIds),
+  }) : _instrumentFamilies = List<String>.unmodifiable(
+         DrumKit.families(visibleInstrumentIds),
+       ),
        selectedNotes = Set<NoteSelection>.unmodifiable(selectedNotes),
        selectedMeasureIds = Set<String>.unmodifiable(selectedMeasureIds),
        assert(
@@ -103,7 +106,28 @@ final class EditorState {
   }
 
   final DrumPattern pattern;
-  final List<String> visibleInstrumentIds;
+  final List<String> _instrumentFamilies;
+  final Set<String> expandedInstrumentFamilies;
+  List<String> get instrumentFamilies => _instrumentFamilies;
+  late final List<String> visibleInstrumentIds = List.unmodifiable([
+    for (final id in _instrumentFamilies)
+      if (expandedInstrumentFamilies.contains(id) &&
+          DrumKit.variants.containsKey(id))
+        ...DrumKit.variants[id]!
+      else
+        id,
+  ]);
+  Set<String> get visibleNoteInstrumentIds => {
+    for (final id in _instrumentFamilies) ...DrumKit.members(id),
+  };
+  String rowIdFor(DrumNote note) {
+    final family = DrumKit.familyId(note.instrumentId);
+    return expandedInstrumentFamilies.contains(family)
+        ? DrumKit.variantId(note.instrumentId, note.technique)
+        : family;
+  }
+
+  bool rowContains(String rowId, DrumNote note) => rowIdFor(note) == rowId;
   final GridSubdivision grid;
   final int zoomPercent;
   final String selectedMeasureId;
@@ -133,7 +157,7 @@ final class EditorState {
   static final _filteredMeasures = Expando<Map<String, Measure>>();
 
   DrumPattern _projectVisibleScore() {
-    final visible = visibleInstrumentIds
+    final visible = visibleNoteInstrumentIds
         .where((id) => playbackFilter.includes(DrumKit.requireById(id)))
         .toSet();
     final cached = _scoreProjections[pattern];
@@ -243,7 +267,7 @@ final class EditorState {
   int? get selectedNoteRowIndex {
     final DrumNote? note = selectedNote;
     if (note == null) return null;
-    return visibleInstrumentIds.indexOf(note.instrumentId);
+    return visibleInstrumentIds.indexOf(rowIdFor(note));
   }
 
   bool isMeasureSelected(String measureId) => measureId == selectedMeasureId;
@@ -251,6 +275,7 @@ final class EditorState {
   EditorState copyWith({
     DrumPattern? pattern,
     List<String>? visibleInstrumentIds,
+    Set<String>? expandedInstrumentFamilies,
     GridSubdivision? grid,
     int? zoomPercent,
     String? selectedMeasureId,
@@ -277,7 +302,9 @@ final class EditorState {
   }) {
     return EditorState(
       pattern: pattern ?? this.pattern,
-      visibleInstrumentIds: visibleInstrumentIds ?? this.visibleInstrumentIds,
+      visibleInstrumentIds: visibleInstrumentIds ?? _instrumentFamilies,
+      expandedInstrumentFamilies:
+          expandedInstrumentFamilies ?? this.expandedInstrumentFamilies,
       grid: grid ?? this.grid,
       zoomPercent: zoomPercent ?? this.zoomPercent,
       selectedMeasureId: selectedMeasureId ?? this.selectedMeasureId,
