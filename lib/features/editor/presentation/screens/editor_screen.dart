@@ -444,7 +444,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     Future<void> openNoteMenu(NotationCell cell, Offset position) =>
         openNoteActions(
           cell.measure.id,
-          cell.measure.noteAt(cell.instrument.id, cell.tick),
+          cell.existingNote,
           position,
         );
 
