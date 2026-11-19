@@ -284,3 +284,7 @@ Never multiply an already-fitted size below its fit boundary. ViewportZoom keeps
 a fitted axis fitted after resize or family/measure changes. Zoom above the
 boundary keeps normal scrolling and the existing horizontal pointer anchor.
 InstrumentRail and grid use the same row geometry; no visual-only stretching.
+
+Only the primary family row has an expansion arrow and expansion hit target.
+Child variant rows retain label indentation and fill/context actions, without
+arrows or an invisible collapse target. Collapse through the primary row.

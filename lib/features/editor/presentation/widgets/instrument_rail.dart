@@ -712,6 +712,9 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
                       ),
                     ),
                   ),
+                if (widget.onToggleExpanded == null &&
+                    family != widget.instrument.id)
+                  const Spacer(flex: 3),
                 Expanded(
                   flex: 7,
                   child: InkWell(
@@ -1332,9 +1335,7 @@ class InstrumentRail extends ConsumerWidget {
                           highlighted: highlightedInstrumentId == instrument.id,
                           onPressed: onPressed,
                           onToggleExpanded:
-                              DrumKit.variants.containsKey(
-                                DrumKit.familyId(instrument.id),
-                              )
+                              DrumKit.variants.containsKey(instrument.id)
                               ? () {
                                   closeMenu();
                                   controller.toggleInstrumentFamily(

@@ -443,9 +443,20 @@ void main() {
       expect(find.text('Closed'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      await tester.tap(
+      expect(
         find.byKey(const ValueKey('instrument-expand-half-open-hi-hat')),
+        findsNothing,
       );
+      expect(
+        find.byKey(const ValueKey('instrument-expand-open-hi-hat')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('instrument-expand-pedal-hi-hat')),
+        findsNothing,
+      );
+      expect(arrow, findsOneWidget);
+      await tester.tap(arrow);
       await tester.pumpAndSettle();
       expect(find.text('Half-open'), findsNothing);
       expect(find.text('Hi-Hat'), findsOneWidget);
