@@ -1401,23 +1401,48 @@ class StaffPainter extends CustomPainter {
                       ..color = palette.textPrimary
                       ..strokeWidth = 1.1,
                   );
-                  final double graceSlashY = graceY - 11.5;
-                  canvas.drawLine(
-                    Offset(graceStemX - 3, graceSlashY + 4),
-                    Offset(graceStemX + 5, graceSlashY - 4),
-                    Paint()
-                      ..color = palette.textPrimary
-                      ..strokeWidth = 1.5
-                      ..strokeCap = StrokeCap.round,
-                  );
-                  StaffGlyphs.flag(
-                    canvas,
-                    Offset(graceStemX, graceStemEnd),
-                    1,
-                    graceStemUp,
-                    palette.textPrimary,
-                    size: 25,
-                  );
+                  if (graceGroup.kind != GraceGroupKind.drag ||
+                      graceIndex == 0) {
+                    final double graceSlashY = graceY - 11.5;
+                    canvas.drawLine(
+                      Offset(graceStemX - 3, graceSlashY + 4),
+                      Offset(graceStemX + 5, graceSlashY - 4),
+                      Paint()
+                        ..color = palette.textPrimary
+                        ..strokeWidth = 1.5
+                        ..strokeCap = StrokeCap.round,
+                    );
+                  }
+                  if (graceGroup.kind == GraceGroupKind.drag) {
+                    if (graceIndex > 0) {
+                      final previous = graceGroup.hits[graceIndex - 1];
+                      final previousX =
+                          StaffMeasureLayout.graceX(headX, graceIndex - 1) +
+                          3.2;
+                      final previousEnd =
+                          top +
+                          StaffRhythm.position(previous.instrumentId) * 5 -
+                          23;
+                      for (final offset in [0.0, 3.5]) {
+                        canvas.drawLine(
+                          Offset(graceStemX, graceStemEnd + offset),
+                          Offset(previousX, previousEnd + offset),
+                          Paint()
+                            ..color = palette.textPrimary
+                            ..strokeWidth = 1.8,
+                        );
+                      }
+                    }
+                  } else {
+                    StaffGlyphs.flag(
+                      canvas,
+                      Offset(graceStemX, graceStemEnd),
+                      1,
+                      graceStemUp,
+                      palette.textPrimary,
+                      size: 25,
+                    );
+                  }
                 }
               }
             }

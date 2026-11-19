@@ -940,6 +940,25 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                       note.graceGroup?.kind ==
                                       GraceGroupKind.flam,
                                 ),
+                                dragSelected: selectedNotes.any(
+                                  (note) =>
+                                      note.graceGroup?.kind ==
+                                      GraceGroupKind.drag,
+                                ),
+                                onDrag: () {
+                                  if (!controller.canCreateGraceFromSelection) {
+                                    return;
+                                  }
+                                  final error = controller
+                                      .createGraceFromSelection(
+                                        GraceGroupKind.drag,
+                                      );
+                                  if (error != null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(error)),
+                                    );
+                                  }
+                                },
                                 onDuration: controller.setPlacementDuration,
                                 onTriplet: () {
                                   final error = controller

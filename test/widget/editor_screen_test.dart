@@ -288,16 +288,13 @@ void main() {
     },
   );
   testWidgets(
-    'Play context menu filters notation in Sheet and Sequencer without changing the project',
+    'Playback mode menu filters notation in Sheet and Sequencer without changing the project',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final container = await pumpApp(tester);
       final original = container.read(editorControllerProvider).pattern;
-      await tester.tap(
-        find.byTooltip('Play pattern'),
-        buttons: kSecondaryMouseButton,
-      );
+      await tester.tap(find.byTooltip('Playback mode'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Feet only'));
       await tester.pumpAndSettle();
@@ -352,10 +349,7 @@ void main() {
           isTrue,
         );
       }
-      await tester.tap(
-        find.byTooltip('Play pattern — Feet only'),
-        buttons: kSecondaryMouseButton,
-      );
+      await tester.tap(find.byTooltip('Playback mode'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Standard playback'));
       await tester.pumpAndSettle();

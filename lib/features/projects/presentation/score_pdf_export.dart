@@ -441,22 +441,45 @@ class _ScoreSvgPainter {
                 _line(graceStemX, graceY, graceStemX, graceStemEnd, .85);
                 // A diagonal slash distinguishes the grace stroke from a normal
                 // small note while retaining the same Bravura notehead mapping.
-                final double graceSlashY = graceY - 11.5;
-                _line(
-                  graceStemX - 2,
-                  graceSlashY + 2,
-                  graceStemX + 2,
-                  graceSlashY - 2,
-                  1,
-                );
-                _drawGlyph(
-                  'bravura',
-                  0xE240,
-                  graceStemX,
-                  graceStemEnd,
-                  25,
-                  centered: false,
-                );
+                if (group.kind != GraceGroupKind.drag || graceIndex == 0) {
+                  final double graceSlashY = graceY - 11.5;
+                  _line(
+                    graceStemX - 2,
+                    graceSlashY + 2,
+                    graceStemX + 2,
+                    graceSlashY - 2,
+                    1,
+                  );
+                }
+                if (group.kind == GraceGroupKind.drag) {
+                  if (graceIndex > 0) {
+                    final previous = group.hits[graceIndex - 1];
+                    final previousX =
+                        StaffMeasureLayout.graceX(headX, graceIndex - 1) + 3.2;
+                    final previousEnd =
+                        _top +
+                        StaffRhythm.position(previous.instrumentId) * 5 -
+                        23;
+                    for (final offset in [0.0, 3.5]) {
+                      _line(
+                        graceStemX,
+                        graceStemEnd + offset,
+                        previousX,
+                        previousEnd + offset,
+                        1.8,
+                      );
+                    }
+                  }
+                } else {
+                  _drawGlyph(
+                    'bravura',
+                    0xE240,
+                    graceStemX,
+                    graceStemEnd,
+                    25,
+                    centered: false,
+                  );
+                }
               }
             }
           }

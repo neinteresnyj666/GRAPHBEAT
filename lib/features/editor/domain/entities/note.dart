@@ -81,7 +81,12 @@ final class GraceHit {
   );
 }
 
-enum GraceGroupKind { flam }
+enum GraceGroupKind {
+  flam,
+  drag;
+
+  int get strokeCount => this == drag ? 2 : 1;
+}
 
 /// Ordered grace strokes owned by one principal note.
 final class GraceGroup {
@@ -104,8 +109,9 @@ final class GraceGroup {
         );
       }
     }
-    if (pair != null && this.hits.length != 1) {
-      throw ArgumentError('A paired flam has exactly one grace attack.');
+    if ((pair != null || kind == GraceGroupKind.drag) &&
+        this.hits.length != kind.strokeCount) {
+      throw ArgumentError('The grace group has an invalid stroke count.');
     }
   }
 
@@ -116,7 +122,7 @@ final class GraceGroup {
   final List<GraceHit> hits;
 }
 
-/// Lossless originals of two ordinary hits joined into one flam. The principal
+/// Lossless originals of two ordinary hits joined into one grace group. The principal
 /// keeps its ID and rhythmic slot while the instruments exchange roles.
 final class GracePair {
   GracePair({

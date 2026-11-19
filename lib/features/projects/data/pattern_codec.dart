@@ -829,7 +829,11 @@ abstract final class PatternCodec {
     if (raw is! Map || raw['kind'] is! String || raw['hits'] is! List) {
       throw const FormatException('Invalid grace group.');
     }
-    if (raw['kind'] != GraceGroupKind.flam.name) return null;
+    final kinds = GraceGroupKind.values.where(
+      (kind) => kind.name == raw['kind'],
+    );
+    if (kinds.isEmpty) return null;
+    final kind = kinds.single;
     final List<dynamic> rawHits = raw['hits'] as List<dynamic>;
     if (rawHits.isEmpty || rawHits.length > 8) {
       throw const FormatException('Invalid grace group size.');
@@ -877,7 +881,7 @@ abstract final class PatternCodec {
     }
     try {
       return GraceGroup(
-        kind: GraceGroupKind.flam,
+        kind: kind,
         hits: hits,
         pair: GracePairCodec.decode(raw['pair'], preserveIds: false),
       );

@@ -107,10 +107,88 @@ void main() {
       320,
     );
   });
-  test('invalid partial triplet is atomic and does not move neighbours', () {
+  test('one attack is invalid and leaves neighbours untouched', () {
     final box = ProviderContainer.test();
     final c = box.read(editorControllerProvider.notifier)
       ..openPattern(straight);
+    select(c, ['n0']);
+    final before = box.read(editorControllerProvider).pattern;
+    expect(c.makeSelectedTriplets(), isNotNull);
+    expect(box.read(editorControllerProvider).pattern, same(before));
+  });
+  test('two attacks become a real triplet with a final rest on every grid and voice', () {
+    final box = ProviderContainer.test();
+    addTearDown(box.dispose);
+    final c = box.read(editorControllerProvider.notifier)
+      ..openPattern(straight);
+    select(c, ['n0', 'n1']);
+    expect(c.makeSelectedTriplets(), isNull);
+    final p = box.read(editorControllerProvider).pattern;
+    expect(p.measures.single.notes.map((n) => n.tick), [0, 320, 960]);
+    expect(p.measures.single.notes.take(2).map((n) => n.durationTicks), [
+      320,
+      320,
+    ]);
+    expect(
+      p.measures.single.notes.last,
+      same(straight.measures.single.notes.last),
+    );
+    expect(pcmAttacks(p), [0, 8000, 24000]);
+    for (final voice in StaffVoicing.values) {
+      final plan = StaffRhythm.plan(p.measures.single, voice);
+      final rests = plan.voices
+          .expand((v) => v.tokens)
+          .where((t) => t.triplet && t.isRest && !t.isSpacer);
+      expect(
+        rests.any(
+          (t) => t.tick == 640 && t.duration == 320 && t.baseDuration == 480,
+        ),
+        isTrue,
+      );
+      final reference = signature(plan);
+      for (final grid in GridSubdivision.values) {
+        expect(
+          signature(
+            StaffRhythm.plan(p.copyWith(grid: grid).measures.single, voice),
+          ),
+          reference,
+        );
+      }
+    }
+    c.undo();
+    expect(
+      box
+          .read(editorControllerProvider)
+          .pattern
+          .measures
+          .single
+          .notes
+          .map((n) => n.tick),
+      [0, 480, 960],
+    );
+    c.redo();
+    expect(
+      box.read(editorControllerProvider).pattern.measures.single.notes[1].tick,
+      320,
+    );
+  });
+  test('two-note triplet cannot overwrite the final silent slot', () {
+    final box = ProviderContainer.test();
+    addTearDown(box.dispose);
+    final p = straight.copyWith(
+      measures: [
+        straight.measures.single.copyWith(
+          notes: [
+            ...straight.measures.single.notes.take(2),
+            straight.measures.single.notes.last.copyWith(
+              tick: 640,
+              durationTicks: 320,
+            ),
+          ],
+        ),
+      ],
+    );
+    final c = box.read(editorControllerProvider.notifier)..openPattern(p);
     select(c, ['n0', 'n1']);
     final before = box.read(editorControllerProvider).pattern;
     expect(c.makeSelectedTriplets(), isNotNull);

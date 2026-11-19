@@ -23,6 +23,8 @@ class NotationToolsDock extends StatelessWidget {
     this.crescendoSelected = false,
     this.diminuendoSelected = false,
     this.graceSelected = false,
+    this.dragSelected = false,
+    this.onDrag,
     this.graceEnabled = true,
     required this.onDuration,
     required this.onToggleDot,
@@ -54,6 +56,8 @@ class NotationToolsDock extends StatelessWidget {
   final bool crescendoSelected;
   final bool diminuendoSelected;
   final bool graceSelected;
+  final bool dragSelected;
+  final VoidCallback? onDrag;
   final bool graceEnabled;
   final ValueChanged<int> onDuration;
   final VoidCallback onToggleDot;
@@ -294,6 +298,27 @@ class NotationToolsDock extends StatelessWidget {
                   child: _GraceGlyph(color: p.textPrimary),
                   onTap: () => onGrace(true),
                 ),
+                _ToolButton(
+                  label: 'Drag grace notes',
+                  selected: dragSelected && graceEnabled,
+                  enabled: hasSelection && graceEnabled && onDrag != null,
+                  palette: p,
+                  selectedGlow: true,
+                  child: _GraceGlyph(color: p.textPrimary, drag: true),
+                  onTap: () => onDrag?.call(),
+                ),
+                _ToolButton(
+                  label: 'Double-stroke roll',
+                  selected: false,
+                  enabled: rollEnabled,
+                  palette: p,
+                  child: Icon(
+                    Icons.multiline_chart_rounded,
+                    size: 18,
+                    color: p.textPrimary,
+                  ),
+                  onTap: () => onRoll(true),
+                ),
               ],
             ),
             _ToolGroup(
@@ -401,18 +426,6 @@ class NotationToolsDock extends StatelessWidget {
                     color: p.textPrimary,
                   ),
                   onTap: () => onBeam(BeamDirective.breakSecondary),
-                ),
-                _ToolButton(
-                  label: 'Double-stroke roll',
-                  selected: false,
-                  enabled: rollEnabled,
-                  palette: p,
-                  child: Icon(
-                    Icons.multiline_chart_rounded,
-                    size: 18,
-                    color: p.textPrimary,
-                  ),
-                  onTap: () => onRoll(true),
                 ),
               ],
             ),
@@ -582,13 +595,14 @@ class _ToolButtonState extends State<_ToolButton> {
 }
 
 class _GraceGlyph extends StatelessWidget {
-  const _GraceGlyph({required this.color});
+  const _GraceGlyph({required this.color, this.drag = false});
   final Color color;
+  final bool drag;
   @override
   Widget build(BuildContext context) => SizedBox(
     width: 21,
     height: 20,
-    child: CustomPaint(painter: _GracePainter(color)),
+    child: CustomPaint(painter: _GracePainter(color, drag)),
   );
 }
 
@@ -692,14 +706,32 @@ class _RestPainter extends CustomPainter {
 }
 
 class _GracePainter extends CustomPainter {
-  const _GracePainter(this.color);
+  const _GracePainter(this.color, this.drag);
   final Color color;
+  final bool drag;
   @override
   void paint(Canvas canvas, Size size) {
     final Paint ink = Paint()
       ..color = color
       ..strokeWidth = 1.4
       ..strokeCap = StrokeCap.round;
+    if (drag) {
+      for (final x in [4.0, 14.0]) {
+        StaffGlyphs.drawCentered(
+          canvas,
+          String.fromCharCode(0xE0A4),
+          Offset(x, 16),
+          color,
+          size: 18,
+        );
+        canvas.drawLine(Offset(x + 2.8, 15), Offset(x + 2.8, 3), ink);
+      }
+      for (final y in [3.0, 6.0]) {
+        canvas.drawLine(Offset(6.8, y), Offset(16.8, y), ink);
+      }
+      canvas.drawLine(const Offset(9, 11), const Offset(18, 3), ink);
+      return;
+    }
     // Match the score's small, flagged flam grace note, including its slash.
     StaffGlyphs.drawCentered(
       canvas,
@@ -715,7 +747,7 @@ class _GracePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GracePainter oldDelegate) =>
-      oldDelegate.color != color;
+      oldDelegate.color != color || oldDelegate.drag != drag;
 }
 
 class _HairpinGlyph extends StatelessWidget {

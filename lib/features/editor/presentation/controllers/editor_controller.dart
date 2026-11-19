@@ -2496,6 +2496,8 @@ final class EditorController extends Notifier<EditorState> {
                     note
                   else if (kind == null || remove)
                     note.copyWith(clearGraceGroup: true)
+                  else if (note.graceGroup?.pair != null)
+                    _principalForPair(note.graceGroup!.pair!, note, kind)
                   else
                     note.copyWith(graceGroup: _graceGroupFor(note, kind)),
               ],
@@ -2776,13 +2778,13 @@ final class EditorController extends Notifier<EditorState> {
     return distance.compareTo(MusicalPosition.fromTicks(480)) <= 0;
   }
 
-  /// One selected hit toggles its flam. Two hits become one reversible pair;
+  /// One selected hit toggles its grace kind. Two hits become one reversible pair;
   /// subsequent presses swap roles, then restore both original events.
   String? createGraceFromSelection(GraceGroupKind kind) {
     final refs = _selectedNoteRefs();
     if (refs.isEmpty) return null;
     if (refs.length > 2 || refs.map((r) => r.measureId).toSet().length != 1) {
-      return 'Select one note or two notes in the same measure for a flam.';
+      return 'Select one note or two notes in the same measure for a grace group.';
     }
     final measure = state.pattern.measureById(refs.first.measureId)!;
     final notes = refs.map((r) => measure.noteById(r.noteId)!).toList();
@@ -2793,6 +2795,14 @@ final class EditorController extends Notifier<EditorState> {
         setGraceGroup(kind);
         return null;
       }
+      // Changing grace kind keeps both lossless originals and the current roles.
+      if (current.graceGroup!.kind != kind) {
+        return _replaceGraceNotes(
+          measure,
+          {current.id},
+          [_principalForPair(pair, current, kind)],
+        );
+      }
       if (pair.reversed) return clearSelectedGrace();
       final swapped = GracePair(
         first: pair.first,
@@ -2802,11 +2812,11 @@ final class EditorController extends Notifier<EditorState> {
       return _replaceGraceNotes(
         measure,
         {current.id},
-        [_principalForPair(swapped, current)],
+        [_principalForPair(swapped, current, kind)],
       );
     }
     if (!_gracePairWithinReach(notes)) {
-      return 'Flam notes must be no more than one eighth note apart.';
+      return 'Grace notes must be no more than one eighth note apart.';
     }
     if (notes.any(
           (n) => n.graceGroup != null || n.roll != null || n.tieToNext,
@@ -2825,11 +2835,15 @@ final class EditorController extends Notifier<EditorState> {
     final second = notes.firstWhere((n) => n.id != first.id);
     final pair = GracePair(first: first, second: second);
     return _replaceGraceNotes(measure, notes.map((n) => n.id).toSet(), [
-      _principalForPair(pair, first),
+      _principalForPair(pair, first, kind),
     ]);
   }
 
-  DrumNote _principalForPair(GracePair pair, DrumNote slot) {
+  DrumNote _principalForPair(
+    GracePair pair,
+    DrumNote slot,
+    GraceGroupKind kind,
+  ) {
     final main = pair.reversed ? pair.second : pair.first;
     final grace = pair.reversed ? pair.first : pair.second;
     return main.copyWith(
@@ -2844,17 +2858,20 @@ final class EditorController extends Notifier<EditorState> {
       linearStemDirection: slot.linearStemDirection,
       clearLinearStemDirection: slot.linearStemDirection == null,
       graceGroup: GraceGroup(
-        kind: GraceGroupKind.flam,
+        kind: kind,
         pair: pair,
         hits: [
-          GraceHit(
-            id: '${slot.id}-paired-grace',
-            instrumentId: grace.instrumentId,
-            delayTicksBefore: 60,
-            velocity: grace.velocity,
-            articulation: grace.articulation,
-            technique: grace.technique,
-          ),
+          for (var index = 1; index <= kind.strokeCount; index++)
+            GraceHit(
+              id: index == 1
+                  ? '${slot.id}-paired-grace'
+                  : '${slot.id}-paired-grace-$index',
+              instrumentId: grace.instrumentId,
+              delayTicksBefore: 60 * index,
+              velocity: grace.velocity,
+              articulation: grace.articulation,
+              technique: grace.technique,
+            ),
         ],
       ),
     );
@@ -2991,7 +3008,7 @@ final class EditorController extends Notifier<EditorState> {
       selectedNotes: refs,
     );
     if (wasLoop && origin != null && _isLoopSelectionOrigin(origin)) {
-      // A joined pair is one principal ID but still two audible attacks. Keep
+      // A joined pair is one principal ID with preliminary grace attacks. Keep
       // its existing marquee loop instead of treating it as a new single click.
       if (origin == SelectionOrigin.gridNotes && refs.length == 1) {
         final span = selectedNoteSpan(state, refs);
@@ -3035,7 +3052,13 @@ final class EditorController extends Notifier<EditorState> {
         return remaining.isEmpty
             ? note.copyWith(clearGraceGroup: true)
             : note.copyWith(
-                graceGroup: GraceGroup(kind: group.kind, hits: remaining),
+                graceGroup: GraceGroup(
+                  kind:
+                      group.kind == GraceGroupKind.drag && remaining.length == 1
+                      ? GraceGroupKind.flam
+                      : group.kind,
+                  hits: remaining,
+                ),
               );
       },
     );
@@ -3122,7 +3145,7 @@ final class EditorController extends Notifier<EditorState> {
   }
 
   GraceGroup _graceGroupFor(DrumNote principal, GraceGroupKind kind) {
-    const int count = 1;
+    final int count = kind.strokeCount;
     // Grace strokes keep a fixed straight 1/64 spacing, independent of the
     // currently selected editing grid or triplet feel.
     const int interval = 60;
@@ -3543,7 +3566,7 @@ final class EditorController extends Notifier<EditorState> {
   String? makeSelectedTriplets() {
     final refs = _selectedNoteRefs();
     if (refs.isEmpty) {
-      return 'Select three equally spaced attacks (or complete groups of three).';
+      return 'Select two successive attacks or complete groups of three.';
     }
     final measures = <Measure>[];
     try {
@@ -3559,17 +3582,18 @@ final class EditorController extends Notifier<EditorState> {
         final chosen = bar.notes.where((n) => ids.contains(n.id)).toList();
         final positions = chosen.map((n) => n.musicalPosition).toSet().toList()
           ..sort();
-        if (positions.length % 3 != 0) {
-          return 'Select complete groups of three attacks in each measure.';
+        final groupSize = positions.length == 2 ? 2 : 3;
+        if (positions.isEmpty || positions.length % groupSize != 0) {
+          return 'Select two successive attacks or complete groups of three in each measure.';
         }
         final updates = <String, DrumNote>{};
         final hints = <TupletHint>[];
-        for (var i = 0; i < positions.length; i += 3) {
+        for (var i = 0; i < positions.length; i += groupSize) {
           final start = positions[i];
           final step = positions[i + 1] - start;
           if (!step.isWholeTick ||
               ![960, 480, 240, 120, 60].contains(step.wholeTicks) ||
-              positions[i + 2] - positions[i + 1] != step) {
+              (groupSize == 3 && positions[i + 2] - positions[i + 1] != step)) {
             return 'Choose three equally spaced straight attacks of the same value.';
           }
           final unit = (step * 2).dividedBy(3);
@@ -3578,8 +3602,9 @@ final class EditorController extends Notifier<EditorState> {
             baseDuration: step.wholeTicks,
             instruments: chosen
                 .where(
-                  (n) =>
-                      positions.sublist(i, i + 3).contains(n.musicalPosition),
+                  (n) => positions
+                      .sublist(i, i + groupSize)
+                      .contains(n.musicalPosition),
                 )
                 .map((n) => n.instrumentId)
                 .toSet()
@@ -3606,8 +3631,21 @@ final class EditorController extends Notifier<EditorState> {
                   : {...old.instruments, ...hint.instruments}.toList(),
             );
           }
+          // The missing third member is silence, not a new source event. Let the
+          // shared tuplet plan engrave it, but never overwrite an unrelated hit.
+          if (groupSize == 2 &&
+              bar.notes.any(
+                (n) =>
+                    !ids.contains(n.id) &&
+                    (hint.instruments.isEmpty ||
+                        hint.instruments.contains(n.instrumentId)) &&
+                    n.musicalPosition.compareTo(hint.end) < 0 &&
+                    n.musicalEnd.compareTo(start + unit * 2) > 0,
+              )) {
+            return 'The final triplet rest would overlap an unselected note.';
+          }
           hints.add(hint);
-          for (var j = 0; j < 3; j++) {
+          for (var j = 0; j < groupSize; j++) {
             for (final note in chosen.where(
               (n) => n.musicalPosition == positions[i + j],
             )) {

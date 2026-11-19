@@ -188,8 +188,10 @@ Overrides persist in JSON v21 and SQLite schema 30 (nullable migration).
 
 These are independent commands. Make triplet changes selected onsets and written
 durations by 2:3 about the first attack, in complete groups of three equally
-spaced straight attacks; simultaneous selected members move together. Reject
-partial/incompatible selections and collisions atomically. Instrument-scoped
+spaced straight attacks, or two successive attacks with a final triplet rest.
+Simultaneous selected members move together. The shared tuplet plan supplies
+the missing third member as silence; never insert a fake source hit or overwrite
+an unselected event there. Reject incompatible selections and collisions atomically. Instrument-scoped
 TupletHint metadata forces interpretation even when automatic detection is off.
 Recalculate selection/loop bounds after moving attacks.
 
@@ -288,3 +290,16 @@ InstrumentRail and grid use the same row geometry; no visual-only stretching.
 Only the primary family row has an expansion arrow and expansion hit target.
 Child variant rows retain label indentation and fill/context actions, without
 arrows or an invisible collapse target. Collapse through the primary row.
+
+
+## Drag grace groups
+
+Drag is two preliminary grace attacks (60/120 ticks before the principal), not
+an additional measured roll. GraceGroupKind owns the stroke count. The dock
+places Drag, Flam and the unchanged Double-stroke roll under ARTICULATION & GRACE.
+One selected note toggles Drag; two ordinary hits within one eighth use the same
+lossless join -> reverse -> restore contract as paired flams. Switching flam/drag
+preserves pair originals and current roles. Screen and PDF beam drag's two small
+sixteenth grace notes; do not change main rhythmic grouping. Persist the kind in
+the existing grace-group JSON in .ost and SQLite. Technique-menu restrictions
+remain snare/tom; this feature does not expand those restrictions.

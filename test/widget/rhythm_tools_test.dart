@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/features/editor/domain/entities/triplet_feel.dart';
+import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/services/rhythmic_performance.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 
@@ -26,6 +27,55 @@ void main() {
           .load();
     }
   });
+  testWidgets(
+    'dock drag is reversible, roll is in articulation, and two notes form a triplet',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.binding.setSurfaceSize(const Size(1440, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final box = await pumpApp(tester, sequencer: true);
+      final c = box.read(editorControllerProvider.notifier)
+        ..openPattern(straight);
+      select(c, ['n0', 'n1']);
+      await tester.pumpAndSettle();
+      final rollY = tester.getCenter(find.byTooltip('Double-stroke roll')).dy;
+      expect(
+        rollY,
+        greaterThan(tester.getCenter(find.text('ARTICULATION & GRACE')).dy),
+      );
+      expect(rollY, lessThan(tester.getCenter(find.text('STEM DIRECTION')).dy));
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byTooltip('Drag grace notes'));
+        await tester.pumpAndSettle();
+        final n = box.read(editorControllerProvider).selectedNote!;
+        expect(n.graceGroup!.kind, GraceGroupKind.drag);
+        expect(n.graceGroup!.hits, hasLength(2));
+        expect(n.graceGroup!.pair!.reversed, i == 1);
+      }
+      await tester.tap(find.byTooltip('Drag grace notes'));
+      await tester.pumpAndSettle();
+      expect(
+        box.read(editorControllerProvider).selectedMeasure.notes,
+        hasLength(3),
+      );
+      expect(box.read(editorControllerProvider).selectedNotes, hasLength(2));
+      await tester.tap(find.byTooltip('Make triplet'));
+      await tester.pumpAndSettle();
+      expect(
+        box
+            .read(editorControllerProvider)
+            .selectedMeasure
+            .notes
+            .map((n) => n.tick),
+        unorderedEquals([0, 320, 960]),
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'triplet and tie buttons change music; feel dialog applies only on OK',
     (tester) async {

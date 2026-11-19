@@ -1042,7 +1042,9 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
   if (raw is! Map || raw['kind'] is! String || raw['hits'] is! List) {
     throw const FormatException('Invalid stored grace group.');
   }
-  if (raw['kind'] != GraceGroupKind.flam.name) return null;
+  final kinds = GraceGroupKind.values.where((kind) => kind.name == raw['kind']);
+  if (kinds.isEmpty) return null;
+  final kind = kinds.single;
   final List<GraceHit> hits = <GraceHit>[
     for (final dynamic item in raw['hits'] as List<dynamic>)
       if (item is Map &&
@@ -1070,7 +1072,7 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
         (throw const FormatException('Invalid stored grace hit.')),
   ];
   return GraceGroup(
-    kind: GraceGroupKind.flam,
+    kind: kind,
     hits: hits,
     pair: GracePairCodec.decode(raw['pair']),
   );
