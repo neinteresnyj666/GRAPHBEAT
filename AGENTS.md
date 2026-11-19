@@ -275,3 +275,12 @@ arrow toggles expansion, while the right 70% opens fill actions. Only the arrow
 zone glows on hover/focus, matching loop playback shadows; do not restore double
 click expansion. Secondary click on either zone retains instrument actions.
 Non-family rows retain a full-width action button; toms are not a grouped family.
+
+
+The sequencer's minimum zoom is a viewport-dependent fit, independently for
+both axes. Fit width uses all displayed measures; fit height excludes the ruler
+and divides the remaining height over the current displayed instrument rows.
+Never multiply an already-fitted size below its fit boundary. ViewportZoom keeps
+a fitted axis fitted after resize or family/measure changes. Zoom above the
+boundary keeps normal scrolling and the existing horizontal pointer anchor.
+InstrumentRail and grid use the same row geometry; no visual-only stretching.

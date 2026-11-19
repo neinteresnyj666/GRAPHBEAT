@@ -397,7 +397,7 @@ void main() {
     final position = tester.state<ScrollableState>(viewport).position;
     final grid = find.byType(NotationCanvas);
     final geometry = tester.widget<NotationCanvas>(grid).geometry;
-    expect(position.maxScrollExtent, greaterThan(0));
+    expect(position.maxScrollExtent, closeTo(0, .001));
     expect(
       position.maxScrollExtent + position.viewportDimension,
       closeTo(geometry.contentHeight, .001),

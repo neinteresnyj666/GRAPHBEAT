@@ -15,6 +15,7 @@ import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/pattern.dart';
 import '../layout/notation_geometry.dart';
+import '../layout/viewport_zoom.dart';
 import 'instrument_rail.dart';
 import 'measure_context_menu.dart';
 import 'notation_canvas.dart';
@@ -69,8 +70,8 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   double _instrumentRowHeight = NotationMetrics.rowHeight;
   int? _verticalScrollTargetRow;
   String? _hoveredPreviewInstrumentId;
-  double _gridZoom = 1;
-  double _rowHeightScale = 1;
+  final _gridZoom = ViewportZoom(maxFactor: 4);
+  final _rowHeightScale = ViewportZoom(maxFactor: 2.1);
   NotationGeometry? _geometry;
   ({
     DrumPattern pattern,
@@ -103,22 +104,19 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   }
 
   double _geometryZoom(double viewportWidth) {
-    final Measure? focusedMeasure = widget.focusedMeasureId == null
-        ? null
-        : widget.state.pattern.measureById(widget.focusedMeasureId!);
-    final int visibleTicks =
-        focusedMeasure?.lengthTicks ??
-        widget.state.pattern.measures
-            .take(2)
-            .fold<int>(0, (total, measure) => total + measure.lengthTicks);
-    if (visibleTicks <= 0 || viewportWidth <= 0) {
-      return widget.state.zoom * _gridZoom;
+    final visible = _visibleMeasures;
+    final totalTicks = visible.fold<int>(0, (sum, m) => sum + m.lengthTicks);
+    final initialTicks = visible
+        .take(2)
+        .fold<int>(0, (sum, m) => sum + m.lengthTicks);
+    if (totalTicks <= 0 || viewportWidth <= 0) {
+      return widget.state.zoom * _gridZoom.factor;
     }
-    final double fitZoom =
-        viewportWidth *
-        960 /
-        (NotationMetrics.quarterWidthAtFullZoom * visibleTicks);
-    return math.max(widget.state.zoom, fitZoom) * _gridZoom;
+    final unit = viewportWidth * 960 / NotationMetrics.quarterWidthAtFullZoom;
+    return _gridZoom.resolve(
+      fitScale: unit / totalTicks,
+      baseScale: math.max(widget.state.zoom, unit / initialTicks),
+    );
   }
 
   void _revealKeyboardCell(Rect cell) {
@@ -146,7 +144,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     required int rowCount,
     required bool compact,
   }) {
-    if (rowCount == 0) return _rowHeightScale;
+    if (rowCount == 0) return _rowHeightScale.factor;
     final double baseRowHeight = compact
         ? NotationMetrics.compactRowHeight
         : NotationMetrics.rowHeight;
@@ -156,11 +154,11 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           NotationMetrics.measureHeaderHeight -
           NotationMetrics.beatLabelHeight,
     );
-    final double fitScale = math.max(
-      1,
-      availableRowsHeight / (rowCount * baseRowHeight),
+    final fitScale = availableRowsHeight / (rowCount * baseRowHeight);
+    return _rowHeightScale.resolve(
+      fitScale: fitScale,
+      baseScale: math.max(1, fitScale),
     );
-    return _rowHeightScale * fitScale;
   }
 
   void _handleDomWheel(BrowserWheelEvent wheel) {
@@ -230,9 +228,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     if (resizeRows) {
       if (delta == 0) return;
       setState(() {
-        _rowHeightScale = (_rowHeightScale * math.exp(-delta * .0015))
-            .clamp(.55, 2.1)
-            .toDouble();
+        _rowHeightScale.factor = _rowHeightScale.next(math.exp(-delta * .0015));
       });
       return;
     }
@@ -304,10 +300,8 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     if (anchorMeasure == null) return;
 
     if (delta == 0) return;
-    final double nextZoom = (_gridZoom * math.exp(-delta * .0018))
-        .clamp(.5, 4.0)
-        .toDouble();
-    if ((nextZoom - _gridZoom).abs() < .0001) return;
+    final double nextZoom = _gridZoom.next(math.exp(-delta * .0018));
+    if ((nextZoom - _gridZoom.factor).abs() < .0001) return;
 
     final anchorAlreadyPending = _pendingZoomAnchor != null;
     _pendingZoomAnchor = _ZoomAnchor(
@@ -317,7 +311,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           .toDouble(),
       viewportX: viewportX,
     );
-    setState(() => _gridZoom = nextZoom);
+    setState(() => _gridZoom.factor = nextZoom);
     widget.onGridZoomChanged?.call((nextZoom * 100).round());
     if (anchorAlreadyPending) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -353,7 +347,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   void didUpdateWidget(covariant EditorWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.resetZoomSignal != oldWidget.resetZoomSignal) {
-      _gridZoom = 1;
+      _gridZoom.reset();
       _pendingZoomAnchor = null;
     }
     final int nextMeasureCount = widget.state.pattern.measureCount;
@@ -457,7 +451,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           _geometryInstrumentIds = widget.state.visibleInstrumentIds;
         }
         final geometry = _geometry!;
-        _canScrollMeasures = geometry.contentWidth > canvasViewport;
+        _canScrollMeasures = geometry.contentWidth > canvasViewport + .01;
         final double canvasWidth = math.max(
           geometry.contentWidth,
           canvasViewport,
@@ -466,7 +460,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           viewportHeight,
           geometry.contentHeight,
         );
-        _canScrollInstruments = geometry.contentHeight > viewportHeight;
+        _canScrollInstruments = geometry.contentHeight > viewportHeight + .01;
         _instrumentRowHeight = geometry.rowHeight;
 
         return Padding(
