@@ -1,5 +1,4 @@
 import '../../domain/entities/playback_filter.dart';
-import '../../../../core/widgets/app_context_menu.dart';
 import '../../../../core/widgets/attached_popup_menu.dart';
 
 import 'dart:async';
@@ -106,6 +105,14 @@ class EditorScoreHeader extends ConsumerWidget {
               selectedCount: selectedCount,
               onRename: onVariationRename,
               onDelete: onVariationDelete,
+            ),
+            const SizedBox(width: 6),
+            _PlaybackFilterSelector(
+              filter: state.playbackFilter,
+              palette: palette,
+              onChanged: ref
+                  .read(editorControllerProvider.notifier)
+                  .setPlaybackFilter,
             ),
             const SizedBox(width: 8),
           ],
@@ -610,6 +617,78 @@ class _VoicingSelector extends StatelessWidget {
   );
 }
 
+class _PlaybackFilterSelector extends StatelessWidget {
+  const _PlaybackFilterSelector({
+    required this.filter,
+    required this.palette,
+    required this.onChanged,
+  });
+
+  final PlaybackFilter filter;
+  final StudioPalette palette;
+  final ValueChanged<PlaybackFilter> onChanged;
+
+  @override
+  Widget build(BuildContext context) => AttachedPopupMenuButton<PlaybackFilter>(
+    tooltip: 'Playback mode',
+    onSelected: onChanged,
+    itemBuilder: (_) => [
+      for (final PlaybackFilter option in PlaybackFilter.values)
+        CheckedPopupMenuItem<PlaybackFilter>(
+          value: option,
+          checked: option == filter,
+          child: Text(option.label),
+        ),
+    ],
+    child: Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      decoration: BoxDecoration(
+        color: palette.canvas,
+        border: Border.all(color: palette.borderStrong.withValues(alpha: .72)),
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            'PLAYBACK',
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w600,
+              letterSpacing: .7,
+              color: palette.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            _playbackFilterShortLabel(filter),
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: palette.textPrimary,
+            ),
+          ),
+          const SizedBox(width: 2),
+          Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 14,
+            color: palette.textSecondary,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  String _playbackFilterShortLabel(PlaybackFilter value) => switch (value) {
+    PlaybackFilter.all => 'Standard',
+    PlaybackFilter.hands => 'Hands',
+    PlaybackFilter.feet => 'Feet',
+    PlaybackFilter.drums => 'Drums',
+    PlaybackFilter.cymbals => 'Cymbals',
+  };
+}
+
 class _PlaybackControls extends ConsumerWidget {
   const _PlaybackControls({
     required this.state,
@@ -644,46 +723,20 @@ class _PlaybackControls extends ConsumerWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        GestureDetector(
-          onSecondaryTapDown: (details) async {
-            final selected = await showAppContextMenu<PlaybackFilter>(
-              context: context,
-              globalPosition: details.globalPosition,
-              closeOnPointerExit: false,
-              items: [
-                for (final filter in PlaybackFilter.values)
-                  AppMenuItem(
-                    value: filter,
-                    label: filter.label,
-                    checked: filter == state.playbackFilter,
-                  ),
-              ],
-            );
-            if (selected != null && context.mounted) {
-              ref
-                  .read(editorControllerProvider.notifier)
-                  .setPlaybackFilter(selected);
-            }
-          },
-          child: IconButton(
-            style: IconButton.styleFrom(
-              minimumSize: const Size(40, 38),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              side: BorderSide(color: palette.borderStrong),
+        IconButton(
+          style: IconButton.styleFrom(
+            minimumSize: const Size(40, 38),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
             ),
-            tooltip: playback.playing
-                ? 'Stop playback'
-                : state.playbackFilter == PlaybackFilter.all
-                ? 'Play pattern'
-                : 'Play pattern — ${state.playbackFilter.label}',
-            onPressed: () => controller.toggle(measureScopeId: measureScopeId),
-            icon: Icon(
-              playback.playing || playback.busy
-                  ? Icons.stop_rounded
-                  : Icons.play_arrow_rounded,
-            ),
+            side: BorderSide(color: palette.borderStrong),
+          ),
+          tooltip: playback.playing ? 'Stop playback' : 'Play pattern',
+          onPressed: () => controller.toggle(measureScopeId: measureScopeId),
+          icon: Icon(
+            playback.playing || playback.busy
+                ? Icons.stop_rounded
+                : Icons.play_arrow_rounded,
           ),
         ),
         const SizedBox(width: 8),
