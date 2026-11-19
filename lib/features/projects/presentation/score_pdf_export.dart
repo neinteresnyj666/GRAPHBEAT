@@ -168,6 +168,7 @@ class _ScoreSvgPainter {
     double centerY,
     double size, {
     bool alignLeft = false,
+    String fill = _ink,
   }) {
     final font = _font('inter');
     final data = font['glyphs'] as Map<String, dynamic>;
@@ -195,7 +196,7 @@ class _ScoreSvgPainter {
       final String path = glyph['path'] as String;
       if (path.isNotEmpty) {
         _body.write(
-          '<path d="$path" transform="translate(${_n(_x(x))} ${_n(_y(baseline))}) scale(${_x(size / em).toStringAsFixed(6)})" fill="$_ink"/>',
+          '<path d="$path" transform="translate(${_n(_x(x))} ${_n(_y(baseline))}) scale(${_x(size / em).toStringAsFixed(6)})" fill="$fill"/>',
         );
       }
       x += (glyph['advance'] as num).toDouble() * size / em;
@@ -393,12 +394,7 @@ class _ScoreSvgPainter {
           );
           if (!token.isContinuation && note.sticking != null) {
             final sticking = note.sticking!;
-            _drawInterText(
-              sticking.label,
-              headX,
-              yy + (up ? -18 : 18),
-              8,
-            );
+            _drawInterText(sticking.label, headX, 12, 12, fill: '#3A3A3A');
           }
           final bool articulationAtAttack = note.tick == token.tick;
           final articulation =
@@ -593,13 +589,15 @@ class _ScoreSvgPainter {
     final double left = startX - inset;
     final double right = endX + inset;
     final double middle = (startX + endX) / 2;
-    final double y = voice == 0 ? 22 : 182;
+    final double y = voice == 0
+        ? StaffPainter.staffLinesTop - 54
+        : StaffPainter.staffLinesTop + 40 + 54;
     final double hook = voice == 0 ? 4 : -4;
     _line(left, y + hook, left, y, 1.25);
     _line(left, y, middle - 10, y, 1.25);
     _line(middle + 10, y, right, y, 1.25);
     _line(right, y, right, y + hook, 1.25);
-    _drawInterText('$count', middle, y + (voice == 0 ? 6 : 14), 15);
+    _drawInterText('$count', middle, y + (voice == 0 ? 4 : 14), 15);
   }
 
   String render() {

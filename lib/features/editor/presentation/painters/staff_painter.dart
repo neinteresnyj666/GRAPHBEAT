@@ -1353,9 +1353,13 @@ class StaffPainter extends CustomPainter {
                   canvas,
                   sticking.label,
                   headX,
-                  yy + (up ? -21 : 21),
-                  size: 9,
-                  color: palette.textSecondary,
+                  12,
+                  size: 12,
+                  color: Color.lerp(
+                    palette.textPrimary,
+                    palette.textSecondary,
+                    .28,
+                  ),
                 );
               }
               final GraceGroup? graceGroup = t.isContinuation
@@ -1781,7 +1785,9 @@ class StaffPainter extends CustomPainter {
     final double left = startX - inset;
     final double right = endX + inset;
     final double middle = centerX ?? (startX + endX) / 2;
-    final double y = stemsUp ? 22 : 182;
+    // Keep the top and bottom tuplet brackets the same distance from the
+    // outer staff lines: 54 logical px on either side.
+    final double y = stemsUp ? staffLinesTop - 54 : staffLinesTop + 40 + 54;
     final double hook = stemsUp ? 4 : -4;
     final Paint bracket = Paint()
       ..color = palette.textPrimary

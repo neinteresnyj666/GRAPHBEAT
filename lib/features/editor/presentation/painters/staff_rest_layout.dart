@@ -119,7 +119,7 @@ abstract final class StaffRestLayout {
         }
       }
       for (final group in voice.tuplets) {
-        final y = voice.tupletUp(group) ? 22.0 : 182.0;
+        final y = voice.tupletUp(group) ? staffTop - 54 : staffTop + 40 + 54;
         occupied.add(
           Rect.fromLTRB(
             x(group.start.approximateTicks) - 10,
