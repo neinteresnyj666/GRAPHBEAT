@@ -393,9 +393,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         case NoteMenuAction.clearRoll:
           controller.setRollSpec(null);
         case NoteMenuAction.flam:
-          controller.setGraceGroup(GraceGroupKind.flam);
+          controller.setGraceGroup(GraceGroupKind.flam, techniqueOnly: true);
         case NoteMenuAction.clearGraceGroup:
-          controller.setGraceGroup(null);
+          final graceError = controller.clearSelectedGrace(techniqueOnly: true);
+          if (graceError != null && mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(graceError)));
+          }
         case NoteMenuAction.stickingRight:
           controller.setSticking(StickingHand.right);
         case NoteMenuAction.stickingLeft:
@@ -881,6 +885,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                       note.dynamicMark ==
                                       DynamicMark.diminuendo,
                                 ),
+                                graceEnabled:
+                                    controller.canCreateGraceFromSelection,
                                 graceSelected: selectedNotes.any(
                                   (note) =>
                                       note.graceGroup?.kind ==
@@ -938,10 +944,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                     controller.useAutomaticNoteDurations(
                                       entireProject: all,
                                     ),
-                                onGrace: (bool enabled) =>
-                                    controller.setGraceGroup(
-                                      enabled ? GraceGroupKind.flam : null,
-                                    ),
+                                onGrace: (bool enabled) {
+                                  if (enabled &&
+                                      !controller.canCreateGraceFromSelection) {
+                                    return;
+                                  }
+                                  final error = enabled
+                                      ? controller.createGraceFromSelection(
+                                          GraceGroupKind.flam,
+                                        )
+                                      : controller.clearSelectedGrace();
+                                  if (error != null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(error)),
+                                    );
+                                  }
+                                },
                                 onRoll: (bool enabled) {
                                   if (!enabled) {
                                     controller.setRollSpec(null);

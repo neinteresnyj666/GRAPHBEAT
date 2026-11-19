@@ -37,6 +37,8 @@ final class DrumInstrument {
   bool get isCymbal => family == InstrumentFamily.cymbal;
 
   bool get isHiHat => family == InstrumentFamily.hiHat;
+  bool get supportsGraceTechnique =>
+      family == InstrumentFamily.snare || family == InstrumentFamily.tom;
 
   /// Techniques supported by this instrument. This stays separate from
   /// [supportedArticulations] because technique and dynamics may combine.

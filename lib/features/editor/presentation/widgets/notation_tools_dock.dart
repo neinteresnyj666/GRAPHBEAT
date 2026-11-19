@@ -24,6 +24,7 @@ class NotationToolsDock extends StatelessWidget {
     this.crescendoSelected = false,
     this.diminuendoSelected = false,
     this.graceSelected = false,
+    this.graceEnabled = true,
     required this.onDuration,
     required this.onToggleDot,
     required this.canSetDuration,
@@ -56,6 +57,7 @@ class NotationToolsDock extends StatelessWidget {
   final bool crescendoSelected;
   final bool diminuendoSelected;
   final bool graceSelected;
+  final bool graceEnabled;
   final ValueChanged<int> onDuration;
   final VoidCallback onToggleDot;
   final bool Function(int ticks) canSetDuration;
@@ -289,8 +291,8 @@ class NotationToolsDock extends StatelessWidget {
                 ),
                 _ToolButton(
                   label: 'Flam grace note',
-                  selected: graceSelected,
-                  enabled: hasSelection,
+                  selected: graceSelected && graceEnabled,
+                  enabled: hasSelection && graceEnabled,
                   palette: p,
                   selectedGlow: true,
                   child: _GraceGlyph(color: p.textPrimary),

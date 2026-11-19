@@ -86,6 +86,91 @@ Offset noteCell(WidgetTester tester, {int row = 0, int tick = 0}) {
 
 void main() {
   testWidgets(
+    'flam toolbar dims distant selections silently and re-enables nearby notes',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = await pumpApp(tester, sequencer: true);
+      final c = container.read(editorControllerProvider.notifier);
+      c.selectNotes(
+        {
+          const NoteSelection(measureId: 'measure-1', noteId: 'note-hh-1-1'),
+          const NoteSelection(measureId: 'measure-1', noteId: 'note-snare-1-2'),
+        },
+        origin: SelectionOrigin.objects,
+        range: null,
+      );
+      final original = container.read(editorControllerProvider).pattern;
+      await tester.pumpAndSettle();
+      final flam = find.byTooltip('Flam grace note');
+      GestureDetector gesture() => tester.widget<GestureDetector>(
+        find.descendant(of: flam, matching: find.byType(GestureDetector)).first,
+      );
+      Opacity opacity() => tester.widget<Opacity>(
+        find.descendant(of: flam, matching: find.byType(Opacity)).first,
+      );
+      expect(gesture().onTap, isNull);
+      expect(opacity().opacity, .38);
+      await tester.tap(flam);
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      expect(
+        identical(container.read(editorControllerProvider).pattern, original),
+        isTrue,
+      );
+      expect(container.read(editorControllerProvider).canUndo, isFalse);
+      c.selectNotes(
+        {
+          const NoteSelection(measureId: 'measure-1', noteId: 'note-hh-1-1'),
+          const NoteSelection(measureId: 'measure-1', noteId: 'note-snare-1-1'),
+        },
+        origin: SelectionOrigin.objects,
+        range: null,
+      );
+      await tester.pumpAndSettle();
+      expect(gesture().onTap, isNotNull);
+      expect(opacity().opacity, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'flam toolbar cycles two selected instruments without adding two independent flams',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = await pumpApp(tester, sequencer: true);
+      final c = container.read(editorControllerProvider.notifier);
+      c.addNote(measureId: 'measure-1', instrument: DrumKit.midTom, tick: 960);
+      final tomId = container.read(editorControllerProvider).selection!.noteId;
+      c.selectNotes(
+        {
+          NoteSelection(measureId: 'measure-1', noteId: tomId),
+          const NoteSelection(measureId: 'measure-1', noteId: 'note-snare-1-1'),
+        },
+        origin: SelectionOrigin.objects,
+        range: null,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Flam grace note'));
+      await tester.pumpAndSettle();
+      var note = container.read(editorControllerProvider).selectedNote!;
+      expect(note.instrumentId, 'mid-tom');
+      expect(note.graceGroup!.hits.single.instrumentId, 'snare');
+      await tester.tap(find.byTooltip('Flam grace note'));
+      await tester.pumpAndSettle();
+      note = container.read(editorControllerProvider).selectedNote!;
+      expect(note.instrumentId, 'snare');
+      expect(note.graceGroup!.hits.single.instrumentId, 'mid-tom');
+      await tester.tap(find.byTooltip('Flam grace note'));
+      await tester.pumpAndSettle();
+      final restored = container.read(editorControllerProvider).pattern;
+      expect(restored.totalNotes, 26);
+      expect(restored.measures.first.noteById(tomId)!.graceGroup, isNull);
+      expect(restored.measures.first.noteById('note-snare-1-1'), isNotNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'Play context menu filters notation in Sheet and Sequencer without changing the project',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));

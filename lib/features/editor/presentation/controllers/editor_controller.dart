@@ -2388,8 +2388,15 @@ final class EditorController extends Notifier<EditorState> {
   /// Creates a linked grace-note group before every selected principal hit.
   /// The grace strokes use the principal instrument and its bundled sample;
   /// moving, copying, or deleting the principal keeps the group together.
-  void setGraceGroup(GraceGroupKind? kind) {
-    final Set<NoteSelection> selections = _selectedNoteRefs();
+  void setGraceGroup(GraceGroupKind? kind, {bool techniqueOnly = false}) {
+    final Set<NoteSelection> selections = _selectedNoteRefs().where((ref) {
+      final note = state.pattern
+          .measureById(ref.measureId)
+          ?.noteById(ref.noteId);
+      return !techniqueOnly ||
+          (note != null &&
+              DrumKit.requireById(note.instrumentId).supportsGraceTechnique);
+    }).toSet();
     if (selections.isEmpty) return;
     final bool remove =
         kind != null &&
@@ -2408,6 +2415,19 @@ final class EditorController extends Notifier<EditorState> {
           (remove ? note?.graceGroup?.kind == kind : note != null)) {
         targetIds.add(selection.noteId);
       }
+    }
+    if ((kind == null || remove) &&
+        selections.any(
+          (r) =>
+              state.pattern
+                  .measureById(r.measureId)
+                  ?.noteById(r.noteId)
+                  ?.graceGroup
+                  ?.pair !=
+              null,
+        )) {
+      clearSelectedGrace(techniqueOnly: techniqueOnly);
+      return;
     }
     final Map<String, Set<String>> selectedByMeasure = <String, Set<String>>{};
     for (final NoteSelection selected in selections) {
@@ -2637,10 +2657,263 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Adds a grace stroke before each selected principal note without
-  /// consuming or deleting any of the selected hits.
-  void createGraceFromSelection(GraceGroupKind kind) {
-    setGraceGroup(kind);
+  bool get canCreateGraceFromSelection {
+    final refs = _selectedNoteRefs();
+    if (refs.isEmpty ||
+        refs.length > 2 ||
+        refs.map((r) => r.measureId).toSet().length != 1) {
+      return false;
+    }
+    if (refs.length == 1) return true;
+    final measure = state.pattern.measureById(refs.first.measureId)!;
+    return _gracePairWithinReach(
+      refs.map((r) => measure.noteById(r.noteId)!).toList(),
+    );
+  }
+
+  bool _gracePairWithinReach(List<DrumNote> notes) {
+    final gap = notes[0].musicalPosition - notes[1].musicalPosition;
+    final distance = gap.numerator < 0 ? gap * -1 : gap;
+    return distance.compareTo(MusicalPosition.fromTicks(480)) <= 0;
+  }
+
+  /// One selected hit toggles its flam. Two hits become one reversible pair;
+  /// subsequent presses swap roles, then restore both original events.
+  String? createGraceFromSelection(GraceGroupKind kind) {
+    final refs = _selectedNoteRefs();
+    if (refs.isEmpty) return null;
+    if (refs.length > 2 || refs.map((r) => r.measureId).toSet().length != 1) {
+      return 'Select one note or two notes in the same measure for a flam.';
+    }
+    final measure = state.pattern.measureById(refs.first.measureId)!;
+    final notes = refs.map((r) => measure.noteById(r.noteId)!).toList();
+    if (notes.length == 1) {
+      final current = notes.single;
+      final pair = current.graceGroup?.pair;
+      if (pair == null) {
+        setGraceGroup(kind);
+        return null;
+      }
+      if (pair.reversed) return clearSelectedGrace();
+      final swapped = GracePair(
+        first: pair.first,
+        second: pair.second,
+        reversed: true,
+      );
+      return _replaceGraceNotes(
+        measure,
+        {current.id},
+        [_principalForPair(swapped, current)],
+      );
+    }
+    if (!_gracePairWithinReach(notes)) {
+      return 'Flam notes must be no more than one eighth note apart.';
+    }
+    if (notes.any(
+          (n) => n.graceGroup != null || n.roll != null || n.tieToNext,
+        ) ||
+        notes.any(
+          (n) =>
+              RhythmicPerformance(state.pattern)
+                  .isContinuation(measure.id, n.id),
+        )) {
+      return 'Remove existing grace groups, rolls or ties before joining these notes.';
+    }
+    // Keep the later rhythmic slot; simultaneous hits use selection order.
+    final first = notes.reduce(
+      (a, b) => b.musicalPosition.compareTo(a.musicalPosition) > 0 ? b : a,
+    );
+    final second = notes.firstWhere((n) => n.id != first.id);
+    final pair = GracePair(first: first, second: second);
+    return _replaceGraceNotes(measure, notes.map((n) => n.id).toSet(), [
+      _principalForPair(pair, first),
+    ]);
+  }
+
+  DrumNote _principalForPair(GracePair pair, DrumNote slot) {
+    final main = pair.reversed ? pair.second : pair.first;
+    final grace = pair.reversed ? pair.first : pair.second;
+    return main.copyWith(
+      id: slot.id,
+      tick: slot.tick,
+      exactPosition: slot.musicalPosition,
+      durationTicks: slot.durationTicks,
+      exactDuration: slot.musicalDuration,
+      durationIsExplicit: slot.durationIsExplicit,
+      beamDirective: slot.beamDirective,
+      stemDirection: slot.stemDirection,
+      linearStemDirection: slot.linearStemDirection,
+      clearLinearStemDirection: slot.linearStemDirection == null,
+      graceGroup: GraceGroup(
+        kind: GraceGroupKind.flam,
+        pair: pair,
+        hits: [
+          GraceHit(
+            id: '${slot.id}-paired-grace',
+            instrumentId: grace.instrumentId,
+            delayTicksBefore: 60,
+            velocity: grace.velocity,
+            articulation: grace.articulation,
+            technique: grace.technique,
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<DrumNote> _restoreGracePair(DrumNote current) {
+    final pair = current.graceGroup!.pair!;
+    final delta = current.musicalPosition - pair.first.musicalPosition;
+    if ([
+      pair.first,
+      pair.second,
+    ].any((n) => (n.musicalPosition + delta).numerator < 0)) {
+      throw ArgumentError('Restored flam notes would precede the measure.');
+    }
+    return [
+      for (final original in [pair.first, pair.second])
+        original.copyWith(
+          id: identical(original, pair.first) ? current.id : original.id,
+          tick: (original.musicalPosition + delta).approximateTicks.round(),
+          exactPosition: original.musicalPosition + delta,
+        ),
+    ];
+  }
+
+  String? clearSelectedGrace({bool techniqueOnly = false}) {
+    final refs = _selectedNoteRefs().where((ref) {
+      final note = state.pattern
+          .measureById(ref.measureId)
+          ?.noteById(ref.noteId);
+      return !techniqueOnly ||
+          (note != null &&
+              DrumKit.requireById(note.instrumentId).supportsGraceTechnique);
+    }).toSet();
+    if (refs.isEmpty) return null;
+    try {
+      final replacements = <String, List<DrumNote>>{};
+      for (final ref in refs) {
+        final n = state.pattern
+            .measureById(ref.measureId)
+            ?.noteById(ref.noteId);
+        if (n?.graceGroup == null) continue;
+        replacements[n!.id] = n.graceGroup!.pair == null
+            ? [n.copyWith(clearGraceGroup: true)]
+            : _restoreGracePair(n);
+      }
+      if (replacements.isEmpty) return null;
+      for (final m in state.pattern.measures) {
+        _checkGraceRestConflicts(m, [
+          for (final n in m.notes) ...?replacements[n.id],
+        ]);
+      }
+      final measures = [
+        for (final m in state.pattern.measures)
+          if (!m.notes.any((n) => replacements.containsKey(n.id)))
+            m
+          else
+            m.copyWith(
+              notes: [
+                for (final n in m.notes) ...replacements[n.id] ?? [n],
+              ],
+            ),
+      ];
+      final selected = <NoteSelection>{
+        for (final r in refs)
+          for (final n
+              in replacements[r.noteId] ??
+                  [state.pattern.measureById(r.measureId)!.noteById(r.noteId)!])
+            NoteSelection(measureId: r.measureId, noteId: n.id),
+      };
+      _commitGraceChange(
+        state.pattern.copyWith(measures: measures, modifiedAt: _now),
+        selected,
+      );
+      return null;
+    } on ArgumentError {
+      return 'The original notes no longer fit here. Move the flam or clear conflicting hits before restoring it.';
+    }
+  }
+
+  String? _replaceGraceNotes(
+    Measure measure,
+    Set<String> removed,
+    List<DrumNote> replacement,
+  ) {
+    try {
+      _checkGraceRestConflicts(measure, replacement);
+      final updated = measure.copyWith(
+        notes: [
+          for (final n in measure.notes)
+            if (!removed.contains(n.id)) n,
+          ...replacement,
+        ],
+      );
+      final next = state.pattern.copyWith(
+        measures: [
+          for (final m in state.pattern.measures)
+            if (m.id == updated.id) updated else m,
+        ],
+        modifiedAt: _now,
+      );
+      _commitGraceChange(next, {
+        for (final n in replacement)
+          NoteSelection(measureId: measure.id, noteId: n.id),
+      });
+      return null;
+    } on ArgumentError {
+      return 'This flam would collide with another hit. Move or deselect the conflicting notes first.';
+    }
+  }
+
+  void _checkGraceRestConflicts(Measure measure, List<DrumNote> notes) {
+    for (final n in notes) {
+      for (final rest in measure.rests) {
+        if (rest.instrumentId == n.instrumentId &&
+            n.musicalPosition.compareTo(
+                  MusicalPosition.fromTicks(rest.tick + rest.durationTicks),
+                ) <
+                0 &&
+            n.musicalEnd.compareTo(MusicalPosition.fromTicks(rest.tick)) > 0) {
+          throw ArgumentError('A flam note overlaps an entered rest.');
+        }
+      }
+    }
+  }
+
+  void _commitGraceChange(DrumPattern next, Set<NoteSelection> refs) {
+    final origin = state.selectionOrigin;
+    final range = state.selectionRange;
+    final wasLoop = state.loopRange != null;
+    _commit(
+      next,
+      selectedMeasureId: refs.first.measureId,
+      selection: refs.first,
+      selectedNotes: refs,
+    );
+    if (wasLoop && origin != null && _isLoopSelectionOrigin(origin)) {
+      // A joined pair is one principal ID but still two audible attacks. Keep
+      // its existing marquee loop instead of treating it as a new single click.
+      if (origin == SelectionOrigin.gridNotes && refs.length == 1) {
+        final span = selectedNoteSpan(state, refs);
+        if (span != null) {
+          state = state.copyWith(
+            selectionRange: span.onsets,
+            loopRange: span.loop,
+          );
+        }
+        return;
+      }
+      selectNoteRange(
+        refs,
+        origin: origin,
+        rulerRange:
+            origin == SelectionOrigin.scoreTime ||
+                origin == SelectionOrigin.grid
+            ? range
+            : null,
+      );
+    }
   }
 
   /// Removes only a grace stroke, leaving its principal note intact.
@@ -2705,7 +2978,11 @@ final class EditorController extends Notifier<EditorState> {
                   a.delayTicksBefore.compareTo(b.delayTicksBefore),
             );
         return note.copyWith(
-          graceGroup: GraceGroup(kind: group.kind, hits: updated),
+          graceGroup: GraceGroup(
+            kind: group.kind,
+            hits: updated,
+            pair: group.pair,
+          ),
         );
       },
     );
@@ -5017,6 +5294,13 @@ GraceGroup? _cloneGraceGroup(GraceGroup? group) {
   if (group == null) return null;
   return GraceGroup(
     kind: group.kind,
+    pair: group.pair == null
+        ? null
+        : GracePair(
+            first: group.pair!.first.copyWith(id: IdFactory.next('note')),
+            second: group.pair!.second.copyWith(id: IdFactory.next('note')),
+            reversed: group.pair!.reversed,
+          ),
     hits: <GraceHit>[
       for (final GraceHit hit in group.hits)
         GraceHit(

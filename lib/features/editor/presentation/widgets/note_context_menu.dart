@@ -62,7 +62,8 @@ Future<NoteMenuAction?> showNoteContextMenu({
           ),
       ],
     ),
-    if (instrument.supportedTechniques.length > 1)
+    if (instrument.supportedTechniques.length > 1 ||
+        instrument.supportsGraceTechnique)
       AppMenuItem<NoteMenuAction>(
         label: 'Technique',
         icon: _iconForTechnique(note.technique),
@@ -77,6 +78,15 @@ Future<NoteMenuAction?> showNoteContextMenu({
               label: technique.label,
               icon: _iconForTechnique(technique),
               checked: note.technique == technique,
+            ),
+          if (instrument.supportsGraceTechnique)
+            AppMenuItem<NoteMenuAction>(
+              value: note.graceGroup == null
+                  ? NoteMenuAction.flam
+                  : NoteMenuAction.clearGraceGroup,
+              label: 'Flam grace note',
+              icon: Icons.music_note_rounded,
+              checked: note.graceGroup != null,
             ),
         ],
       ),

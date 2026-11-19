@@ -1,3 +1,4 @@
+import 'grace_pair_codec.dart';
 import '../../editor/domain/entities/notation_settings.dart';
 
 import 'dart:convert';
@@ -992,6 +993,7 @@ Map<String, Object>? _encodeExactTimeMap(DrumNote note) {
 
 Object _encodeGraceGroup(GraceGroup group) => <String, Object>{
   'kind': group.kind.name,
+  if (group.pair != null) 'pair': GracePairCodec.encode(group.pair!),
   'hits': <Object>[
     for (final GraceHit hit in group.hits)
       <String, Object>{
@@ -1067,7 +1069,11 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
       else
         (throw const FormatException('Invalid stored grace hit.')),
   ];
-  return GraceGroup(kind: GraceGroupKind.flam, hits: hits);
+  return GraceGroup(
+    kind: GraceGroupKind.flam,
+    hits: hits,
+    pair: GracePairCodec.decode(raw['pair']),
+  );
 }
 
 NoteArticulation _decodeStoredArticulation(String raw, String instrumentId) {

@@ -1,3 +1,4 @@
+import 'grace_pair_codec.dart';
 import '../../editor/domain/entities/notation_settings.dart';
 
 import 'dart:convert';
@@ -26,13 +27,13 @@ abstract final class PatternCodec {
   static const int maxInstrumentSampleBytes = 2 * 1024 * 1024;
   static const int maxProjectSampleBytes = 8 * 1024 * 1024;
 
-  /// Serializes project data as portable JSON v22 without local note IDs.
+  /// Serializes project data as portable JSON v23 without local note IDs.
   static String encode(
     DrumPattern p, {
     bool pretty = true,
   }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
       .convert({
-        'version': 22,
+        'version': 23,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -221,7 +222,8 @@ abstract final class PatternCodec {
               version != 19 &&
               version != 20 &&
               version != 21 &&
-              version != 22) ||
+              version != 22 &&
+              version != 23) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -770,6 +772,8 @@ abstract final class PatternCodec {
     if (group == null) return null;
     return <String, Object>{
       'kind': group.kind.name,
+      if (group.pair != null)
+        'pair': GracePairCodec.encode(group.pair!, includeIds: false),
       'hits': <Object>[
         for (final GraceHit hit in group.hits)
           <String, Object>{
@@ -872,7 +876,11 @@ abstract final class PatternCodec {
       );
     }
     try {
-      return GraceGroup(kind: GraceGroupKind.flam, hits: hits);
+      return GraceGroup(
+        kind: GraceGroupKind.flam,
+        hits: hits,
+        pair: GracePairCodec.decode(raw['pair'], preserveIds: false),
+      );
     } on ArgumentError {
       throw const FormatException('Invalid grace group order.');
     }

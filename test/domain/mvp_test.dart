@@ -134,7 +134,7 @@ void main() {
       ],
     );
     final String encoded = PatternCodec.encode(withRoll);
-    expect(jsonDecode(encoded)['version'], 18);
+    expect(jsonDecode(encoded)['version'], 23);
     final DrumPattern restored = PatternCodec.decode(encoded);
     final DrumNote restoredSnare = restored.measures.first.noteAt(
       'snare',
@@ -182,7 +182,7 @@ void main() {
     );
 
     final String encoded = PatternCodec.encode(withExactTime);
-    expect(jsonDecode(encoded)['version'], 18);
+    expect(jsonDecode(encoded)['version'], 23);
     final DrumPattern restored = PatternCodec.decode(encoded);
     final DrumNote restoredKick = restored.measures.first.notes.firstWhere(
       (DrumNote note) =>
@@ -374,8 +374,7 @@ void main() {
     );
     c.moveSelectedNote(1);
     expect(container.read(editorControllerProvider).selectedNote!.tick, 240);
-    // Placement duration is an editing preference. It does not rewrite the
-    // selected note or create a musical undo step.
+    // A selected note receives an explicit duration command.
     c.setPlacementDuration(480);
     expect(
       container.read(editorControllerProvider).placementDurationTicks,
@@ -383,7 +382,7 @@ void main() {
     );
     expect(
       container.read(editorControllerProvider).selectedNote!.durationTicks,
-      240,
+      480,
     );
     c.duplicateMeasure();
     final bars = container.read(editorControllerProvider).pattern.measures;
@@ -632,7 +631,7 @@ void main() {
         ],
       );
       final String encoded = PatternCodec.encode(original);
-      expect(jsonDecode(encoded)['version'], 18);
+      expect(jsonDecode(encoded)['version'], 23);
       final DrumPattern imported = PatternCodec.decode(encoded);
       expect(imported.measures.first.teacherNote, 'Keep the hi-hat relaxed.');
       expect(imported.measures.last.teacherNote, isNull);

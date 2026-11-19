@@ -84,7 +84,7 @@ enum GraceGroupKind { flam }
 
 /// Ordered grace strokes owned by one principal note.
 final class GraceGroup {
-  GraceGroup({required this.kind, required List<GraceHit> hits})
+  GraceGroup({required this.kind, required List<GraceHit> hits, this.pair})
     : hits = List<GraceHit>.unmodifiable(hits) {
     if (this.hits.isEmpty ||
         this.hits.length > 8 ||
@@ -103,12 +103,40 @@ final class GraceGroup {
         );
       }
     }
+    if (pair != null && this.hits.length != 1) {
+      throw ArgumentError('A paired flam has exactly one grace attack.');
+    }
   }
 
   final GraceGroupKind kind;
+  final GracePair? pair;
 
   /// Nearest-to-principal first; playback reverses this list in time.
   final List<GraceHit> hits;
+}
+
+/// Lossless originals of two ordinary hits joined into one flam. The principal
+/// keeps its ID and rhythmic slot while the instruments exchange roles.
+final class GracePair {
+  GracePair({
+    required this.first,
+    required this.second,
+    this.reversed = false,
+  }) {
+    if (first.id.isEmpty ||
+        second.id.isEmpty ||
+        first.id == second.id ||
+        [
+          first,
+          second,
+        ].any((n) => n.graceGroup != null || n.roll != null || n.tieToNext)) {
+      throw ArgumentError(
+        'A flam pair requires two ordinary independent hits.',
+      );
+    }
+  }
+  final DrumNote first, second;
+  final bool reversed;
 }
 
 enum RollKind { doubleStroke }
@@ -253,6 +281,7 @@ final class DrumNote {
 
   /// Копирует музыкальные параметры с сохранением ID; не выполняет snapping и не знает границ такта.
   DrumNote copyWith({
+    String? id,
     String? instrumentId,
     int? tick,
     int? durationTicks,
@@ -285,7 +314,7 @@ final class DrumNote {
     bool? tieToNext,
   }) {
     return DrumNote(
-      id: id,
+      id: id ?? this.id,
       instrumentId: instrumentId ?? this.instrumentId,
       tick: tick ?? this.tick,
       durationTicks: durationTicks ?? this.durationTicks,

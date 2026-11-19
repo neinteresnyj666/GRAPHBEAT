@@ -207,3 +207,22 @@ continuations do not retrigger samples or choke a hi-hat. Screen and PDF share
 manualTieCurves; fragmented systems receive the full tieContext to draw both
 continuation stubs. Commands, clipboard and duplication preserve metadata.
 JSON v22 and SQLite schema 31 store these additions with backward defaults.
+
+
+## Reversible selected-note flams
+
+The notation dock's flam button cycles two selected ordinary hits in one measure,
+with exact onsets at most 480 ticks (one eighth note) apart, regardless of grid/tempo:
+join -> reverse -> restore originals. A single ordinary note retains its simple
+flam toggle. The later selected onset is the anchor; simultaneous hits use
+selection order. The principal ID, position and rhythmic duration remain stable
+while instruments exchange roles. GracePair retains lossless ordinary originals;
+restoring a moved/copied pair applies the principal's position offset to both.
+Reject collisions, nested grace groups, rolls and ties atomically. Clone recovery
+IDs on copy; never leave two independent source attacks alongside the new flam.
+The note Technique menu offers ordinary flams only for snare/tom families; the
+explicit dock pair command accepts all instrument families. JSON v23 and the
+existing SQLite grace-group JSON column preserve the pair and cycle phase.
+
+The flam dock button uses the same exact-distance predicate to dim and disable
+ineligible selections silently; the command retains its defensive timing guard.
