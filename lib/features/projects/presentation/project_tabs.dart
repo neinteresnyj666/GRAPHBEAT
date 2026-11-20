@@ -1,3 +1,4 @@
+import '../../../app/widgets/studio_mode_transition.dart';
 import '../../../app/studio_navigation.dart';
 import '../../home/presentation/home_dashboard.dart';
 import '../../home/presentation/studio_settings_dialog.dart';
@@ -551,23 +552,10 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
         source: _activeTab!.container.read(editorControllerProvider).pattern,
       ),
     };
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    final route = PageRouteBuilder<void>(
-      transitionDuration: Duration(milliseconds: reduced ? 0 : 220),
-      reverseTransitionDuration: Duration(milliseconds: reduced ? 0 : 180),
-      pageBuilder: (_, _, _) =>
+    final route = studioModeRoute<void>(
+      context: context,
+      builder: (_) =>
           UncontrolledProviderScope(container: _parent!, child: child),
-      transitionsBuilder: (context, animation, secondary, child) =>
-          SlideTransition(
-            position: Tween(begin: const Offset(.035, 0), end: Offset.zero)
-                .animate(
-                  CurvedAnimation(
-                    parent: animation,
-                    curve: Curves.easeOutCubic,
-                  ),
-                ),
-            child: child,
-          ),
     );
     try {
       await Navigator.of(context).push(route);
@@ -602,13 +590,20 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
           children: [
             if (_editorOpened)
               Positioned.fill(
-                child: Offstage(
-                  offstage: surface == StudioSurface.home,
+                key: const ValueKey('editor-mode-slot'),
+                child: StudioSurfaceTransition(
+                  key: const ValueKey('editor-mode-surface'),
+                  visible: surface == StudioSurface.editor,
+                  animateFirstShow: true,
                   child: _workspace(context),
                 ),
               ),
-            if (surface == StudioSurface.home)
-              Positioned.fill(
+            Positioned.fill(
+              key: const ValueKey('home-mode-slot'),
+              child: StudioSurfaceTransition(
+                key: const ValueKey('home-mode-surface'),
+                visible: surface == StudioSurface.home,
+                maintainState: false,
                 child: HomeDashboard(
                   onNew: _newBlankProject,
                   onLibrary: () => _homeActions.execute('open'),
@@ -621,6 +616,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
                   onDelete: _deleteSaved,
                 ),
               ),
+            ),
             ProjectActions(
               key: const ValueKey('home-project-actions'),
               controller: _homeActions,

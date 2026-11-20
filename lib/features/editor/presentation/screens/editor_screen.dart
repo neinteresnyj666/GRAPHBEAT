@@ -1,3 +1,4 @@
+import '../../../../app/widgets/studio_mode_transition.dart';
 import '../../../../app/studio_navigation.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
 import '../widgets/tuplet_menu.dart';
@@ -278,29 +279,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       await ref.read(playbackProvider.notifier).stop();
       if (!mounted) return;
 
-      final reduceMotion = MediaQuery.disableAnimationsOf(context);
-      final route = PageRouteBuilder<void>(
-        fullscreenDialog: true,
-        allowSnapshotting: false,
-        transitionDuration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 220),
-        reverseTransitionDuration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
-        pageBuilder: (context, _, _) =>
-            RepaintBoundary(child: Builder(builder: builder)),
-        transitionsBuilder: (context, animation, _, child) {
-          if (reduceMotion) return child;
-          return SlideTransition(
-            position: animation
-                .drive(CurveTween(curve: Curves.easeOutCubic))
-                .drive(Tween(begin: const Offset(1, 0), end: Offset.zero)),
-            textDirection: Directionality.of(context),
-            child: child,
-          );
-        },
-      );
+      final route = studioModeRoute<void>(context: context, builder: builder);
       await Navigator.of(context, rootNavigator: true).push<void>(route);
       // push completes when the pop is requested. Keep blocking duplicate
       // opens until the outgoing transition and overlay removal finish.

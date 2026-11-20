@@ -51,34 +51,29 @@ class ScoreView extends ConsumerStatefulWidget {
 }
 
 class _ScoreViewState extends ConsumerState<ScoreView> {
-  static const Map<String, List<String>> _instrumentSubgroups =
-      <String, List<String>>{
-        'kick': <String>['kick'],
-        'snare': <String>['snare'],
-        'hi-hat': <String>[
-          'hi-hat',
-          'closed-hi-hat',
-          'open-hi-hat',
-          'pedal-hi-hat',
-        ],
-        'toms': <String>['high-tom', 'mid-tom', 'low-tom'],
-        'cymbals': <String>[
-          'crash',
-          'ride',
-          'ride-bell',
-          'china',
-          'splash',
-          'stack',
-        ],
-        'perc': <String>['cowbell'],
-      };
-  static const List<String> _verticalCategoryOrder = <String>[
-    'kick',
-    'snare',
+  static const List<String> _staffInstrumentOrder = <String>[
+    'crash',
+    'china',
+    'splash',
+    'stack',
     'hi-hat',
-    'cymbals',
-    'toms',
-    'perc',
+    'cowbell',
+    'ride',
+    'high-tom',
+    'mid-tom',
+    'snare',
+    'low-tom',
+    'kick',
+    'pedal-hi-hat',
+  ];
+  static const List<int> _durationChoices = <int>[
+    3840,
+    1920,
+    960,
+    480,
+    240,
+    120,
+    60,
   ];
 
   String? _hoveredTimeSignatureMeasureId;
@@ -139,18 +134,39 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     var tick = preview.tick;
     var instrumentId = preview.instrument.id;
 
-    if (HardwareKeyboard.instance.isShiftPressed &&
+    final bool shiftOnly =
+        HardwareKeyboard.instance.isShiftPressed &&
         !HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isAltPressed &&
-        !HardwareKeyboard.instance.isMetaPressed) {
+        !HardwareKeyboard.instance.isMetaPressed;
+    final bool controlOnly =
+        HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isShiftPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed;
+
+    if (controlOnly &&
+        (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+            event.logicalKey == LogicalKeyboardKey.arrowRight)) {
+      final GridMode nextMode = state.grid.isTriplet
+          ? GridMode.straight
+          : GridMode.triplet;
+      ref.read(editorControllerProvider.notifier).setGridMode(nextMode);
+      _announceGridMode(nextMode);
+      return KeyEventResult.handled;
+    }
+
+    if (shiftOnly &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        (event.logicalKey == LogicalKeyboardKey.arrowUp ||
+            event.logicalKey == LogicalKeyboardKey.arrowDown)) {
       final EditorController editor = ref.read(
         editorControllerProvider.notifier,
       );
       switch (event.logicalKey) {
         case LogicalKeyboardKey.arrowUp:
         case LogicalKeyboardKey.arrowDown:
-          const List<int> durations = <int>[960, 480, 240, 120, 60];
-          final int currentIndex = durations.indexOf(
+          final int currentIndex = _durationChoices.indexOf(
             NoteDuration.base(state.placementDurationTicks),
           );
           final int direction = event.logicalKey == LogicalKeyboardKey.arrowUp
@@ -158,10 +174,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
               : -1;
           final int nextIndex = (currentIndex + direction).clamp(
             0,
-            durations.length - 1,
+            _durationChoices.length - 1,
           );
-          if (nextIndex != currentIndex) {
-            final next = durations[nextIndex];
+          if (currentIndex >= 0 && nextIndex != currentIndex) {
+            final next = _durationChoices[nextIndex];
             editor.setPlacementDuration(
               NoteDuration.isDotted(state.placementDurationTicks)
                   ? next * 3 ~/ 2
@@ -169,17 +185,20 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
             );
           }
           return KeyEventResult.handled;
-        case LogicalKeyboardKey.arrowLeft:
-        case LogicalKeyboardKey.arrowRight:
-          final GridMode nextMode = state.grid.isTriplet
-              ? GridMode.straight
-              : GridMode.triplet;
-          editor.setGridMode(nextMode);
-          _announceGridMode(nextMode);
-          return KeyEventResult.handled;
         default:
           break;
       }
+    }
+
+    if (!HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isShiftPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyR) {
+      // Match the palette's rest action: convert the current selection, or
+      // make subsequent W placements rests at the selected duration.
+      ref.read(editorControllerProvider.notifier).setPlacementRest(true);
+      return KeyEventResult.handled;
     }
 
     if (event.logicalKey == LogicalKeyboardKey.keyE &&
@@ -272,26 +291,28 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
             ? 1
             : -1;
         if (_instrumentCycleModifierHeld) {
-          final List<String>? subgroup = _instrumentSubgroupFor(instrumentId);
-          if (subgroup == null || subgroup.length < 2) {
+          final List<String> variants = _variantsForInstrument(instrumentId);
+          if (variants.length < 2) {
             return KeyEventResult.handled;
           }
-          final int currentIndex = subgroup.indexOf(instrumentId);
+          final String currentVariant = instrumentId == 'closed-hi-hat'
+              ? 'hi-hat'
+              : instrumentId;
+          final int currentIndex = variants.indexOf(currentVariant);
           final int nextIndex =
-              (currentIndex + direction + subgroup.length) % subgroup.length;
-          instrumentId = subgroup[nextIndex];
+              (currentIndex + direction + variants.length) % variants.length;
+          instrumentId = variants[nextIndex];
         } else {
-          final String? category = _categoryForInstrument(instrumentId);
-          if (category == null) return KeyEventResult.handled;
-          final int currentIndex = _verticalCategoryOrder.indexOf(category);
-          final int nextIndex = currentIndex + direction;
+          final int currentIndex = _staffInstrumentOrder.indexOf(
+            _staffPositionInstrument(instrumentId),
+          );
+          final int nextIndex = currentIndex - direction;
           if (currentIndex < 0 ||
               nextIndex < 0 ||
-              nextIndex >= _verticalCategoryOrder.length) {
+              nextIndex >= _staffInstrumentOrder.length) {
             return KeyEventResult.handled;
           }
-          final String nextCategory = _verticalCategoryOrder[nextIndex];
-          instrumentId = _instrumentSubgroups[nextCategory]!.first;
+          instrumentId = _staffInstrumentOrder[nextIndex];
         }
         final StaffPainter? painter = _currentPainter;
         if (painter == null) return KeyEventResult.ignored;
@@ -329,19 +350,108 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     return KeyEventResult.handled;
   }
 
-  List<String>? _instrumentSubgroupFor(String instrumentId) {
-    for (final List<String> subgroup in _instrumentSubgroups.values) {
-      if (subgroup.contains(instrumentId)) return subgroup;
+  List<String> _variantsForInstrument(String instrumentId) {
+    final DrumInstrument? instrument = DrumKit.byId(instrumentId);
+    if (instrument?.family == InstrumentFamily.tom) {
+      return const <String>['high-tom', 'mid-tom', 'low-tom'];
     }
-    return null;
+    final String family = DrumKit.familyId(instrumentId);
+    if (instrument?.family == InstrumentFamily.cymbal) {
+      return const <String>[
+        'crash',
+        'crash-choked',
+        'ride',
+        'ride-bell',
+        'ride-choked',
+        'china',
+        'china-choked',
+        'splash',
+        'splash-choked',
+        'stack',
+      ];
+    }
+    return DrumKit.variants[family] ?? <String>[family];
   }
 
-  String? _categoryForInstrument(String instrumentId) {
-    for (final MapEntry<String, List<String>> entry
-        in _instrumentSubgroups.entries) {
-      if (entry.value.contains(instrumentId)) return entry.key;
+  String _staffPositionInstrument(String instrumentId) =>
+      instrumentId == 'pedal-hi-hat'
+      ? instrumentId
+      : DrumKit.familyId(instrumentId);
+
+  void _onScorePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent ||
+        event.scrollDelta.dy == 0 ||
+        widget.focusedMeasureId == null ||
+        widget.focusedMeasureId !=
+            ref.read(editorControllerProvider).selectedMeasureId ||
+        _editPreview == null) {
+      return;
     }
-    return null;
+    final HardwareKeyboard keyboard = HardwareKeyboard.instance;
+    final int direction = event.scrollDelta.dy < 0 ? 1 : -1;
+    final bool shiftOnly =
+        keyboard.isShiftPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed;
+    final bool variantOnly =
+        _instrumentCycleModifierHeld &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed;
+    if (!shiftOnly && !variantOnly) return;
+
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      if (!mounted) return;
+      if (shiftOnly) {
+        final state = ref.read(editorControllerProvider);
+        final int currentIndex = _durationChoices.indexOf(
+          NoteDuration.base(state.placementDurationTicks),
+        );
+        if (currentIndex < 0) return;
+        final int nextIndex = (currentIndex + direction).clamp(
+          0,
+          _durationChoices.length - 1,
+        );
+        if (nextIndex == currentIndex) return;
+        final int next = _durationChoices[nextIndex];
+        ref
+            .read(editorControllerProvider.notifier)
+            .setPlacementDuration(
+              NoteDuration.isDotted(state.placementDurationTicks)
+                  ? next * 3 ~/ 2
+                  : next,
+            );
+      } else if (variantOnly) {
+        final StaffNotePreview? preview = _editPreview;
+        if (preview == null) return;
+        final List<String> variants = _variantsForInstrument(
+          preview.instrument.id,
+        );
+        if (variants.length < 2) return;
+        final String currentVariant = preview.instrument.id == 'closed-hi-hat'
+            ? 'hi-hat'
+            : preview.instrument.id;
+        final int currentIndex = variants.indexOf(currentVariant);
+        final int nextIndex =
+            (currentIndex + direction + variants.length) % variants.length;
+        final String nextInstrument = variants[nextIndex];
+        final StaffPainter? painter = _currentPainter;
+        if (painter == null) return;
+        setState(() {
+          _editPreview = _previewForPosition(
+            painter,
+            ref.read(editorControllerProvider),
+            preview.measureId,
+            nextInstrument,
+            preview.tick,
+          );
+        });
+        _announceInstrument(nextInstrument);
+        _auditionInstrument(DrumKit.requireById(nextInstrument));
+      }
+    });
   }
 
   void _announceInstrument(String instrumentId) {
@@ -723,59 +833,45 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                 ),
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: MouseRegion(
-                    onHover: (event) {
-                      final measureId =
-                          widget.focusedMeasureId == state.selectedMeasureId
-                          ? painter.timeSignatureMeasureAt(event.localPosition)
-                          : null;
-                      final preview =
-                          widget.focusedMeasureId == state.selectedMeasureId
-                          ? painter.previewAt(
-                              event.localPosition,
-                              selectedMeasureId: state.selectedMeasureId,
-                              visibleInstruments: DrumKit.all,
-                              durationTicks: state.placementDurationTicks,
-                              isRest: state.placementIsRest,
-                            )
-                          : null;
-                      if (measureId != _hoveredTimeSignatureMeasureId ||
-                          (preview != null && preview != _editPreview)) {
-                        setState(() {
-                          _hoveredTimeSignatureMeasureId = measureId;
-                          if (preview != null) _editPreview = preview;
-                        });
-                      }
-                    },
-                    onExit: (_) {
-                      if (_hoveredTimeSignatureMeasureId != null) {
-                        setState(() => _hoveredTimeSignatureMeasureId = null);
-                      }
-                    },
-                    child: GestureDetector(
-                      excludeFromSemantics: true,
-                      behavior: HitTestBehavior.opaque,
-                      dragStartBehavior: DragStartBehavior.down,
-                      onPanStart: (details) {
-                        final Offset position = Offset(
-                          details.localPosition.dx
-                              .clamp(0.0, painter.width)
-                              .toDouble(),
-                          details.localPosition.dy
-                              .clamp(
-                                0.0,
-                                painter.renderedHeight * StaffPainter.scale,
+                  child: Listener(
+                    onPointerSignal: _onScorePointerSignal,
+                    child: MouseRegion(
+                      onHover: (event) {
+                        final measureId =
+                            widget.focusedMeasureId == state.selectedMeasureId
+                            ? painter.timeSignatureMeasureAt(
+                                event.localPosition,
                               )
-                              .toDouble(),
-                        );
-                        setState(() {
-                          _selectionStart = position;
-                          _selectionCurrent = _selectionStart;
-                        });
+                            : null;
+                        final preview =
+                            widget.focusedMeasureId == state.selectedMeasureId
+                            ? painter.previewAt(
+                                event.localPosition,
+                                selectedMeasureId: state.selectedMeasureId,
+                                visibleInstruments: DrumKit.all,
+                                durationTicks: state.placementDurationTicks,
+                                isRest: state.placementIsRest,
+                              )
+                            : null;
+                        if (measureId != _hoveredTimeSignatureMeasureId ||
+                            (preview != null && preview != _editPreview)) {
+                          setState(() {
+                            _hoveredTimeSignatureMeasureId = measureId;
+                            if (preview != null) _editPreview = preview;
+                          });
+                        }
                       },
-                      onPanUpdate: (details) {
-                        setState(
-                          () => _selectionCurrent = Offset(
+                      onExit: (_) {
+                        if (_hoveredTimeSignatureMeasureId != null) {
+                          setState(() => _hoveredTimeSignatureMeasureId = null);
+                        }
+                      },
+                      child: GestureDetector(
+                        excludeFromSemantics: true,
+                        behavior: HitTestBehavior.opaque,
+                        dragStartBehavior: DragStartBehavior.down,
+                        onPanStart: (details) {
+                          final Offset position = Offset(
                             details.localPosition.dx
                                 .clamp(0.0, painter.width)
                                 .toDouble(),
@@ -785,230 +881,257 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                                   painter.renderedHeight * StaffPainter.scale,
                                 )
                                 .toDouble(),
-                          ),
-                        );
-                      },
-                      onPanEnd: (_) {
-                        final Offset? start = _selectionStart;
-                        final Offset? current = _selectionCurrent;
-                        if (start != null && current != null) {
-                          final double rangeLeft = math.min(
-                            start.dx,
-                            current.dx,
                           );
-                          final double rangeRight = math.max(
-                            start.dx,
-                            current.dx,
+                          setState(() {
+                            _selectionStart = position;
+                            _selectionCurrent = _selectionStart;
+                          });
+                        },
+                        onPanUpdate: (details) {
+                          setState(
+                            () => _selectionCurrent = Offset(
+                              details.localPosition.dx
+                                  .clamp(0.0, painter.width)
+                                  .toDouble(),
+                              details.localPosition.dy
+                                  .clamp(
+                                    0.0,
+                                    painter.renderedHeight * StaffPainter.scale,
+                                  )
+                                  .toDouble(),
+                            ),
                           );
-                          final double rangeTop = math.min(
-                            start.dy,
-                            current.dy,
+                        },
+                        onPanEnd: (_) {
+                          final Offset? start = _selectionStart;
+                          final Offset? current = _selectionCurrent;
+                          if (start != null && current != null) {
+                            final double rangeLeft = math.min(
+                              start.dx,
+                              current.dx,
+                            );
+                            final double rangeRight = math.max(
+                              start.dx,
+                              current.dx,
+                            );
+                            final double rangeTop = math.min(
+                              start.dy,
+                              current.dy,
+                            );
+                            final double rangeBottom = math.max(
+                              start.dy,
+                              current.dy,
+                            );
+                            final Rect selectionRect = Rect.fromLTRB(
+                              rangeLeft,
+                              rangeTop,
+                              rangeRight > rangeLeft
+                                  ? rangeRight
+                                  : rangeLeft + 1,
+                              rangeBottom > rangeTop
+                                  ? rangeBottom
+                                  : rangeTop + 1,
+                            );
+                            final Set<NoteSelection> selectedNotes = painter
+                                .notesInRect(selectionRect);
+                            ref
+                                .read(editorControllerProvider.notifier)
+                                .selectNoteRange(
+                                  selectedNotes,
+                                  origin: SelectionOrigin.score,
+                                );
+                          }
+                          setState(() {
+                            _selectionStart = null;
+                            _selectionCurrent = null;
+                          });
+                        },
+                        onPanCancel: () {
+                          setState(() {
+                            _selectionStart = null;
+                            _selectionCurrent = null;
+                          });
+                        },
+                        onSecondaryTapUp: (details) {
+                          final bool insideSelection = _isInsideSelection(
+                            details.localPosition,
+                            painter,
+                            state,
                           );
-                          final double rangeBottom = math.max(
-                            start.dy,
-                            current.dy,
+                          final NoteSelection? note = painter.noteAt(
+                            details.localPosition,
                           );
-                          final Rect selectionRect = Rect.fromLTRB(
-                            rangeLeft,
-                            rangeTop,
-                            rangeRight > rangeLeft ? rangeRight : rangeLeft + 1,
-                            rangeBottom > rangeTop ? rangeBottom : rangeTop + 1,
-                          );
-                          final Set<NoteSelection> selectedNotes = painter
-                              .notesInRect(selectionRect);
-                          ref
-                              .read(editorControllerProvider.notifier)
-                              .selectNoteRange(
-                                selectedNotes,
-                                origin: SelectionOrigin.score,
+                          if (widget.stickingMode) {
+                            final Set<NoteSelection> selected = <NoteSelection>{
+                              ...state.selectedNotes,
+                              if (state.selection != null) state.selection!,
+                            };
+                            if (selected.length > 1) {
+                              unawaited(
+                                showStickingPatternMenu(
+                                  context: context,
+                                  globalPosition: details.globalPosition,
+                                ).then((preset) {
+                                  if (preset != null && context.mounted) {
+                                    ref
+                                        .read(editorControllerProvider.notifier)
+                                        .setStickingPattern(preset.hands);
+                                  }
+                                }),
                               );
-                        }
-                        setState(() {
-                          _selectionStart = null;
-                          _selectionCurrent = null;
-                        });
-                      },
-                      onPanCancel: () {
-                        setState(() {
-                          _selectionStart = null;
-                          _selectionCurrent = null;
-                        });
-                      },
-                      onSecondaryTapUp: (details) {
-                        final bool insideSelection = _isInsideSelection(
-                          details.localPosition,
-                          painter,
-                          state,
-                        );
-                        final NoteSelection? note = painter.noteAt(
-                          details.localPosition,
-                        );
-                        if (widget.stickingMode) {
+                              return;
+                            }
+                            if (note == null) return;
+                            ref
+                                .read(editorControllerProvider.notifier)
+                                .setNoteSticking(
+                                  note.measureId,
+                                  note.noteId,
+                                  StickingHand.right,
+                                );
+                            return;
+                          }
+                          if (widget.onNoteContext != null &&
+                              (note != null ||
+                                  (insideSelection &&
+                                      state.selectedNotes.isNotEmpty))) {
+                            widget.onNoteContext!(
+                              note ?? state.selectedNotes.first,
+                              details.globalPosition,
+                            );
+                            return;
+                          }
+                          final String? measureId = painter.measureAt(
+                            details.localPosition,
+                          );
+                          final bool preserveRangeSelection = note != null
+                              ? state.selectedNotes.contains(note) ||
+                                    insideSelection ||
+                                    note.measureId != state.selectedMeasureId
+                              : measureId != null &&
+                                    measureId != state.selectedMeasureId;
+                          final bool dismissRangeSelection =
+                              state.selectionOrigin != null &&
+                              !preserveRangeSelection;
+                          if (dismissRangeSelection) {
+                            ref
+                                .read(editorControllerProvider.notifier)
+                                .clearSelection();
+                          }
+                        },
+                        onTertiaryTapUp: (details) {
+                          if (!widget.stickingMode) return;
                           final Set<NoteSelection> selected = <NoteSelection>{
                             ...state.selectedNotes,
                             if (state.selection != null) state.selection!,
                           };
+                          final controller = ref.read(
+                            editorControllerProvider.notifier,
+                          );
                           if (selected.length > 1) {
-                            unawaited(
-                              showStickingPatternMenu(
-                                context: context,
-                                globalPosition: details.globalPosition,
-                              ).then((preset) {
-                                if (preset != null && context.mounted) {
-                                  ref
-                                      .read(editorControllerProvider.notifier)
-                                      .setStickingPattern(preset.hands);
-                                }
-                              }),
+                            controller.setSticking(null);
+                            return;
+                          }
+                          final NoteSelection? note = painter.noteAt(
+                            details.localPosition,
+                          );
+                          if (note == null) return;
+                          controller.setNoteSticking(
+                            note.measureId,
+                            note.noteId,
+                            null,
+                          );
+                        },
+                        onTapUp: (details) {
+                          final bool insideSelection = _isInsideSelection(
+                            details.localPosition,
+                            painter,
+                            state,
+                          );
+                          final String? timeSignatureMeasureId = painter
+                              .timeSignatureMeasureAt(details.localPosition);
+                          final NoteSelection? note = painter.noteAt(
+                            details.localPosition,
+                          );
+                          if (widget.stickingMode && note != null) {
+                            ref
+                                .read(editorControllerProvider.notifier)
+                                .setNoteSticking(
+                                  note.measureId,
+                                  note.noteId,
+                                  StickingHand.left,
+                                );
+                            return;
+                          }
+                          final String? measureId = painter.measureAt(
+                            details.localPosition,
+                          );
+                          if (timeSignatureMeasureId != null &&
+                              timeSignatureMeasureId ==
+                                  widget.focusedMeasureId) {
+                            widget.onMeasureTimeRequest(
+                              timeSignatureMeasureId,
+                              details.globalPosition,
                             );
                             return;
                           }
-                          if (note == null) return;
-                          ref
-                              .read(editorControllerProvider.notifier)
-                              .setNoteSticking(
-                                note.measureId,
-                                note.noteId,
-                                StickingHand.right,
-                              );
-                          return;
-                        }
-                        if (widget.onNoteContext != null &&
-                            (note != null ||
-                                (insideSelection &&
-                                    state.selectedNotes.isNotEmpty))) {
-                          widget.onNoteContext!(
-                            note ?? state.selectedNotes.first,
-                            details.globalPosition,
+                          final editor = ref.read(
+                            editorControllerProvider.notifier,
                           );
-                          return;
-                        }
-                        final String? measureId = painter.measureAt(
-                          details.localPosition,
-                        );
-                        final bool preserveRangeSelection = note != null
-                            ? state.selectedNotes.contains(note) ||
-                                  insideSelection ||
-                                  note.measureId != state.selectedMeasureId
-                            : measureId != null &&
-                                  measureId != state.selectedMeasureId;
-                        final bool dismissRangeSelection =
-                            state.selectionOrigin != null &&
-                            !preserveRangeSelection;
-                        if (dismissRangeSelection) {
-                          ref
-                              .read(editorControllerProvider.notifier)
-                              .clearSelection();
-                        }
-                      },
-                      onTertiaryTapUp: (details) {
-                        if (!widget.stickingMode) return;
-                        final Set<NoteSelection> selected = <NoteSelection>{
-                          ...state.selectedNotes,
-                          if (state.selection != null) state.selection!,
-                        };
-                        final controller = ref.read(
-                          editorControllerProvider.notifier,
-                        );
-                        if (selected.length > 1) {
-                          controller.setSticking(null);
-                          return;
-                        }
-                        final NoteSelection? note = painter.noteAt(
-                          details.localPosition,
-                        );
-                        if (note == null) return;
-                        controller.setNoteSticking(
-                          note.measureId,
-                          note.noteId,
-                          null,
-                        );
-                      },
-                      onTapUp: (details) {
-                        final bool insideSelection = _isInsideSelection(
-                          details.localPosition,
-                          painter,
-                          state,
-                        );
-                        final String? timeSignatureMeasureId = painter
-                            .timeSignatureMeasureAt(details.localPosition);
-                        final NoteSelection? note = painter.noteAt(
-                          details.localPosition,
-                        );
-                        if (widget.stickingMode && note != null) {
-                          ref
-                              .read(editorControllerProvider.notifier)
-                              .setNoteSticking(
-                                note.measureId,
-                                note.noteId,
-                                StickingHand.left,
+                          if (note != null) {
+                            if (!insideSelection ||
+                                !state.selectedNotes.contains(note)) {
+                              editor.selectNote(
+                                measureId: note.measureId,
+                                noteId: note.noteId,
                               );
-                          return;
-                        }
-                        final String? measureId = painter.measureAt(
-                          details.localPosition,
-                        );
-                        if (timeSignatureMeasureId != null &&
-                            timeSignatureMeasureId == widget.focusedMeasureId) {
-                          widget.onMeasureTimeRequest(
-                            timeSignatureMeasureId,
-                            details.globalPosition,
-                          );
-                          return;
-                        }
-                        final editor = ref.read(
-                          editorControllerProvider.notifier,
-                        );
-                        if (note != null) {
-                          if (!insideSelection ||
-                              !state.selectedNotes.contains(note)) {
-                            editor.selectNote(
-                              measureId: note.measureId,
-                              noteId: note.noteId,
+                            }
+                            return;
+                          }
+                          if (measureId == null) {
+                            editor.clearGridInsertionCursor();
+                            return;
+                          }
+                          if (measureId == widget.focusedMeasureId) {
+                            final preview = painter.previewAt(
+                              details.localPosition,
+                              selectedMeasureId: measureId,
+                              visibleInstruments: DrumKit.all,
+                              durationTicks: state.placementDurationTicks,
+                              isRest: state.placementIsRest,
                             );
+                            if (preview != null) {
+                              setState(() => _editPreview = preview);
+                            }
                           }
-                          return;
-                        }
-                        if (measureId == null) {
-                          editor.clearGridInsertionCursor();
-                          return;
-                        }
-                        if (measureId == widget.focusedMeasureId) {
-                          final preview = painter.previewAt(
+                          _placeScoreCursor(
                             details.localPosition,
-                            selectedMeasureId: measureId,
-                            visibleInstruments: DrumKit.all,
-                            durationTicks: state.placementDurationTicks,
-                            isRest: state.placementIsRest,
+                            measureId,
+                            painter,
+                            state,
                           );
-                          if (preview != null) {
-                            setState(() => _editPreview = preview);
-                          }
-                        }
-                        _placeScoreCursor(
-                          details.localPosition,
-                          measureId,
-                          painter,
-                          state,
-                        );
-                      },
-                      child: Stack(
-                        children: [
-                          RepaintBoundary(
-                            child: CustomPaint(
-                              painter: painter,
-                              size: Size(painter.width, painter.renderedHeight),
-                            ),
-                          ),
-                          if (widget.active)
-                            Positioned.fill(
-                              child: StaffPlayhead(
-                                metrics: painter,
-                                scoreStartTick: focusedStartTick,
-                                color: context.studio.textPrimary,
+                        },
+                        child: Stack(
+                          children: [
+                            RepaintBoundary(
+                              child: CustomPaint(
+                                painter: painter,
+                                size: Size(
+                                  painter.width,
+                                  painter.renderedHeight,
+                                ),
                               ),
                             ),
-                        ],
+                            if (widget.active)
+                              Positioned.fill(
+                                child: StaffPlayhead(
+                                  metrics: painter,
+                                  scoreStartTick: focusedStartTick,
+                                  color: context.studio.textPrimary,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

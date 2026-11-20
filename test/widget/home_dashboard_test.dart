@@ -1,4 +1,5 @@
 import 'package:ostinato/app/theme/app_colors.dart';
+import 'package:ostinato/app/widgets/studio_mode_transition.dart';
 import 'package:ostinato/features/playback/presentation/standalone_metronome_screen.dart';
 import 'package:ostinato/features/playback/presentation/standalone_metronome_controller.dart';
 import 'package:ostinato/features/practice/presentation/practice_screen.dart';
@@ -40,6 +41,62 @@ Future<ProviderContainer> home(
 }
 
 void main() {
+  testWidgets('Home animates entry into Editor and tool routes', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await home(tester);
+    final originalHomeState = tester.state(
+      find.byKey(const ValueKey('home-mode-surface')),
+    );
+    await tester.tap(find.text('Editor'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final editorSurface = find.byKey(const ValueKey('editor-mode-surface'));
+    expect(
+      tester.state(find.byKey(const ValueKey('home-mode-surface'))),
+      same(originalHomeState),
+    );
+    final editorFade = find.descendant(
+      of: editorSurface,
+      matching: find.byType(FadeTransition),
+    );
+    expect(
+      tester.widget<FadeTransition>(editorFade.first).opacity.value,
+      inExclusiveRange(0, 1),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Metronome'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 70));
+    final toolTransition = find.ancestor(
+      of: find.byType(StandaloneMetronomeScreen),
+      matching: find.byType(StudioModeTransition),
+    );
+    expect(toolTransition, findsOneWidget);
+    expect(
+      tester.widget<StudioModeTransition>(toolTransition).animation.value,
+      inExclusiveRange(0, 1),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Home'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(
+      tester.widget<StudioModeTransition>(toolTransition).animation.value,
+      inExclusiveRange(0, 1),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(StandaloneMetronomeScreen), findsNothing);
+    expect(find.byType(HomeDashboard), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Home starts first, new is empty, logo preserves editor state and tabs',
     (tester) async {
