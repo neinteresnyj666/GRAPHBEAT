@@ -1339,8 +1339,8 @@ abstract final class StaffRhythm {
   static int position(String id) =>
       switch (id == 'pedal-hi-hat' ? id : DrumKit.familyId(id)) {
         'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' => -1,
-        'crash' || 'splash' => -4,
-        'china' || 'stack' => -3,
+        'crash' || 'splash' || 'china' => -4,
+        'stack' => -3,
         'ride' || 'ride-bell' => 0,
         'cowbell' => -1,
         'high-tom' => 1,

@@ -1,3 +1,5 @@
+import 'package:ostinato/features/editor/presentation/painters/staff_glyphs.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -56,7 +58,7 @@ void main() {
       }
 
       expect(ink(169), isTrue);
-      expect(ink(164), isTrue);
+      expect(ink(169 - StaffGlyphs.beamSeparation), isTrue);
       expect(ink(47), isFalse);
       final pixels = (await image.toByteData())!.buffer.asUint8List();
       image.dispose();

@@ -124,7 +124,7 @@ abstract final class GridHitPainter {
             techniqueInk,
           );
         case DrumTechnique.halfOpen:
-          canvas.drawCircle(Offset.zero, 7, techniqueInk);
+          break;
         case DrumTechnique.open:
           canvas.drawCircle(Offset.zero, 9, techniqueInk);
         case DrumTechnique.pedal:
@@ -204,6 +204,7 @@ abstract final class GridHitPainter {
     'hi-hat' ||
     'closed-hi-hat' ||
     'open-hi-hat' ||
+    'half-open-hi-hat' ||
     'pedal-hi-hat' ||
     'ride' ||
     'ride-bell' ||
@@ -238,13 +239,27 @@ abstract final class GridHitPainter {
     canvas.translate(center.dx, center.dy);
     canvas.scale(scale);
     switch (id) {
-      case 'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' || 'pedal-hi-hat':
+      case 'hi-hat' ||
+          'closed-hi-hat' ||
+          'open-hi-hat' ||
+          'half-open-hi-hat' ||
+          'pedal-hi-hat':
+        final bool halfOpen =
+            id == 'half-open-hi-hat' || technique == DrumTechnique.halfOpen;
+        if (halfOpen) {
+          canvas.drawCircle(Offset.zero, 9, ink);
+          canvas.drawLine(
+            const Offset(-4.5, 4.5),
+            const Offset(4.5, -4.5),
+            ink,
+          );
+          break;
+        }
         canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), ink);
         canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), ink);
         if (id == 'open-hi-hat' ||
             articulation == NoteArticulation.open ||
-            articulation == NoteArticulation.footSplash ||
-            technique == DrumTechnique.halfOpen) {
+            articulation == NoteArticulation.footSplash) {
           canvas.drawCircle(Offset.zero, 9, ink);
         }
       case 'ride':
@@ -277,27 +292,31 @@ abstract final class GridHitPainter {
         StaffGlyphs.draw(
           canvas,
           String.fromCharCode(0xE0BE),
-          Offset.zero,
+          Offset(0, 40 / diameter),
           palette.background,
           size: 48,
         );
       case 'stack':
       case 'china' || 'splash':
-        StaffGlyphs.draw(
+        StaffGlyphs.drawInstrumentHead(
           canvas,
-          String.fromCharCode(0xE0B3),
           Offset.zero,
+          DrumKit.requireById(id),
+          240,
+          technique,
           palette.background,
           size: 48,
         );
       case 'crash':
-        final boldInk = Paint()
-          ..color = palette.background
-          ..strokeWidth = 3
-          ..strokeCap = StrokeCap.round
-          ..style = PaintingStyle.stroke;
-        canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), boldInk);
-        canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), boldInk);
+        StaffGlyphs.drawInstrumentHead(
+          canvas,
+          Offset.zero,
+          DrumKit.requireById(id),
+          240,
+          technique,
+          palette.background,
+          size: 48,
+        );
       default:
         break;
     }

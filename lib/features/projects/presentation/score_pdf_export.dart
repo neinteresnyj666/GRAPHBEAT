@@ -205,6 +205,35 @@ class _ScoreSvgPainter {
     }
   }
 
+  void _drawGhostParentheses(
+    double centerX,
+    double centerY,
+    DrumInstrument instrument,
+    int duration,
+    DrumTechnique technique,
+  ) {
+    final double halfWidth = StaffGlyphs.headHalfWidth(
+      instrument,
+      duration,
+      technique,
+    );
+    final double parenthesisHalfWidth = StaffGlyphs.ghostParenthesisAdvance / 2;
+    final double offset =
+        halfWidth + StaffGlyphs.ghostParenthesisGap + parenthesisHalfWidth;
+    _drawInterText(
+      '(',
+      centerX - offset,
+      centerY,
+      StaffGlyphs.ghostParenthesisFontSize,
+    );
+    _drawInterText(
+      ')',
+      centerX + offset,
+      centerY,
+      StaffGlyphs.ghostParenthesisFontSize,
+    );
+  }
+
   void _drawMeter(String value, double centerX, double baselineY) {
     final font = _font('bravura');
     final data = font['glyphs'] as Map<String, dynamic>;
@@ -307,6 +336,20 @@ class _ScoreSvgPainter {
     DrumTechnique technique,
   ) => StaffGlyphs.headCode(instrument, duration, technique);
 
+  double _headStemwardOffset(
+    DrumInstrument instrument,
+    DrumTechnique technique,
+    bool stemsUp,
+  ) {
+    if (instrument.id == 'ride-bell') {
+      return -1;
+    }
+    return 0;
+  }
+
+  double _cowbellHeadOffsetY(DrumInstrument instrument) =>
+      instrument.id == 'cowbell' ? 1 : 0;
+
   void _rest(double x, double y, int duration) {
     final code = switch (duration) {
       >= 3840 => 0xE4E3,
@@ -329,6 +372,24 @@ class _ScoreSvgPainter {
     DrumTechnique technique, {
     double size = 40,
   }) {
+    if (instrument.id == 'crash') {
+      final double halfExtent = size * .16;
+      _line(
+        center.dx - halfExtent,
+        center.dy - halfExtent,
+        center.dx + halfExtent,
+        center.dy + halfExtent,
+        size * .06,
+      );
+      _line(
+        center.dx + halfExtent,
+        center.dy - halfExtent,
+        center.dx - halfExtent,
+        center.dy + halfExtent,
+        size * .06,
+      );
+      return;
+    }
     _drawGlyph(
       'bravura',
       _headCode(instrument, duration, technique),
@@ -336,7 +397,7 @@ class _ScoreSvgPainter {
       center.dy,
       size,
     );
-    if (instrument.id == 'china') {
+    if (instrument.id == 'splash') {
       _line(
         center.dx - size * .1925,
         center.dy,
@@ -382,8 +443,12 @@ class _ScoreSvgPainter {
         for (final note in token.notes) {
           final instrument = DrumKit.requireById(note.instrumentId);
           final int position = StaffRhythm.position(note.instrumentId);
-          final double yy = _top + position * 5;
-          final double headX = xx + (headOffsets[note.id] ?? 0);
+          final double yy =
+              _top + position * 5 + _cowbellHeadOffsetY(instrument);
+          final double headX =
+              xx +
+              (headOffsets[note.id] ?? 0) +
+              _headStemwardOffset(instrument, note.technique, up);
           if (yy <= _top - 10 || yy >= _top + 50) {
             for (
               var ledger = yy < _top ? _top - 10 : _top + 50;
@@ -409,7 +474,8 @@ class _ScoreSvgPainter {
               ? note.articulation
               : NoteArticulation.normal;
           if (articulationAtAttack &&
-              (articulation == NoteArticulation.open ||
+              (instrument.id == 'open-hi-hat' ||
+                  articulation == NoteArticulation.open ||
                   note.technique == DrumTechnique.open ||
                   articulation == NoteArticulation.footSplash)) {
             _circle(headX, yy - 14, 2.6, filled: false, width: 1);
@@ -418,8 +484,13 @@ class _ScoreSvgPainter {
             _circle(headX, yy - 14, 2.2, filled: true);
           }
           if (articulationAtAttack && articulation == NoteArticulation.ghost) {
-            // Same paired parentheses used by StaffGlyphs.head in the editor.
-            _drawInterText('(   )', headX, yy, 14);
+            _drawGhostParentheses(
+              headX,
+              yy,
+              instrument,
+              token.baseDuration,
+              note.technique,
+            );
           }
           if (articulationAtAttack) {
             if (!token.isContinuation && note.graceGroup != null) {
@@ -436,9 +507,10 @@ class _ScoreSvgPainter {
                 final graceX = StaffMeasureLayout.graceX(headX, graceIndex);
                 final double graceY =
                     _top + StaffRhythm.position(grace.instrumentId) * 5;
+                final double graceHeadX = graceX + 1;
                 _drawNotehead(
                   graceInstrument,
-                  Offset(graceX, graceY),
+                  Offset(graceHeadX, graceY),
                   240,
                   grace.technique,
                   size: 24,
@@ -504,6 +576,7 @@ class _ScoreSvgPainter {
         final double stemX =
             xx +
             (headOffsets[anchor.id] ?? 0) +
+            _headStemwardOffset(anchorInstrument, anchor.technique, up) +
             (up ? 1 : -1) *
                 StaffGlyphs.stemAttachmentX(
                   anchorInstrument,
@@ -513,6 +586,7 @@ class _ScoreSvgPainter {
         final double stemStart =
             _top +
             StaffRhythm.position(anchor.instrumentId) * 5 +
+            _cowbellHeadOffsetY(anchorInstrument) +
             StaffGlyphs.stemAttachmentOffset(
               anchorInstrument,
               anchor.technique,
@@ -552,7 +626,8 @@ class _ScoreSvgPainter {
         final int forwardBeams = beamLinks[index].forward;
         final int backwardBeams = beamLinks[index].backward;
         for (var beam = 0; beam < token.beams; beam++) {
-          final double yy = stemEnd + (up ? 1 : -1) * beam * 5;
+          final double yy =
+              stemEnd + (up ? 1 : -1) * beam * StaffGlyphs.beamSeparation;
           if (beam < forwardBeams) {
             final nextToken = next!;
             final nextHeadOffsets = _headOffsets(nextToken.notes, stemsUp: up);
@@ -568,13 +643,14 @@ class _ScoreSvgPainter {
                 x(nextToken.positionTicks) +
                 lane.engravingOffset +
                 (nextHeadOffsets[nextAnchor.id] ?? 0) +
+                _headStemwardOffset(nextInstrument, nextAnchor.technique, up) +
                 (up ? 1 : -1) *
                     StaffGlyphs.stemAttachmentX(
                       nextInstrument,
                       nextAnchor.technique,
                       nextToken.baseDuration,
                     );
-            _line(stemX, yy, nextStemX, yy, 3);
+            _line(stemX, yy, nextStemX, yy, StaffGlyphs.beamThickness);
           } else if (beam >= backwardBeams) {
             if (forwardBeams > 0 || backwardBeams > 0) {
               final direction = StaffRhythm.beamletDirection(
@@ -583,7 +659,13 @@ class _ScoreSvgPainter {
                 index,
               );
               if (direction == null) continue;
-              _line(stemX, yy, stemX + direction * 9, yy, 3);
+              _line(
+                stemX,
+                yy,
+                stemX + direction * 9,
+                yy,
+                StaffGlyphs.beamThickness,
+              );
             } else if (beam == 0) {
               final int code = 0xE240 + (token.beams - 1) * 2 + (up ? 0 : 1);
               _drawGlyph('bravura', code, stemX, stemEnd, 40, centered: false);
@@ -601,8 +683,33 @@ class _ScoreSvgPainter {
           final headOffsets = _headOffsets(token.notes, stemsUp: up);
           for (final note in token.notes) {
             final int position = StaffRhythm.position(note.instrumentId);
-            final double y = _top + position * 5 - (position.isEven ? 5 : 0);
-            _circle(xx + (headOffsets[note.id] ?? 0) + 11, y, 1.6);
+            final DrumInstrument instrument = DrumKit.requireById(
+              note.instrumentId,
+            );
+            final double y =
+                _top +
+                position * 5 -
+                (position.isEven ? 5 : 0) +
+                _cowbellHeadOffsetY(instrument);
+            final NoteArticulation articulation =
+                instrument.supportsArticulation(note.articulation)
+                ? note.articulation
+                : NoteArticulation.normal;
+            final double dotOffset = articulation == NoteArticulation.ghost
+                ? StaffGlyphs.ghostDottedNoteOffset(
+                    instrument,
+                    token.baseDuration,
+                    note.technique,
+                  )
+                : 11;
+            _circle(
+              xx +
+                  (headOffsets[note.id] ?? 0) +
+                  _headStemwardOffset(instrument, note.technique, up) +
+                  dotOffset,
+              y,
+              1.6,
+            );
           }
         }
       }

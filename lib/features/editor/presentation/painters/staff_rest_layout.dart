@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import '../../domain/services/staff_rhythm.dart';
+import 'staff_glyphs.dart';
 import 'staff_measure_layout.dart';
 
 /// Shared screen/PDF placement. Rests in independent voices are valid, but
@@ -84,7 +85,9 @@ abstract final class StaffRestLayout {
             if (token.beams > 0 &&
                 voice.beams[i].forward == 0 &&
                 voice.beams[i].backward == 0) {
-              final overhang = token.beams >= 3 ? (token.beams - 2) * 7.0 : 1.0;
+              final overhang = token.beams >= 3
+                  ? (token.beams - 2) * StaffGlyphs.beamSeparation
+                  : 1.0;
               occupied.add(
                 Rect.fromLTRB(
                   stemX - 1,
@@ -114,7 +117,11 @@ abstract final class StaffRestLayout {
         }
         if (voice.beams[i].forward > 0 && i + 1 < voice.tokens.length) {
           final next = x(voice.tokens[i + 1].positionTicks);
-          final last = rail + (directions[i] ? 1 : -1) * (token.beams - 1) * 5;
+          final last =
+              rail +
+              (directions[i] ? 1 : -1) *
+                  (token.beams - 1) *
+                  StaffGlyphs.beamSeparation;
           occupied.add(
             Rect.fromLTRB(
               math.min(xx, next) - 3,

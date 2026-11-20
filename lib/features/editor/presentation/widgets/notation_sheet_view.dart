@@ -744,13 +744,15 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     final showTempoAtStart =
         system.startTick == 0 || _tempoMarks.containsKey(system.startTick);
     final barWidths = pageRowIndex == null ? null : _paperBarWidths(system);
+    final double engravingPixelRatio =
+        MediaQuery.devicePixelRatioOf(context) * (paperScale ?? 1);
     final StaffPainter painter = StaffPainter(
       pattern: fragment,
       tieContext: widget.pattern,
       palette: palette,
       zoom: paperScale == null ? widget.zoom : 1,
       sheetBarWidths: barWidths,
-      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      devicePixelRatio: engravingPixelRatio,
       voicing: editorState.voicing,
       showHeaderAnnotations: false,
       measureNumberOffset: system.firstMeasureIndex,
@@ -896,9 +898,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                         palette: palette,
                         zoom: paperScale == null ? widget.zoom : 1,
                         sheetBarWidths: barWidths,
-                        devicePixelRatio: MediaQuery.devicePixelRatioOf(
-                          context,
-                        ),
+                        devicePixelRatio: engravingPixelRatio,
                         voicing: editorState.voicing,
                         sheetSelectionStyle: true,
                         showHeaderAnnotations: false,

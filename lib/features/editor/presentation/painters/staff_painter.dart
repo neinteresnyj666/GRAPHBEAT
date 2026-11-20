@@ -228,6 +228,41 @@ class StaffPainter extends CustomPainter {
     return offsets;
   }
 
+  /// Preserve standard head alignment; only the ride-bell diamond has a
+  /// deliberate one-physical-pixel left engraving correction.
+  double _headStemwardOffset(
+    DrumInstrument instrument,
+    DrumTechnique technique,
+    bool stemsUp,
+  ) {
+    final double pixel = 1 / (scale * devicePixelRatio);
+    if (instrument.id == 'ride-bell') {
+      return -pixel;
+    }
+    // Keep the established placement for all other noteheads. The pixel
+    // correction above is deliberately limited to the ride-bell diamond.
+    return 0;
+  }
+
+  /// Filled oval heads sit one physical screen pixel closer to their stem.
+  /// Keep this correction off hollow heads and non-round percussion glyphs.
+  double _filledHeadStemwardNudge(
+    DrumInstrument instrument,
+    int baseDuration,
+    DrumTechnique technique,
+    bool stemsUp,
+  ) {
+    if (StaffGlyphs.headCode(instrument, baseDuration, technique) != 0xE0A4) {
+      return 0;
+    }
+    final double pixel = 1 / (scale * devicePixelRatio);
+    return stemsUp ? pixel : -pixel;
+  }
+
+  /// Cowbell's triangle sits one physical pixel lower than its staff position.
+  double _cowbellHeadOffsetY(DrumInstrument instrument) =>
+      instrument.id == 'cowbell' ? 1 / (scale * devicePixelRatio) : 0;
+
   List<int> get voices {
     final active = <int>{
       for (final bar in pattern.measures)
@@ -342,8 +377,21 @@ class StaffPainter extends CustomPainter {
               left +
                   measureLayout(i).x(token.positionTicks) +
                   (offsets[note.id] ?? 0) +
-                  voice.engravingOffset,
-              staffTop + StaffRhythm.position(note.instrumentId) * 5.0,
+                  voice.engravingOffset +
+                  _headStemwardOffset(
+                    DrumKit.requireById(note.instrumentId),
+                    note.technique,
+                    voice.directions[j],
+                  ) +
+                  _filledHeadStemwardNudge(
+                    DrumKit.requireById(note.instrumentId),
+                    token.baseDuration,
+                    note.technique,
+                    voice.directions[j],
+                  ),
+              staffTop +
+                  StaffRhythm.position(note.instrumentId) * 5.0 +
+                  _cowbellHeadOffsetY(DrumKit.requireById(note.instrumentId)),
             );
             first.putIfAbsent(note.id, () => point);
             last[note.id] = point;
@@ -377,7 +425,14 @@ class StaffPainter extends CustomPainter {
     return result;
   }
 
-  Iterable<({DrumNote note, MusicalPosition position, double offset})>
+  Iterable<
+    ({
+      DrumNote note,
+      MusicalPosition position,
+      double offset,
+      double verticalOffset,
+    })
+  >
   _headsForMeasure(Measure measure) sync* {
     for (final lane in StaffRhythm.plan(measure, voicing).voices) {
       final directions = lane.directions;
@@ -388,7 +443,23 @@ class StaffPainter extends CustomPainter {
           yield (
             note: note,
             position: token.position,
-            offset: (offsets[note.id] ?? 0) + lane.engravingOffset,
+            verticalOffset: _cowbellHeadOffsetY(
+              DrumKit.requireById(note.instrumentId),
+            ),
+            offset:
+                (offsets[note.id] ?? 0) +
+                lane.engravingOffset +
+                _headStemwardOffset(
+                  DrumKit.requireById(note.instrumentId),
+                  note.technique,
+                  directions[i],
+                ) +
+                _filledHeadStemwardNudge(
+                  DrumKit.requireById(note.instrumentId),
+                  token.baseDuration,
+                  note.technique,
+                  directions[i],
+                ),
           );
         }
       }
@@ -418,7 +489,9 @@ class StaffPainter extends CustomPainter {
                 left +
                     measureLayout(i).x(head.position.approximateTicks) +
                     head.offset,
-                staffTop + StaffRhythm.position(head.note.instrumentId) * 5.0,
+                staffTop +
+                    StaffRhythm.position(head.note.instrumentId) * 5.0 +
+                    head.verticalOffset,
               ) *
               scale;
         }
@@ -448,7 +521,9 @@ class StaffPainter extends CustomPainter {
           left +
               measureLayout(i).x(head.position.approximateTicks) +
               headXOffset,
-          staffTop + StaffRhythm.position(n.instrumentId) * 5.0,
+          staffTop +
+              StaffRhythm.position(n.instrumentId) * 5.0 +
+              head.verticalOffset,
         );
         final distance = (point - center).distance;
         if (distance < nearestDistance) {
@@ -687,7 +762,9 @@ class StaffPainter extends CustomPainter {
         left +
             measureLayout(index).x(head.position.approximateTicks) +
             head.offset,
-        staffTop + StaffRhythm.position(head.note.instrumentId) * 5.0,
+        staffTop +
+            StaffRhythm.position(head.note.instrumentId) * 5.0 +
+            head.verticalOffset,
       );
       final distance = (local - center).distance;
       if (distance < nearest) {
@@ -854,7 +931,9 @@ class StaffPainter extends CustomPainter {
           left +
               measureLayout(i).x(head.position.approximateTicks) +
               headOffset,
-          staffTop + StaffRhythm.position(n.instrumentId) * 5.0,
+          staffTop +
+              StaffRhythm.position(n.instrumentId) * 5.0 +
+              head.verticalOffset,
         );
         if (rect.contains(center)) {
           found.add(NoteSelection(measureId: m.id, noteId: n.id));
@@ -886,7 +965,10 @@ class StaffPainter extends CustomPainter {
                   measureLayout(i).x(head.position.approximateTicks) +
                   headOffset) *
               scale,
-          (staffTop + StaffRhythm.position(note.instrumentId) * 5.0) * scale,
+          (staffTop +
+                  StaffRhythm.position(note.instrumentId) * 5.0 +
+                  head.verticalOffset) *
+              scale,
         );
         final Rect headBounds = Rect.fromCenter(
           center: center,
@@ -1398,7 +1480,18 @@ class StaffPainter extends CustomPainter {
               final yy = _snapStaffCoordinate(
                 top + StaffRhythm.position(n.instrumentId) * 5,
               );
-              final headX = _snapStaffCoordinate(xx + (headOffsets[n.id] ?? 0));
+              final headX = _snapStaffCoordinate(
+                xx +
+                    (headOffsets[n.id] ?? 0) +
+                    _headStemwardOffset(instrument, n.technique, up) +
+                    _filledHeadStemwardNudge(
+                      instrument,
+                      t.baseDuration,
+                      n.technique,
+                      up,
+                    ),
+              );
+              final double noteY = yy + _cowbellHeadOffsetY(instrument);
               if (yy <= top - 10 || yy >= top + 50) {
                 for (
                   var ledger = yy < top ? top - 10 : top + 50;
@@ -1414,7 +1507,7 @@ class StaffPainter extends CustomPainter {
               }
               StaffGlyphs.head(
                 canvas,
-                Offset(headX, yy),
+                Offset(headX, noteY),
                 instrument,
                 t.baseDuration,
                 n.musicalPosition.approximateTicks == t.positionTicks &&
@@ -1458,9 +1551,23 @@ class StaffPainter extends CustomPainter {
                   final graceX = StaffMeasureLayout.graceX(headX, graceIndex);
                   final double graceY =
                       top + StaffRhythm.position(grace.instrumentId) * 5;
+                  final double graceHeadX = _snapStaffCoordinate(
+                    graceX +
+                        _headStemwardOffset(
+                          graceInstrument,
+                          grace.technique,
+                          true,
+                        ) +
+                        _filledHeadStemwardNudge(
+                          graceInstrument,
+                          240,
+                          grace.technique,
+                          true,
+                        ),
+                  );
                   StaffGlyphs.head(
                     canvas,
-                    Offset(graceX, graceY),
+                    Offset(graceHeadX, graceY),
                     graceInstrument,
                     240,
                     NoteArticulation.normal,
@@ -1540,6 +1647,7 @@ class StaffPainter extends CustomPainter {
             final stemX = _snapStaffStrokeCoordinate(
               xx +
                   (headOffsets[anchor.id] ?? 0) +
+                  _headStemwardOffset(anchorInstrument, anchor.technique, up) +
                   (up ? 1 : -1) *
                       StaffGlyphs.stemAttachmentX(
                         anchorInstrument,
@@ -1553,6 +1661,7 @@ class StaffPainter extends CustomPainter {
               final double stemStart = _snapStaffCoordinate(
                 top +
                     StaffRhythm.position(anchor.instrumentId) * 5 +
+                    _cowbellHeadOffsetY(anchorInstrument) +
                     StaffGlyphs.stemAttachmentOffset(
                       anchorInstrument,
                       anchor.technique,
@@ -1610,11 +1719,13 @@ class StaffPainter extends CustomPainter {
             }
             final int forwardBeams = beamLinks[ti].forward;
             final int backwardBeams = beamLinks[ti].backward;
-            final double beamWidth = _staffStrokeWidth(3);
+            final double beamWidth = _staffStrokeWidth(
+              StaffGlyphs.beamThickness,
+            );
             for (var b = 0; b < t.beams; b++) {
               final yy = _snapStaffStrokeCoordinate(
-                stemEnd + (up ? 1 : -1) * b * 5,
-                3,
+                stemEnd + (up ? 1 : -1) * b * StaffGlyphs.beamSeparation,
+                beamWidth,
               );
               if (b < forwardBeams) {
                 final nextToken = next!;
@@ -1631,8 +1742,16 @@ class StaffPainter extends CustomPainter {
                   nextAnchor.instrumentId,
                 );
                 final double nextStemX = _snapStaffStrokeCoordinate(
-                  x(nextToken.positionTicks) +
+                  _snapStaffCoordinate(
+                        x(nextToken.positionTicks) +
+                            notationVoice.engravingOffset,
+                      ) +
                       (nextHeadOffsets[nextAnchor.id] ?? 0) +
+                      _headStemwardOffset(
+                        nextInstrument,
+                        nextAnchor.technique,
+                        up,
+                      ) +
                       (up ? 1 : -1) *
                           StaffGlyphs.stemAttachmentX(
                             nextInstrument,
@@ -1641,13 +1760,7 @@ class StaffPainter extends CustomPainter {
                           ),
                   1.1,
                 );
-                _drawSnappedBeam(
-                  canvas,
-                  stemX - stemWidth / 2,
-                  nextStemX + stemWidth / 2,
-                  yy,
-                  beamWidth,
-                );
+                _drawSnappedBeam(canvas, stemX, nextStemX, yy, beamWidth);
               } else if (b >= backwardBeams) {
                 if (forwardBeams > 0 || backwardBeams > 0) {
                   final direction = StaffRhythm.beamletDirection(
@@ -1658,8 +1771,8 @@ class StaffPainter extends CustomPainter {
                   if (direction == null) continue;
                   _drawSnappedBeam(
                     canvas,
-                    stemX - direction * stemWidth / 2,
-                    stemX + direction * (9 + stemWidth / 2),
+                    stemX,
+                    stemX + direction * 9,
                     yy,
                     beamWidth,
                   );
@@ -1688,8 +1801,34 @@ class StaffPainter extends CustomPainter {
               for (final note in t.notes) {
                 final int position = StaffRhythm.position(note.instrumentId);
                 final double y = top + position * 5 - (position.isEven ? 5 : 0);
+                final DrumInstrument instrument = DrumKit.requireById(
+                  note.instrumentId,
+                );
+                final NoteArticulation articulation =
+                    instrument.supportsArticulation(note.articulation)
+                    ? note.articulation
+                    : NoteArticulation.normal;
+                final double dotOffset = articulation == NoteArticulation.ghost
+                    ? StaffGlyphs.ghostDottedNoteOffset(
+                        instrument,
+                        t.baseDuration,
+                        note.technique,
+                      )
+                    : 11;
                 canvas.drawCircle(
-                  Offset(xx + (headOffsets[note.id] ?? 0) + 11, y),
+                  Offset(
+                    xx +
+                        (headOffsets[note.id] ?? 0) +
+                        _headStemwardOffset(instrument, note.technique, up) +
+                        _filledHeadStemwardNudge(
+                          instrument,
+                          t.baseDuration,
+                          note.technique,
+                          up,
+                        ) +
+                        dotOffset,
+                    y,
+                  ),
                   1.6,
                   ink,
                 );
@@ -1749,6 +1888,16 @@ class StaffPainter extends CustomPainter {
             for (final note in voice.tokens[tokenIndex].notes)
               note.id: voice.tokens[tokenIndex].baseDuration,
       };
+      final Map<String, bool> headDirections = <String, bool>{
+        for (final voice in measurePlan.voices)
+          for (
+            var tokenIndex = 0;
+            tokenIndex < voice.tokens.length;
+            tokenIndex++
+          )
+            for (final note in voice.tokens[tokenIndex].notes)
+              note.id: voice.directions[tokenIndex],
+      };
       for (final hairpin in measurePlan.hairpins) {
         const double hairpinOverhang = 2.0;
         final DynamicMark dynamicMark = hairpin.crescendo
@@ -1779,7 +1928,18 @@ class StaffPainter extends CustomPainter {
                 );
                 final double center = _snapStaffCoordinate(
                   x(note.musicalPosition.approximateTicks) +
-                      (headOffsets[note.id] ?? 0),
+                      (headOffsets[note.id] ?? 0) +
+                      _headStemwardOffset(
+                        instrument,
+                        note.technique,
+                        headDirections[note.id] ?? true,
+                      ) +
+                      _filledHeadStemwardNudge(
+                        instrument,
+                        writtenDurations[note.id] ?? note.durationTicks,
+                        note.technique,
+                        headDirections[note.id] ?? true,
+                      ),
                 );
                 final double halfWidth = StaffGlyphs.headHalfWidth(
                   instrument,
@@ -1994,17 +2154,27 @@ class StaffPainter extends CustomPainter {
     double centerY,
     double width,
   ) {
-    final double snappedLeft = _snapStaffCoordinate(math.min(startX, endX));
-    final double snappedRight = _snapStaffCoordinate(math.max(startX, endX));
-    final double snappedCenterY = _snapStaffStrokeCoordinate(centerY, 3);
+    // Use exactly the same snapped onset as the stem at each endpoint.
+    // Cover its full stroke, never stop at a separately rounded centre: a
+    // half-pixel centre can otherwise leave a dark pixel at the join.
+    final double halfStemWidth = _staffStrokeWidth(1.1) / 2;
+    final double snappedLeft = _snapStaffCoordinate(
+      math.min(startX, endX) - halfStemWidth,
+    );
+    final double snappedRight = _snapStaffCoordinate(
+      math.max(startX, endX) + halfStemWidth,
+    );
+    final double snappedCenterY = _snapStaffStrokeCoordinate(centerY, width);
+    final double snappedTop = _snapStaffCoordinate(snappedCenterY - width / 2);
+    final double snappedBottom = _snapStaffCoordinate(
+      snappedCenterY + width / 2,
+    );
+    if (snappedRight <= snappedLeft || snappedBottom <= snappedTop) return;
     canvas.drawRect(
-      Rect.fromLTRB(
-        snappedLeft,
-        snappedCenterY - width / 2,
-        snappedRight,
-        snappedCenterY + width / 2,
-      ),
-      Paint()..color = palette.textPrimary,
+      Rect.fromLTRB(snappedLeft, snappedTop, snappedRight, snappedBottom),
+      Paint()
+        ..color = palette.textPrimary
+        ..isAntiAlias = false,
     );
   }
 }

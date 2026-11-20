@@ -1,3 +1,5 @@
+import 'package:ostinato/features/editor/presentation/painters/staff_glyphs.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -191,9 +193,12 @@ void main() {
 
       final first = painter.xForTimelineTick(0) / StaffPainter.scale;
       final second = painter.xForTimelineTick(240) / StaffPainter.scale;
-      expect(ink(first + 11, 52), isTrue);
-      expect(ink(second + 1, 52), isTrue);
-      expect(ink((first + second) / 2, 52), isFalse);
+      expect(ink(first + 11, 47 + StaffGlyphs.beamSeparation), isTrue);
+      expect(ink(second + 1, 47 + StaffGlyphs.beamSeparation), isTrue);
+      expect(
+        ink((first + second) / 2, 47 + StaffGlyphs.beamSeparation),
+        isFalse,
+      );
       expect(ink((first + second) / 2, 47), isTrue);
       final svg = await buildScoreSvg(
         pattern: after,
@@ -206,10 +211,16 @@ void main() {
               .allMatches(svg)
               .where(
                 (m) =>
-                    (double.parse(m[2]!) - 52 * StaffPainter.scale).abs() <
+                    (double.parse(m[2]!) -
+                                (47 + StaffGlyphs.beamSeparation) *
+                                    StaffPainter.scale)
+                            .abs() <
                         .02 &&
                     m[2] == m[4] &&
-                    (double.parse(m[5]!) - 3 * StaffPainter.scale).abs() < .02,
+                    (double.parse(m[5]!) -
+                                StaffGlyphs.beamThickness * StaffPainter.scale)
+                            .abs() <
+                        .02,
               )
               .toList();
       expect(hooks, hasLength(2));
