@@ -1,3 +1,6 @@
+import '../../../app/studio_navigation.dart';
+import '../../home/presentation/studio_settings_dialog.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -326,14 +329,14 @@ class _RhythmSpaceCaptureState extends State<_RhythmSpaceCapture> {
   );
 }
 
-class _DictationHeader extends StatelessWidget {
+class _DictationHeader extends ConsumerWidget {
   const _DictationHeader({required this.onBack, required this.onHistory});
 
   final VoidCallback onBack;
   final VoidCallback onHistory;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final StudioPalette palette = context.studio;
     return AppToolbar(
       height: 70,
@@ -374,7 +377,11 @@ class _DictationHeader extends StatelessWidget {
           TextButton.icon(
             onPressed: onBack,
             icon: const Icon(Icons.arrow_back_rounded, size: 17),
-            label: const Text('Back to editor'),
+            label: Text(
+              ref.watch(studioNavigationProvider) == StudioSurface.home
+                  ? 'Back to Home'
+                  : 'Back to editor',
+            ),
             style: TextButton.styleFrom(
               foregroundColor: palette.textSecondary,
               textStyle: Theme.of(context).textTheme.labelLarge,
@@ -491,7 +498,11 @@ class _SettingsPanel extends StatelessWidget {
       _MidiInputSetting(state: state, controller: controller),
       if (state.midiConnected) ...<Widget>[
         const SizedBox(height: AppSpacing.xs),
-        _MidiTimingCalibration(state: state, controller: controller),
+        TextButton.icon(
+          onPressed: () => showStudioSettings(context),
+          icon: const Icon(Icons.tune_rounded),
+          label: const Text('MIDI timing settings'),
+        ),
       ],
       const SizedBox(height: AppSpacing.xs),
       _StepperSetting(
@@ -1917,66 +1928,6 @@ class _MidiInputSettingState extends State<_MidiInputSetting> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _MidiTimingCalibration extends StatelessWidget {
-  const _MidiTimingCalibration({required this.state, required this.controller});
-
-  final RhythmDictationState state;
-  final RhythmDictationController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final canCalibrate = state.suggestedMidiOffset != null;
-    final bool canAdjust = !state.isPlaying;
-    return _SettingBlock(
-      title: 'MIDI timing',
-      child: Column(
-        children: <Widget>[
-          _StepperSetting(
-            label: 'Input offset',
-            value: '${state.midiInputCompensationMs} ms',
-            enabled: canAdjust,
-            onDecrease: () => controller.adjustMidiInputCompensation(-5),
-            onIncrease: () => controller.adjustMidiInputCompensation(5),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: canCalibrate
-                  ? () {
-                      final int? applied = controller
-                          .calibrateMidiInputFromLastTake();
-                      if (applied == null || !context.mounted) return;
-                      final String sign = applied > 0 ? '+' : '';
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'MIDI input offset adjusted by $sign$applied ms. Try another take to check.',
-                            ),
-                            duration: const Duration(seconds: 3),
-                          ),
-                        );
-                    }
-                  : null,
-              icon: const Icon(Icons.tune_rounded, size: 16),
-              label: const Text('Align to last take'),
-            ),
-          ),
-          Text(
-            'Positive offset records MIDI hits earlier.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: context.studio.textDisabled,
-              letterSpacing: 0,
-            ),
-          ),
-        ],
       ),
     );
   }

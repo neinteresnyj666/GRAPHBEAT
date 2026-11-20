@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 
 import 'app/ostinato_app.dart';
 import 'app/theme/app_theme.dart';
-import 'features/editor/presentation/controllers/editor_controller.dart';
 import 'features/projects/presentation/project_actions.dart';
 
 Future<void> main() async {
@@ -30,14 +29,7 @@ class _StartupState extends State<_Startup> {
     final next = ProviderContainer();
     try {
       final repository = next.read(projectRepositoryProvider);
-      final projects = await repository.listProjects();
-      if (projects.isNotEmpty) {
-        final saved = await repository.loadRevision(projects.first.id);
-        next.read(editorControllerProvider.notifier).openPattern(saved.pattern);
-        next
-            .read(savedPatternProvider.notifier)
-            .mark(saved.pattern, saved.revision);
-      }
+      await repository.listProjects();
       if (!mounted) {
         next.dispose();
         return;
@@ -92,7 +84,7 @@ class _StartupState extends State<_Startup> {
                   : const Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        StudioBrand(),
+                        StudioBrand(homeEnabled: false),
                         SizedBox(height: 24),
                         CircularProgressIndicator(strokeWidth: 2),
                         SizedBox(height: 16),

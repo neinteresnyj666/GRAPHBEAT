@@ -1,3 +1,17 @@
+import '../../../app/studio_navigation.dart';
+import '../../home/presentation/home_dashboard.dart';
+import '../../home/presentation/studio_settings_dialog.dart';
+import '../../home/data/recent_projects.dart';
+import '../../playback/data/web_audio_engine.dart';
+import '../../playback/presentation/standalone_metronome_controller.dart';
+import '../../playback/presentation/standalone_metronome_screen.dart';
+import '../../rhythm_dictation/presentation/rhythm_dictation_controller.dart';
+import '../../rhythm_dictation/presentation/rhythm_dictation_screen.dart';
+import '../../practice/presentation/practice_screen.dart';
+import '../../editor/presentation/widgets/instrument_mixer_dialog.dart';
+import '../data/project_templates.dart';
+import '../../../core/widgets/app_dialog.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -64,6 +78,10 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   String? _activeTabId;
   bool _initialTabScheduled = false;
   bool _reportedDraftStorageError = false;
+  bool _editorOpened = false;
+  bool _toolRouteOpen = false;
+  bool _practiceAfterOpen = false;
+  final _homeActions = ProjectActionController();
   final _drafts = SessionDrafts();
   late final _exit = _drafts.onPageExit(_flushDrafts);
 
@@ -80,7 +98,8 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
         final restored = _drafts.read();
         final revision = ref.read(savedPatternProvider.notifier).revision;
         final sessions = [
-          if (restored.isEmpty ||
+          if ((restored.isEmpty &&
+                  ref.read(studioNavigationProvider) == StudioSurface.editor) ||
               (saved != null && !restored.any((d) => d.pattern.id == saved.id)))
             _createSession(initial, savedPattern: saved, revision: revision),
           for (final draft in restored)
@@ -90,13 +109,16 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
               newBlank: draft.pattern.name == 'Untitled',
             )..draftId = draft.pattern.id,
         ];
+        if (sessions.isEmpty) return;
         final tab = sessions.last;
         setState(() {
           _tabs.addAll(sessions);
           _activeTabId = tab.id;
         });
         _updateExitGuard();
-        tab.focusNode.requestFocus();
+        if (ref.read(studioNavigationProvider) == StudioSurface.editor) {
+          tab.focusNode.requestFocus();
+        }
       });
     }
   }
@@ -148,6 +170,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     );
     tab.saves = container.listen(savedPatternProvider, (_, _) {
       _writeDraft(tab);
+      if (mounted) ref.invalidate(homeProjectsProvider);
     });
     return tab;
   }
@@ -229,6 +252,14 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     TimelineRangeSelection? loopRange,
     bool newBlank = false,
   }) {
+    ref.read(recentProjectsProvider.notifier).opened(pattern.id);
+    ref.read(studioNavigationProvider.notifier).editor();
+    if (_practiceAfterOpen) {
+      _practiceAfterOpen = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openStudioTool(StudioTool.practice);
+      });
+    }
     for (final tab in _tabs) {
       if (tab.container.read(editorControllerProvider).pattern.id ==
           pattern.id) {
@@ -274,6 +305,13 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   }
 
   void _selectTab(String id) {
+    ref.read(studioNavigationProvider.notifier).editor();
+    final tab = _tabs.where((t) => t.id == id).firstOrNull;
+    if (tab != null) {
+      ref
+          .read(recentProjectsProvider.notifier)
+          .opened(tab.container.read(editorControllerProvider).pattern.id);
+    }
     if (id == _activeTabId) return;
     _activeTab?.container.read(playbackProvider.notifier).stop();
     FocusManager.instance.primaryFocus?.unfocus();
@@ -373,8 +411,229 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     super.dispose();
   }
 
+  Future<void> _stopStudio() async {
+    for (final tab in _tabs) {
+      await tab.container.read(playbackProvider.notifier).stop();
+    }
+    if (_parent!.exists(standaloneMetronomeProvider)) {
+      _parent!.read(standaloneMetronomeProvider.notifier).stop();
+    }
+    if (_parent!.exists(rhythmDictationProvider)) {
+      _parent!.read(rhythmDictationProvider.notifier).stop();
+    }
+  }
+
+  void _resumeEditor() {
+    if (_tabs.isEmpty) {
+      _newBlankProject();
+    } else {
+      _selectTab(_activeTabId ?? _tabs.last.id);
+    }
+    ref.read(studioNavigationProvider.notifier).editor();
+  }
+
+  Future<void> _openSaved(String id) async {
+    try {
+      final loaded = await ref.read(projectRepositoryProvider).loadRevision(id);
+      if (mounted) _openProject(loaded.pattern, revision: loaded.revision);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open project: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteSaved(String id) async {
+    final yes = await showAppConfirmation(
+      context: context,
+      title: 'Delete saved project?',
+      description: 'This removes the saved copy from your local library. Open editor tabs remain available.',
+      confirmLabel: 'Delete project',
+      destructive: true,
+    );
+    if (!yes || !mounted) return;
+    try {
+      await ref.read(projectRepositoryProvider).remove(id);
+      if (!mounted) return;
+      _forgetSavedProject(id);
+      ref.invalidate(homeProjectsProvider);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete project: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showTemplates() async {
+    final result = await showDialog<ProjectTemplate>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Project Templates'),
+        content: SizedBox(
+          width: 450,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final t in ProjectTemplate.values)
+                ListTile(
+                  leading: Icon(
+                    t == ProjectTemplate.blank
+                        ? Icons.note_add_outlined
+                        : Icons.library_music_outlined,
+                  ),
+                  title: Text(projectTemplateLabel(t)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.pop(context, t),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) return;
+    _openProject(
+      createProjectFromTemplate(
+        result == ProjectTemplate.blank
+            ? 'Untitled'
+            : projectTemplateLabel(result),
+        result,
+      ),
+      newBlank: result == ProjectTemplate.blank,
+    );
+  }
+
+  Future<void> _settings() async {
+    await _stopStudio();
+    if (!mounted) return;
+    await showStudioSettings(
+      context,
+      onMixer: _activeTab == null
+          ? null
+          : () {
+              final tab = _activeTab!;
+              showInstrumentMixer(
+                context,
+                state: tab.container.read(editorControllerProvider),
+                controller: tab.container.read(
+                  editorControllerProvider.notifier,
+                ),
+              );
+            },
+    );
+  }
+
+  Future<void> _openStudioTool(StudioTool tool) async {
+    if (_toolRouteOpen) return;
+    if (tool == StudioTool.practice && _activeTab == null) {
+      _practiceAfterOpen = true;
+      await _homeActions.execute('open');
+      _practiceAfterOpen = false;
+      return;
+    }
+    setState(() => _toolRouteOpen = true);
+    unawaited(WebAudioEngine.unlockFromUserGesture().catchError((Object _) {}));
+    await _stopStudio();
+    if (!mounted) return;
+    final child = switch (tool) {
+      StudioTool.metronome => const StandaloneMetronomeScreen(),
+      StudioTool.rhythmTrainer => const RhythmDictationScreen(),
+      StudioTool.practice => PracticeScreen(
+        source: _activeTab!.container.read(editorControllerProvider).pattern,
+      ),
+    };
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final route = PageRouteBuilder<void>(
+      transitionDuration: Duration(milliseconds: reduced ? 0 : 220),
+      reverseTransitionDuration: Duration(milliseconds: reduced ? 0 : 180),
+      pageBuilder: (_, _, _) =>
+          UncontrolledProviderScope(container: _parent!, child: child),
+      transitionsBuilder: (context, animation, secondary, child) =>
+          SlideTransition(
+            position: Tween(begin: const Offset(.035, 0), end: Offset.zero)
+                .animate(
+                  CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.easeOutCubic,
+                  ),
+                ),
+            child: child,
+          ),
+    );
+    try {
+      await Navigator.of(context).push(route);
+      await route.completed;
+    } finally {
+      if (mounted) {
+        await _stopStudio();
+        if (mounted) setState(() => _toolRouteOpen = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final surface = ref.watch(studioNavigationProvider);
+    ref.listen(studioNavigationProvider, (previous, next) {
+      if (next == StudioSurface.home) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        unawaited(_stopStudio());
+        _flushDrafts();
+        ref.invalidate(homeProjectsProvider);
+      }
+    });
+    if (surface == StudioSurface.editor) _editorOpened = true;
+    return ProjectTabsScope(
+      openProject: _openProject,
+      onProjectRemoved: _forgetSavedProject,
+      openStudioTool: _openStudioTool,
+      child: Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_editorOpened)
+              Positioned.fill(
+                child: Offstage(
+                  offstage: surface == StudioSurface.home,
+                  child: _workspace(context),
+                ),
+              ),
+            if (surface == StudioSurface.home)
+              Positioned.fill(
+                child: HomeDashboard(
+                  onNew: _newBlankProject,
+                  onLibrary: () => _homeActions.execute('open'),
+                  onImport: () => _homeActions.execute('import'),
+                  onTemplates: _showTemplates,
+                  onSettings: _settings,
+                  onEditor: _resumeEditor,
+                  onTool: _openStudioTool,
+                  onOpen: _openSaved,
+                  onDelete: _deleteSaved,
+                ),
+              ),
+            ProjectActions(
+              key: const ValueKey('home-project-actions'),
+              controller: _homeActions,
+              hasProject: false,
+              showButton: false,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _workspace(BuildContext context) {
     final ProjectTabSession? active = _activeTab;
     if (active == null) {
       if (!_initialTabScheduled) return const SizedBox.shrink();
@@ -412,16 +671,27 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
         for (final ProjectTabSession tab in _tabs)
           ExcludeFocus(
             key: ValueKey(tab.id),
-            excluding: tab.id != active.id,
+            excluding:
+                tab.id != active.id ||
+                ref.read(studioNavigationProvider) != StudioSurface.editor ||
+                _toolRouteOpen,
             child: TickerMode(
-              enabled: tab.id == active.id,
+              enabled:
+                  tab.id == active.id &&
+                  ref.read(studioNavigationProvider) == StudioSurface.editor &&
+                  !_toolRouteOpen,
               child: UncontrolledProviderScope(
                 container: tab.container,
                 child: ProjectTabsScope(
                   openProject: _openProject,
                   onProjectRemoved: _forgetSavedProject,
+                  openStudioTool: _openStudioTool,
                   child: EditorScreen(
-                    active: tab.id == active.id,
+                    active:
+                        tab.id == active.id &&
+                        ref.read(studioNavigationProvider) ==
+                            StudioSurface.editor &&
+                        !_toolRouteOpen,
                     focusNode: tab.focusNode,
                     tabsBar: ProjectTabsBar(
                       tabs: List<ProjectTabSession>.unmodifiable(_tabs),

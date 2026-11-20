@@ -1,3 +1,5 @@
+import '../../../../app/studio_navigation.dart';
+import '../../../projects/presentation/project_tab_scope.dart';
 import '../widgets/tuplet_menu.dart';
 import '../widgets/sticking_assignment_dialog.dart';
 import '../controllers/sticking_assignment.dart';
@@ -49,7 +51,6 @@ import '../widgets/project_name_dialog.dart';
 import '../widgets/instrument_mixer_dialog.dart';
 import '../widgets/notation_tools_dock.dart';
 import '../../data/initial_pattern.dart';
-import '../../../projects/presentation/project_tab_scope.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({
@@ -746,22 +747,40 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     onUndo: controller.undo,
                     onRedo: controller.redo,
                     onShowHelp: () => showStudioHelp(context),
-                    onOpenMetronome: () => unawaited(
-                      _openTool(
-                        (_) => const ProviderScope(
-                          child: StandaloneMetronomeScreen(),
-                        ),
-                      ),
-                    ),
-                    onOpenRhythmDictation: () => unawaited(
-                      _openTool(
-                        (_) =>
-                            const ProviderScope(child: RhythmDictationScreen()),
-                      ),
-                    ),
-                    onOpenPractice: () => unawaited(
-                      _openTool((_) => PracticeScreen(source: state.pattern)),
-                    ),
+                    onOpenMetronome: () =>
+                        ProjectTabsScope.maybeOf(context)?.openStudioTool !=
+                            null
+                        ? ProjectTabsScope.maybeOf(context)!
+                              .openStudioTool!(StudioTool.metronome)
+                        : unawaited(
+                            _openTool(
+                              (_) => const ProviderScope(
+                                child: StandaloneMetronomeScreen(),
+                              ),
+                            ),
+                          ),
+                    onOpenRhythmDictation: () =>
+                        ProjectTabsScope.maybeOf(context)?.openStudioTool !=
+                            null
+                        ? ProjectTabsScope.maybeOf(context)!
+                              .openStudioTool!(StudioTool.rhythmTrainer)
+                        : unawaited(
+                            _openTool(
+                              (_) => const ProviderScope(
+                                child: RhythmDictationScreen(),
+                              ),
+                            ),
+                          ),
+                    onOpenPractice: () =>
+                        ProjectTabsScope.maybeOf(context)?.openStudioTool !=
+                            null
+                        ? ProjectTabsScope.maybeOf(context)!
+                              .openStudioTool!(StudioTool.practice)
+                        : unawaited(
+                            _openTool(
+                              (_) => PracticeScreen(source: state.pattern),
+                            ),
+                          ),
                     onOpenMixer: () {
                       unawaited(
                         showInstrumentMixer(

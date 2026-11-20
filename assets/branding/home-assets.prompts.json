@@ -1,0 +1,24 @@
+{
+  "mode": "Built-in image_gen",
+  "background": {
+    "file": "assets/branding/home-drums-clean.png",
+    "prompt": "Use case: photorealistic-natural. Create a BRAND NEW photograph FROM SCRATCH, not an edit, not an inpaint and not a recomposition of previous generated images. The attached original dashboard is ONLY a mood/composition reference for its black drum photograph; ignore every interface element. Asset: seamless 16:9 monochrome background for a professional drum notation app. Photograph a REAL mechanically plausible minimal acoustic drum setup, low-key charcoal/black shells with restrained brushed silver hardware. Close three-quarter view similar to the reference: one large bass drum low right-center, ONE small mounted rack tom above it on a proper mount, ONE snare beside it on its own snare stand. ONE large crash cymbal high right on its OWN conventional separate single chrome cymbal stand, visually unambiguous one pole from cymbal to tripod base. A single softly out-of-focus rear cymbal may be visible at upper center on a DIFFERENT independent stand. NO HI-HAT ANYWHERE: no paired cymbals, no hi-hat pedal, no pull rod, no second cymbal sharing the crash stand. NO floor tom at far right, NO second floor tom, NO duplicate drums or surplus stands, no impossible merged hardware. Count and construct components as a real professional drum photographer would. All drums, hoops, lugs, supports and shadows physically coherent, crisp and natural without malformed details. Kit comfortably within the right 60% of the image with a clean soft fade into almost-black empty studio on the left for UI text. Do not crop instruments with hard rectangular cutouts. Smooth simple dark surrounding background, no texture grid, no drawn lines, no user interface, no panels, no icons, no typography, no watermark. Wide cinematic 16:9. Photographic realism and clean hardware take priority over exact object silhouette matching. Preserve the original reference's restrained grayscale mood.",
+    "reference": "C:/Users/7ERXOTb/Downloads/Ostinato Drum Studio Dashboard.png",
+    "note": "Generated from scratch; the reference is composition/mood only."
+  },
+  "logo": {
+    "file": "assets/branding/logo-transparent.png",
+    "prompt": "Use case: logo-brand. Reproduce the supplied EXISTING white Ostinato logo as an immaculate flat white mark on a genuinely transparent alpha background. Keep the recognizable exact design: a smooth circular white drum rim with six round lugs, containing the same bold abstract white crossed-brush/calligraphic emblem seen in the input. Use the input JPG as shape reference. This is CLEAN FLAT GRAPHIC artwork: absolutely no grit, no distressed effects, no stippling, no texture, no grain, no stray pixels, no photographic shading, no spray, no speckles, no white background residue, no shadow. All negative spaces between the white shapes must be perfectly transparent, including inside the ring. Smooth crisp silhouette with antialiased edges, centered square canvas with 6% transparent padding. No typography or extra shapes.",
+    "reference": "assets/branding/logo.jpg",
+    "transparent_background": true
+  },
+  "icons": {
+    "implementation": "Original Flutter CustomPainter vectors in home_dashboard.dart",
+    "subjects": [
+      "score and pencil",
+      "pendulum metronome",
+      "listening ear",
+      "minimal acoustic drum kit"
+    ]
+  }
+}

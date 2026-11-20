@@ -89,8 +89,22 @@ class ProjectSave extends Notifier<bool> {
 }
 
 /// Диалоги библиотеки/обмена и файловые побочные эффекты, отделённые от музыки.
+class ProjectActionController {
+  Future<void> Function(String)? _run;
+  Future<void> execute(String action) async {
+    await _run?.call(action);
+  }
+}
+
 class ProjectActions extends ConsumerStatefulWidget {
-  const ProjectActions({super.key, this.hasProject = true});
+  const ProjectActions({
+    super.key,
+    this.hasProject = true,
+    this.controller,
+    this.showButton = true,
+  });
+  final ProjectActionController? controller;
+  final bool showButton;
   final bool hasProject;
   @override
   ConsumerState<ProjectActions> createState() => _ProjectActionsState();
@@ -98,6 +112,17 @@ class ProjectActions extends ConsumerStatefulWidget {
 
 class _ProjectActionsState extends ConsumerState<ProjectActions> {
   bool busy = false;
+  @override
+  void initState() {
+    super.initState();
+    widget.controller?._run = (value) => run(() => action(value));
+  }
+
+  @override
+  void dispose() {
+    widget.controller?._run = null;
+    super.dispose();
+  }
 
   /// Защищает меню от повторного запуска операции и показывает реальную ошибку через SnackBar.
   Future<void> run(Future<void> Function() action) async {
@@ -643,219 +668,237 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                   height: 500,
                   child: Column(
                     children: [
-                      TextField(
-                        controller: searchController,
-                        decoration: const InputDecoration(
-                          hintText: 'Search projects, styles or collections',
-                          prefixIcon: Icon(Icons.search_rounded),
-                          isDense: true,
+                      Flexible(
+                        flex: 3,
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextField(
+                                controller: searchController,
+                                decoration: const InputDecoration(
+                                  hintText:
+                                      'Search projects, styles or collections',
+                                  prefixIcon: Icon(Icons.search_rounded),
+                                  isDense: true,
+                                ),
+                                onChanged: (String value) =>
+                                    setDialogState(() => searchQuery = value),
+                              ),
+                              const SizedBox(height: 16),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Wrap(
+                                  spacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    FilterChip(
+                                      label: const Text('Favorites'),
+                                      avatar: const Icon(
+                                        Icons.star_rounded,
+                                        size: 17,
+                                      ),
+                                      selected: favoritesOnly,
+                                      onSelected: (value) => setDialogState(
+                                        () => favoritesOnly = value,
+                                      ),
+                                    ),
+                                    DropdownButton<String>(
+                                      value: collectionFilter ?? '',
+                                      hint: const Text('All collections'),
+                                      underline: const SizedBox.shrink(),
+                                      items: [
+                                        const DropdownMenuItem(
+                                          value: '',
+                                          child: Text('All collections'),
+                                        ),
+                                        for (final name
+                                            in collections.values
+                                                .whereType<String>()
+                                                .toSet()
+                                                .toList()
+                                              ..sort())
+                                          DropdownMenuItem(
+                                            value: name,
+                                            child: Text(name),
+                                          ),
+                                      ],
+                                      onChanged: (value) => setDialogState(
+                                        () => collectionFilter =
+                                            value == null || value.isEmpty
+                                            ? null
+                                            : value,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: StudioDropdownField<String>(
+                                      initialValue: meterFilter ?? '',
+                                      isDense: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Meter',
+                                        contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 8,
+                                        ),
+                                      ),
+                                      items: [
+                                        const DropdownMenuItem(
+                                          value: '',
+                                          child: Text('Any meter'),
+                                        ),
+                                        for (final String meter in meterOptions)
+                                          DropdownMenuItem(
+                                            value: meter,
+                                            child: Text(meter),
+                                          ),
+                                      ],
+                                      onChanged: (String? value) =>
+                                          setDialogState(
+                                            () => meterFilter =
+                                                value == null || value.isEmpty
+                                                ? null
+                                                : value,
+                                          ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: StudioDropdownField<String>(
+                                      initialValue: tempoFilter,
+                                      isDense: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Tempo',
+                                        contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 8,
+                                        ),
+                                      ),
+                                      items: const <DropdownMenuItem<String>>[
+                                        DropdownMenuItem(
+                                          value: '',
+                                          child: Text('Any tempo'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'slow',
+                                          child: Text('Up to 80 BPM'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'mid',
+                                          child: Text('81–110 BPM'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'fast',
+                                          child: Text('111–140 BPM'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'very-fast',
+                                          child: Text('141+ BPM'),
+                                        ),
+                                      ],
+                                      onChanged: (String? value) =>
+                                          setDialogState(
+                                            () => tempoFilter = value ?? '',
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 16),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: StudioDropdownField<String>(
+                                      initialValue: styleFilter ?? '',
+                                      isDense: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Style',
+                                        contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 8,
+                                        ),
+                                      ),
+                                      items: [
+                                        const DropdownMenuItem(
+                                          value: '',
+                                          child: Text('Any style'),
+                                        ),
+                                        for (final style
+                                            in styles.values
+                                                .whereType<String>()
+                                                .toSet()
+                                                .toList()
+                                              ..sort())
+                                          DropdownMenuItem(
+                                            value: style,
+                                            child: Text(style),
+                                          ),
+                                      ],
+                                      onChanged: (value) => setDialogState(
+                                        () => styleFilter =
+                                            value == null || value.isEmpty
+                                            ? null
+                                            : value,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: StudioDropdownField<int?>(
+                                      initialValue: difficultyFilter,
+                                      isDense: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Level',
+                                        contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 8,
+                                        ),
+                                      ),
+                                      items: const [
+                                        DropdownMenuItem<int?>(
+                                          value: null,
+                                          child: Text('Any level'),
+                                        ),
+                                        DropdownMenuItem<int?>(
+                                          value: 1,
+                                          child: Text('1 · Beginner'),
+                                        ),
+                                        DropdownMenuItem<int?>(
+                                          value: 2,
+                                          child: Text('2 · Easy'),
+                                        ),
+                                        DropdownMenuItem<int?>(
+                                          value: 3,
+                                          child: Text('3 · Mid'),
+                                        ),
+                                        DropdownMenuItem<int?>(
+                                          value: 4,
+                                          child: Text('4 · Advanced'),
+                                        ),
+                                        DropdownMenuItem<int?>(
+                                          value: 5,
+                                          child: Text('5 · Expert'),
+                                        ),
+                                      ],
+                                      onChanged: (value) => setDialogState(
+                                        () => difficultyFilter = value,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                        onChanged: (String value) =>
-                            setDialogState(() => searchQuery = value),
-                      ),
-                      const SizedBox(height: 16),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Wrap(
-                          spacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            FilterChip(
-                              label: const Text('Favorites'),
-                              avatar: const Icon(Icons.star_rounded, size: 17),
-                              selected: favoritesOnly,
-                              onSelected: (value) =>
-                                  setDialogState(() => favoritesOnly = value),
-                            ),
-                            DropdownButton<String>(
-                              value: collectionFilter ?? '',
-                              hint: const Text('All collections'),
-                              underline: const SizedBox.shrink(),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text('All collections'),
-                                ),
-                                for (final name
-                                    in collections.values
-                                        .whereType<String>()
-                                        .toSet()
-                                        .toList()
-                                      ..sort())
-                                  DropdownMenuItem(
-                                    value: name,
-                                    child: Text(name),
-                                  ),
-                              ],
-                              onChanged: (value) => setDialogState(
-                                () => collectionFilter =
-                                    value == null || value.isEmpty
-                                    ? null
-                                    : value,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: StudioDropdownField<String>(
-                              initialValue: meterFilter ?? '',
-                              isDense: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Meter',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                              ),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text('Any meter'),
-                                ),
-                                for (final String meter in meterOptions)
-                                  DropdownMenuItem(
-                                    value: meter,
-                                    child: Text(meter),
-                                  ),
-                              ],
-                              onChanged: (String? value) => setDialogState(
-                                () =>
-                                    meterFilter = value == null || value.isEmpty
-                                    ? null
-                                    : value,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: StudioDropdownField<String>(
-                              initialValue: tempoFilter,
-                              isDense: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Tempo',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                              ),
-                              items: const <DropdownMenuItem<String>>[
-                                DropdownMenuItem(
-                                  value: '',
-                                  child: Text('Any tempo'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'slow',
-                                  child: Text('Up to 80 BPM'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'mid',
-                                  child: Text('81–110 BPM'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'fast',
-                                  child: Text('111–140 BPM'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'very-fast',
-                                  child: Text('141+ BPM'),
-                                ),
-                              ],
-                              onChanged: (String? value) => setDialogState(
-                                () => tempoFilter = value ?? '',
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: StudioDropdownField<String>(
-                              initialValue: styleFilter ?? '',
-                              isDense: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Style',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                              ),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text('Any style'),
-                                ),
-                                for (final style
-                                    in styles.values
-                                        .whereType<String>()
-                                        .toSet()
-                                        .toList()
-                                      ..sort())
-                                  DropdownMenuItem(
-                                    value: style,
-                                    child: Text(style),
-                                  ),
-                              ],
-                              onChanged: (value) => setDialogState(
-                                () =>
-                                    styleFilter = value == null || value.isEmpty
-                                    ? null
-                                    : value,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: StudioDropdownField<int?>(
-                              initialValue: difficultyFilter,
-                              isDense: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Level',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                              ),
-                              items: const [
-                                DropdownMenuItem<int?>(
-                                  value: null,
-                                  child: Text('Any level'),
-                                ),
-                                DropdownMenuItem<int?>(
-                                  value: 1,
-                                  child: Text('1 · Beginner'),
-                                ),
-                                DropdownMenuItem<int?>(
-                                  value: 2,
-                                  child: Text('2 · Easy'),
-                                ),
-                                DropdownMenuItem<int?>(
-                                  value: 3,
-                                  child: Text('3 · Mid'),
-                                ),
-                                DropdownMenuItem<int?>(
-                                  value: 4,
-                                  child: Text('4 · Advanced'),
-                                ),
-                                DropdownMenuItem<int?>(
-                                  value: 5,
-                                  child: Text('5 · Expert'),
-                                ),
-                              ],
-                              onChanged: (value) => setDialogState(
-                                () => difficultyFilter = value,
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
                       const SizedBox(height: 16),
                       Expanded(
+                        flex: 2,
                         child: items.isEmpty
                             ? const Center(
                                 child: Text('No saved projects yet.'),
@@ -1062,6 +1105,11 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                   ),
                 ),
                 actions: [
+                  TextButton.icon(
+                    onPressed: () => Navigator.pop(context, '__import__'),
+                    icon: const Icon(Icons.file_open_outlined, size: 17),
+                    label: const Text('Import .ost'),
+                  ),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: const Text('Cancel'),
@@ -1076,6 +1124,10 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
           searchController.dispose,
         );
         if (id == null) return;
+        if (id == '__import__') {
+          await action('import');
+          return;
+        }
         final loaded = await repository.loadRevision(id);
         if (!mounted) return;
         final ProjectTabsScope? tabs = ProjectTabsScope.maybeOf(context);
@@ -1250,6 +1302,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.showButton) return const SizedBox.shrink();
     final pattern = ref.watch(editorControllerProvider).pattern;
     final saved = ref.watch(savedPatternProvider);
     final saving = ref.watch(savingProjectProvider);

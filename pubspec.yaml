@@ -29,6 +29,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/logo.jpg
+    - assets/branding/home-drums-clean.png
+    - assets/branding/logo-transparent.png
     - assets/audio/drums/
     - assets/audio/metronome/
     - assets/fonts/score_glyph_paths.json

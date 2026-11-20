@@ -1,3 +1,4 @@
+import 'package:ostinato/app/studio_navigation.dart';
 import 'package:ostinato/features/editor/domain/entities/playback_filter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -25,6 +26,7 @@ Future<ProviderContainer> pumpApp(
   bool sequencer = false,
 }) async {
   final root = ProviderContainer.test();
+  root.read(studioNavigationProvider.notifier).editor();
   await tester.pumpWidget(
     UncontrolledProviderScope(container: root, child: const OstinatoApp()),
   );

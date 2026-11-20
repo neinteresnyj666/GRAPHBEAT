@@ -1,3 +1,5 @@
+import '../../../app/studio_navigation.dart';
+
 import 'package:flutter/widgets.dart';
 
 import '../../editor/domain/entities/pattern.dart';
@@ -10,6 +12,7 @@ final class ProjectTabsScope extends InheritedWidget {
     super.key,
     required this.openProject,
     this.onProjectRemoved,
+    this.openStudioTool,
     required super.child,
   });
 
@@ -22,6 +25,7 @@ final class ProjectTabsScope extends InheritedWidget {
   openProject;
 
   final ValueChanged<String>? onProjectRemoved;
+  final ValueChanged<StudioTool>? openStudioTool;
 
   static ProjectTabsScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ProjectTabsScope>();
