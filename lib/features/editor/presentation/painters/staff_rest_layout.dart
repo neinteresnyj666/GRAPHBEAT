@@ -3,6 +3,7 @@ import 'tuplet_bracket_layout.dart';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import '../../domain/entities/note.dart';
 import '../../domain/services/staff_rhythm.dart';
 import 'staff_glyphs.dart';
 import 'staff_measure_layout.dart';
@@ -104,7 +105,13 @@ abstract final class StaffRestLayout {
               occupied.add(
                 Rect.fromCenter(
                   center: Offset(
-                    StaffMeasureLayout.graceX(xx, j),
+                    StaffMeasureLayout.graceX(
+                      xx,
+                      j,
+                      lead: grace.kind == GraceGroupKind.drag
+                          ? StaffMeasureLayout.dragGraceLead
+                          : StaffMeasureLayout.graceLead,
+                    ),
                     staffTop +
                         StaffRhythm.position(grace.hits[j].instrumentId) * 5,
                   ),

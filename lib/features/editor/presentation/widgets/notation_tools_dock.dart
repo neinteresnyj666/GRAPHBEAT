@@ -312,11 +312,7 @@ class NotationToolsDock extends StatelessWidget {
                   selected: false,
                   enabled: rollEnabled,
                   palette: p,
-                  child: Icon(
-                    Icons.multiline_chart_rounded,
-                    size: 18,
-                    color: p.textPrimary,
-                  ),
+                  child: _RollGlyph(color: p.textPrimary),
                   onTap: () => onRoll(true),
                 ),
               ],
@@ -713,23 +709,32 @@ class _GracePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final Paint ink = Paint()
       ..color = color
-      ..strokeWidth = 1.4
-      ..strokeCap = StrokeCap.round;
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.butt;
     if (drag) {
-      for (final x in [4.0, 14.0]) {
+      const List<double> noteCenters = <double>[4.5, 14.5];
+      const double stemOffset = 2.8;
+      for (final x in noteCenters) {
         StaffGlyphs.drawCentered(
           canvas,
           String.fromCharCode(0xE0A4),
-          Offset(x, 16),
+          Offset(x, 15.5),
           color,
-          size: 18,
+          size: 17,
         );
-        canvas.drawLine(Offset(x + 2.8, 15), Offset(x + 2.8, 3), ink);
+        canvas.drawLine(
+          Offset(x + stemOffset, 15),
+          Offset(x + stemOffset, 3),
+          ink,
+        );
       }
-      for (final y in [3.0, 6.0]) {
-        canvas.drawLine(Offset(6.8, y), Offset(16.8, y), ink);
+      for (final y in [3.5, 6.5]) {
+        canvas.drawLine(
+          Offset(noteCenters.first + stemOffset, y),
+          Offset(noteCenters.last + stemOffset, y),
+          ink,
+        );
       }
-      canvas.drawLine(const Offset(9, 11), const Offset(18, 3), ink);
       return;
     }
     // Match the score's small, flagged flam grace note, including its slash.
@@ -748,6 +753,48 @@ class _GracePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _GracePainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.drag != drag;
+}
+
+class _RollGlyph extends StatelessWidget {
+  const _RollGlyph({required this.color});
+  final Color color;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 21,
+    height: 20,
+    child: CustomPaint(painter: _RollGlyphPainter(color)),
+  );
+}
+
+class _RollGlyphPainter extends CustomPainter {
+  const _RollGlyphPainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint ink = Paint()
+      ..color = color
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.butt;
+    StaffGlyphs.drawCentered(
+      canvas,
+      String.fromCharCode(0xE0A4),
+      const Offset(5, 15),
+      color,
+      size: 19,
+    );
+    canvas.drawLine(const Offset(8.3, 14), const Offset(8.3, 3), ink);
+    for (final double centerY in <double>[6.0, 9.5]) {
+      canvas.drawLine(
+        Offset(3.5, centerY + 2.8),
+        Offset(13.1, centerY - 2.8),
+        ink,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RollGlyphPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _HairpinGlyph extends StatelessWidget {

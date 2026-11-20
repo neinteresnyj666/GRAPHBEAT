@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+import '../../editor/presentation/painters/staff_ornament_layout.dart';
 import '../../editor/presentation/painters/tuplet_bracket_layout.dart';
 import '../../editor/presentation/painters/staff_header_layout.dart';
 import '../../editor/presentation/painters/staff_measure_layout.dart';
@@ -504,7 +506,14 @@ class _ScoreSvgPainter {
                 final DrumInstrument graceInstrument = DrumKit.requireById(
                   grace.instrumentId,
                 );
-                final graceX = StaffMeasureLayout.graceX(headX, graceIndex);
+                final double graceLead = group.kind == GraceGroupKind.drag
+                    ? StaffMeasureLayout.dragGraceLead
+                    : StaffMeasureLayout.graceLead;
+                final double graceX = StaffMeasureLayout.graceX(
+                  headX,
+                  graceIndex,
+                  lead: graceLead,
+                );
                 final double graceY =
                     _top + StaffRhythm.position(grace.instrumentId) * 5;
                 final double graceHeadX = graceX + 1;
@@ -513,14 +522,35 @@ class _ScoreSvgPainter {
                   Offset(graceHeadX, graceY),
                   240,
                   grace.technique,
-                  size: 24,
+                  size: group.kind == GraceGroupKind.drag
+                      ? StaffOrnamentLayout.dragHeadSize
+                      : 24,
                 );
-                final double graceStemX = graceX + 3.2;
-                final double graceStemEnd = graceY - 23;
+                final double graceStemX =
+                    graceHeadX +
+                    (group.kind == GraceGroupKind.drag
+                        ? StaffGlyphs.stemAttachmentX(
+                            graceInstrument,
+                            grace.technique,
+                            240,
+                            size: StaffOrnamentLayout.dragHeadSize,
+                          )
+                        : 3.2);
+                final double graceStemEnd = group.kind == GraceGroupKind.drag
+                    ? _top +
+                          group.hits
+                              .map(
+                                (hit) =>
+                                    StaffRhythm.position(hit.instrumentId) *
+                                    5.0,
+                              )
+                              .reduce(math.min) -
+                          StaffOrnamentLayout.dragStemHeight
+                    : graceY - 23;
                 _line(graceStemX, graceY, graceStemX, graceStemEnd, .85);
                 // A diagonal slash distinguishes the grace stroke from a normal
                 // small note while retaining the same Bravura notehead mapping.
-                if (group.kind != GraceGroupKind.drag || graceIndex == 0) {
+                if (group.kind != GraceGroupKind.drag) {
                   final double graceSlashY = graceY - 11.5;
                   _line(
                     graceStemX - 2,
@@ -533,19 +563,32 @@ class _ScoreSvgPainter {
                 if (group.kind == GraceGroupKind.drag) {
                   if (graceIndex > 0) {
                     final previous = group.hits[graceIndex - 1];
+                    final previousInstrument = DrumKit.requireById(
+                      previous.instrumentId,
+                    );
                     final previousX =
-                        StaffMeasureLayout.graceX(headX, graceIndex - 1) + 3.2;
-                    final previousEnd =
-                        _top +
-                        StaffRhythm.position(previous.instrumentId) * 5 -
-                        23;
-                    for (final offset in [0.0, 3.5]) {
+                        StaffMeasureLayout.graceX(
+                          headX,
+                          graceIndex - 1,
+                          lead: graceLead,
+                        ) +
+                        1 +
+                        StaffGlyphs.stemAttachmentX(
+                          previousInstrument,
+                          previous.technique,
+                          240,
+                          size: StaffOrnamentLayout.dragHeadSize,
+                        );
+                    for (final offset in [
+                      0.0,
+                      StaffOrnamentLayout.dragBeamSeparation,
+                    ]) {
                       _line(
                         graceStemX,
                         graceStemEnd + offset,
                         previousX,
-                        previousEnd + offset,
-                        1.8,
+                        graceStemEnd + offset,
+                        StaffOrnamentLayout.dragBeamThickness,
                       );
                     }
                   }
@@ -597,16 +640,17 @@ class _ScoreSvgPainter {
             .where((DrumNote note) => note.roll != null)
             .firstOrNull;
         if (rolledNote?.roll case final RollSpec roll) {
-          final int slashCount = roll.notationSlashCount;
-          for (var slash = 0; slash < slashCount; slash++) {
-            final double slashY = stemEnd + (up ? 1 : -1) * slash * 4;
-            _line(
-              stemX - 4,
-              slashY + (up ? 3 : -3),
-              stemX + 4,
-              slashY - (up ? 3 : -3),
-              1.15,
-            );
+          for (final points in StaffOrnamentLayout.rollStrokes(
+            stemX: stemX,
+            stemEnd: stemEnd,
+            stemsUp: up,
+            beamCount: token.beams,
+            strokeCount: roll.notationSlashCount,
+          )) {
+            final coordinates = points
+                .map((p) => '${_n(_x(p.dx))},${_n(_y(p.dy))}')
+                .join(' ');
+            _body.write('<polygon points="$coordinates" fill="$_ink"/>');
           }
         }
         final next = index + 1 < tokens.length ? tokens[index + 1] : null;

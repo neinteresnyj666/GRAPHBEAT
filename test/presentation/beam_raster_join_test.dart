@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/app/theme/app_colors.dart';
-import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/staff_voicing.dart';
 import 'package:ostinato/features/editor/presentation/painters/staff_painter.dart';
 

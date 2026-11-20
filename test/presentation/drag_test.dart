@@ -226,6 +226,23 @@ void main() {
     if (const bool.fromEnvironment('NOTATION_REVIEW')) {
       final dir = Directory('build/drag-review')..createSync(recursive: true);
       final samples = <String, DrumPattern>{'drag': p};
+      samples['drag-and-roll'] = p.copyWith(
+        measures: [
+          p.measures.single.copyWith(
+            notes: [
+              for (final n in p.measures.single.notes)
+                n.id == 'n1'
+                    ? n.copyWith(
+                        roll: const RollSpec(
+                          kind: RollKind.doubleStroke,
+                          strokeCount: 4,
+                        ),
+                      )
+                    : n,
+            ],
+          ),
+        ],
+      );
       c.openPattern(straight);
       select(c, ['n0', 'n1']);
       expect(c.makeSelectedTriplets(), isNull);

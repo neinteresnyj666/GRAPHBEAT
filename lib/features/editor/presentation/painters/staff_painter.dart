@@ -1,3 +1,4 @@
+import 'staff_ornament_layout.dart';
 import '../../domain/services/tuplet_grid.dart';
 import 'tuplet_bracket_layout.dart';
 import 'staff_measure_layout.dart';
@@ -1548,7 +1549,15 @@ class StaffPainter extends CustomPainter {
                   final DrumInstrument graceInstrument = DrumKit.requireById(
                     grace.instrumentId,
                   );
-                  final graceX = StaffMeasureLayout.graceX(headX, graceIndex);
+                  final double graceLead =
+                      graceGroup.kind == GraceGroupKind.drag
+                      ? StaffMeasureLayout.dragGraceLead
+                      : StaffMeasureLayout.graceLead;
+                  final double graceX = StaffMeasureLayout.graceX(
+                    headX,
+                    graceIndex,
+                    lead: graceLead,
+                  );
                   final double graceY =
                       top + StaffRhythm.position(grace.instrumentId) * 5;
                   final double graceHeadX = _snapStaffCoordinate(
@@ -1573,14 +1582,36 @@ class StaffPainter extends CustomPainter {
                     NoteArticulation.normal,
                     palette.textPrimary,
                     technique: grace.technique,
-                    size: 24,
+                    size: graceGroup.kind == GraceGroupKind.drag
+                        ? StaffOrnamentLayout.dragHeadSize
+                        : 24,
                   );
                   // Drum flams use the conventional small, flagged grace
                   // note above the principal note, regardless of the voice
                   // direction used by the main rhythmic part.
                   const bool graceStemUp = true;
-                  final double graceStemX = graceX + 3.2;
-                  final double graceStemEnd = graceY - 23;
+                  final double graceStemX =
+                      graceHeadX +
+                      (graceGroup.kind == GraceGroupKind.drag
+                          ? StaffGlyphs.stemAttachmentX(
+                              graceInstrument,
+                              grace.technique,
+                              240,
+                              size: StaffOrnamentLayout.dragHeadSize,
+                            )
+                          : 3.2);
+                  final double graceStemEnd =
+                      graceGroup.kind == GraceGroupKind.drag
+                      ? top +
+                            graceGroup.hits
+                                .map(
+                                  (hit) =>
+                                      StaffRhythm.position(hit.instrumentId) *
+                                      5.0,
+                                )
+                                .reduce(math.min) -
+                            StaffOrnamentLayout.dragStemHeight
+                      : graceY - 23;
                   canvas.drawLine(
                     Offset(graceStemX, graceY),
                     Offset(graceStemX, graceStemEnd),
@@ -1588,8 +1619,7 @@ class StaffPainter extends CustomPainter {
                       ..color = palette.textPrimary
                       ..strokeWidth = 1.1,
                   );
-                  if (graceGroup.kind != GraceGroupKind.drag ||
-                      graceIndex == 0) {
+                  if (graceGroup.kind != GraceGroupKind.drag) {
                     final double graceSlashY = graceY - 11.5;
                     canvas.drawLine(
                       Offset(graceStemX - 3, graceSlashY + 4),
@@ -1603,20 +1633,45 @@ class StaffPainter extends CustomPainter {
                   if (graceGroup.kind == GraceGroupKind.drag) {
                     if (graceIndex > 0) {
                       final previous = graceGroup.hits[graceIndex - 1];
+                      final previousInstrument = DrumKit.requireById(
+                        previous.instrumentId,
+                      );
+                      final previousHeadX = _snapStaffCoordinate(
+                        StaffMeasureLayout.graceX(
+                              headX,
+                              graceIndex - 1,
+                              lead: graceLead,
+                            ) +
+                            _headStemwardOffset(
+                              previousInstrument,
+                              previous.technique,
+                              true,
+                            ) +
+                            _filledHeadStemwardNudge(
+                              previousInstrument,
+                              240,
+                              previous.technique,
+                              true,
+                            ),
+                      );
                       final previousX =
-                          StaffMeasureLayout.graceX(headX, graceIndex - 1) +
-                          3.2;
-                      final previousEnd =
-                          top +
-                          StaffRhythm.position(previous.instrumentId) * 5 -
-                          23;
-                      for (final offset in [0.0, 3.5]) {
-                        canvas.drawLine(
-                          Offset(graceStemX, graceStemEnd + offset),
-                          Offset(previousX, previousEnd + offset),
-                          Paint()
-                            ..color = palette.textPrimary
-                            ..strokeWidth = 1.8,
+                          previousHeadX +
+                          StaffGlyphs.stemAttachmentX(
+                            previousInstrument,
+                            previous.technique,
+                            240,
+                            size: StaffOrnamentLayout.dragHeadSize,
+                          );
+                      for (final offset in [
+                        0.0,
+                        StaffOrnamentLayout.dragBeamSeparation,
+                      ]) {
+                        _drawSnappedBeam(
+                          canvas,
+                          graceStemX,
+                          previousX,
+                          graceStemEnd + offset,
+                          StaffOrnamentLayout.dragBeamThickness,
                         );
                       }
                     }
@@ -1681,13 +1736,16 @@ class StaffPainter extends CustomPainter {
                 .where((DrumNote note) => note.roll != null)
                 .firstOrNull;
             if (rolledNote?.roll case final RollSpec roll) {
-              final int slashCount = roll.notationSlashCount;
-              for (var slash = 0; slash < slashCount; slash++) {
-                final double slashY = stemEnd + (up ? 8 : -8) + slash * 4;
-                canvas.drawLine(
-                  Offset(stemX - 3, slashY + 3),
-                  Offset(stemX + 4, slashY - 3),
-                  ink,
+              for (final points in StaffOrnamentLayout.rollStrokes(
+                stemX: stemX,
+                stemEnd: stemEnd,
+                stemsUp: up,
+                beamCount: t.beams,
+                strokeCount: roll.notationSlashCount,
+              )) {
+                canvas.drawPath(
+                  Path()..addPolygon(points, true),
+                  Paint()..color = palette.textPrimary,
                 );
               }
             }

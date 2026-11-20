@@ -11,6 +11,7 @@ final class StaffMeasureLayout {
   static const double standardStartInset = 42;
   static const double trailingInset = 18;
   static const double graceLead = 22;
+  static const double dragGraceLead = 16;
   static const double graceSeparation = 14;
 
   /// Leave room for the meter, a clear gap, and up to 9 units of chord-head
@@ -34,6 +35,9 @@ final class StaffMeasureLayout {
   double get startInset => standardStartInset + leadingPadding;
   double get usable => math.max(1, width - startInset - trailingInset);
   double x(num tick) => startInset + tick / measure.lengthTicks * usable;
-  static double graceX(double principalX, int index) =>
-      principalX - graceLead - index * graceSeparation;
+  static double graceX(
+    double principalX,
+    int index, {
+    double lead = graceLead,
+  }) => principalX - lead - index * graceSeparation;
 }
