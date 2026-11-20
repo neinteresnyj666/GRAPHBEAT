@@ -663,8 +663,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
             storedEditPreview.tick,
           );
     final Rect? selectionRect = _activeSelectionRect(previewMapper, state);
+    final bool gridObjectSelection =
+        state.selectionOrigin == SelectionOrigin.gridNotes;
     final Set<NoteSelection> previewSelectedNotes = <NoteSelection>{
-      ...state.selectedNotes,
+      if (!gridObjectSelection) ...state.selectedNotes,
       if (_selectionStart != null && selectionRect != null)
         ...previewMapper.notesInRect(selectionRect),
     };
@@ -672,7 +674,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       pattern: displayPattern,
       tieContext: state.scorePattern,
       palette: context.studio,
-      selection: state.selection,
+      selection: gridObjectSelection ? null : state.selection,
       selectedNotes: previewSelectedNotes,
       selectionRect: selectionRect,
       selectionRange: state.selectionRange,

@@ -329,7 +329,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
         }
         final double absoluteTick =
             measureStartTick + note.musicalPosition.approximateTicks;
-        if (absoluteTick >= startTick && absoluteTick <= endTick) {
+        // Ruler ranges are half-open: the note exactly at the ending tick
+        // belongs to the following range, not to this loop.
+        if (absoluteTick >= startTick && absoluteTick < endTick) {
           notes.add(NoteSelection(measureId: measure.id, noteId: note.id));
         }
       }

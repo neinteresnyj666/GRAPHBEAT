@@ -757,10 +757,13 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
       showTempoAtStart: showTempoAtStart,
       firstMeasureContinuesSection: system.continuesSection,
     );
+    final bool gridObjectSelection =
+        editorState.selectionOrigin == SelectionOrigin.gridNotes;
     final Set<NoteSelection> selectedNotes =
         <NoteSelection>{
-              ...editorState.selectedNotes,
-              if (editorState.selection != null) editorState.selection!,
+              if (!gridObjectSelection) ...editorState.selectedNotes,
+              if (!gridObjectSelection && editorState.selection != null)
+                editorState.selection!,
             }
             .where(
               (NoteSelection selection) => system.measures.any(

@@ -1466,19 +1466,13 @@ final class EditorController extends Notifier<EditorState> {
   }) {
     clearTupletArea();
     final span = selectedNoteSpan(state, notes);
-    // A single free-selected grid note is an object selection only. Do not
-    // derive a score range from it: the staff range overlay represents a
-    // loopable time span, and a lone hit has no such span.
-    final TimelineRangeSelection? range =
-        origin == SelectionOrigin.gridNotes && notes.length == 1
+    // A free marquee in the step grid is an object selection only, regardless
+    // of how many notes it contains. Only a ruler drag creates a shared range
+    // and playback loop.
+    final TimelineRangeSelection? range = origin == SelectionOrigin.gridNotes
         ? null
         : rulerRange ?? span?.onsets;
-    // A single object selection remains an edit selection, not a loop range.
-    // Ruler-originated selections keep their explicit timeline loop semantics.
-    final TimelineRangeSelection? loopRange =
-        origin == SelectionOrigin.gridNotes && notes.length == 1
-        ? null
-        : range == null
+    final TimelineRangeSelection? loopRange = range == null
         ? null
         : _loopForNoteRange(state, range, span?.loop, origin: origin);
     selectNotes(notes, origin: origin, range: range, loopRange: loopRange);
@@ -1499,10 +1493,7 @@ final class EditorController extends Notifier<EditorState> {
           note,
     };
     final TimelineRangeSelection? effectiveLoopRange =
-        !_isLoopSelectionOrigin(origin) ||
-            (origin == SelectionOrigin.gridNotes && valid.length == 1)
-        ? null
-        : loopRange ?? range;
+        !_isLoopSelectionOrigin(origin) ? null : loopRange ?? range;
     if (valid.isEmpty) {
       state = state.copyWith(
         selectedNotes: const <NoteSelection>{},
@@ -6508,7 +6499,6 @@ final class EditorController extends Notifier<EditorState> {
 
 bool _isLoopSelectionOrigin(SelectionOrigin? origin) =>
     origin == SelectionOrigin.grid ||
-    origin == SelectionOrigin.gridNotes ||
     origin == SelectionOrigin.scoreTime ||
     origin == SelectionOrigin.score;
 
@@ -6533,10 +6523,9 @@ TimelineRangeSelection? _loopForNoteRange(
   }
   return TimelineRangeSelection(
     startTick: math.min(range.startTick, range.endTick),
-    endTick: math.max(
-      math.max(range.startTick, range.endTick) + state.grid.tickStep,
-      noteLoop?.endTick ?? 0,
-    ),
+    // A ruler-defined selection is [start, end): don't add another grid cell
+    // and don't extend it to the engraved duration of its last selected note.
+    endTick: math.max(range.startTick, range.endTick),
   );
 }
 
