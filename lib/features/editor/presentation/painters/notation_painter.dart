@@ -1,3 +1,5 @@
+import '../../domain/services/tuplet_grid.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -93,7 +95,6 @@ class NotationPainter extends CustomPainter {
 
   void _paintBeatLabels(Canvas canvas, MeasureLayout layout, bool selected) {
     final timeSignature = layout.measure.timeSignature;
-    final int step = geometry.grid.tickStep;
     final int measureStartTick = geometry.measures
         .take(layout.index)
         .fold<int>(0, (sum, item) => sum + item.measure.lengthTicks);
@@ -117,14 +118,19 @@ class NotationPainter extends CustomPainter {
       ..strokeWidth = layout.cellWidth < 12 ? 1 : 1.5
       ..strokeCap = StrokeCap.round;
 
-    for (var cell = 0; cell < layout.stepCount; cell++) {
-      final int tick = cell * step;
-      if (tick >= layout.measure.lengthTicks) continue;
-      final double x = layout.centerXForTick(tick);
-      final bool hovered = hoveredRulerTick == measureStartTick + tick;
+    final rulerTicks = geometry
+        .pointsForRuler(layout)
+        .map((p) => p.approximateTicks);
 
-      if (RhythmCalculator.isPulseStart(tick, timeSignature)) {
-        final int pulseNumber = tick ~/ timeSignature.pulseTicks + 1;
+    for (final double tick in rulerTicks) {
+      final bool wholeTick = tick == tick.roundToDouble();
+      final int integralTick = tick.round();
+      final double x = layout.centerXForTick(tick);
+      final bool hovered = hoveredRulerTick == measureStartTick + integralTick;
+
+      if (wholeTick &&
+          RhythmCalculator.isPulseStart(integralTick, timeSignature)) {
+        final int pulseNumber = integralTick ~/ timeSignature.pulseTicks + 1;
         final TextPainter label = _text(
           '$pulseNumber',
           beatStyle.copyWith(
@@ -143,7 +149,8 @@ class NotationPainter extends CustomPainter {
       } else {
         // Short ruler ticks replace subdivision text at every grid density,
         // including 1/32T where text labels would overlap.
-        final int quarterPosition = tick % MusicalTime.ticksPerQuarterNote;
+        final int quarterPosition =
+            integralTick % MusicalTime.ticksPerQuarterNote;
         final bool isEOrA =
             quarterPosition == MusicalTime.ticksPerQuarterNote ~/ 4 ||
             quarterPosition == MusicalTime.ticksPerQuarterNote * 3 ~/ 4;
@@ -192,23 +199,58 @@ class NotationPainter extends CustomPainter {
       )
       ..strokeWidth = screenPixel;
 
-    for (var cell = 0; cell < layout.stepCount; cell++) {
-      final int tick = cell * geometry.grid.tickStep;
-      final bool strongBeat = RhythmCalculator.isPulseStart(
-        tick,
-        layout.measure.timeSignature,
+    // Local input ratios are intentionally not printed in the first grid cell;
+    // their exact subdivision is communicated by the aligned grid marks.
+    for (final g in layout.measure.notation.inputGrids) {
+      final left = layout.centerXForTick(g.start.approximateTicks);
+      final right = layout.centerXForTick(g.end.approximateTicks);
+      canvas.drawRect(
+        Rect.fromLTRB(left, geometry.gridTop - 8, right, geometry.gridTop),
+        Paint()..color = palette.textPrimary.withValues(alpha: .12),
       );
-      final double rawX = layout.centerXForTick(tick);
-      // Accent lines may land on different fractional pixels as their x
-      // positions advance across a measure. Snap them consistently so beats
-      // 1/3 don't appear brighter or heavier than beats 2/4.
-      final Paint line = strongBeat ? beatLine : subdivisionLine;
-      final double x = NotationMetrics.snapGuide(rawX, devicePixelRatio);
       canvas.drawLine(
-        Offset(x, geometry.gridTop),
-        Offset(x, geometry.contentHeight),
-        line,
+        Offset(left, geometry.gridTop - 8),
+        Offset(left, geometry.gridTop),
+        beatLine,
       );
+      canvas.drawLine(
+        Offset(right, geometry.gridTop - 8),
+        Offset(right, geometry.gridTop),
+        beatLine,
+      );
+    }
+    final rowIds = geometry.instruments.map((i) => i.id).toList();
+    for (var row = 0; row < rowIds.length; row++) {
+      final top = geometry.rowBoundary(row);
+      final bottom = geometry.rowBoundary(row + 1);
+      for (final group in TupletGrid.groups(layout.measure).where(
+        (g) => g.localGrid && TupletGrid.appliesToRow(g, rowIds[row], rowIds),
+      )) {
+        final left = layout.centerXForTick(group.start.approximateTicks);
+        final right = layout.centerXForTick(group.end.approximateTicks);
+        canvas.drawRect(
+          Rect.fromLTRB(left, top, right, bottom),
+          Paint()..color = palette.textPrimary.withValues(alpha: .035),
+        );
+        canvas.drawLine(Offset(right, top), Offset(right, bottom), beatLine);
+      }
+      for (final point in geometry.pointsForRow(layout, row)) {
+        final strong =
+            point.isWholeTick &&
+            RhythmCalculator.isPulseStart(
+              point.wholeTicks,
+              layout.measure.timeSignature,
+            );
+        final x = NotationMetrics.snapGuide(
+          layout.centerXForTick(point.approximateTicks),
+          devicePixelRatio,
+        );
+        canvas.drawLine(
+          Offset(x, top),
+          Offset(x, bottom),
+          strong ? beatLine : subdivisionLine,
+        );
+      }
     }
     // Row guides follow lane boundaries so markers sit between the lines.
     for (var row = 1; row < geometry.instruments.length; row++) {
@@ -259,6 +301,14 @@ class NotationPainter extends CustomPainter {
       final second = b.measures[i];
       if (first.measure.id != second.measure.id ||
           first.measure.lengthTicks != second.measure.lengthTicks ||
+          !listEquals(
+            first.measure.notation.tuplets,
+            second.measure.notation.tuplets,
+          ) ||
+          !listEquals(
+            first.measure.notation.inputGrids,
+            second.measure.notation.inputGrids,
+          ) ||
           first.measure.timeSignature != second.measure.timeSignature ||
           first.left != second.left ||
           first.width != second.width ||

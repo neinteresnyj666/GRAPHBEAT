@@ -1,3 +1,4 @@
+import '../widgets/tuplet_menu.dart';
 import '../widgets/sticking_assignment_dialog.dart';
 import '../controllers/sticking_assignment.dart';
 import '../widgets/rhythm_tools.dart';
@@ -79,6 +80,31 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   Timer? _zoomIndicatorTimer;
   final int _resetGridZoomSignal = 0;
   final _sheetKey = GlobalKey<NotationSheetViewState>();
+
+  Future<void> _openRulerGridMenu(
+    TimelineRangeSelection area,
+    Offset position,
+  ) async {
+    final controller = ref.read(editorControllerProvider.notifier);
+    final groups = controller.selectedInputGrids;
+    final result = await showTupletMenu(
+      context,
+      position,
+      actual: groups.firstOrNull?.group.actualCount ?? 3,
+      normal: groups.firstOrNull?.group.normalCount ?? 2,
+      hasGroup: groups.isNotEmpty,
+    );
+    if (result == null || !mounted) return;
+    final error = controller.setRulerInputGrid(
+      actual: result.actual,
+      normal: result.normal,
+      remove: result.action == 'remove',
+    );
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
 
   Future<void> _openStickingAssignment(String measureId) async {
     final snapshot = ref
@@ -442,11 +468,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     }
 
     Future<void> openNoteMenu(NotationCell cell, Offset position) =>
-        openNoteActions(
-          cell.measure.id,
-          cell.existingNote,
-          position,
-        );
+        openNoteActions(cell.measure.id, cell.existingNote, position);
 
     Future<void> editNotation(String measureId) async {
       final measure = ref
@@ -889,7 +911,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         toolsDock: !_sheetView && _staffEditMode
                             ? NotationToolsDock(
                                 selectedCount: selectedNoteRefs.length,
-                                durationTicks: state.placementDurationTicks,
+                                durationTicks:
+                                    controller.selectedWrittenDuration,
                                 restSelected: state.placementIsRest,
                                 rollEnabled: rollEligibleNotes.isNotEmpty,
                                 stemControlsEnabled:
@@ -1077,8 +1100,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                             measureId: cell.measure.id,
                             instrument: cell.instrument,
                             tick: cell.tick,
+                            exactPosition: cell.musicalPosition,
                           );
                         },
+                        onRulerContext: _openRulerGridMenu,
                         onCellContext: openNoteMenu,
                       ),
                       onMeasureTimeRequest: openMeasureMenu,
@@ -1166,7 +1191,7 @@ class _ScoreAndGrid extends StatefulWidget {
 class _ScoreAndGridState extends State<_ScoreAndGrid> {
   // Reserve a small engraving gutter below the staff so low notation marks
   // (such as crescendo hairpins and tuplet brackets) stay above the grid.
-  static const double _scorePanelHeight = StaffPainter.height + 14;
+  double get _scorePanelHeight => StaffPainter.heightFor(widget.pattern) + 14;
   final _sheetPageSettings = <String, SheetPageSettings>{};
   bool _gridCollapsed = false;
   bool _sequencerOpened = false;
@@ -1265,10 +1290,12 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
         MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
     final double gridTopInset = compact ? AppSpacing.sm : AppSpacing.md;
     final double staffTargetCenterY = _gridCollapsed
-        ? StaffPainter.height / 2
-        : (StaffPainter.height + gridTopInset) / 2 - 2;
+        ? StaffPainter.heightFor(widget.pattern) / 2
+        : (StaffPainter.heightFor(widget.pattern) + gridTopInset) / 2 - 2;
     final double staffVerticalOffset =
-        staffTargetCenterY - StaffPainter.staffCenterY;
+        staffTargetCenterY -
+        (StaffPainter.staffCenterY +
+            StaffPainter.paddingFor(widget.pattern) * StaffPainter.scale);
     final double handleLeftInset = _gridCollapsed
         ? (compact ? AppSpacing.sm + 8 : 30)
         : (compact ? AppSpacing.sm + 2 : 22);

@@ -1,3 +1,6 @@
+import '../../domain/entities/musical_position.dart';
+import '../../domain/services/tuplet_grid.dart';
+
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -41,6 +44,7 @@ final class NotationCell {
     required this.cellRect,
     this.existingNoteId,
     this.familyRow = false,
+    this.exactPosition,
   });
 
   final Measure measure;
@@ -51,13 +55,16 @@ final class NotationCell {
   final Rect cellRect;
   final String? existingNoteId;
   final bool familyRow;
+  final MusicalPosition? exactPosition;
+  MusicalPosition get musicalPosition =>
+      exactPosition ?? MusicalPosition.fromTicks(tick);
 
   Offset get center => cellRect.center;
   DrumNote? get existingNote => existingNoteId == null
       ? measure.notes
             .where(
               (n) =>
-                  n.tick == tick &&
+                  n.musicalPosition == musicalPosition &&
                   (familyRow
                       ? DrumKit.familyId(n.instrumentId) ==
                             DrumKit.familyId(instrument.id)
@@ -426,20 +433,49 @@ final class NotationGeometry {
     if (measure == null) return null;
     final int rowIndex = ((position.dy - gridTop) / rowHeight).floor();
     if (rowIndex < 0 || rowIndex >= instruments.length) return null;
-    final int? nearestCell = measure.cellIndexForX(position.dx, grid);
-    if (nearestCell == null) return null;
-    final int cellIndex = nearestCell;
-    final int tick = cellIndex * grid.tickStep;
-    final Rect cellRect = measure.cellRectFor(
-      cellIndex,
-      grid,
-      gridTop + rowIndex * rowHeight,
-      rowHeight,
-    );
+    final points = pointsForRow(measure, rowIndex);
+    var cellIndex = 0;
+    for (var i = 1; i < points.length; i++) {
+      if ((measure.centerXForTick(points[i].approximateTicks) - position.dx)
+              .abs() <
+          (measure.centerXForTick(points[cellIndex].approximateTicks) -
+                  position.dx)
+              .abs()) {
+        cellIndex = i;
+      }
+    }
+    final exact = points[cellIndex];
+    final tick = exact.approximateTicks.round();
+    final cellRect = _localCellRect(measure, rowIndex, points, cellIndex);
+    var entryInstrument = instruments[rowIndex];
+    final local = TupletGrid.groups(measure.measure)
+        .where(
+          (g) =>
+              g.localGrid &&
+              g.contains(exact) &&
+              TupletGrid.appliesToRow(
+                g,
+                entryInstrument.id,
+                instruments.map((i) => i.id),
+              ) &&
+              TupletGrid.snapIn(g, exact) == exact,
+        )
+        .firstOrNull;
+    if (local != null &&
+        local.instruments.isNotEmpty &&
+        !local.instruments.contains(entryInstrument.id)) {
+      final variant = local.instruments
+          .where(
+            (id) =>
+                DrumKit.familyId(id) == DrumKit.familyId(entryInstrument.id),
+          )
+          .firstOrNull;
+      if (variant != null) entryInstrument = DrumKit.requireById(variant);
+    }
     return NotationCell(
       measure: measure.measure,
       measureIndex: measure.index,
-      instrument: instruments[rowIndex],
+      instrument: entryInstrument,
       familyRow: !instruments.any(
         (other) =>
             other.id != instruments[rowIndex].id &&
@@ -448,6 +484,7 @@ final class NotationGeometry {
       ),
       rowIndex: rowIndex,
       tick: tick,
+      exactPosition: exact,
       cellRect: cellRect,
     );
   }
@@ -466,16 +503,61 @@ final class NotationGeometry {
     required int rowIndex,
     required int tick,
   }) {
-    final MeasureLayout measure = measures[measureIndex];
-    final int cellIndex = math.min(
-      (tick ~/ grid.tickStep),
-      measure.stepCount - 1,
-    );
-    return measure.cellRectFor(
-      cellIndex,
-      grid,
-      gridTop + rowIndex * rowHeight,
-      rowHeight,
+    final measure = measures[measureIndex];
+    final points = pointsForRow(measure, rowIndex);
+    var index = 0;
+    for (var i = 1; i < points.length; i++) {
+      if ((points[i].approximateTicks - tick).abs() <
+          (points[index].approximateTicks - tick).abs()) {
+        index = i;
+      }
+    }
+    return _localCellRect(measure, rowIndex, points, index);
+  }
+
+  final _rulerPoints = <int, List<MusicalPosition>>{};
+  List<MusicalPosition> pointsForRuler(
+    MeasureLayout bar,
+  ) => _rulerPoints.putIfAbsent(
+    bar.index,
+    () => (<MusicalPosition>{
+      for (var row = 0; row < instruments.length; row++)
+        ...pointsForRow(bar, row),
+      for (var beat = 0; beat < bar.measure.timeSignature.pulseCount; beat++)
+        MusicalPosition.fromTicks(beat * bar.measure.timeSignature.pulseTicks),
+    }.toList()..sort()),
+  );
+
+  final _entryPoints = <String, List<MusicalPosition>>{};
+  List<MusicalPosition> pointsForRow(MeasureLayout bar, int row) =>
+      _entryPoints.putIfAbsent(
+        '${bar.index}:$row',
+        () => TupletGrid.points(
+          bar.measure,
+          instruments[row].id,
+          instruments.map((i) => i.id),
+          grid,
+        ),
+      );
+
+  Rect _localCellRect(
+    MeasureLayout bar,
+    int row,
+    List<MusicalPosition> points,
+    int i,
+  ) {
+    final x = bar.centerXForTick(points[i].approximateTicks);
+    final left = i == 0
+        ? bar.left
+        : (bar.centerXForTick(points[i - 1].approximateTicks) + x) / 2;
+    final right = i == points.length - 1
+        ? bar.right
+        : (bar.centerXForTick(points[i + 1].approximateTicks) + x) / 2;
+    return Rect.fromLTRB(
+      left,
+      gridTop + row * rowHeight,
+      right,
+      gridTop + (row + 1) * rowHeight,
     );
   }
 

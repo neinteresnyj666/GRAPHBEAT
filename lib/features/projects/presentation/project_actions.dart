@@ -1189,7 +1189,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         }
         final recorder = ui.PictureRecorder();
         final canvas = Canvas(recorder);
-        final size = Size(painter.width + 24, StaffPainter.height + 60);
+        final size = Size(painter.width + 24, painter.renderedHeight + 60);
         canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
         final title = TextPainter(
           text: TextSpan(
@@ -1206,7 +1206,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         )..layout(maxWidth: size.width - 32);
         title.paint(canvas, const Offset(16, 12));
         canvas.translate(12, 44);
-        painter.paint(canvas, Size(painter.width, StaffPainter.height));
+        painter.paint(canvas, Size(painter.width, painter.renderedHeight));
         final picture = recorder.endRecording();
         final image = await picture.toImage(
           size.width.ceil(),

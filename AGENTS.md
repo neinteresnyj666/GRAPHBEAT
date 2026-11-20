@@ -303,3 +303,67 @@ preserves pair originals and current roles. Screen and PDF beam drag's two small
 sixteenth grace notes; do not change main rhythmic grouping. Persist the kind in
 the existing grace-group JSON in .ost and SQLite. Technique-menu restrictions
 remain snare/tom; this feature does not expand those restrictions.
+
+
+## Triplet button and ruler-local input grids
+
+The dock retains Make triplet, Triplet Feel and Tie as independent commands.
+Make triplet converts selected notes musically; it is not a local-grid control.
+Plain right-click on the sequencer ruler opens local-grid settings for the clicked
+pulse. No B modifier or drag-selection is required. Presets: 3:2, 5:4, 6:4, 7:4,
+9:8 and custom N:M. The target applies to all instruments.
+The ordinary Grid control adjusts subdivision inside the target group, subject
+to that group's supported minimum resolution; Mode affects only the global grid
+and never the local group's points. The ratio menu can remove a local grid while
+preserving music, but has no separate Local subdivision control. The target is
+independent of note selection and loop selection. Existing note context menus
+remain unchanged. Any ruler-drag selection used for loop or musical tuplet
+commands is a separate interaction from this right-click input-grid target.
+
+Shared TupletGrid points drive ruler ticks, hit-testing, keyboard and pointer
+entry so ruler marks and grid cells remain aligned within local groups.
+Do not paint ratio captions (for example `5:4` or `6:4`) inside the first
+sequencer cell of a local input-grid region; show the selected ratio in its
+context menu and represent the region on the grid with its subdivision marks.
+
+NotationSettings.inputGrids saves input geometry separately from tuplets. Creating,
+changing and deleting these regions never moves existing notes, changes their
+gates, generates rests or reinterprets existing notation. New or genuinely moved
+notes entered on local points receive member-ID-scoped musical TupletHint metadata;
+engraving consumes that metadata and actual events, never inputGrids. Empty input
+grid regions must not create musical tuplet/rest tokens or change staff height.
+Shared TupletGrid points drive painting, hit-testing, keyboard and pointer entry.
+Exact MusicalPosition is mandatory, including septuplet positions and durations.
+
+Portable v25 persists inputGrids; v24 and earlier still load. Existing SQLite
+notation JSON needs no migration. TupletHint defaults remain legacy 3:2. Preserve
+previously created explicit N:M notes and old local grids on load; don't quantize
+or erase music as part of the UI rollback. Retiring an old local grid retains
+member-scoped musical interpretation so later ordinary notes don't inherit it.
+Portable retained member IDs use note ordinals because imports regenerate IDs;
+clipboard and measure/section copies remap them.
+
+Input regions fit each measure and do not overlap. Independent musical groups
+with disjoint saved members can coexist; input geometry itself has no nesting.
+Custom N=2..32, M=1..32 and supported written bases whole through 64th. Local
+refinement must stay within supported written glyph resolution. Screen/PDF share
+StaffRhythm and TupletBracketLayout; only actual musical groups reserve notation
+space. Keep prior voicing/stem, grace, rest, loop and playback contracts intact.
+
+Explicit groups must not become permanent voices merely because their saved
+member-ID scopes differ. Sequential 5:4 / 3:2 / straight passages share the
+ordinary voice for their voicing profile. StaffRhythm._requiresIndependentLanes
+reserves the partition path for concurrent incompatible material in the same
+profile; aligned equal-ratio groups can form chords and deduplicate their shared
+bracket. Keep genuine overlapping polyrhythms independent. Regressions are in
+sequential_tuplet_voicing_test.dart and local_tuplets_render_test.dart.
+
+Grid refinement uses the group's written base value divided by the chosen straight
+Grid value, clamped to at least one part per original group member. Supported
+refinements are powers of two up to the whole/64th written-value limit. Compare
+that limit in written values, not performed ticks: 5:4 sixteenths refined to
+written 64ths legitimately have 48-tick performed steps, and 3:2 eighths refined
+to written 64ths have 40-tick steps. Changing Mode must not change this refinement.
+NotationGeometry.pointsForRuler shares the cached exact row points with ruler
+painting and hover hit-testing. Ratio configuration menus remain open until an
+explicit choice, outside click or Escape; don't enable leave-to-close there.

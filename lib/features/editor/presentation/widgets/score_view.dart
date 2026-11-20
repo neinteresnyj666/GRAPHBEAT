@@ -1,3 +1,6 @@
+import '../../domain/services/tuplet_grid.dart';
+import '../../domain/entities/musical_position.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -210,11 +213,22 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
             instrument: preview.instrument,
             tick: tick,
             durationTicks: state.placementDurationTicks,
+            exactPosition: tick == preview.tick ? preview.exactPosition : null,
           );
         }
       } else {
         final int duration = state.placementDurationTicks;
-        final int snappedTick = ((tick + duration ~/ 2) ~/ duration) * duration;
+        final localGroup = TupletGrid.groupAt(
+          measure,
+          instrumentId,
+          MusicalPosition.fromTicks(tick),
+        );
+        final int snappedTick = localGroup != null
+            ? TupletGrid.snapIn(
+                localGroup,
+                preview.exactPosition ?? MusicalPosition.fromTicks(tick),
+              ).approximateTicks.round()
+            : ((tick + duration ~/ 2) ~/ duration) * duration;
         if (state.placementIsRest) {
           editor.removeScoreRestAt(
             measureId: measureId,
@@ -748,7 +762,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           details.localPosition.dy
                               .clamp(
                                 0.0,
-                                StaffPainter.height * StaffPainter.scale,
+                                painter.renderedHeight * StaffPainter.scale,
                               )
                               .toDouble(),
                         );
@@ -766,7 +780,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             details.localPosition.dy
                                 .clamp(
                                   0.0,
-                                  StaffPainter.height * StaffPainter.scale,
+                                  painter.renderedHeight * StaffPainter.scale,
                                 )
                                 .toDouble(),
                           ),
@@ -981,7 +995,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           RepaintBoundary(
                             child: CustomPaint(
                               painter: painter,
-                              size: Size(painter.width, StaffPainter.height),
+                              size: Size(painter.width, painter.renderedHeight),
                             ),
                           ),
                           if (widget.active)

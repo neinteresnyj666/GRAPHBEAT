@@ -1,3 +1,4 @@
+import '../../editor/presentation/painters/tuplet_bracket_layout.dart';
 import '../../editor/presentation/painters/staff_header_layout.dart';
 import '../../editor/presentation/painters/staff_measure_layout.dart';
 import '../../editor/presentation/painters/staff_rest_layout.dart';
@@ -33,7 +34,7 @@ Future<Uint8List> buildScorePdf({
   final svg = await buildScoreSvg(pattern: pattern, voicing: voicing);
   final double width = layout.width;
   final double height =
-      (StaffPainter.height + StaffHeaderLayout.heightFor(pattern)) *
+      (StaffPainter.heightFor(pattern) + StaffHeaderLayout.heightFor(pattern)) *
       StaffPainter.scale;
   final document = pw.Document();
   document.addPage(
@@ -84,7 +85,8 @@ class _ScoreSvgPainter {
   final StringBuffer _body = StringBuffer();
 
   static const double _scale = StaffPainter.scale;
-  static const double _top = StaffPainter.staffLinesTop;
+  double get _top =>
+      StaffPainter.staffLinesTop + StaffPainter.paddingFor(pattern);
   static const String _ink = '#111111';
   static const String _staffInk = '#444444';
 
@@ -358,8 +360,12 @@ class _ScoreSvgPainter {
       final token = tokens[index];
       if (token.isSpacer) continue;
       final up = directions[index];
-      final double stemEnd = up ? 47 : 169;
-      final double xx = x(token.positionTicks);
+      final double stemEnd =
+          (up ? 47 : 169) +
+          _top -
+          StaffPainter.staffLinesTop +
+          (up ? -1 : 1) * lane.engravingLevel * 18;
+      final double xx = x(token.positionTicks) + lane.engravingOffset;
       if (token.isRest) {
         _rest(
           token.isMeasureRest
@@ -367,7 +373,8 @@ class _ScoreSvgPainter {
               : (restPositions[token]?.dx ?? xx),
           token.isMeasureRest
               ? _top + 20
-              : (restPositions[token]?.dy ?? (up ? 77 : 143)),
+              : (restPositions[token]?.dy ??
+                    ((up ? 77 : 143) + _top - StaffPainter.staffLinesTop)),
           token.isMeasureRest ? 3840 : token.baseDuration,
         );
       } else {
@@ -559,6 +566,7 @@ class _ScoreSvgPainter {
             );
             final double nextStemX =
                 x(nextToken.positionTicks) +
+                lane.engravingOffset +
                 (nextHeadOffsets[nextAnchor.id] ?? 0) +
                 (up ? 1 : -1) *
                     StaffGlyphs.stemAttachmentX(
@@ -585,7 +593,9 @@ class _ScoreSvgPainter {
       }
       if (token.dotted) {
         if (token.isRest) {
-          final origin = restPositions[token] ?? Offset(xx, up ? 77 : 143);
+          final origin =
+              restPositions[token] ??
+              Offset(xx, (up ? 77 : 143) + _top - StaffPainter.staffLinesTop);
           _circle(origin.dx + 11, origin.dy - 1, 1.6);
         } else {
           final headOffsets = _headOffsets(token.notes, stemsUp: up);
@@ -598,23 +608,33 @@ class _ScoreSvgPainter {
       }
     }
     for (final group in lane.tuplets) {
+      final bracket = TupletBracketLayout.positions(
+        StaffRhythm.plan(measure, voicing),
+        staffTop: _top,
+      )[group]!;
+      if (!bracket.visible) continue;
       _drawTripletBracket(
         x(group.start.approximateTicks),
         x((group.end - group.unit).approximateTicks),
         group.actualCount,
         lane.tupletUp(group) ? 0 : 1,
+        bracketY: bracket.y,
       );
     }
   }
 
-  void _drawTripletBracket(double startX, double endX, int count, int voice) {
+  void _drawTripletBracket(
+    double startX,
+    double endX,
+    int count,
+    int voice, {
+    double? bracketY,
+  }) {
     const double inset = 7;
     final double left = startX - inset;
     final double right = endX + inset;
     final double middle = (startX + endX) / 2;
-    final double y = voice == 0
-        ? StaffPainter.staffLinesTop - 54
-        : StaffPainter.staffLinesTop + 40 + 54;
+    final double y = bracketY ?? (voice == 0 ? _top - 54 : _top + 40 + 54);
     final double hook = voice == 0 ? 4 : -4;
     _line(left, y + hook, left, y, 1.25);
     _line(left, y, middle - 10, y, 1.25);
@@ -626,7 +646,8 @@ class _ScoreSvgPainter {
   String render() {
     final header = StaffHeaderLayout(pattern, barWidth);
     final headerOffset = header.height * _scale;
-    final double height = StaffPainter.height * _scale + headerOffset;
+    final double height =
+        StaffPainter.heightFor(pattern) * _scale + headerOffset;
     _body.write('<g transform="translate(0 ${_n(headerOffset)})">');
     // The canvas painter's staff has the same five lines and percussion clef.
     for (var line = 0; line < 5; line++) {
@@ -634,8 +655,8 @@ class _ScoreSvgPainter {
         '<path d="M${_n(_x(16))} ${_n(_y(_top + line * 10))}H${_n(width - _x(8))}" fill="none" stroke="$_staffInk" stroke-width="${_n(_x(.7))}"/>',
       );
     }
-    _rect(26, 98, 4, 20);
-    _rect(35, 98, 4, 20);
+    _rect(26, _top + 10, 4, 20);
+    _rect(35, _top + 10, 4, 20);
     var left = 60.0;
     for (var index = 0; index < pattern.measureCount; index++) {
       final measure = pattern.measures[index];
@@ -644,18 +665,18 @@ class _ScoreSvgPainter {
       final double start = left + geometry.startInset;
       final double usable = geometry.usable;
       double x(num tick) => start + tick / measure.lengthTicks * usable;
-      _drawInterText('${index + 1}', left - 5, 76, 12);
+      _drawInterText('${index + 1}', left - 5, _top - 12, 12);
       final bool showMeter =
           index == 0 ||
           measure.timeSignature != pattern.measures[index - 1].timeSignature;
       if (showMeter) {
         final meterTop = measure.timeSignature.numerator.toString();
         final meterBottom = measure.timeSignature.denominator.toString();
-        _drawMeter(meterTop, left + 13, 98);
-        _drawMeter(meterBottom, left + 13, 118);
+        _drawMeter(meterTop, left + 13, _top + 10);
+        _drawMeter(meterBottom, left + 13, _top + 30);
       }
       final plan = StaffRhythm.plan(measure, voicing);
-      final restPositions = StaffRestLayout.positions(plan, x);
+      final restPositions = StaffRestLayout.positions(plan, x, staffTop: _top);
       for (final lane in plan.voices) {
         _drawVoice(measure, lane, x, restPositions);
       }

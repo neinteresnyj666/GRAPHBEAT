@@ -38,6 +38,7 @@ class EditorWorkspace extends ConsumerStatefulWidget {
     required this.onMeasureTap,
     required this.onCellTap,
     required this.onCellContext,
+    this.onRulerContext,
   });
 
   final EditorState state;
@@ -50,6 +51,8 @@ class EditorWorkspace extends ConsumerStatefulWidget {
   final Widget? structureDock;
   final ValueChanged<String> onMeasureTap;
   final ValueChanged<NotationCell> onCellTap;
+  final void Function(TimelineRangeSelection area, Offset globalPosition)?
+  onRulerContext;
   final void Function(NotationCell cell, Offset globalPosition) onCellContext;
 
   @override
@@ -629,6 +632,8 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                                             widget.onCellTap,
                                                         onKeyboardCellChanged:
                                                             _revealKeyboardCell,
+                                                        onRulerContext: widget
+                                                            .onRulerContext,
                                                         onCellContext: widget
                                                             .onCellContext,
                                                         onMeasureContext:

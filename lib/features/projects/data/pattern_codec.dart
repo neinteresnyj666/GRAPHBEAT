@@ -33,7 +33,7 @@ abstract final class PatternCodec {
     bool pretty = true,
   }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
       .convert({
-        'version': 23,
+        'version': 25,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -61,7 +61,7 @@ abstract final class PatternCodec {
             {
               'numerator': m.timeSignature.numerator,
               'denominator': m.timeSignature.denominator,
-              'notation': m.notation.toJson(),
+              'notation': _encodeNotation(m),
               if (m.sectionName != null) 'sectionName': m.sectionName,
               if (m.teacherNote != null) 'teacherNote': m.teacherNote,
               if (m.rests.isNotEmpty)
@@ -223,7 +223,9 @@ abstract final class PatternCodec {
               version != 20 &&
               version != 21 &&
               version != 22 &&
-              version != 23) ||
+              version != 23 &&
+              version != 24 &&
+              version != 25) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -352,8 +354,10 @@ abstract final class PatternCodec {
               : null;
           if (tick < 0 ||
               duration < 1 ||
-              (exactPosition == null && tick % 40 != 0) ||
-              (exactDuration == null && duration % 10 != 0) ||
+              (fileVersion < 24 && exactPosition == null && tick % 40 != 0) ||
+              (fileVersion < 24 &&
+                  exactDuration == null &&
+                  duration % 10 != 0) ||
               (exactPosition != null &&
                   exactPosition.approximateTicks.round() != tick) ||
               (exactDuration != null &&
@@ -425,6 +429,9 @@ abstract final class PatternCodec {
             ),
           );
         }
+        final decodedNotation = fileVersion >= 18
+            ? _decodeNotation(b['notation'], notes, fileVersion)
+            : const NotationSettings();
         final notesByInstrument = <String, List<DrumNote>>{};
         for (final note in notes) {
           final instrument = DrumKit.byId(note.instrumentId);
@@ -439,39 +446,50 @@ abstract final class PatternCodec {
               .putIfAbsent(note.instrumentId, () => <DrumNote>[])
               .add(note);
         }
-        // Sort once per instrument instead of comparing every note to every
-        // other note. Equal onsets retain the previous import behaviour; a
-        // later onset inside any earlier duration is rejected.
+        // Inspect only overlapping gates. v25 may contain independent saved
+        // tuplet memberships on one instrument; ordinary overlaps stay invalid.
         for (final List<DrumNote> instrumentNotes in notesByInstrument.values) {
           instrumentNotes.sort(
             (DrumNote a, DrumNote b) =>
                 a.musicalPosition.compareTo(b.musicalPosition),
           );
-          MusicalPosition? previousPosition;
-          MusicalPosition? furthestEnd;
-          for (final DrumNote note in instrumentNotes) {
-            if (previousPosition != null &&
-                note.musicalPosition.compareTo(previousPosition) > 0 &&
-                furthestEnd != null &&
-                note.musicalPosition.compareTo(furthestEnd) < 0) {
-              throw const FormatException(
-                'Overlapping durations on one instrument.',
-              );
+          final active = <DrumNote>[];
+          for (final note in instrumentNotes) {
+            active.removeWhere(
+              (old) => old.musicalEnd.compareTo(note.musicalPosition) <= 0,
+            );
+            for (final old in active) {
+              if (old.musicalPosition == note.musicalPosition) continue;
+              final separateGroup =
+                  fileVersion >= 25 &&
+                  decodedNotation.tuplets.any((g) {
+                    if (!g.independent || g.memberIds.isEmpty) return false;
+                    final ownsOld =
+                        g.includes(old) && g.contains(old.musicalPosition);
+                    final ownsNew =
+                        g.includes(note) && g.contains(note.musicalPosition);
+                    // Inferred percussion gates may overlap when a finer local
+                    // input step is added; only onsets define these attacks.
+                    return ownsOld != ownsNew ||
+                        (ownsOld &&
+                            ownsNew &&
+                            !old.durationIsExplicit &&
+                            !note.durationIsExplicit);
+                  });
+              if (!separateGroup) {
+                throw const FormatException(
+                  'Overlapping durations on one instrument.',
+                );
+              }
             }
-            previousPosition = note.musicalPosition;
-            if (furthestEnd == null ||
-                note.musicalEnd.compareTo(furthestEnd) > 0) {
-              furthestEnd = note.musicalEnd;
-            }
+            active.add(note);
           }
         }
         measures.add(
           Measure(
             id: IdFactory.next('measure'),
             timeSignature: TimeSignature(numerator, denominator),
-            notation: fileVersion >= 18
-                ? NotationSettings.fromJson(b['notation'])
-                : const NotationSettings(),
+            notation: decodedNotation,
             sectionName: fileVersion >= 3 ? b['sectionName'] as String? : null,
             teacherNote: fileVersion >= 7 ? b['teacherNote'] as String? : null,
             notes: notes,
@@ -655,7 +673,7 @@ abstract final class PatternCodec {
           !kit.contains(instrumentId) ||
           tick < 0 ||
           duration < 1 ||
-          (exactPosition == null && tick % 40 != 0) ||
+          (fileVersion < 24 && exactPosition == null && tick % 40 != 0) ||
           (exactDuration == null && duration % 40 != 0) ||
           (exactPosition != null &&
               exactPosition.approximateTicks.round() != tick) ||
@@ -822,6 +840,51 @@ abstract final class PatternCodec {
     } on ArgumentError {
       throw const FormatException('Invalid roll specification.');
     }
+  }
+
+  static Map<String, Object> _encodeNotation(Measure bar) {
+    final settings = bar.notation.copyWith(
+      tuplets: [
+        for (final g in bar.notation.tuplets)
+          if (g.localGrid ||
+              g.memberIds.isEmpty ||
+              g.memberIds.any((id) => bar.notes.any((n) => n.id == id)))
+            g.copyWith(
+              memberIds: [
+                for (final id in g.memberIds)
+                  if (bar.notes.any((n) => n.id == id))
+                    '${bar.notes.indexWhere((n) => n.id == id)}',
+              ],
+            ),
+      ],
+    );
+    return settings.toJson();
+  }
+
+  static NotationSettings _decodeNotation(
+    Object? raw,
+    List<DrumNote> notes,
+    int version,
+  ) {
+    final settings = NotationSettings.fromJson(raw);
+    if (version < 24) return settings;
+    return settings.copyWith(
+      tuplets: [
+        for (final g in settings.tuplets)
+          g.copyWith(
+            memberIds: [
+              for (final ref in g.memberIds)
+                if (int.tryParse(ref) case final index?
+                    when index >= 0 && index < notes.length)
+                  notes[index].id
+                else
+                  throw const FormatException(
+                    'Invalid tuplet member reference.',
+                  ),
+            ],
+          ),
+      ],
+    );
   }
 
   static GraceGroup? _decodeGraceGroup(Object? raw) {

@@ -319,7 +319,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
         final double contentInset = compact ? 8 : 18;
         final double devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
         final double rawStaffHeight =
-            (StaffPainter.height +
+            (StaffPainter.heightFor(widget.pattern) +
                 StaffHeaderLayout.heightFor(widget.pattern)) *
             StaffPainter.scale;
         final double staffHeight =
@@ -1125,9 +1125,15 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
         render.globalToLocal(globalMarquee.topLeft),
         render.globalToLocal(globalMarquee.bottomRight),
       ).intersect(Offset.zero & render.size);
-      final double staffTop = StaffPainter.staffLinesTop * StaffPainter.scale;
+      final double staffTop =
+          (StaffPainter.staffLinesTop +
+              StaffPainter.paddingFor(widget.pattern)) *
+          StaffPainter.scale;
       final double staffBottom =
-          (StaffPainter.staffLinesTop + 40) * StaffPainter.scale;
+          (StaffPainter.staffLinesTop +
+              StaffPainter.paddingFor(widget.pattern) +
+              40) *
+          StaffPainter.scale;
       if (local.isEmpty ||
           local.bottom <= staffTop ||
           local.top >= staffBottom) {

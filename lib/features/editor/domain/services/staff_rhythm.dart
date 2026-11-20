@@ -74,15 +74,19 @@ final class NotationTuplet {
     required this.end,
     required this.baseDuration,
     required this.sourceIds,
+    this.actualCount = 3,
+    this.normalCount = 2,
+    this.independent = false,
   });
+  final bool independent;
   final String id;
   final MusicalPosition start, end;
   final int baseDuration;
   final Set<String> sourceIds;
-  int get actualCount => 3;
-  int get normalCount => 2;
+  final int actualCount, normalCount;
   MusicalPosition get unit =>
-      MusicalPosition.fromTicks(baseDuration * 2).dividedBy(3);
+      MusicalPosition.fromTicks(baseDuration * normalCount)
+          .dividedBy(actualCount);
 }
 
 final class NotationVoice {
@@ -94,9 +98,12 @@ final class NotationVoice {
     required this.beams,
     this.lane = 0,
     this.resolvedDirections,
+    this.engravingLevel = 0,
   });
   final int index, profileVoice;
   final int lane;
+  final int engravingLevel;
+  double get engravingOffset => engravingLevel * 9.0;
   final List<StaffToken> tokens;
   final List<NotationTuplet> tuplets;
   final List<StaffBeamLink> beams;
@@ -161,7 +168,199 @@ abstract final class StaffRhythm {
   static NotationPlan plan(Measure bar, StaffVoicing mode) =>
       (_plans[bar] ??= {}).putIfAbsent(mode, () => _buildPlan(bar, mode));
 
-  static NotationPlan _buildPlan(Measure bar, StaffVoicing mode) {
+  /// Regional tuplets are musical spans, not permanent instrument voices.
+  /// Sequential and aligned compatible groups can use the ordinary voice plan.
+  /// Only concurrent incompatible material requires the separate-lane path.
+  static bool _requiresIndependentLanes(Measure bar, StaffVoicing mode) {
+    final groups = bar.notation.tuplets
+        .where((g) => g.localGrid || g.independent)
+        .toList();
+    if (groups.isEmpty) return false;
+    bool owns(TupletHint g, DrumNote n) =>
+        g.includes(n) && g.contains(n.musicalPosition);
+    for (var profile = 0; profile < mode.voiceCount; profile++) {
+      final notes = bar.notes
+          .where(
+            (n) => mode.voiceOf(DrumKit.requireById(n.instrumentId)) == profile,
+          )
+          .toList();
+      final relevant = groups
+          .where((g) => notes.any((n) => owns(g, n)))
+          .toList();
+      for (var i = 0; i < relevant.length; i++) {
+        final g = relevant[i];
+        if (notes.any((n) => g.contains(n.musicalPosition) && !owns(g, n))) {
+          // A compatible coincident group on another instrument is still the
+          // same rhythmic layer; ordinary or differently grouped hits are not.
+          final foreign = notes.where(
+            (n) => g.contains(n.musicalPosition) && !owns(g, n),
+          );
+          if (foreign.any(
+            (n) => !relevant.any(
+              (h) =>
+                  h.start == g.start &&
+                  h.end == g.end &&
+                  h.actualCount == g.actualCount &&
+                  h.normalCount == g.normalCount &&
+                  owns(h, n),
+            ),
+          )) {
+            return true;
+          }
+        }
+        for (final h in relevant.skip(i + 1)) {
+          if (g.start.compareTo(h.end) < 0 &&
+              g.end.compareTo(h.start) > 0 &&
+              !(g.start == h.start &&
+                  g.end == h.end &&
+                  g.actualCount == h.actualCount &&
+                  g.normalCount == h.normalCount)) {
+            return true;
+          }
+        }
+      }
+    }
+    // Empty legacy local groups still need their explicit rest plan.
+    return bar.notes.isEmpty && groups.any((g) => g.localGrid);
+  }
+
+  static NotationPlan _buildPlan(
+    Measure bar,
+    StaffVoicing mode, {
+    bool partition = true,
+  }) {
+    // Explicit local regions own only their instruments. Separate incompatible
+    // scopes before voice allocation; legacy 3:2 analysis stays unchanged.
+    if (partition && _requiresIndependentLanes(bar, mode)) {
+      final noteBuckets = <String, List<DrumNote>>{};
+      final restBuckets = <String, List<StaffRest>>{};
+      final instrumentBuckets = <String, Set<String>>{};
+      String signature(String instrument, DrumNote? note) => [
+        for (var i = 0; i < bar.notation.tuplets.length; i++)
+          if ((bar.notation.tuplets[i].localGrid ||
+                  bar.notation.tuplets[i].independent) &&
+              (note != null
+                  ? bar.notation.tuplets[i].includes(note)
+                  : bar.notation.tuplets[i].memberIds.isEmpty &&
+                        (bar.notation.tuplets[i].instruments.isEmpty ||
+                            bar.notation.tuplets[i].instruments.contains(
+                              instrument,
+                            ))))
+            i,
+      ].join(',');
+      final orderedNotes = [...bar.notes]
+        ..sort((a, b) {
+          final instrument = a.instrumentId.compareTo(b.instrumentId);
+          return instrument != 0
+              ? instrument
+              : a.musicalPosition.compareTo(b.musicalPosition);
+        });
+      for (final note in orderedNotes) {
+        final key = signature(note.instrumentId, note);
+        (noteBuckets[key] ??= []).add(note);
+        (instrumentBuckets[key] ??= {}).add(note.instrumentId);
+      }
+      for (final rest in bar.rests) {
+        final key = signature(rest.instrumentId, null);
+        (restBuckets[key] ??= []).add(rest);
+        (instrumentBuckets[key] ??= {}).add(rest.instrumentId);
+      }
+      for (final group in bar.notation.tuplets.where((g) => g.localGrid)) {
+        for (final id in group.instruments) {
+          (instrumentBuckets[signature(id, null)] ??= {}).add(id);
+        }
+      }
+      final plans = <NotationPlan>[];
+      for (final entry in instrumentBuckets.entries) {
+        final ids = entry.value;
+        final indices = entry.key.isEmpty
+            ? <int>{}
+            : entry.key.split(',').map(int.parse).toSet();
+        final hints = [
+          for (var i = 0; i < bar.notation.tuplets.length; i++)
+            if (indices.contains(i) ||
+                (!(bar.notation.tuplets[i].localGrid ||
+                        bar.notation.tuplets[i].independent) &&
+                    (bar.notation.tuplets[i].instruments.isEmpty ||
+                        bar.notation.tuplets[i].instruments.any(ids.contains))))
+              bar.notation.tuplets[i],
+        ];
+        final notes = noteBuckets[entry.key] ?? <DrumNote>[];
+        final rests = restBuckets[entry.key] ?? <StaffRest>[];
+        if (notes.isEmpty && rests.isEmpty && hints.isEmpty) continue;
+        plans.add(
+          _buildPlan(
+            bar.copyWith(
+              notes: notes,
+              rests: rests,
+              notation: bar.notation.copyWith(tuplets: hints),
+            ),
+            mode,
+            partition: false,
+          ),
+        );
+      }
+      final voices = <NotationVoice>[];
+      for (var profile = 0; profile < mode.voiceCount; profile++) {
+        for (final v
+            in plans
+                .expand((p) => p.voices)
+                .where((v) => v.profileVoice == profile)) {
+          final level = voices
+              .where((old) => old.profileVoice == v.profileVoice)
+              .length;
+          final onsets = v.tokens.where((t) => !t.isRest).toList();
+          final starts = [
+            ...onsets.map((t) => t.position),
+            ...v.tuplets.map((g) => g.start),
+          ]..sort();
+          final ends = [
+            ...onsets.map((t) => t.position + t.length),
+            ...v.tuplets.map((g) => g.end),
+          ]..sort();
+          final tokens = level == 0 || starts.isEmpty
+              ? v.tokens
+              : <StaffToken>[
+                  for (final t in v.tokens)
+                    if (t.isRest &&
+                        ((t.position + t.length).compareTo(starts.first) <= 0 ||
+                            t.position.compareTo(ends.last) >= 0))
+                      StaffToken(
+                        t.tick,
+                        t.duration,
+                        t.notes,
+                        exactPosition: t.position,
+                        exactDuration: t.length,
+                        tupletId: t.tupletId,
+                        tupletBaseDuration: t.tupletBaseDuration,
+                        isSpacer: true,
+                      )
+                    else
+                      t,
+                ];
+          voices.add(
+            NotationVoice(
+              index: voices.length,
+              profileVoice: v.profileVoice,
+              lane: level,
+              engravingLevel: level,
+              tokens: List.unmodifiable(tokens),
+              tuplets: v.tuplets,
+              beams: v.beams,
+              resolvedDirections: v.resolvedDirections,
+            ),
+          );
+        }
+      }
+      if (voices.isNotEmpty) {
+        return NotationPlan(
+          meter: NotationMeter(bar.timeSignature, bar.notation),
+          voices: List.unmodifiable(voices),
+          accents: [for (final p in plans) ...p.accents],
+          hairpins: [for (final p in plans) ...p.hairpins],
+        );
+      }
+    }
     final meter = NotationMeter(bar.timeSignature, bar.notation);
     final voices = <NotationVoice>[];
     for (var profile = 0; profile < mode.voiceCount; profile++) {
@@ -184,8 +383,29 @@ abstract final class StaffRhythm {
             (r) => mode.voiceOf(DrumKit.requireById(r.instrumentId)) == profile,
           )
           .toList();
-      if (notes.isEmpty && rests.isEmpty) continue;
-      final tuplets = _tuplets(bar, notes, rests, profile);
+      final emptyHints = bar.notation.tuplets
+          .where(
+            (g) =>
+                g.localGrid &&
+                !bar.notes.any(
+                  (n) =>
+                      g.instruments.isEmpty ||
+                      g.instruments.contains(n.instrumentId),
+                ) &&
+                (g.instruments.isEmpty
+                    ? profile == 0
+                    : mode.voiceOf(DrumKit.requireById(g.instruments.first)) ==
+                          profile),
+          )
+          .toList();
+      if (notes.isEmpty && rests.isEmpty && emptyHints.isEmpty) continue;
+      final tuplets = _tuplets(
+        bar,
+        notes,
+        rests,
+        profile,
+        emptyHints: emptyHints,
+      );
       final attacks = <MusicalPosition, List<DrumNote>>{};
       for (final n in notes) {
         (attacks[n.musicalPosition] ??= []).add(n);
@@ -203,6 +423,13 @@ abstract final class StaffRhythm {
           if (restStart.compareTo(onset) > 0) next = _min(next, restStart);
         }
         var inferredEnd = _inferredEnd(onset, next, meter, tuplets);
+        // Explicit regions preserve the rhythm entered on their local grid.
+        // Read stored musical gates, never the current grid subdivision.
+        if (_groupAt(onset, tuplets)?.independent == true) {
+          for (final n in attacks[onset]!) {
+            inferredEnd = _min(inferredEnd, onset + n.musicalDuration);
+          }
+        }
         // An inferred percussion value can follow a shorter explicit chord
         // member. It must not manufacture a second, oppositely stemmed voice
         // solely because the other member was edited in the duration dock.
@@ -274,6 +501,7 @@ abstract final class StaffRhythm {
         return c != 0 ? c : b.end.compareTo(a.end);
       });
       final lanes = <List<_NotationEvent>>[];
+      if (events.isEmpty && emptyHints.isNotEmpty) lanes.add([]);
       for (final event in events) {
         final lane = lanes.indexWhere(
           (l) => l.last.end.compareTo(event.start) <= 0,
@@ -467,17 +695,38 @@ abstract final class StaffRhythm {
     Measure bar,
     List<DrumNote> notes,
     List<StaffRest> rests,
-    int voice,
-  ) {
+    int voice, {
+    List<TupletHint> emptyHints = const [],
+  }) {
     final result = <NotationTuplet>[];
-    void add(MusicalPosition start, int base) {
-      final end = start + MusicalPosition.fromTicks(base * 2);
+    void add(
+      MusicalPosition start,
+      int base, {
+      int actual = 3,
+      int normal = 2,
+      bool independent = false,
+    }) {
+      final end = start + MusicalPosition.fromTicks(base * normal);
+      // Different instrument scopes can describe one aligned rhythmic group.
+      if (result.any(
+        (g) =>
+            g.start == start &&
+            g.end == end &&
+            g.baseDuration == base &&
+            g.actualCount == actual &&
+            g.normalCount == normal,
+      )) {
+        return;
+      }
       result.add(
         NotationTuplet(
-          id: '$voice:${start.numerator}/${start.denominator}:$base',
+          id: '$voice:${start.numerator}/${start.denominator}:$base${actual == 3 && normal == 2 ? '' : ':$actual:$normal'}',
           start: start,
           end: end,
           baseDuration: base,
+          actualCount: actual,
+          normalCount: normal,
+          independent: independent,
           sourceIds: Set.unmodifiable(
             notes
                 .where(
@@ -492,11 +741,18 @@ abstract final class StaffRhythm {
     }
 
     for (final hint in bar.notation.tuplets) {
-      if (hint.instruments.isNotEmpty &&
-          !notes.any((n) => hint.instruments.contains(n.instrumentId))) {
+      if ((hint.instruments.isNotEmpty || hint.memberIds.isNotEmpty) &&
+          !notes.any(hint.includes) &&
+          !emptyHints.contains(hint)) {
         continue;
       }
-      add(hint.start, hint.baseDuration);
+      add(
+        hint.start,
+        hint.baseDuration,
+        actual: hint.actualCount,
+        normal: hint.normalCount,
+        independent: hint.localGrid || hint.independent,
+      );
     }
     if (bar.notation.detectTuplets) {
       final positions = {
@@ -655,10 +911,21 @@ abstract final class StaffRhythm {
     final g = _groupAt(start, groups);
     if (g != null) {
       // One explicit group, including its silent slots, owns tuplet spelling.
-      for (final multiple in [3, 2, 1]) {
+      for (final multiple
+          in (g.actualCount == 3 && g.normalCount == 2 ? [3, 2, 1] : <int>[])) {
         final value = g.unit * multiple;
         if (value.compareTo(remaining) <= 0 &&
             _multiple(start - g.start, value)) {
+          return value;
+        }
+      }
+      // Finer local subdivisions keep the same ratio, with ordinary written
+      // values. Never round a septuplet interval into binary notation crumbs.
+      for (final written in _binaryValues) {
+        final value = MusicalPosition.fromTicks(written * g.normalCount)
+            .dividedBy(g.actualCount);
+        if (value.compareTo(remaining) <= 0 &&
+            _multiple(start - g.start, isRest ? value : value.dividedBy(2))) {
           return value;
         }
       }
@@ -823,7 +1090,10 @@ abstract final class StaffRhythm {
       final isFirst = p == start;
       final writtenBase = g == null
           ? null
-          : (value * 3).dividedBy(2).approximateTicks.round();
+          : (value * g.actualCount)
+                .dividedBy(g.normalCount)
+                .approximateTicks
+                .round();
       result.add(
         StaffToken(
           p.approximateTicks.round(),
@@ -1066,20 +1336,21 @@ abstract final class StaffRhythm {
   }
 
   // Half-space offsets from the top (F5) staff line. Cymbals sit above drums.
-  static int position(String id) => switch (id == 'pedal-hi-hat' ? id : DrumKit.familyId(id)) {
-    'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' => -1,
-    'crash' || 'splash' => -4,
-    'china' || 'stack' => -3,
-    'ride' || 'ride-bell' => 0,
-    'cowbell' => -1,
-    'high-tom' => 1,
-    'mid-tom' => 2,
-    'snare' => 3,
-    'low-tom' => 5,
-    'kick' => 7,
-    'pedal-hi-hat' => 9,
-    _ => 3,
-  };
+  static int position(String id) =>
+      switch (id == 'pedal-hi-hat' ? id : DrumKit.familyId(id)) {
+        'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' => -1,
+        'crash' || 'splash' => -4,
+        'china' || 'stack' => -3,
+        'ride' || 'ride-bell' => 0,
+        'cowbell' => -1,
+        'high-tom' => 1,
+        'mid-tom' => 2,
+        'snare' => 3,
+        'low-tom' => 5,
+        'kick' => 7,
+        'pedal-hi-hat' => 9,
+        _ => 3,
+      };
 }
 
 final class _NotationEvent {

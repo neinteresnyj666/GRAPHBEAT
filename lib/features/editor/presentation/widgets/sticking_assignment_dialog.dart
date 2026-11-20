@@ -753,7 +753,7 @@ class _StickingScoreState extends State<_StickingScore> {
       );
     }
     final scale = widget.factor;
-    final pictureHeight = StaffPainter.height * scale;
+    final pictureHeight = painter.renderedHeight * scale;
     final rows = <String, int>{};
     final anchors =
         <({StickingTarget target, Offset center, int row, int index})>[];
@@ -919,7 +919,7 @@ class _MiniStaff extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(factor);
-    staff.paint(canvas, Size(staff.width, StaffPainter.height));
+    staff.paint(canvas, Size(staff.width, staff.renderedHeight));
     canvas.restore();
   }
 

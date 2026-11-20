@@ -92,7 +92,7 @@ class _NotationDialogState extends State<_NotationDialog> {
               onChanged: (v) => setState(() => _auto = v),
             ),
             const Text(
-              'Explicit triplet groups',
+              'Explicit rhythm groups',
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
@@ -101,7 +101,7 @@ class _NotationDialogState extends State<_NotationDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      '1/${3840 ~/ t.baseDuration} triplet · quarter-note beat ${1 + t.start.approximateTicks / 960}',
+                      '${t.actualCount}:${t.normalCount} · 1/${3840 ~/ t.baseDuration} · quarter-note beat ${1 + t.start.approximateTicks / 960}',
                     ),
                   ),
                   IconButton(

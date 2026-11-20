@@ -581,7 +581,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
       palette: palette,
     );
     const double scoreHeight = 148;
-    const double scoreScale = scoreHeight / StaffPainter.height;
+    final double scoreScale = scoreHeight / scorePainter.renderedHeight;
     return Column(
       children: <Widget>[
         AppCard(
@@ -645,7 +645,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
                           scale: scoreScale,
                           child: SizedBox(
                             width: scorePainter.width,
-                            height: StaffPainter.height,
+                            height: scorePainter.renderedHeight,
                             child: CustomPaint(painter: scorePainter),
                           ),
                         ),

@@ -1,3 +1,5 @@
+import '../../domain/services/tuplet_grid.dart';
+import 'tuplet_bracket_layout.dart';
 import 'staff_measure_layout.dart';
 import 'staff_rest_layout.dart';
 import '../../domain/services/rhythmic_performance.dart';
@@ -30,6 +32,7 @@ final class StaffNotePreview {
     required this.center,
     this.existingNoteId,
     this.isRest = false,
+    this.exactPosition,
   });
 
   final String measureId;
@@ -38,6 +41,7 @@ final class StaffNotePreview {
   final Offset center;
   final String? existingNoteId;
   final bool isRest;
+  final MusicalPosition? exactPosition;
 
   @override
   bool operator ==(Object other) =>
@@ -124,6 +128,34 @@ class StaffPainter extends CustomPainter {
   static const height = 272.0;
   static const staffLinesTop = 88.0;
   static const staffCenterY = (staffLinesTop + 20) * scale;
+
+  static final _tupletPadding = Expando<double>();
+  static double paddingFor(
+    DrumPattern pattern,
+  ) => _tupletPadding[pattern] ??= (() {
+    var levels = 0;
+    for (final bar in pattern.measures) {
+      final groups = bar.notation.tuplets
+          .where((g) => g.localGrid || g.independent)
+          .toList();
+      for (final g in groups) {
+        final overlapping = groups
+            .where(
+              (h) =>
+                  h.start.compareTo(g.end) < 0 && h.end.compareTo(g.start) > 0,
+            )
+            .map((h) => '${h.start}:${h.end}:${h.actualCount}:${h.normalCount}')
+            .toSet()
+            .length;
+        levels = math.max(levels, overlapping - 1);
+      }
+    }
+    return levels * 22.0;
+  })();
+  static double heightFor(DrumPattern pattern) =>
+      height + paddingFor(pattern) * 2 * scale;
+  double get renderedHeight => heightFor(pattern);
+  double get staffTop => staffLinesTop + paddingFor(pattern);
 
   Map<String, double> _headOffsets(
     List<DrumNote> notes, {
@@ -269,9 +301,13 @@ class StaffPainter extends CustomPainter {
         final tokens = lane.tokens;
         final directions = lane.directions;
         for (var index = 0; index < tokens.length; index++) {
-          offsets.addAll(
-            _headOffsets(tokens[index].notes, stemsUp: directions[index]),
-          );
+          offsets.addAll({
+            for (final e in _headOffsets(
+              tokens[index].notes,
+              stemsUp: directions[index],
+            ).entries)
+              e.key: e.value + lane.engravingOffset,
+          });
         }
       }
       return offsets;
@@ -305,8 +341,9 @@ class StaffPainter extends CustomPainter {
             final point = Offset(
               left +
                   measureLayout(i).x(token.positionTicks) +
-                  (offsets[note.id] ?? 0),
-              staffLinesTop + StaffRhythm.position(note.instrumentId) * 5.0,
+                  (offsets[note.id] ?? 0) +
+                  voice.engravingOffset,
+              staffTop + StaffRhythm.position(note.instrumentId) * 5.0,
             );
             first.putIfAbsent(note.id, () => point);
             last[note.id] = point;
@@ -351,7 +388,7 @@ class StaffPainter extends CustomPainter {
           yield (
             note: note,
             position: token.position,
-            offset: offsets[note.id] ?? 0,
+            offset: (offsets[note.id] ?? 0) + lane.engravingOffset,
           );
         }
       }
@@ -381,7 +418,7 @@ class StaffPainter extends CustomPainter {
                 left +
                     measureLayout(i).x(head.position.approximateTicks) +
                     head.offset,
-                88 + StaffRhythm.position(head.note.instrumentId) * 5.0,
+                staffTop + StaffRhythm.position(head.note.instrumentId) * 5.0,
               ) *
               scale;
         }
@@ -411,7 +448,7 @@ class StaffPainter extends CustomPainter {
           left +
               measureLayout(i).x(head.position.approximateTicks) +
               headXOffset,
-          88 + StaffRhythm.position(n.instrumentId) * 5.0,
+          staffTop + StaffRhythm.position(n.instrumentId) * 5.0,
         );
         final distance = (point - center).distance;
         if (distance < nearestDistance) {
@@ -463,7 +500,7 @@ class StaffPainter extends CustomPainter {
             note.musicalPosition.approximateTicks /
                 measure.lengthTicks *
                 usable,
-        88 + StaffRhythm.position(instrument.id) * 5.0,
+        staffTop + StaffRhythm.position(instrument.id) * 5.0,
       );
       final double distance = (center - point).distance;
       if (distance < closestDistance) {
@@ -484,7 +521,7 @@ class StaffPainter extends CustomPainter {
               hoveredNote.musicalPosition.approximateTicks /
                   measure.lengthTicks *
                   usable,
-          88 + StaffRhythm.position(hoveredInstrument.id) * 5.0,
+          staffTop + StaffRhythm.position(hoveredInstrument.id) * 5.0,
         ),
         existingNoteId: hoveredNote.id,
         isRest: isRest,
@@ -494,7 +531,7 @@ class StaffPainter extends CustomPainter {
     DrumInstrument? instrument;
     var pitchDistance = double.infinity;
     for (final DrumInstrument candidate in visibleInstruments) {
-      final double y = 88 + StaffRhythm.position(candidate.id) * 5.0;
+      final double y = staffTop + StaffRhythm.position(candidate.id) * 5.0;
       final double distance = (point.dy - y).abs();
       if (distance < pitchDistance) {
         pitchDistance = distance;
@@ -505,6 +542,34 @@ class StaffPainter extends CustomPainter {
     DrumInstrument selectedInstrument = instrument;
 
     final double rawTick = ((point.dx - start) / usable) * measure.lengthTicks;
+    final localPosition = MusicalPosition((rawTick * 1000000).round(), 1000000);
+    final localGroup = TupletGrid.groupAt(
+      measure,
+      selectedInstrument.id,
+      localPosition,
+    );
+    if (localGroup != null) {
+      final p = TupletGrid.snapIn(localGroup, localPosition);
+      final existing = measure.notes
+          .where(
+            (n) =>
+                n.instrumentId == selectedInstrument.id &&
+                n.musicalPosition == p,
+          )
+          .firstOrNull;
+      return StaffNotePreview(
+        measureId: measure.id,
+        instrument: selectedInstrument,
+        tick: p.approximateTicks.round(),
+        exactPosition: p,
+        center: Offset(
+          start + p.approximateTicks / measure.lengthTicks * usable,
+          staffTop + StaffRhythm.position(selectedInstrument.id) * 5,
+        ),
+        existingNoteId: existing?.id,
+        isRest: isRest,
+      );
+    }
     final int maxOnset =
         ((measure.lengthTicks - 1) ~/ durationTicks) * durationTicks;
     final int tick = (((rawTick / durationTicks).round()) * durationTicks)
@@ -533,7 +598,7 @@ class StaffPainter extends CustomPainter {
       tick: tick,
       center: Offset(
         start + tick / measure.lengthTicks * usable,
-        88 + staffPosition * 5.0,
+        staffTop + staffPosition * 5.0,
       ),
       existingNoteId: existingAtPosition?.id ?? existingRest?.id,
       isRest: isRest,
@@ -622,7 +687,7 @@ class StaffPainter extends CustomPainter {
         left +
             measureLayout(index).x(head.position.approximateTicks) +
             head.offset,
-        staffLinesTop + StaffRhythm.position(head.note.instrumentId) * 5.0,
+        staffTop + StaffRhythm.position(head.note.instrumentId) * 5.0,
       );
       final distance = (local - center).distance;
       if (distance < nearest) {
@@ -743,7 +808,12 @@ class StaffPainter extends CustomPainter {
     final double lastX = xForTimelineTick(range.endTick);
     final double left = math.min(firstX, lastX);
     final double right = math.max(firstX, lastX);
-    return Rect.fromLTRB(left, 2, right > left ? right : left + 1, height - 26);
+    return Rect.fromLTRB(
+      left,
+      2,
+      right > left ? right : left + 1,
+      renderedHeight - 26,
+    );
   }
 
   bool isInsideRangeSelection(Offset point, TimelineRangeSelection? range) {
@@ -784,7 +854,7 @@ class StaffPainter extends CustomPainter {
           left +
               measureLayout(i).x(head.position.approximateTicks) +
               headOffset,
-          88 + StaffRhythm.position(n.instrumentId) * 5.0,
+          staffTop + StaffRhythm.position(n.instrumentId) * 5.0,
         );
         if (rect.contains(center)) {
           found.add(NoteSelection(measureId: m.id, noteId: n.id));
@@ -816,7 +886,7 @@ class StaffPainter extends CustomPainter {
                   measureLayout(i).x(head.position.approximateTicks) +
                   headOffset) *
               scale,
-          (88 + StaffRhythm.position(note.instrumentId) * 5.0) * scale,
+          (staffTop + StaffRhythm.position(note.instrumentId) * 5.0) * scale,
         );
         final Rect headBounds = Rect.fromCenter(
           center: center,
@@ -858,7 +928,7 @@ class StaffPainter extends CustomPainter {
       math.max(rect.left, firstEdge ?? rect.left),
       2,
       math.min(rect.right, lastEdge ?? rect.right),
-      height - 26,
+      renderedHeight - 26,
     );
   }
 
@@ -891,8 +961,8 @@ class StaffPainter extends CustomPainter {
     // Keep selection close to the notation. Include the measure number,
     // cymbal heads above the staff, and low-drum heads below it, while leaving
     // the large blank margins of each system available for deselection.
-    const double hitTop = staffLinesTop - 28;
-    const double hitBottom = staffLinesTop + 62;
+    final double hitTop = staffTop - 28;
+    final double hitBottom = staffTop + 62;
     return y >= hitTop && y <= hitBottom;
   }
 
@@ -900,7 +970,7 @@ class StaffPainter extends CustomPainter {
   /// itself, not the wider click target used for ordinary measure selection.
   bool isWithinStaffLineBand(Offset point) {
     final double y = point.dy / scale;
-    return y >= staffLinesTop && y <= staffLinesTop + 40;
+    return y >= staffTop && y <= staffTop + 40;
   }
 
   /// Hit-tests the compact measure number label independently from the full
@@ -911,7 +981,7 @@ class StaffPainter extends CustomPainter {
     var left = 60.0;
     for (var i = 0; i < pattern.measureCount; i++) {
       final Rect labelBounds = Rect.fromCenter(
-        center: Offset(left - 5, 76),
+        center: Offset(left - 5, staffTop - 12),
         width: 24,
         height: 20,
       );
@@ -946,7 +1016,7 @@ class StaffPainter extends CustomPainter {
     );
     final width = math.max(34.0, digits * 22.0 + 8);
     return Rect.fromCenter(
-      center: Offset(left + 13, 108),
+      center: Offset(left + 13, staffTop + 20),
       width: width,
       height: 58,
     );
@@ -1006,7 +1076,9 @@ class StaffPainter extends CustomPainter {
           double.negativeInfinity,
           sheetSelectionStyle ? layoutWidth - 20 : double.infinity,
         ),
-        sheetSelectionStyle ? (height - 26) / scale : marquee.bottom / scale,
+        sheetSelectionStyle
+            ? (renderedHeight - 26) / scale
+            : marquee.bottom / scale,
       );
       final RRect selection = RRect.fromRectAndRadius(
         scaledRect,
@@ -1033,7 +1105,7 @@ class StaffPainter extends CustomPainter {
     final line = Paint()
       ..color = palette.gridPrimary
       ..strokeWidth = .7;
-    const top = staffLinesTop;
+    final top = staffTop;
     final double staffLineWidth = 1 / (scale * devicePixelRatio);
     for (var i = 0; i < 5; i++) {
       final double y = _snapStaffStrokeCoordinate(top + i * 10, staffLineWidth);
@@ -1076,8 +1148,8 @@ class StaffPainter extends CustomPainter {
       );
     }
     // Neutral percussion clef: two vertical bars spanning the middle lines.
-    canvas.drawRect(const Rect.fromLTWH(26, 98, 4, 20), ink);
-    canvas.drawRect(const Rect.fromLTWH(35, 98, 4, 20), ink);
+    canvas.drawRect(Rect.fromLTWH(26, staffTop + 10, 4, 20), ink);
+    canvas.drawRect(Rect.fromLTWH(35, staffTop + 10, 4, 20), ink);
     var left = 60.0;
     var absolute = 0;
     for (var index = 0; index < pattern.measureCount; index++) {
@@ -1117,7 +1189,7 @@ class StaffPainter extends CustomPainter {
         canvas,
         '${measureNumberOffset + index + 1}',
         left - 5,
-        76,
+        staffTop - 12,
         color: m.id == hoveredMeasureId ? Colors.white : palette.textSecondary,
       );
       final bool showTimeSignature =
@@ -1217,7 +1289,7 @@ class StaffPainter extends CustomPainter {
         StaffGlyphs.draw(
           canvas,
           StaffGlyphs.meter(m.timeSignature.numerator),
-          Offset(left + 13, 98),
+          Offset(left + 13, staffTop + 10),
           palette.textPrimary,
           glow: hoveredTimeSignatureMeasureId == m.id,
         );
@@ -1261,10 +1333,13 @@ class StaffPainter extends CustomPainter {
           notationPlan,
           x,
           exclusions: restExclusions,
+          staffTop: staffTop,
         ),
       );
       for (final notationVoice in notationPlan.voices) {
-        if (m.notes.isEmpty && m.rests.isEmpty) {
+        if (m.notes.isEmpty &&
+            m.rests.isEmpty &&
+            notationVoice.tuplets.isEmpty) {
           text(
             canvas,
             '\uE4E3',
@@ -1283,11 +1358,16 @@ class StaffPainter extends CustomPainter {
           final t = tokens[ti];
           if (t.isSpacer) continue;
           final up = stemDirections[ti];
-          final stemEnd = up ? 47.0 : 169.0;
+          final stemEnd =
+              (up ? 47.0 : 169.0) +
+              paddingFor(pattern) +
+              (up ? -1 : 1) * notationVoice.engravingLevel * 18;
           // Staff note anchors can land between raster pixels after the
           // painter's 1.2x scale. Snap the complete rhythmic column once so
           // noteheads, stems and beams stay aligned at high zoom as well.
-          final xx = _snapStaffCoordinate(x(t.positionTicks));
+          final xx = _snapStaffCoordinate(
+            x(t.positionTicks) + notationVoice.engravingOffset,
+          );
           if (t.isRest) {
             final glyph = switch (t.baseDuration) {
               >= 3840 => '\uE4E3',
@@ -1302,7 +1382,7 @@ class StaffPainter extends CustomPainter {
               canvas,
               glyph,
               restPositions[t]?.dx ?? xx,
-              restPositions[t]?.dy ?? (up ? 77 : 143),
+              restPositions[t]?.dy ?? ((up ? 77 : 143) + paddingFor(pattern)),
               size: 31,
               music: true,
               color: palette.textPrimary,
@@ -1599,7 +1679,9 @@ class StaffPainter extends CustomPainter {
           }
           if (t.dotted) {
             if (t.isRest) {
-              final restOrigin = restPositions[t] ?? Offset(xx, up ? 77 : 143);
+              final restOrigin =
+                  restPositions[t] ??
+                  Offset(xx, (up ? 77 : 143) + paddingFor(pattern));
               canvas.drawCircle(restOrigin + const Offset(11, -1), 1.6, ink);
             } else {
               final headOffsets = _headOffsets(t.notes, stemsUp: up);
@@ -1615,7 +1697,12 @@ class StaffPainter extends CustomPainter {
             }
           }
         }
+        final bracketPositions = TupletBracketLayout.positions(
+          notationPlan,
+          staffTop: staffTop,
+        );
         for (final group in notationVoice.tuplets) {
+          if (!bracketPositions[group]!.visible) continue;
           final first = x(group.start.approximateTicks);
           final last = x((group.end - group.unit).approximateTicks);
           _drawTripletBracket(
@@ -1626,6 +1713,7 @@ class StaffPainter extends CustomPainter {
             notationVoice.tupletUp(group),
             palette,
             centerX: (first + last) / 2,
+            bracketY: bracketPositions[group]!.y,
           );
         }
       }
@@ -1805,6 +1893,7 @@ class StaffPainter extends CustomPainter {
     bool stemsUp,
     StudioPalette palette, {
     double? centerX,
+    double? bracketY,
   }) {
     const double inset = 7;
     final double left = startX - inset;
@@ -1812,7 +1901,7 @@ class StaffPainter extends CustomPainter {
     final double middle = centerX ?? (startX + endX) / 2;
     // Keep the top and bottom tuplet brackets the same distance from the
     // outer staff lines: 54 logical px on either side.
-    final double y = stemsUp ? staffLinesTop - 54 : staffLinesTop + 40 + 54;
+    final double y = bracketY ?? (stemsUp ? staffTop - 54 : staffTop + 40 + 54);
     final double hook = stemsUp ? 4 : -4;
     final Paint bracket = Paint()
       ..color = palette.textPrimary

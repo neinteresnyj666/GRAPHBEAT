@@ -75,6 +75,9 @@ final class EditorState {
     this.placementDurationTicks = 240,
     this.placementDurationRevision = 0,
     this.placementIsRest = false,
+    this.tupletArea,
+    this.tupletAreaInstruments = const {},
+    this.inputGridArea,
   }) : _instrumentFamilies = List<String>.unmodifiable(
          DrumKit.families(visibleInstrumentIds),
        ),
@@ -105,6 +108,9 @@ final class EditorState {
     );
   }
 
+  final TimelineRangeSelection? tupletArea;
+  final Set<String> tupletAreaInstruments;
+  final TimelineRangeSelection? inputGridArea;
   final DrumPattern pattern;
   final List<String> _instrumentFamilies;
   final Set<String> expandedInstrumentFamilies;
@@ -285,6 +291,7 @@ final class EditorState {
     int? insertionCursorTick,
     CursorSurface? insertionCursorSurface,
     bool clearInsertionCursor = false,
+    bool clearTupletArea = false,
     Set<NoteSelection>? selectedNotes,
     SelectionOrigin? selectionOrigin,
     TimelineRangeSelection? selectionRange,
@@ -299,8 +306,21 @@ final class EditorState {
     int? placementDurationTicks,
     int? placementDurationRevision,
     bool? placementIsRest,
+    TimelineRangeSelection? tupletArea,
+    Set<String>? tupletAreaInstruments,
+    TimelineRangeSelection? inputGridArea,
+    bool clearInputGridArea = false,
   }) {
     return EditorState(
+      tupletArea: clearSelection || clearTupletArea || selection != null
+          ? null
+          : tupletArea ?? this.tupletArea,
+      tupletAreaInstruments: clearSelection
+          ? const {}
+          : tupletAreaInstruments ?? this.tupletAreaInstruments,
+      inputGridArea: clearInputGridArea
+          ? null
+          : inputGridArea ?? this.inputGridArea,
       pattern: pattern ?? this.pattern,
       visibleInstrumentIds: visibleInstrumentIds ?? _instrumentFamilies,
       expandedInstrumentFamilies:

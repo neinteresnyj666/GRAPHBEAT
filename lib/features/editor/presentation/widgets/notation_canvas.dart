@@ -43,6 +43,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
     required this.onMeasureContext,
     this.onHoverInstrumentChanged,
     this.onKeyboardCellChanged,
+    this.onRulerContext,
   });
 
   final NotationGeometry geometry;
@@ -61,6 +62,8 @@ class NotationCanvas extends ConsumerStatefulWidget {
   final void Function(String measureId, Offset globalPosition) onMeasureContext;
   final ValueChanged<String?>? onHoverInstrumentChanged;
   final ValueChanged<Rect>? onKeyboardCellChanged;
+  final void Function(TimelineRangeSelection area, Offset globalPosition)?
+  onRulerContext;
 
   @override
   ConsumerState<NotationCanvas> createState() => _NotationCanvasState();
@@ -93,9 +96,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final index = barIndex.clamp(0, geometry.measures.length - 1);
     final instrument = row.clamp(0, geometry.instruments.length - 1);
     final bar = geometry.measures[index];
-    final tickStep = geometry.grid.tickStep;
-    final tick =
-        step.clamp(0, (bar.measure.lengthTicks - 1) ~/ tickStep) * tickStep;
+    final points = geometry.pointsForRow(bar, instrument);
+    final tick = points[step.clamp(0, points.length - 1)].approximateTicks;
     return geometry.cellAt(
       Offset(
         bar.centerXForTick(tick),
@@ -116,7 +118,12 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       () => _keyboardCursor = (
         cell.measureIndex,
         cell.rowIndex,
-        cell.tick ~/ widget.geometry.grid.tickStep,
+        widget.geometry
+            .pointsForRow(
+              widget.geometry.measures[cell.measureIndex],
+              cell.rowIndex,
+            )
+            .indexOf(cell.musicalPosition),
       ),
     );
     widget.onKeyboardCellChanged?.call(cell.cellRect);
@@ -183,14 +190,18 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
           if (step < 0 && bar > 0) {
             bar--;
             step =
-                (widget.geometry.measures[bar].measure.lengthTicks - 1) ~/
-                widget.geometry.grid.tickStep;
+                widget.geometry
+                    .pointsForRow(widget.geometry.measures[bar], row)
+                    .length -
+                1;
           }
         }
         if (key == LogicalKeyboardKey.arrowRight) {
           step++;
-          if (step * widget.geometry.grid.tickStep >=
-                  cell.measure.lengthTicks &&
+          if (step >=
+                  widget.geometry
+                      .pointsForRow(widget.geometry.measures[bar], row)
+                      .length &&
               bar + 1 < widget.geometry.measures.length) {
             bar++;
             step = 0;
@@ -280,6 +291,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
   void _beginFreeSelection(Offset position) {
     _rulerSelection = _isRulerPosition(position);
+    ref.read(editorControllerProvider.notifier).clearTupletArea();
     setState(() {
       _selectionStart = position;
       _selectionCurrent = position;
@@ -410,6 +422,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       destinationMeasureId: target.measure.id,
       instrumentId: target.instrument.id,
       tick: target.tick,
+      exactPosition: target.musicalPosition,
     );
   }
 
@@ -442,6 +455,11 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
           origin: createLoop ? SelectionOrigin.grid : SelectionOrigin.gridNotes,
           rulerRange: range,
         );
+    if (createLoop) {
+      ref
+          .read(editorControllerProvider.notifier)
+          .selectTupletArea(range!, const {});
+    }
     setState(() {
       _selectionStart = null;
       _selectionCurrent = null;
@@ -563,6 +581,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       tick: closest.tick,
       cellRect: cell.cellRect,
       existingNoteId: closest.id,
+      familyRow: cell.familyRow,
+      exactPosition: closest.musicalPosition,
     );
   }
 
@@ -635,34 +655,31 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     if (!_isRulerPosition(position)) return null;
     final MeasureLayout? layout = widget.geometry.measureAtX(position.dx);
     if (layout == null) return null;
+    final points = widget.geometry
+        .pointsForRuler(layout)
+        .map((p) => p.approximateTicks)
+        .toList();
+    if (points.isEmpty) return null;
     int cellIndex = 0;
     double nearestDistance = double.infinity;
-    for (var index = 0; index < layout.stepCount; index++) {
-      final int tick = index * widget.geometry.grid.tickStep;
+    for (var index = 0; index < points.length; index++) {
+      final double tick = points[index];
       final double distance = (position.dx - layout.centerXForTick(tick)).abs();
       if (distance < nearestDistance) {
         nearestDistance = distance;
         cellIndex = index;
       }
     }
-    final int localTick = cellIndex * widget.geometry.grid.tickStep;
+    final double localTick = points[cellIndex];
     final double markerX = layout.centerXForTick(localTick);
     const double midpointDeadZoneHalfWidth = 2;
     final double leftBoundary = cellIndex == 0
         ? layout.left
-        : (layout.centerXForTick(
-                        (cellIndex - 1) * widget.geometry.grid.tickStep,
-                      ) +
-                      markerX) /
-                  2 +
+        : (layout.centerXForTick(points[cellIndex - 1]) + markerX) / 2 +
               midpointDeadZoneHalfWidth;
-    final double rightBoundary = cellIndex == layout.stepCount - 1
+    final double rightBoundary = cellIndex == points.length - 1
         ? layout.right
-        : (markerX +
-                      layout.centerXForTick(
-                        (cellIndex + 1) * widget.geometry.grid.tickStep,
-                      )) /
-                  2 -
+        : (markerX + layout.centerXForTick(points[cellIndex + 1])) / 2 -
               midpointDeadZoneHalfWidth;
     if (position.dx < leftBoundary || position.dx > rightBoundary) {
       return null;
@@ -694,7 +711,35 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     for (var index = 0; index < layout.index; index++) {
       measureStartTick += widget.geometry.measures[index].measure.lengthTicks;
     }
-    return measureStartTick + localTick;
+    return measureStartTick + localTick.round();
+  }
+
+  TimelineRangeSelection? _beatRangeAt(double x) {
+    final geometry = widget.geometry;
+    final MeasureLayout? layout = geometry.measureAtX(x);
+    if (layout == null) return null;
+    final signature = layout.measure.timeSignature;
+    final int measureStartTick =
+        geometry.timelineStartTick +
+        geometry.measures
+            .take(layout.index)
+            .fold<int>(0, (sum, item) => sum + item.measure.lengthTicks);
+    final double measureStart = measureStartTick.toDouble();
+    final double localTick =
+        (geometry.continuousTimelineTickForX(x) - measureStart).clamp(
+          0.0,
+          layout.measure.lengthTicks.toDouble(),
+        );
+    final int beat = (localTick / signature.pulseTicks).floor().clamp(
+      0,
+      signature.pulseCount - 1,
+    );
+    final double start = measureStart + beat * signature.pulseTicks;
+    final double end = math.min(
+      start + signature.pulseTicks,
+      measureStart + layout.measure.lengthTicks,
+    );
+    return TimelineRangeSelection(startTick: start, endTick: end);
   }
 
   void _clearHover(PointerExitEvent event) {
@@ -869,6 +914,23 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   }
 
   void _handleSecondaryTap(TapUpDetails details) {
+    // The measure header contains the ruler labels and ticks. Consume right
+    // clicks there so they cannot fall through to Add instrument.
+    if (details.localPosition.dy < widget.geometry.gridTop) {
+      if (_isRulerPosition(details.localPosition)) {
+        final TimelineRangeSelection? beatRange = _beatRangeAt(
+          details.localPosition.dx,
+        );
+        if (beatRange != null) {
+          ref
+              .read(editorControllerProvider.notifier)
+              .selectInputGridArea(beatRange);
+          widget.onRulerContext?.call(beatRange, details.globalPosition);
+        }
+      }
+      // Header/ruler clicks never fall through to the empty-measure menu.
+      return;
+    }
     if (widget.stickingMode) {
       if (_currentNoteSelection.length > 1) {
         unawaited(_applyStickingPreset(details.globalPosition));
@@ -1219,7 +1281,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
         onFocusChange: (_) => setState(() {}),
         child: Listener(
           onPointerDown: (event) {
-            _secondaryMarquee = event.buttons == kSecondaryButton;
+            _secondaryMarquee = (event.buttons & kSecondaryButton) != 0;
             _keyboardFocusNode.requestFocus();
             if (_keyboardCursor != null) setState(() => _keyboardCursor = null);
           },

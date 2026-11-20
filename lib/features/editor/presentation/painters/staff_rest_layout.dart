@@ -1,3 +1,5 @@
+import 'tuplet_bracket_layout.dart';
+
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -45,7 +47,12 @@ abstract final class StaffRestLayout {
       for (var i = 0; i < voice.tokens.length; i++) {
         final token = voice.tokens[i];
         if (token.isRest) continue;
-        final xx = x(token.positionTicks), rail = directions[i] ? 47.0 : 169.0;
+        final xx = x(token.positionTicks) + voice.engravingOffset,
+            rail =
+                (directions[i] ? 47.0 : 169.0) +
+                staffTop -
+                88 +
+                (directions[i] ? -1 : 1) * voice.engravingLevel * 18;
         for (final note in token.notes) {
           final yy = staffTop + StaffRhythm.position(note.instrumentId) * 5;
           final clustered = token.notes.any(
@@ -119,7 +126,10 @@ abstract final class StaffRestLayout {
         }
       }
       for (final group in voice.tuplets) {
-        final y = voice.tupletUp(group) ? staffTop - 54 : staffTop + 40 + 54;
+        final y = TupletBracketLayout.positions(
+          plan,
+          staffTop: staffTop,
+        )[group]!.y;
         occupied.add(
           Rect.fromLTRB(
             x(group.start.approximateTicks) - 10,
@@ -147,7 +157,10 @@ abstract final class StaffRestLayout {
           .toList();
       if (rests.isEmpty) continue;
       final initialY =
-          (voice.defaultUp ? 77.0 : 143.0) + sign * voice.lane * 14;
+          (voice.defaultUp ? 77.0 : 143.0) +
+          staffTop -
+          88 +
+          sign * voice.lane * 14;
       final minY = rests
           .map((t) => 5.1 - inkBounds(t, Offset.zero).top)
           .reduce(math.max);

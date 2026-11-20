@@ -134,7 +134,7 @@ void main() {
       ],
     );
     final String encoded = PatternCodec.encode(withRoll);
-    expect(jsonDecode(encoded)['version'], 23);
+    expect(jsonDecode(encoded)['version'], 25);
     final DrumPattern restored = PatternCodec.decode(encoded);
     final DrumNote restoredSnare = restored.measures.first.noteAt(
       'snare',
@@ -182,7 +182,7 @@ void main() {
     );
 
     final String encoded = PatternCodec.encode(withExactTime);
-    expect(jsonDecode(encoded)['version'], 23);
+    expect(jsonDecode(encoded)['version'], 25);
     final DrumPattern restored = PatternCodec.decode(encoded);
     final DrumNote restoredKick = restored.measures.first.notes.firstWhere(
       (DrumNote note) =>
@@ -631,7 +631,7 @@ void main() {
         ],
       );
       final String encoded = PatternCodec.encode(original);
-      expect(jsonDecode(encoded)['version'], 23);
+      expect(jsonDecode(encoded)['version'], 25);
       final DrumPattern imported = PatternCodec.decode(encoded);
       expect(imported.measures.first.teacherNote, 'Keep the hi-hat relaxed.');
       expect(imported.measures.last.teacherNote, isNull);

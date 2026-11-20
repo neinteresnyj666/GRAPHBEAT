@@ -28,7 +28,7 @@ void main() {
     }
   });
   testWidgets(
-    'dock drag is reversible, roll is in articulation, and two notes form a triplet',
+    'dock drag is reversible, roll stays in articulation, and triplet button converts selected notes',
     (tester) async {
       tester.view.physicalSize = const Size(1440, 1000);
       tester.view.devicePixelRatio = 1;
@@ -77,7 +77,7 @@ void main() {
     },
   );
   testWidgets(
-    'triplet and tie buttons change music; feel dialog applies only on OK',
+    'tie button changes music, triplet button changes timing, feel dialog applies only on OK',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1;
