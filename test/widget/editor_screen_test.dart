@@ -251,7 +251,7 @@ void main() {
     },
   );
   testWidgets(
-    'flam toolbar cycles two selected instruments without adding two independent flams',
+    'flam toolbar toggles two selected instruments as one paired flam',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -273,11 +273,6 @@ void main() {
       var note = container.read(editorControllerProvider).selectedNote!;
       expect(note.instrumentId, 'mid-tom');
       expect(note.graceGroup!.hits.single.instrumentId, 'snare');
-      await tester.tap(find.byTooltip('Flam grace note'));
-      await tester.pumpAndSettle();
-      note = container.read(editorControllerProvider).selectedNote!;
-      expect(note.instrumentId, 'snare');
-      expect(note.graceGroup!.hits.single.instrumentId, 'mid-tom');
       await tester.tap(find.byTooltip('Flam grace note'));
       await tester.pumpAndSettle();
       final restored = container.read(editorControllerProvider).pattern;

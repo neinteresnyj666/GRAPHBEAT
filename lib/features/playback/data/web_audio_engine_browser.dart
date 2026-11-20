@@ -149,15 +149,16 @@ final class WebAudioEngine {
             if (_buffers.containsKey(graceSampleKey)) {
               events.add(
                 _PlaybackEvent(
-                  tick: tick - grace.delayTicksBefore,
+                  tick: tick + graceGroup.offsetForHit(grace),
                   anchorTick: tick,
                   note: (measureId: measure.id, noteId: note.id),
                   sampleKey: graceSampleKey,
                   defaultSampleKey: graceDefaultKey,
                   instrumentId: grace.instrumentId,
-                  gain: grace.velocity / 127 * .3,
+                  gain: graceGroup.playbackGainFor(note.velocity),
+                  accented: grace.articulation == NoteArticulation.accent,
                   chokeTick: grace.technique == DrumTechnique.choked
-                      ? tick - grace.delayTicksBefore + 120
+                      ? tick + graceGroup.offsetForHit(grace) + 120
                       : null,
                 ),
               );
@@ -173,6 +174,7 @@ final class WebAudioEngine {
             events.add(
               _PlaybackEvent(
                 tick: strokeTick,
+                anchorTick: graceGroup == null ? null : tick,
                 note: (measureId: measure.id, noteId: note.id),
                 sampleKey: sampleKey,
                 defaultSampleKey: defaultSampleKey,
@@ -198,6 +200,7 @@ final class WebAudioEngine {
               events.add(
                 _PlaybackEvent(
                   tick: strokeTick,
+                  anchorTick: graceGroup == null ? null : tick,
                   note: (measureId: measure.id, noteId: note.id),
                   sampleKey: fallback,
                   defaultSampleKey: fallback,
@@ -1111,6 +1114,15 @@ final class WebAudioEngine {
     if (pattern == null || end <= start) return 0;
     var cursor = start;
     var seconds = 0.0;
+    if (cursor < 0) {
+      final double preRollEnd = math.min(end, 0);
+      seconds += PatternAudio.secondsForPreRollTicks(
+        pattern,
+        preRollEnd - cursor,
+      );
+      cursor = preRollEnd;
+      if (cursor >= end) return seconds;
+    }
     while (cursor < end - 1e-7) {
       final _TempoLoopRegion? loop = _tempoLoopRegionAt(cursor);
       if (loop == null) {

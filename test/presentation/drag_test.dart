@@ -58,6 +58,39 @@ void main() {
     }
   });
 
+  test('moving either drag stroke moves the pair and preserves timing, principal and Undo', () {
+    expect(drag(), isNull);
+    final before = state().selectedNote!;
+    for (final hit in before.graceGroup!.hits) {
+      c.beginGraceMoveGesture();
+      c.moveGraceHit(
+        measureId: state().selectedMeasure.id,
+        noteId: before.id,
+        graceHitId: hit.id,
+        delayTicksBefore: 60,
+        instrumentId: 'hi-hat',
+      );
+      c.endGraceMoveGesture();
+      final after = state().selectedMeasure.noteById(before.id)!;
+      expect(after.instrumentId, before.instrumentId);
+      expect(after.musicalPosition, before.musicalPosition);
+      expect(after.graceGroup!.hits.map((h) => h.instrumentId), [
+        'hi-hat',
+        'hi-hat',
+      ]);
+      expect(after.graceGroup!.hits.map((h) => h.delayTicksBefore), [80, 160]);
+      c.undo();
+      expect(
+        state().selectedMeasure
+            .noteById(before.id)!
+            .graceGroup!
+            .hits
+            .map((h) => h.instrumentId),
+        before.graceGroup!.hits.map((h) => h.instrumentId),
+      );
+    }
+  });
+
   test('drag pair cycles roles and restores exact metadata with undo/redo', () {
     final original = PatternCodec.encode(state().pattern);
     for (var phase = 0; phase < 2; phase++) {
@@ -73,7 +106,7 @@ void main() {
         n.graceGroup!.hits.map((h) => h.instrumentId),
         List.filled(2, phase == 0 ? 'snare' : 'mid-tom'),
       );
-      expect(n.graceGroup!.hits.map((h) => h.delayTicksBefore), [60, 120]);
+      expect(n.graceGroup!.hits.map((h) => h.delayTicksBefore), [80, 160]);
       final bank = {
         DrumSamples.keyFor(n): Float32List.fromList([.5]),
         for (final h in n.graceGroup!.hits)
@@ -85,7 +118,7 @@ void main() {
       expect([
         for (var i = 44; i < wav.lengthInBytes; i += 2)
           if (wav.getInt16(i, Endian.little) != 0) (i - 44) ~/ 2,
-      ], [840, 900, 960].map((t) => PatternAudio.sampleForTick(t, 120)));
+      ], [800, 880, 960].map((t) => PatternAudio.sampleForTick(t, 120)));
     }
     expect(drag(), isNull);
     expect(PatternCodec.encode(state().pattern), original);
@@ -118,14 +151,12 @@ void main() {
     'switching flam and drag preserves originals and current pair roles',
     () {
       final before = PatternCodec.encode(state().pattern);
-      c.createGraceFromSelection(GraceGroupKind.flam);
-      c.createGraceFromSelection(GraceGroupKind.flam);
       expect(drag(), isNull);
-      expect(state().selectedNote!.graceGroup!.pair!.reversed, isTrue);
+      expect(state().selectedNote!.graceGroup!.pair!.reversed, isFalse);
       expect(state().selectedNote!.graceGroup!.hits, hasLength(2));
-      c.createGraceFromSelection(GraceGroupKind.flam);
-      expect(state().selectedNote!.graceGroup!.hits, hasLength(1));
-      c.createGraceFromSelection(GraceGroupKind.flam);
+      c.setGraceGroup(GraceGroupKind.flam, techniqueOnly: true);
+      expect(state().selectedNote!.graceGroup!.kind, GraceGroupKind.flam);
+      expect(c.createGraceFromSelection(GraceGroupKind.flam), isNull);
       expect(PatternCodec.encode(state().pattern), before);
     },
   );
@@ -179,7 +210,7 @@ void main() {
         expect(state().selectedNote!.graceGroup!.kind, GraceGroupKind.drag);
         expect(
           state().selectedNote!.graceGroup!.hits.map((h) => h.delayTicksBefore),
-          [60, 120],
+          [80, 160],
         );
         expect(drag(), isNull);
         expect(jsonDecode(PatternCodec.encode(state().pattern)), before);

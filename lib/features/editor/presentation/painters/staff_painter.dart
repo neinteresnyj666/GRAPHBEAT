@@ -1540,6 +1540,9 @@ class StaffPainter extends CustomPainter {
                   ? null
                   : n.graceGroup;
               if (graceGroup != null) {
+                final graceStemUp = StaffOrnamentLayout.graceStemsUp(
+                  graceGroup,
+                );
                 for (
                   var graceIndex = 0;
                   graceIndex < graceGroup.hits.length;
@@ -1565,13 +1568,13 @@ class StaffPainter extends CustomPainter {
                         _headStemwardOffset(
                           graceInstrument,
                           grace.technique,
-                          true,
+                          graceStemUp,
                         ) +
                         _filledHeadStemwardNudge(
                           graceInstrument,
                           240,
                           grace.technique,
-                          true,
+                          graceStemUp,
                         ),
                   );
                   StaffGlyphs.head(
@@ -1589,17 +1592,17 @@ class StaffPainter extends CustomPainter {
                   // Drum flams use the conventional small, flagged grace
                   // note above the principal note, regardless of the voice
                   // direction used by the main rhythmic part.
-                  const bool graceStemUp = true;
                   final double graceStemX =
                       graceHeadX +
-                      (graceGroup.kind == GraceGroupKind.drag
-                          ? StaffGlyphs.stemAttachmentX(
-                              graceInstrument,
-                              grace.technique,
-                              240,
-                              size: StaffOrnamentLayout.dragHeadSize,
-                            )
-                          : 3.2);
+                      (graceStemUp ? 1 : -1) *
+                          (graceGroup.kind == GraceGroupKind.drag
+                              ? StaffGlyphs.stemAttachmentX(
+                                  graceInstrument,
+                                  grace.technique,
+                                  240,
+                                  size: StaffOrnamentLayout.dragHeadSize,
+                                )
+                              : 3.2);
                   final double graceStemEnd =
                       graceGroup.kind == GraceGroupKind.drag
                       ? top +
@@ -1609,8 +1612,9 @@ class StaffPainter extends CustomPainter {
                                       StaffRhythm.position(hit.instrumentId) *
                                       5.0,
                                 )
-                                .reduce(math.min) -
-                            StaffOrnamentLayout.dragStemHeight
+                                .reduce(graceStemUp ? math.min : math.max) +
+                            (graceStemUp ? -1 : 1) *
+                                StaffOrnamentLayout.dragStemHeight
                       : graceY - 23;
                   canvas.drawLine(
                     Offset(graceStemX, graceY),
@@ -1645,23 +1649,24 @@ class StaffPainter extends CustomPainter {
                             _headStemwardOffset(
                               previousInstrument,
                               previous.technique,
-                              true,
+                              graceStemUp,
                             ) +
                             _filledHeadStemwardNudge(
                               previousInstrument,
                               240,
                               previous.technique,
-                              true,
+                              graceStemUp,
                             ),
                       );
                       final previousX =
                           previousHeadX +
-                          StaffGlyphs.stemAttachmentX(
-                            previousInstrument,
-                            previous.technique,
-                            240,
-                            size: StaffOrnamentLayout.dragHeadSize,
-                          );
+                          (graceStemUp ? 1 : -1) *
+                              StaffGlyphs.stemAttachmentX(
+                                previousInstrument,
+                                previous.technique,
+                                240,
+                                size: StaffOrnamentLayout.dragHeadSize,
+                              );
                       for (final offset in [
                         0.0,
                         StaffOrnamentLayout.dragBeamSeparation,
@@ -1670,7 +1675,7 @@ class StaffPainter extends CustomPainter {
                           canvas,
                           graceStemX,
                           previousX,
-                          graceStemEnd + offset,
+                          graceStemEnd + (graceStemUp ? 1 : -1) * offset,
                           StaffOrnamentLayout.dragBeamThickness,
                         );
                       }

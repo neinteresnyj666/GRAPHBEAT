@@ -1,9 +1,16 @@
+import '../../domain/entities/note.dart';
+import '../../domain/services/staff_rhythm.dart';
+
 import 'dart:ui';
 
 import 'staff_glyphs.dart';
 
 /// Visual ornament geometry shared by Canvas and vector export.
 abstract final class StaffOrnamentLayout {
+  static bool graceStemsUp(GraceGroup group) =>
+      group.kind != GraceGroupKind.drag ||
+      group.hits.any((hit) => StaffRhythm.position(hit.instrumentId) < 4);
+
   static const dragHeadSize = 28.0;
   static const dragStemHeight = 23.0;
   static const dragBeamThickness = 2.4;

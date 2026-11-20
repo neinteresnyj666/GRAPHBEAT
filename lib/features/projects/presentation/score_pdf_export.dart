@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import '../../editor/presentation/painters/staff_ornament_layout.dart';
 import '../../editor/presentation/painters/tuplet_bracket_layout.dart';
 import '../../editor/presentation/painters/staff_header_layout.dart';
@@ -497,6 +498,7 @@ class _ScoreSvgPainter {
           if (articulationAtAttack) {
             if (!token.isContinuation && note.graceGroup != null) {
               final group = note.graceGroup!;
+              final graceStemUp = StaffOrnamentLayout.graceStemsUp(group);
               for (
                 var graceIndex = 0;
                 graceIndex < group.hits.length;
@@ -528,14 +530,15 @@ class _ScoreSvgPainter {
                 );
                 final double graceStemX =
                     graceHeadX +
-                    (group.kind == GraceGroupKind.drag
-                        ? StaffGlyphs.stemAttachmentX(
-                            graceInstrument,
-                            grace.technique,
-                            240,
-                            size: StaffOrnamentLayout.dragHeadSize,
-                          )
-                        : 3.2);
+                    (graceStemUp ? 1 : -1) *
+                        (group.kind == GraceGroupKind.drag
+                            ? StaffGlyphs.stemAttachmentX(
+                                graceInstrument,
+                                grace.technique,
+                                240,
+                                size: StaffOrnamentLayout.dragHeadSize,
+                              )
+                            : 3.2);
                 final double graceStemEnd = group.kind == GraceGroupKind.drag
                     ? _top +
                           group.hits
@@ -544,8 +547,9 @@ class _ScoreSvgPainter {
                                     StaffRhythm.position(hit.instrumentId) *
                                     5.0,
                               )
-                              .reduce(math.min) -
-                          StaffOrnamentLayout.dragStemHeight
+                              .reduce(graceStemUp ? math.min : math.max) +
+                          (graceStemUp ? -1 : 1) *
+                              StaffOrnamentLayout.dragStemHeight
                     : graceY - 23;
                 _line(graceStemX, graceY, graceStemX, graceStemEnd, .85);
                 // A diagonal slash distinguishes the grace stroke from a normal
@@ -573,21 +577,22 @@ class _ScoreSvgPainter {
                           lead: graceLead,
                         ) +
                         1 +
-                        StaffGlyphs.stemAttachmentX(
-                          previousInstrument,
-                          previous.technique,
-                          240,
-                          size: StaffOrnamentLayout.dragHeadSize,
-                        );
+                        (graceStemUp ? 1 : -1) *
+                            StaffGlyphs.stemAttachmentX(
+                              previousInstrument,
+                              previous.technique,
+                              240,
+                              size: StaffOrnamentLayout.dragHeadSize,
+                            );
                     for (final offset in [
                       0.0,
                       StaffOrnamentLayout.dragBeamSeparation,
                     ]) {
                       _line(
                         graceStemX,
-                        graceStemEnd + offset,
+                        graceStemEnd + (graceStemUp ? 1 : -1) * offset,
                         previousX,
-                        graceStemEnd + offset,
+                        graceStemEnd + (graceStemUp ? 1 : -1) * offset,
                         StaffOrnamentLayout.dragBeamThickness,
                       );
                     }

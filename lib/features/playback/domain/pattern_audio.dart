@@ -26,6 +26,11 @@ abstract final class PatternAudio {
   static int sampleForPatternPosition(DrumPattern pattern, num tick) =>
       (pattern.secondsAtTick(tick) * sampleRate).round();
 
+  /// Grace attacks can precede tick zero. There is no earlier tempo/feel
+  /// context before the project starts, so extrapolate the opening tempo.
+  static double secondsForPreRollTicks(DrumPattern pattern, num ticks) =>
+      ticks * 60 / (pattern.tempoAtTick(0) * 960);
+
   /// Создаёт mono PCM16 WAV 48000 Hz. Максимум 10 минут; click добавляется только при явном запросе.
   static Uint8List render(
     DrumPattern pattern, {
@@ -104,11 +109,11 @@ abstract final class PatternAudio {
           final int graceStart = _shiftedPatternSample(
             pattern,
             offset +
-                n.musicalPosition.approximateTicks -
-                grace.delayTicksBefore,
+                n.musicalPosition.approximateTicks +
+                n.graceGroup!.offsetForHit(grace),
             graceLeadInTicks,
           );
-          final double graceGain = grace.velocity / 127 * .3;
+          final double graceGain = n.graceGroup!.playbackGainFor(n.velocity);
           job.add(
             graceStart,
             graceSample.length,
@@ -261,7 +266,10 @@ abstract final class PatternAudio {
         final int absoluteTick = offset + note.tick;
         for (final GraceHit grace
             in note.graceGroup?.hits ?? const <GraceHit>[]) {
-          lead = math.max(lead, grace.delayTicksBefore - absoluteTick);
+          lead = math.max(
+            lead,
+            -note.graceGroup!.offsetForHit(grace) - absoluteTick,
+          );
         }
       }
       offset += measure.lengthTicks;
@@ -281,7 +289,7 @@ abstract final class PatternAudio {
               .round();
     }
     final int samplesBeforeStart =
-        (-tick * 60 * sampleRate / (pattern.tempo * 960)).round();
+        (secondsForPreRollTicks(pattern, -tick) * sampleRate).round();
     return math.max(0, leadingSamples - samplesBeforeStart);
   }
 

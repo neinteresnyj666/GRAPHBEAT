@@ -213,18 +213,20 @@ JSON v22 and SQLite schema 31 store these additions with backward defaults.
 
 ## Reversible selected-note flams
 
-The notation dock's flam button cycles two selected ordinary hits in one measure,
-with exact onsets at most 480 ticks (one eighth note) apart, regardless of grid/tempo:
-join -> reverse -> restore originals. A single ordinary note retains its simple
-flam toggle. The later selected onset is the anchor; simultaneous hits use
-selection order. The principal ID, position and rhythmic duration remain stable
-while instruments exchange roles. GracePair retains lossless ordinary originals;
-restoring a moved/copied pair applies the principal's position offset to both.
-Reject collisions, nested grace groups, rolls and ties atomically. Clone recovery
-IDs on copy; never leave two independent source attacks alongside the new flam.
+The notation dock's flam button is a two-state toggle. One ordinary selected hit
+gets one grace stroke; pressing again removes it. Two selected ordinary hits in
+one measure, with exact onsets at most 480 ticks (one eighth note) apart,
+become one paired flam; pressing again restores both originals. The later
+selected onset is the anchor; simultaneous hits use selection order. The
+principal ID, position and rhythmic duration remain stable. GracePair retains
+lossless ordinary originals; restoring a moved/copied pair applies the
+principal's position offset to both. Reject collisions, nested grace groups,
+rolls and ties atomically. Clone recovery IDs on copy; never leave two
+independent source attacks alongside the new flam.
 The note Technique menu offers ordinary flams only for snare/tom families; the
 explicit dock pair command accepts all instrument families. JSON v23 and the
-existing SQLite grace-group JSON column preserve the pair and cycle phase.
+existing SQLite grace-group JSON column preserve the pair. Older optional Flam
+placement values are ignored on load and are no longer written.
 
 The flam dock button uses the same exact-distance predicate to dim and disable
 ineligible selections silently; the command retains its defensive timing guard.
@@ -294,8 +296,12 @@ arrows or an invisible collapse target. Collapse through the primary row.
 
 ## Drag grace groups
 
-Drag is two preliminary grace attacks (60/120 ticks before the principal), not
-an additional measured roll. GraceGroupKind owns the stroke count. The dock
+Drag is two preliminary grace attacks (80/160 ticks before the principal: two
+32nd-triplet steps at PPQ 960), not
+an additional measured roll. GraceGroupKind owns the stroke count and spacing.
+Dragging either small grid diamond moves both drag strokes to the destination
+instrument, preserving their relative timing and the principal. One Undo restores
+the pair; ordinary flam strokes remain independently movable. The dock
 places Drag, Flam and the unchanged Double-stroke roll under ARTICULATION & GRACE.
 One selected note toggles Drag; two ordinary hits within one eighth use the same
 lossless join -> reverse -> restore contract as paired flams. Switching flam/drag
@@ -367,3 +373,8 @@ to written 64ths have 40-tick steps. Changing Mode must not change this refineme
 NotationGeometry.pointsForRuler shares the cached exact row points with ruler
 painting and hover hit-testing. Ratio configuration menus remain open until an
 explicit choice, outside click or Escape; don't enable leave-to-close there.
+
+Drag grace hits use the principal hit's velocity and the same baseline playback
+gain as ordinary hits. Lower drag grace stems point down when all their heads
+are in the lower staff half; screen and PDF share this decision. Do not flip the
+main voice as a side effect.

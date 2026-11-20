@@ -1,8 +1,48 @@
+import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/features/editor/presentation/painters/staff_ornament_layout.dart';
 import 'package:ostinato/features/editor/presentation/painters/staff_glyphs.dart';
 
 void main() {
+  test(
+    'lower drag strokes point down; upper drags and ordinary flams stay up',
+    () {
+      GraceGroup group(String instrument, GraceGroupKind kind) => GraceGroup(
+        kind: kind,
+        hits: [
+          for (var i = 1; i <= kind.strokeCount; i++)
+            GraceHit(
+              id: '$i',
+              instrumentId: instrument,
+              delayTicksBefore: 80 * i,
+            ),
+        ],
+      );
+      for (final instrument in ['kick', 'low-tom', 'pedal-hi-hat']) {
+        expect(
+          StaffOrnamentLayout.graceStemsUp(
+            group(instrument, GraceGroupKind.drag),
+          ),
+          isFalse,
+        );
+        expect(
+          StaffOrnamentLayout.graceStemsUp(
+            group(instrument, GraceGroupKind.flam),
+          ),
+          isTrue,
+        );
+      }
+      for (final instrument in ['hi-hat', 'snare', 'high-tom']) {
+        expect(
+          StaffOrnamentLayout.graceStemsUp(
+            group(instrument, GraceGroupKind.drag),
+          ),
+          isTrue,
+        );
+      }
+    },
+  );
+
   test('rolls clear every rhythmic beam and retain solid parallel strokes', () {
     for (final up in [true, false]) {
       for (var beams = 0; beams <= 4; beams++) {

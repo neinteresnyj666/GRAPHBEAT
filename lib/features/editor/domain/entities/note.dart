@@ -86,6 +86,9 @@ enum GraceGroupKind {
   drag;
 
   int get strokeCount => this == drag ? 2 : 1;
+
+  // PPQ 960: a 32nd-note triplet is 120 * 2/3 = 80 ticks.
+  int get strokeSpacingTicks => this == drag ? 80 : 60;
 }
 
 /// Ordered grace strokes owned by one principal note.
@@ -117,6 +120,11 @@ final class GraceGroup {
 
   final GraceGroupKind kind;
   final GracePair? pair;
+  int offsetForHit(GraceHit hit) => -hit.delayTicksBefore;
+  double playbackGainFor(int principalVelocity) {
+    final double principalGain = principalVelocity / 127 * .38;
+    return kind == GraceGroupKind.flam ? principalGain * 1.4 : principalGain;
+  }
 
   /// Nearest-to-principal first; playback reverses this list in time.
   final List<GraceHit> hits;

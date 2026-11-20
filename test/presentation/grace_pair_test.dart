@@ -133,22 +133,23 @@ void main() {
       }
     }
   });
-  test(
-    'joining a marquee-selected pair retains its loop through all phases',
-    () {
-      editor.selectNoteRange({
+  test('joining a ruler-selected pair retains its loop and toggles off', () {
+    editor.selectNoteRange(
+      {
         const NoteSelection(measureId: 'm', noteId: 'a'),
         const NoteSelection(measureId: 'm', noteId: 'b'),
-      }, origin: SelectionOrigin.gridNotes);
-      expect(state().loopRange, isNotNull);
-      for (var phase = 0; phase < 3; phase++) {
-        expect(press(), isNull);
-        expect(state().loopRange, isNotNull);
-        expect(state().loopRange!.startTick, 960);
-        expect(state().loopRange!.endTick, greaterThan(960));
-      }
-    },
-  );
+      },
+      origin: SelectionOrigin.grid,
+      rulerRange: const TimelineRangeSelection(startTick: 960, endTick: 1440),
+    );
+    expect(state().loopRange, isNotNull);
+    expect(press(), isNull);
+    expect(state().loopRange, isNotNull);
+    expect(state().loopRange!.startTick, 960);
+    expect(state().loopRange!.endTick, greaterThan(960));
+    expect(press(), isNull);
+    expect(state().pattern.measures.single.notes, hasLength(2));
+  });
   test('technique command does not add grace notes to an ineligible selected instrument', () {
     editor.openPattern(pairExample(first: 'mid-tom', second: 'kick'));
     selectPair();
@@ -156,48 +157,35 @@ void main() {
     expect(state().selectedMeasure.noteById('a')!.graceGroup, isNotNull);
     expect(state().selectedMeasure.noteById('b')!.graceGroup, isNull);
   });
-  test(
-    'three presses join, reverse, restore all metadata and original IDs',
-    () {
-      final before = PatternCodec.encode(state().pattern);
-      expect(press(), isNull);
-      var n = state().pattern.measures.single.notes.single;
-      expect(n.instrumentId, 'mid-tom');
-      expect(n.graceGroup!.hits.single.instrumentId, 'snare');
-      expect(n.id, 'a');
-      expect(state().selectedNotes, {
-        const NoteSelection(measureId: 'm', noteId: 'a'),
-      });
-      expect(press(), isNull);
-      n = state().pattern.measures.single.notes.single;
-      expect(n.instrumentId, 'snare');
-      expect(n.graceGroup!.hits.single.instrumentId, 'mid-tom');
-      expect(n.tick, 960);
-      expect(n.durationTicks, 480);
-      expect(n.graceGroup!.pair!.reversed, isTrue);
-      expect(press(), isNull);
-      expect(PatternCodec.encode(state().pattern), before);
-      expect(state().pattern.measures.single.notes.map((n) => n.id).toSet(), {
-        'a',
-        'b',
-      });
-      expect(state().selectedNotes, hasLength(2));
-      editor.undo();
-      expect(
-        state().pattern.measures.single.notes.single.graceGroup!.pair!.reversed,
-        isTrue,
-      );
-      editor.undo();
-      expect(
-        state().pattern.measures.single.notes.single.instrumentId,
-        'mid-tom',
-      );
-      editor.undo();
-      expect(PatternCodec.encode(state().pattern), before);
-      editor.redo();
-      expect(state().pattern.measures.single.notes, hasLength(1));
-    },
-  );
+  test('two presses join and restore all metadata and IDs', () {
+    final before = PatternCodec.encode(state().pattern);
+    expect(press(), isNull);
+    var n = state().pattern.measures.single.notes.single;
+    expect(n.instrumentId, 'mid-tom');
+    expect(n.graceGroup!.hits.single.instrumentId, 'snare');
+    expect(n.id, 'a');
+    expect(state().selectedNotes, {
+      const NoteSelection(measureId: 'm', noteId: 'a'),
+    });
+    expect(press(), isNull);
+    expect(PatternCodec.encode(state().pattern), before);
+    expect(state().pattern.measures.single.notes.map((n) => n.id).toSet(), {
+      'a',
+      'b',
+    });
+    expect(state().selectedNotes, hasLength(2));
+    editor.undo();
+    expect(state().pattern.measures.single.notes, hasLength(1));
+    editor.undo();
+    expect(state().pattern.measures.single.notes, hasLength(2));
+    expect(
+      state().pattern.measures.single.noteById('a')!.instrumentId,
+      'mid-tom',
+    );
+    expect(PatternCodec.encode(state().pattern), before);
+    editor.redo();
+    expect(state().pattern.measures.single.notes, hasLength(1));
+  });
   test(
     'panel accepts cymbals, feet and percussion without duplicating hits',
     () {
@@ -225,10 +213,11 @@ void main() {
         );
         expect(press(), isNull);
         expect(
-          state().pattern.measures.single.notes.single.instrumentId,
-          ids.$2,
+          state().pattern.measures.single.notes
+              .map((note) => note.instrumentId)
+              .toSet(),
+          {ids.$1, ids.$2},
         );
-        expect(press(), isNull);
         expect(PatternCodec.encode(state().pattern), before);
       }
     },
@@ -242,7 +231,6 @@ void main() {
     expect(n.id, 'b');
     expect(n.tick, 1440);
     expect(n.graceGroup!.hits.single.instrumentId, 'mid-tom');
-    expect(press(), isNull);
     expect(press(), isNull);
     // Original list order is not musical data; compare the two keyed events.
     final after = state().pattern.measures.single.notes;
@@ -260,36 +248,24 @@ void main() {
       sortedNotes(before),
     );
   });
-  test('pair and cycle survive .ost import with independent recovery IDs', () {
+  test('paired flam survives .ost import and toggles off', () {
     final before = PatternCodec.encode(state().pattern);
     expect(press(), isNull);
     final joined = state().pattern;
-    for (final reversed in [false, true]) {
-      if (reversed) press();
-      final imported = PatternCodec.decode(
-        PatternCodec.encode(state().pattern),
-      );
-      editor.openPattern(imported);
-      final n = state().pattern.measures.single.notes.single;
-      editor.selectNote(measureId: state().selectedMeasureId, noteId: n.id);
-      expect(n.graceGroup!.pair!.reversed, reversed);
-      if (!reversed) expect(press(), isNull);
-      expect(press(), isNull);
-      expect(PatternCodec.encode(state().pattern), before);
-      editor.openPattern(joined);
-      editor.selectNote(measureId: 'm', noteId: 'a');
-    }
+    editor.openPattern(PatternCodec.decode(PatternCodec.encode(joined)));
+    final n = state().pattern.measures.single.notes.single;
+    editor.selectNote(measureId: state().selectedMeasureId, noteId: n.id);
+    expect(press(), isNull);
+    expect(PatternCodec.encode(state().pattern), before);
   });
-  test('SQLite preserves reverse phase and originals', () async {
+  test('SQLite preserves flam and original notes', () async {
     final before = PatternCodec.encode(state().pattern);
-    press();
     press();
     final db = ProjectDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     await db.save(state().pattern);
     editor.openPattern(await db.load('pair'));
     editor.selectNote(measureId: 'm', noteId: 'a');
-    expect(state().selectedNote!.graceGroup!.pair!.reversed, isTrue);
     expect(press(), isNull);
     expect(PatternCodec.encode(state().pattern), before);
   });
@@ -333,18 +309,26 @@ void main() {
       }
     }
   });
-  test('PCM contains exactly one grace attack and one main attack in both directions', () {
-    for (var phase = 0; phase < 2; phase++) {
+  test('PCM contains exactly one grace attack and one main attack', () {
+    editor.selectNote(measureId: 'm', noteId: 'a');
+    for (var phase = 0; phase < 1; phase++) {
       expect(press(), isNull);
       final pattern = state().pattern;
-      final n = pattern.measures.single.notes.single;
+      final n = state().selectedNote!;
       final bank = {
         DrumSamples.keyFor(n): Float32List.fromList([.5]),
         DrumSamples.keyForGrace(n.graceGroup!.hits.single):
             Float32List.fromList([.25]),
       };
       final wav = ByteData.sublistView(
-        PatternAudio.render(pattern, bank: bank),
+        PatternAudio.render(
+          pattern.copyWith(
+            measures: [
+              state().selectedMeasure.copyWith(notes: [n]),
+            ],
+          ),
+          bank: bank,
+        ),
       );
       final nonzero = <int>[];
       for (var i = 44; i < wav.lengthInBytes; i += 2) {
@@ -356,54 +340,45 @@ void main() {
       ]);
     }
   });
-  test(
-    'single hit retains ordinary flam toggle and techniques are snare/tom only',
-    () {
-      editor.selectNote(measureId: 'm', noteId: 'a');
-      press();
-      expect(state().selectedNote!.graceGroup!.pair, isNull);
-      press();
-      expect(state().selectedNote!.graceGroup, isNull);
-      for (final instrument in DrumKit.all) {
-        expect(
-          instrument.supportsGraceTechnique,
-          instrument.family == InstrumentFamily.snare ||
-              instrument.family == InstrumentFamily.tom,
-        );
-      }
-    },
-  );
-  test(
-    'an unselected hit blocks reversal atomically instead of being overwritten',
-    () {
-      final p = pairExample(secondTick: 480);
-      editor.openPattern(
-        p.copyWith(
-          measures: [
-            p.measures.single.copyWith(
-              notes: [
-                ...p.measures.single.notes,
-                const DrumNote(
-                  id: 'other',
-                  instrumentId: 'snare',
-                  tick: 960,
-                  durationTicks: 240,
-                ),
-              ],
-            ),
-          ],
-        ),
+  test('single hit toggles flam and techniques are snare/tom only', () {
+    editor.selectNote(measureId: 'm', noteId: 'a');
+    press();
+    expect(state().selectedNote!.graceGroup!.pair, isNull);
+    press();
+    expect(state().selectedNote!.graceGroup, isNull);
+    for (final instrument in DrumKit.all) {
+      expect(
+        instrument.supportsGraceTechnique,
+        instrument.family == InstrumentFamily.snare ||
+            instrument.family == InstrumentFamily.tom,
       );
-      selectPair();
-      expect(press(), isNull);
-      final joined = state().pattern;
-      expect(press(), isNotNull);
-      expect(identical(state().pattern, joined), isTrue);
-      expect(state().pattern.measures.single.noteById('other'), isNotNull);
-      editor.undo();
-      expect(state().pattern.measures.single.notes, hasLength(3));
-    },
-  );
+    }
+  });
+  test('toggling paired flam restores notes and preserves unrelated hits', () {
+    final p = pairExample(secondTick: 480);
+    editor.openPattern(
+      p.copyWith(
+        measures: [
+          p.measures.single.copyWith(
+            notes: [
+              ...p.measures.single.notes,
+              const DrumNote(
+                id: 'other',
+                instrumentId: 'snare',
+                tick: 960,
+                durationTicks: 240,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    selectPair();
+    expect(press(), isNull);
+    expect(press(), isNull);
+    expect(state().pattern.measures.single.noteById('other'), isNotNull);
+    expect(state().pattern.measures.single.notes, hasLength(3));
+  });
   test('more than two selected hits are left untouched', () {
     final p = pairExample();
     editor.openPattern(
@@ -442,7 +417,6 @@ void main() {
     final m = state().selectedMeasure;
     final n = m.notes.single;
     editor.selectNote(measureId: m.id, noteId: n.id);
-    press();
     press();
     expect(state().selectedMeasure.notes, hasLength(2));
     final ids = state().pattern.measures

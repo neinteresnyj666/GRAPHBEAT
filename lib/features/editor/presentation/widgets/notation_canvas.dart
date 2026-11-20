@@ -1141,9 +1141,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final _GraceHitTarget? source = _draggedGraceHit;
     final NotationCell? destination = widget.geometry.cellAt(position);
     if (source == null || destination == null) return;
-    // The flam stays in the single legal 1/64 slot immediately before the
-    // principal. Only the instrument row changes during a drag.
-    const int delay = 60;
+    // Preserve relative timing; a drag's two strokes move rows together.
+    final int delay = source.hit.delayTicksBefore;
     final String cellKey =
         '${destination.measure.id}:${destination.instrument.id}:'
         '${source.principal.tick - delay}';
@@ -1208,7 +1207,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       }
       instrumentId = state.visibleInstrumentIds[nextRow];
     }
-    const int delay = 60;
+    final int delay = selected.hit.delayTicksBefore;
     final EditorController controller = ref.read(
       editorControllerProvider.notifier,
     );

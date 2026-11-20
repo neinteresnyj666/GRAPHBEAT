@@ -33,7 +33,7 @@ abstract final class PatternCodec {
     bool pretty = true,
   }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
       .convert({
-        'version': 25,
+        'version': 26,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -225,7 +225,8 @@ abstract final class PatternCodec {
               version != 22 &&
               version != 23 &&
               version != 24 &&
-              version != 25) ||
+              version != 25 &&
+              version != 26) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }

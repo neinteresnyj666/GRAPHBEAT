@@ -2874,7 +2874,7 @@ final class EditorController extends Notifier<EditorState> {
     if (selections.isEmpty) return;
     final bool remove =
         kind != null &&
-        selections.any((selection) {
+        selections.every((selection) {
           final DrumNote? note = state.pattern
               .measureById(selection.measureId)
               ?.noteById(selection.noteId);
@@ -3230,6 +3230,7 @@ final class EditorController extends Notifier<EditorState> {
           [_principalForPair(pair, current, kind)],
         );
       }
+      if (kind == GraceGroupKind.flam) return clearSelectedGrace();
       if (pair.reversed) return clearSelectedGrace();
       final swapped = GracePair(
         first: pair.first,
@@ -3294,7 +3295,7 @@ final class EditorController extends Notifier<EditorState> {
                   ? '${slot.id}-paired-grace'
                   : '${slot.id}-paired-grace-$index',
               instrumentId: grace.instrumentId,
-              delayTicksBefore: 60 * index,
+              delayTicksBefore: kind.strokeSpacingTicks * index,
               velocity: grace.velocity,
               articulation: grace.articulation,
               technique: grace.technique,
@@ -3507,6 +3508,22 @@ final class EditorController extends Notifier<EditorState> {
       transform: (DrumNote note, GraceHit hit) {
         final GraceGroup? group = note.graceGroup;
         if (group == null) return note;
+        if (group.kind == GraceGroupKind.drag) {
+          if (instrumentId == null ||
+              group.hits.every((h) => h.instrumentId == instrumentId)) {
+            return note;
+          }
+          return note.copyWith(
+            graceGroup: GraceGroup(
+              kind: group.kind,
+              pair: group.pair,
+              hits: [
+                for (final h in group.hits)
+                  h.copyWith(instrumentId: instrumentId),
+              ],
+            ),
+          );
+        }
         final GraceHit moved = hit.copyWith(
           delayTicksBefore: delayTicksBefore,
           instrumentId: instrumentId,
@@ -3573,9 +3590,8 @@ final class EditorController extends Notifier<EditorState> {
 
   GraceGroup _graceGroupFor(DrumNote principal, GraceGroupKind kind) {
     final int count = kind.strokeCount;
-    // Grace strokes keep a fixed straight 1/64 spacing, independent of the
-    // currently selected editing grid or triplet feel.
-    const int interval = 60;
+    // Drag: two 32nd-triplet strokes before the principal; flam stays 1/64.
+    final int interval = kind.strokeSpacingTicks;
     return GraceGroup(
       kind: kind,
       hits: <GraceHit>[
@@ -3584,7 +3600,9 @@ final class EditorController extends Notifier<EditorState> {
             id: '${principal.id}-grace-$index',
             instrumentId: principal.instrumentId,
             delayTicksBefore: interval * index,
-            velocity: (principal.velocity * .7).round().clamp(1, 127),
+            velocity: kind == GraceGroupKind.drag
+                ? principal.velocity
+                : (principal.velocity * .7).round().clamp(1, 127),
             articulation: principal.articulation,
             technique: principal.technique,
           ),
