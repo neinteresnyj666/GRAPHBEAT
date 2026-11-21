@@ -173,7 +173,11 @@ abstract final class StaffRhythm {
     Measure bar,
     StaffVoicing mode,
   ) => (_plans[bar] ??= {}).putIfAbsent(mode, () {
-    final result = _buildPlan(bar, mode);
+    final sources = <String, String>{};
+    final result = _restoreRollSources(
+      _buildPlan(_expandedRolls(bar, sources), mode),
+      sources,
+    );
     if (bar.notes.isNotEmpty) return result;
     // A bar without attacks is a blank writing surface. Keep exact silent
     // coverage for consumers, but print only rests the user actually entered.
@@ -213,6 +217,132 @@ abstract final class StaffRhythm {
       ]),
     );
   });
+
+  /// Projection only: virtual columns keep their source ID for selection/loops.
+  /// Playback, persistence and editing continue to consume the original note.
+  static Measure _expandedRolls(Measure bar, Map<String, String> sources) {
+    if (!bar.notes.any((n) => n.roll?.expanded == true)) return bar;
+    final notes = <DrumNote>[];
+    for (final note in bar.notes) {
+      final roll = note.roll;
+      if (roll == null || !roll.expanded) {
+        notes.add(note);
+        continue;
+      }
+      final offsets = roll.strokePositions(note.musicalDuration);
+      // Coincident same-instrument source hits cannot be represented as two
+      // noteheads. Retain the lossless compact representation in that case.
+      if (offsets.any(
+        (offset) => bar.notes.any(
+          (other) =>
+              other.id != note.id &&
+              other.instrumentId == note.instrumentId &&
+              other.musicalPosition == note.musicalPosition + offset,
+        ),
+      )) {
+        notes.add(note);
+        continue;
+      }
+      for (var i = 0; i < offsets.length; i++) {
+        final start = note.musicalPosition + offsets[i];
+        final end = i + 1 < offsets.length
+            ? note.musicalPosition + offsets[i + 1]
+            : note.musicalEnd;
+        final id = '${note.id}:roll:$i';
+        sources[id] = note.id;
+        notes.add(
+          note.copyWith(
+            id: id,
+            tick: start.approximateTicks.round(),
+            exactPosition: start,
+            durationTicks: (end - start).approximateTicks.round(),
+            exactDuration: end - start,
+            durationIsExplicit: true,
+            clearRoll: true,
+            clearGraceGroup: i > 0,
+            tieToNext: false,
+          ),
+        );
+      }
+    }
+    return bar.copyWith(
+      notes: notes,
+      notation: bar.notation.copyWith(
+        tuplets: [
+          for (final group in bar.notation.tuplets)
+            if (group.memberIds.isEmpty)
+              group
+            else
+              group.copyWith(
+                memberIds: [
+                  for (final id in group.memberIds)
+                    if (!sources.containsValue(id)) id,
+                  for (final entry in sources.entries)
+                    if (group.memberIds.contains(entry.value)) entry.key,
+                ],
+              ),
+        ],
+      ),
+    );
+  }
+
+  static NotationPlan _restoreRollSources(
+    NotationPlan plan,
+    Map<String, String> sources,
+  ) {
+    if (sources.isEmpty) return plan;
+    return NotationPlan(
+      meter: plan.meter,
+      accents: plan.accents,
+      hairpins: plan.hairpins,
+      voices: List.unmodifiable([
+        for (final v in plan.voices)
+          NotationVoice(
+            index: v.index,
+            profileVoice: v.profileVoice,
+            lane: v.lane,
+            engravingLevel: v.engravingLevel,
+            beams: v.beams,
+            resolvedDirections: v.resolvedDirections,
+            tuplets: List.unmodifiable([
+              for (final g in v.tuplets)
+                NotationTuplet(
+                  id: g.id,
+                  start: g.start,
+                  end: g.end,
+                  baseDuration: g.baseDuration,
+                  actualCount: g.actualCount,
+                  normalCount: g.normalCount,
+                  independent: g.independent,
+                  sourceIds: {for (final id in g.sourceIds) sources[id] ?? id},
+                ),
+            ]),
+            tokens: List.unmodifiable([
+              for (final t in v.tokens)
+                StaffToken(
+                  t.tick,
+                  t.duration,
+                  [
+                    for (final n in t.notes)
+                      sources.containsKey(n.id)
+                          ? n.copyWith(id: sources[n.id])
+                          : n,
+                  ],
+                  exactPosition: t.exactPosition,
+                  exactDuration: t.exactDuration,
+                  tupletId: t.tupletId,
+                  tupletBaseDuration: t.tupletBaseDuration,
+                  isContinuation: t.isContinuation,
+                  tieToNext: t.tieToNext,
+                  isMeasureRest: t.isMeasureRest,
+                  isSpacer: t.isSpacer,
+                  restSourceIds: t.restSourceIds,
+                ),
+            ]),
+          ),
+      ]),
+    );
+  }
 
   /// Regional tuplets are musical spans, not permanent instrument voices.
   /// Sequential and aligned compatible groups can use the ordinary voice plan.
@@ -486,17 +616,20 @@ abstract final class StaffRhythm {
             inferredEnd = _min(inferredEnd, onset + n.musicalDuration);
           }
         }
-        final groups = <MusicalPosition, List<DrumNote>>{};
+        final groups =
+            <({MusicalPosition end, int rollDensity}), List<DrumNote>>{};
         for (final n in attacks[onset]!) {
           final explicit = n.durationIsExplicit || n.roll != null;
           final end = explicit ? onset + n.musicalDuration : inferredEnd;
-          (groups[end] ??= []).add(n);
+          // A shared stem would imply the same tremolo for every chord member.
+          // Keep different densities (including a single ordinary hit) separate.
+          (groups[(end: end, rollDensity: n.roll?.slashes ?? 0)] ??= []).add(n);
         }
         for (final entry in groups.entries) {
           events.add(
             _NotationEvent(
               onset,
-              entry.key,
+              entry.key.end,
               List.unmodifiable(entry.value),
               sustained: entry.value.any(
                 (n) => n.durationIsExplicit || n.roll != null,

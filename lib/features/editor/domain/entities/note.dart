@@ -1,3 +1,4 @@
+import 'note_duration.dart';
 import 'musical_position.dart';
 import 'instrument.dart';
 
@@ -174,33 +175,118 @@ enum StickingHand {
   };
 }
 
-/// A double-stroke roll occupies the note's existing duration and expands
-/// into an exact number of repeated strokes during playback/export.
+/// A measured roll retains its source note and repeats at a fixed musical step.
 final class RollSpec {
   const RollSpec({
-    required this.kind,
-    required this.strokeCount,
+    this.kind = RollKind.doubleStroke,
+    required this.slashes,
+    this.expanded = false,
+    this.sourcePair,
+    this.writtenDurationTicks,
     this.lead = StickingLead.right,
-  }) : assert(strokeCount >= 2 && strokeCount <= 128);
+  }) : assert(slashes >= 1 && slashes <= 3);
 
   final RollKind kind;
+  final int slashes;
+  final bool expanded;
 
-  /// Number of attacks spread evenly through the note duration.
-  final int strokeCount;
+  /// Lossless ordinary source hits when two 64ths are compressed into a roll.
+  final GracePair? sourcePair;
+
+  /// Written source value, separate from performed tuplet duration.
+  final int? writtenDurationTicks;
   final StickingLead lead;
+  int get notationSlashCount => writtenDurationTicks == null
+      ? slashes
+      : slashes.clamp(1, maxSlashesFor(writtenDurationTicks!));
 
-  int get notationSlashCount => 2;
-
-  /// Exact onset offsets relative to the note, in PPQ ticks. Strokes divide
-  /// the full duration evenly and never start at its exclusive end.
-  List<double> strokeOffsets(MusicalPosition duration) {
-    final double durationTicks = duration.approximateTicks;
-    return List<double>.generate(
-      strokeCount,
-      (int index) => durationTicks * index / strokeCount,
-      growable: false,
-    );
+  static int maxSlashesFor(int writtenTicks) {
+    final base = NoteDuration.base(writtenTicks);
+    return base >= 480
+        ? 3
+        : base >= 240
+        ? 2
+        : 1;
   }
+
+  int slashCountFor(MusicalPosition duration) => slashes.clamp(
+    1,
+    maxSlashesFor(
+      writtenDurationTicks ??
+          (duration.isWholeTick ? duration.wholeTicks : 960),
+    ),
+  );
+
+  MusicalPosition stepFor(MusicalPosition duration) {
+    final written =
+        writtenDurationTicks ??
+        (duration.isWholeTick ? duration.wholeTicks : 960);
+    final base = NoteDuration.base(written).clamp(120, 960);
+    final step = (base ~/ (1 << slashCountFor(duration))).clamp(60, 480);
+    return writtenDurationTicks == null
+        ? MusicalPosition.fromTicks(step)
+        : (duration * step).dividedBy(written);
+  }
+
+  RollSpec withExpanded(bool value) => RollSpec(
+    kind: kind,
+    slashes: slashes,
+    expanded: value,
+    lead: lead,
+    sourcePair: sourcePair,
+    writtenDurationTicks: writtenDurationTicks,
+  );
+
+  static int automaticSlashes(int writtenTicks) => 1;
+
+  RollSpec forWrittenDuration(int ticks) => RollSpec(
+    kind: kind,
+    slashes: 1,
+    expanded: expanded,
+    lead: lead,
+    sourcePair: sourcePair,
+    writtenDurationTicks: ticks,
+  );
+
+  RollSpec withSlashes(int value) => RollSpec(
+    kind: kind,
+    slashes: value,
+    expanded: expanded,
+    lead: lead,
+    sourcePair: sourcePair,
+    writtenDurationTicks: writtenDurationTicks,
+  );
+
+  int velocityForStroke(int index, int principalVelocity) {
+    final pair = sourcePair;
+    if (pair == null || index.isEven) return principalVelocity;
+    return (principalVelocity * pair.second.velocity / pair.first.velocity)
+        .round()
+        .clamp(1, 127);
+  }
+
+  /// Exact onsets, including one initial hit for a note shorter than the step.
+  /// A partial final interval is clipped, never stretched or rounded.
+  List<MusicalPosition> strokePositions(MusicalPosition duration) {
+    final result = <MusicalPosition>[];
+    final step = stepFor(duration);
+    for (
+      var p = MusicalPosition.fromTicks(0);
+      p.compareTo(duration) < 0;
+      p = p + step
+    ) {
+      result.add(p);
+    }
+    return result;
+  }
+
+  int strokeCountFor(MusicalPosition duration) =>
+      strokePositions(duration).length;
+
+  List<double> strokeOffsets(MusicalPosition duration) =>
+      strokePositions(duration)
+          .map((p) => p.approximateTicks)
+          .toList(growable: false);
 }
 
 /// Manual, notation-only rule for the beam after this note. It never changes

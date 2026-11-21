@@ -46,27 +46,29 @@ void main() {
   test('rolls clear every rhythmic beam and retain solid parallel strokes', () {
     for (final up in [true, false]) {
       for (var beams = 0; beams <= 4; beams++) {
-        final strokes = StaffOrnamentLayout.rollStrokes(
-          stemX: 100,
-          stemEnd: 50,
-          stemsUp: up,
-          beamCount: beams,
-          strokeCount: 2,
-        );
-        expect(strokes, hasLength(2));
-        final lastBeam =
-            (beams > 0 ? beams - 1 : 0) * StaffGlyphs.beamSeparation;
-        for (final stroke in strokes) {
-          final distances = stroke.map((p) => (p.dy - 50) * (up ? 1 : -1));
-          expect(
-            distances.every(
-              (d) => d >= lastBeam + StaffGlyphs.beamThickness / 2 + 4,
-            ),
-            isTrue,
+        for (var count = 1; count <= 3; count++) {
+          final strokes = StaffOrnamentLayout.rollStrokes(
+            stemX: 100,
+            stemEnd: 50,
+            stemsUp: up,
+            beamCount: beams,
+            strokeCount: count,
           );
-          expect(stroke[1].dx - stroke[0].dx, 10);
-          expect(stroke[2].dy - stroke[1].dy, 3);
-          expect(stroke[1].dy, lessThan(stroke[0].dy));
+          expect(strokes, hasLength(count));
+          final lastBeam =
+              (beams > 0 ? beams - 1 : 0) * StaffGlyphs.beamSeparation;
+          for (final stroke in strokes) {
+            final distances = stroke.map((p) => (p.dy - 50) * (up ? 1 : -1));
+            expect(
+              distances.every(
+                (d) => d >= lastBeam + StaffGlyphs.beamThickness / 2 + 4,
+              ),
+              isTrue,
+            );
+            expect(stroke[1].dx - stroke[0].dx, 10);
+            expect(stroke[2].dy - stroke[1].dy, 3);
+            expect(stroke[1].dy, lessThan(stroke[0].dy));
+          }
         }
       }
     }

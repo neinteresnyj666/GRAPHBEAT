@@ -166,7 +166,9 @@ abstract final class PatternAudio {
           duration = math.min(duration, .14);
         }
         final count = (duration * sampleRate).round();
-        for (final double strokeOffset in rollOffsets) {
+        for (final (strokeIndex, strokeOffset) in rollOffsets.indexed) {
+          final velocity =
+              n.roll?.velocityForStroke(strokeIndex, n.velocity) ?? n.velocity;
           final double strokeTick =
               offset + n.musicalPosition.approximateTicks + strokeOffset;
           final int start = _shiftedPatternSample(
@@ -179,11 +181,14 @@ abstract final class PatternAudio {
               final fade = count < recording.length
                   ? math.min(1.0, (count - i) / 100)
                   : 1.0;
-              return recording[i] * n.velocity / 127 * .38 * fade;
+              return recording[i] * velocity / 127 * .38 * fade;
             });
             continue;
           }
-          var noiseState = 12345 + instrument.midiNote + strokeOffset.round();
+          var noiseState =
+              12345 +
+              instrument.midiNote +
+              (n.roll?.sourcePair != null ? 0 : strokeOffset.round());
           double previousNoise = 0;
           job.add(start, count, (i) {
             final t = i / sampleRate;
@@ -221,7 +226,7 @@ abstract final class PatternAudio {
                     .4,
             };
             final fade = math.min(1.0, (count - i) / 100);
-            return sound * n.velocity / 127 * .38 * fade;
+            return sound * velocity / 127 * .38 * fade;
           });
         }
       }

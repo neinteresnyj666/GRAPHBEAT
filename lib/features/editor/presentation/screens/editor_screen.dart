@@ -308,16 +308,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             case final DrumNote note)
           note,
     ];
-    final List<DrumNote> rollEligibleNotes = selectedNotes
-        .where(
-          (DrumNote note) =>
-              <InstrumentFamily>{
-                InstrumentFamily.snare,
-                InstrumentFamily.tom,
-              }.contains(DrumKit.requireById(note.instrumentId).family) &&
-              note.durationTicks >= 80,
-        )
-        .toList(growable: false);
+    final List<DrumNote> rollEligibleNotes = selectedNotes;
     final DrumNote? firstRollNote = rollEligibleNotes.firstOrNull;
 
     Future<void> saveProject() async {
@@ -421,10 +412,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           controller.setTechnique(DrumTechnique.choked);
         case NoteMenuAction.doubleRoll:
           controller.setRollSpec(
-            RollSpec(
-              kind: RollKind.doubleStroke,
-              strokeCount: _rollStrokeCount(note.durationTicks, 120),
-            ),
+            RollSpec(kind: RollKind.doubleStroke, slashes: 2),
           );
         case NoteMenuAction.clearRoll:
           controller.setRollSpec(null);
@@ -1047,22 +1035,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                     );
                                   }
                                 },
-                                onRoll: (bool enabled) {
-                                  if (!enabled) {
-                                    controller.setRollSpec(null);
-                                    return;
-                                  }
-                                  if (firstRollNote == null) return;
-                                  controller.setRollSpec(
-                                    RollSpec(
-                                      kind: RollKind.doubleStroke,
-                                      strokeCount: _rollStrokeCount(
-                                        firstRollNote.durationTicks,
-                                        120,
-                                      ),
-                                    ),
-                                  );
-                                },
+                                rollSpec: firstRollNote?.roll,
+                                onRoll: controller.setRollSpec,
+                                onCycleRoll: controller.cycleSelectedRolls,
                                 onStemDirection:
                                     controller.setSelectedStemDirection,
                               )
@@ -1413,10 +1388,4 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => _bothPanels(constraints.maxHeight),
   );
-}
-
-int _rollStrokeCount(int durationTicks, int spacingTicks, {int minimum = 2}) {
-  final int maximum = (durationTicks ~/ 40).clamp(2, 128).toInt();
-  final int boundedMinimum = minimum.clamp(2, maximum).toInt();
-  return (durationTicks ~/ spacingTicks).clamp(boundedMinimum, maximum).toInt();
 }

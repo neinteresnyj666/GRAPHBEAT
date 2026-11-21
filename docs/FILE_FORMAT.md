@@ -133,7 +133,7 @@ there are no variations. Names are unique, trimmed, and 1–32 characters.
 | teacherComment | Для v8+ необязательная строка до 1000 символов в событии ноты; в v1–v7 отсутствует |
 | technique | Для v9+ необязательная игровая техника; отсутствие означает `standard`; всегда проверяется по инструменту |
 | graceGroup | Для v10+ необязательная связь grace hits с principal: текущий `kind` — flam, упорядоченный список инструментов, задержек в тиках, velocity, articulation и technique |
-| roll | Для v11+ необязательная дробь `{kind, strokeCount, lead}`; текущий `kind` — doubleStroke; допустима для малого барабана и томов. Старые singleStroke/tripleStroke/buzz значения игнорируются |
+| roll | Измеряемый ролл `{kind, slashes, expanded, lead, writtenDuration?, sourcePair?}`: каждый штрих удваивает скорость относительно записанной длительности (для четверти и длиннее — от восьмых), предел — записанные 1/64; `writtenDuration` сохраняет базовую длительность и масштаб триоли; `expanded` меняет только представление. Старый `strokeCount` в текущей разработческой схеме не поддерживается |
 | sticking | Для v13+ необязательная нотационная аппликатура `right`/`left`; не влияет на playback; старые версии читаются как без маркировки |
 | exactPosition / exactDuration | Для v14+ необязательные сокращённые дроби `{numerator, denominator}` в PPQ ticks; записываются только когда позиция или длительность не целая. `tick`/`duration` остаются ближайшими integer projections для совместимости; importer проверяет их согласованность. Для v1–v13 отсутствуют |
 
@@ -153,7 +153,7 @@ there are no variations. Names are unique, trimmed, and 1–32 characters.
 | articulation | normal, accent, ghost, open, footSplash; дополнительно допустима для инструмента. `footSplash` поддерживается только `pedal-hi-hat` |
 | technique | v9+: standard, sideStick, rimshot, halfOpen, choked; дополнительно допустима для инструмента |
 | graceGroup | v10+: текущая активная группа — flam, до 8 grace hits с уникальными ID и задержками; старые drag/ruff игнорируются |
-| roll | v11+: roll разрешён для snare/tom; не более одного штриха на 40 ticks длительности ноты |
+| roll | Допустим для всех инструментов; `slashes` от 1 до 3. Начала повторений строго внутри длительности исходной ноты; число повторений вычисляется, не сохраняется |
 | beamDirective | Необязательный enum: automatic, connect, breakBeam, breakSecondary; отсутствие означает automatic |
 | Совпадение onset | Нельзя два события одного инструмента в один tick |
 | Перекрытие | Следующий onset одного инструмента не может быть раньше предыдущего endTick |

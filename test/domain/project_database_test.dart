@@ -322,7 +322,7 @@ void main() {
                         ),
                         roll: const RollSpec(
                           kind: RollKind.doubleStroke,
-                          strokeCount: 4,
+                          slashes: 2,
                           lead: StickingLead.left,
                         ),
                         sticking: StickingHand.right,

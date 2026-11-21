@@ -323,6 +323,42 @@ Child variant rows retain label indentation and fill/context actions, without
 arrows or an invisible collapse target. Collapse through the primary row.
 
 
+## Measured rolls
+
+First Roll click adds one slash without merging ordinary source values.
+Quarter/longer slash steps are 480/240/120 ticks; eighth steps 240/120/60;
+sixteenth steps 120/60 (cycle 1->2->1); 32nd only 60 (one slash).
+Each slash doubles the rate, with a written 64th-note ceiling. Preserve the
+written base in RollSpec.writtenDurationTicks, including tuplet scaling.
+When applying to inferred notes, freeze the visible token length rather than
+reinterpreting the much shorter input gate. Undo restores that gate.
+Explicit duration edits reset density automatically, including dotted values.
+Two selected contiguous straight 60-tick hits of the same instrument/technique
+may compress into one explicit 120-tick one-slash source. Keep sourcePair
+snapshots and relative velocities for lossless removal/Undo/save/load. Never
+compress isolated 64ths or incompatible articulations, tuplets or grace groups.
+Roll menu on secondary click contains compact/expanded and removal only.
+Grid paints exact derived onsets as small diamonds; hit-testing maps them to the
+parent. Clicking a derived diamond selects, never deletes or inserts a hit.
+The Web Audio loop scheduler tests the actual event time against its preparation
+horizon, not a grace principal's later anchor. Anchor still controls loop ownership
+and cutoff. This prevents the first drag stroke being dropped at low tempos.
+
+RollSpec stores relative slashes, writtenDurationTicks and
+expanded presentation, never a fixed attack count. strokePositions uses exact
+MusicalPosition offsets strictly before the source end; partial final intervals
+are clipped, not redistributed. Tempo changes seconds only. All instrument
+families may use measured rolls. Source IDs and attack positions remain unchanged by density/display commands;
+only explicit 64th-pair compression reduces source count. Buzz/unmeasured and legacy
+counted-roll compatibility are deliberately out of scope during development.
+Canvas and SVG/PDF reuse StaffOrnamentLayout.rollStrokes unchanged, including
+stemless whole-note ornaments. Secondary click offers compact/expanded and remove; primary click cycles
+allowed densities. Expanded notation uses transient unique IDs during analysis and restores
+source-ID mappings for selection/loops. Coincident same-instrument attacks retain
+compact engraving to avoid inventing duplicate heads. Both playback paths consume
+the same RollSpec offsets. JSON/database roll payloads store slashes/expanded/writtenDuration and optional sourcePair.
+Tests: roll_spec, measured_roll_tools, measured_roll_render and ornament_layout.
+
 ## Drag grace groups
 
 Drag is two preliminary grace attacks (80/160 ticks before the principal: two

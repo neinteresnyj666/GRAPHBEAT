@@ -363,6 +363,29 @@ class NotationNotesPainter extends CustomPainter {
             NoteSelection(measureId: layout.measure.id, noteId: note.id),
           ),
         );
+        if (note.roll case final RollSpec roll) {
+          for (final (index, offset)
+              in roll.strokePositions(note.musicalDuration).skip(1).indexed) {
+            GridHitPainter.paint(
+              canvas: canvas,
+              center: Offset(
+                layout.centerXForTick(
+                  (note.musicalPosition + offset).approximateTicks,
+                ),
+                y,
+              ),
+              diameter: NotationMetrics.gridMarkerDiameter * .62,
+              instrument: DrumKit.requireById(note.instrumentId),
+              articulation: note.articulation,
+              technique: note.technique,
+              velocity: roll.velocityForStroke(index + 1, note.velocity),
+              palette: palette,
+              selected: selectedNotes.contains(
+                NoteSelection(measureId: layout.measure.id, noteId: note.id),
+              ),
+            );
+          }
+        }
         final GraceGroup? graceGroup = note.graceGroup;
         if (graceGroup == null) continue;
         final double graceDiameter = NotationMetrics.gridMarkerDiameter * .62;

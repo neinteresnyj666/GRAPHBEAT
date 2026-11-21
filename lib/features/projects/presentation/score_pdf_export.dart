@@ -619,7 +619,25 @@ class _ScoreSvgPainter {
         final DrumInstrument anchorInstrument = DrumKit.requireById(
           anchor.instrumentId,
         );
-        if (token.baseDuration >= 3840) continue;
+        if (token.baseDuration >= 3840) {
+          final rolled = token.notes.where((n) => n.roll != null).firstOrNull;
+          if (rolled?.roll case final RollSpec roll) {
+            final yy = _top + StaffRhythm.position(rolled!.instrumentId) * 5;
+            for (final points in StaffOrnamentLayout.rollStrokes(
+              stemX: xx,
+              stemEnd: yy - 37,
+              stemsUp: true,
+              beamCount: 0,
+              strokeCount: roll.slashCountFor(rolled.musicalDuration),
+            )) {
+              final coordinates = points
+                  .map((p) => '${_n(_x(p.dx))},${_n(_y(p.dy))}')
+                  .join(' ');
+              _body.write('<polygon points="$coordinates" fill="$_ink"/>');
+            }
+          }
+          continue;
+        }
         final int headDuration = token.baseDuration;
         final double stemX =
             xx +
@@ -650,7 +668,7 @@ class _ScoreSvgPainter {
             stemEnd: stemEnd,
             stemsUp: up,
             beamCount: token.beams,
-            strokeCount: roll.notationSlashCount,
+            strokeCount: roll.slashCountFor(rolledNote!.musicalDuration),
           )) {
             final coordinates = points
                 .map((p) => '${_n(_x(p.dx))},${_n(_y(p.dy))}')

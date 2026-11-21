@@ -1815,7 +1815,26 @@ class StaffPainter extends CustomPainter {
                 }
               }
             }
-            if (t.baseDuration >= 3840) continue;
+            if (t.baseDuration >= 3840) {
+              final rolled = t.notes.where((n) => n.roll != null).firstOrNull;
+              if (rolled?.roll case final RollSpec roll) {
+                final yy =
+                    staffTop + StaffRhythm.position(rolled!.instrumentId) * 5;
+                for (final points in StaffOrnamentLayout.rollStrokes(
+                  stemX: xx,
+                  stemEnd: yy - 37,
+                  stemsUp: true,
+                  beamCount: 0,
+                  strokeCount: roll.slashCountFor(rolled.musicalDuration),
+                )) {
+                  canvas.drawPath(
+                    Path()..addPolygon(points, true),
+                    Paint()..color = palette.textPrimary,
+                  );
+                }
+              }
+              continue;
+            }
             final double stemWidth = _staffStrokeWidth(1.1);
             final DrumNote anchor = StaffGlyphs.stemAnchorNote(
               t.notes,
@@ -1868,7 +1887,7 @@ class StaffPainter extends CustomPainter {
                 stemEnd: stemEnd,
                 stemsUp: up,
                 beamCount: t.beams,
-                strokeCount: roll.notationSlashCount,
+                strokeCount: roll.slashCountFor(rolledNote!.musicalDuration),
               )) {
                 canvas.drawPath(
                   Path()..addPolygon(points, true),

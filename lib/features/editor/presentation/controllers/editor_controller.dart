@@ -453,6 +453,7 @@ final class EditorController extends Notifier<EditorState> {
           durationTicks: duration.approximateTicks.round(),
           exactDuration: duration,
           durationIsExplicit: true,
+          roll: note.roll?.forWrittenDuration(ticks),
         );
         changed |=
             resized.durationTicks != note.durationTicks ||
@@ -3111,7 +3112,145 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  /// Applies or clears a double-stroke roll on selected snare/tom hits.
+  /// First click applies a per-note automatic density. Later clicks cycle it.
+  void cycleSelectedRolls() {
+    final refs = _selectedNoteRefs();
+    if (refs.isEmpty) return;
+    final measures = <Measure>[];
+    final nextRefs = <NoteSelection>{...refs};
+    var changed = false;
+    for (final bar in state.pattern.measures) {
+      final selected =
+          bar.notes
+              .where(
+                (n) => refs.contains(
+                  NoteSelection(measureId: bar.id, noteId: n.id),
+                ),
+              )
+              .toList()
+            ..sort((a, b) => a.musicalPosition.compareTo(b.musicalPosition));
+      final consumed = <String>{};
+      final replacements = <String, DrumNote>{};
+      for (final note in selected) {
+        if (consumed.contains(note.id)) continue;
+        if (note.roll != null) {
+          final written =
+              note.roll!.writtenDurationTicks ??
+              _engravedWrittenDurationFor(bar, note);
+          final maxSlashes = RollSpec.maxSlashesFor(written);
+          final next = note.roll!.slashes % maxSlashes + 1;
+          if (next == note.roll!.slashes &&
+              note.roll!.writtenDurationTicks == written) {
+            continue;
+          }
+          replacements[note.id] = note.copyWith(
+            roll: RollSpec(
+              slashes: next,
+              expanded: note.roll!.expanded,
+              lead: note.roll!.lead,
+              sourcePair: note.roll!.sourcePair,
+              writtenDurationTicks: written,
+            ),
+          );
+        } else {
+          final written = _engravedWrittenDurationFor(bar, note);
+          if (NoteDuration.base(written) < 120) {
+            final second = selected
+                .where(
+                  (n) =>
+                      n.id != note.id &&
+                      !consumed.contains(n.id) &&
+                      n.instrumentId == note.instrumentId &&
+                      n.musicalPosition == note.musicalEnd &&
+                      n.musicalDuration == note.musicalDuration &&
+                      n.roll == null &&
+                      n.graceGroup == null &&
+                      !n.tieToNext &&
+                      n.articulation == note.articulation &&
+                      n.technique == note.technique,
+                )
+                .firstOrNull;
+            if (written != 60 ||
+                note.musicalDuration != MusicalPosition.fromTicks(60) ||
+                second == null ||
+                note.graceGroup != null ||
+                note.tieToNext) {
+              continue;
+            }
+            consumed.add(second.id);
+            nextRefs.remove(
+              NoteSelection(measureId: bar.id, noteId: second.id),
+            );
+            final duration = note.musicalDuration + second.musicalDuration;
+            replacements[note.id] = note.copyWith(
+              durationTicks: duration.approximateTicks.round(),
+              exactDuration: duration,
+              durationIsExplicit: true,
+              roll: RollSpec(
+                slashes: 1,
+                writtenDurationTicks: 120,
+                sourcePair: GracePair(first: note, second: second),
+              ),
+            );
+          } else {
+            // Freeze the currently visible value when an inferred percussion
+            // hit becomes a measured roll; its input gate may be much shorter.
+            final length = note.durationIsExplicit
+                ? note.musicalDuration
+                : _engravedRollLengthFor(bar, note);
+            replacements[note.id] = note.copyWith(
+              durationTicks: length.approximateTicks.round(),
+              exactDuration: length,
+              roll: RollSpec(slashes: 1, writtenDurationTicks: written),
+            );
+          }
+        }
+        nextRefs.add(NoteSelection(measureId: bar.id, noteId: note.id));
+      }
+      changed |= replacements.isNotEmpty;
+      measures.add(
+        replacements.isEmpty
+            ? bar
+            : bar.copyWith(
+                notes: [
+                  for (final n in bar.notes)
+                    if (!consumed.contains(n.id)) replacements[n.id] ?? n,
+                ],
+              ),
+      );
+    }
+    if (!changed) return;
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: state.selectedMeasureId,
+      selectedNotes: nextRefs,
+      selection: nextRefs.length == 1 ? nextRefs.single : null,
+    );
+  }
+
+  MusicalPosition _engravedRollLengthFor(Measure bar, DrumNote note) {
+    for (final voice in StaffRhythm.plan(bar, state.voicing).voices) {
+      for (final token in voice.tokens) {
+        if (!token.isContinuation && token.sourceIds.contains(note.id)) {
+          return token.length;
+        }
+      }
+    }
+    return note.musicalDuration;
+  }
+
+  int _engravedWrittenDurationFor(Measure bar, DrumNote note) {
+    for (final v in StaffRhythm.plan(bar, state.voicing).voices) {
+      for (final t in v.tokens) {
+        if (!t.isContinuation && t.sourceIds.contains(note.id)) {
+          return t.tupletBaseDuration ?? t.duration;
+        }
+      }
+    }
+    return note.durationTicks;
+  }
+
+  /// Applies or clears a measured roll without changing source timing.
   void setRollSpec(RollSpec? roll) {
     final Set<NoteSelection> selections = _selectedNoteRefs();
     if (selections.isEmpty) return;
@@ -3130,18 +3269,25 @@ final class EditorController extends Notifier<EditorState> {
             measure.copyWith(
               notes: <DrumNote>[
                 for (final DrumNote note in measure.notes)
-                  if (!selectedByMeasure[measure.id]!.contains(note.id) ||
-                      !<InstrumentFamily>{
-                        InstrumentFamily.snare,
-                        InstrumentFamily.tom,
-                      }.contains(
-                        DrumKit.requireById(note.instrumentId).family,
-                      ) ||
-                      (roll != null &&
-                          roll.strokeCount > note.durationTicks ~/ 40))
+                  if (!selectedByMeasure[measure.id]!.contains(note.id))
                     note
+                  else if (roll == null && note.roll?.sourcePair != null)
+                    ..._restoreRollPair(note, measure)
                   else
-                    note.copyWith(roll: roll, clearRoll: roll == null),
+                    note.copyWith(
+                      roll: roll == null
+                          ? null
+                          : RollSpec(
+                              slashes: roll.slashes,
+                              expanded: roll.expanded,
+                              lead: roll.lead,
+                              sourcePair: note.roll?.sourcePair,
+                              writtenDurationTicks:
+                                  note.roll?.writtenDurationTicks ??
+                                  _engravedWrittenDurationFor(measure, note),
+                            ),
+                      clearRoll: roll == null,
+                    ),
               ],
             ),
       ],
@@ -3153,6 +3299,44 @@ final class EditorController extends Notifier<EditorState> {
       selection: state.selection,
       selectedNotes: selections,
     );
+  }
+
+  List<DrumNote> _restoreRollPair(DrumNote current, Measure bar) {
+    final pair = current.roll!.sourcePair!;
+    final delta = current.musicalPosition - pair.first.musicalPosition;
+    final result = <DrumNote>[];
+    for (final (i, original) in [pair.first, pair.second].indexed) {
+      final position = original.musicalPosition + delta;
+      final duration = original.musicalDuration;
+      if ((position + duration).compareTo(
+                MusicalPosition.fromTicks(bar.lengthTicks),
+              ) >
+              0 ||
+          bar.notes.any(
+            (n) =>
+                n.id != current.id &&
+                n.instrumentId == current.instrumentId &&
+                n.musicalPosition == position,
+          )) {
+        return [current]; // Never discard a source when restoration cannot fit.
+      }
+      final id = i == 0
+          ? current.id
+          : bar.notes.any((n) => n.id == original.id)
+          ? IdFactory.next('note')
+          : original.id;
+      result.add(
+        original.copyWith(
+          id: id,
+          instrumentId: current.instrumentId,
+          tick: position.approximateTicks.round(),
+          exactPosition: position,
+          durationTicks: duration.approximateTicks.round(),
+          exactDuration: duration,
+        ),
+      );
+    }
+    return result;
   }
 
   /// Applies editorial R/L sticking to the current note selection.

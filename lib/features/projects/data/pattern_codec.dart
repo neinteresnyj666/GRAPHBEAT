@@ -810,37 +810,34 @@ abstract final class PatternCodec {
       ? null
       : <String, Object>{
           'kind': roll.kind.name,
-          'strokeCount': roll.strokeCount,
+          'slashes': roll.slashes,
+          'expanded': roll.expanded,
+          if (roll.writtenDurationTicks != null)
+            'writtenDuration': roll.writtenDurationTicks!,
           'lead': roll.lead.name,
+          if (roll.sourcePair != null)
+            'sourcePair': GracePairCodec.encode(roll.sourcePair!),
         };
 
-  static RollSpec? _decodeRollSpec(Object? raw) {
-    if (raw == null) return null;
+  static RollSpec? _decodeRollSpec(Object? encoded) {
+    if (encoded == null || encoded == '') return null;
+    final dynamic raw = encoded is String ? jsonDecode(encoded) : encoded;
     if (raw is! Map ||
-        raw['kind'] is! String ||
-        raw['strokeCount'] is! int ||
-        raw['lead'] is! String ||
-        // Older project versions may contain these removed roll-settings
-        // fields. Validate their shape, then ignore them on migration.
-        (raw['measured'] != null && raw['measured'] is! bool) ||
-        (raw['strokesPerQuarter'] != null &&
-            raw['strokesPerQuarter'] is! int)) {
-      throw const FormatException('Invalid roll specification.');
+        raw['slashes'] is! int ||
+        raw['slashes'] < 1 ||
+        raw['slashes'] > 3 ||
+        (raw['expanded'] != null && raw['expanded'] is! bool) ||
+        (raw['writtenDuration'] != null &&
+            (raw['writtenDuration'] is! int || raw['writtenDuration'] <= 0))) {
+      throw const FormatException('Invalid measured roll specification.');
     }
-    if (raw['kind'] != RollKind.doubleStroke.name) return null;
-    try {
-      final int count = raw['strokeCount'] as int;
-      if (count < 2 || count > 128) {
-        throw const FormatException('Invalid roll stroke count.');
-      }
-      return RollSpec(
-        kind: RollKind.doubleStroke,
-        strokeCount: count,
-        lead: StickingLead.values.byName(raw['lead'] as String),
-      );
-    } on ArgumentError {
-      throw const FormatException('Invalid roll specification.');
-    }
+    return RollSpec(
+      slashes: raw['slashes'] as int,
+      expanded: raw['expanded'] == true,
+      writtenDurationTicks: raw['writtenDuration'] as int?,
+      sourcePair: GracePairCodec.decode(raw['sourcePair']),
+      lead: raw['lead'] == 'left' ? StickingLead.left : StickingLead.right,
+    );
   }
 
   static Map<String, Object> _encodeNotation(Measure bar) {

@@ -31,7 +31,7 @@ void main() {
     final roll = m
         .noteById('snare-480')!
         .copyWith(
-          roll: const RollSpec(kind: RollKind.doubleStroke, strokeCount: 8),
+          roll: const RollSpec(kind: RollKind.doubleStroke, slashes: 2),
         );
     c.openPattern(
       p.copyWith(

@@ -139,7 +139,7 @@ List<DrumPattern> notationExamples() {
           ),
         ),
         n('roll', 'snare', 1920, duration: 960, explicit: true).copyWith(
-          roll: const RollSpec(kind: RollKind.doubleStroke, strokeCount: 8),
+          roll: const RollSpec(kind: RollKind.doubleStroke, slashes: 2),
         ),
         n('hat', 'hi-hat', 2880).copyWith(technique: DrumTechnique.open),
       ],

@@ -266,7 +266,7 @@ void main() {
                     ? n.copyWith(
                         roll: const RollSpec(
                           kind: RollKind.doubleStroke,
-                          strokeCount: 4,
+                          slashes: 2,
                         ),
                       )
                     : n,

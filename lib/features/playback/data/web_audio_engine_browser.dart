@@ -169,7 +169,7 @@ final class WebAudioEngine {
           final List<double> strokeOffsets =
               note.roll?.strokeOffsets(note.musicalDuration) ??
               const <double>[0];
-          for (final double strokeOffset in strokeOffsets) {
+          for (final (strokeIndex, strokeOffset) in strokeOffsets.indexed) {
             final double strokeTick = tick + strokeOffset;
             events.add(
               _PlaybackEvent(
@@ -179,7 +179,11 @@ final class WebAudioEngine {
                 sampleKey: sampleKey,
                 defaultSampleKey: defaultSampleKey,
                 instrumentId: note.instrumentId,
-                gain: note.velocity / 127 * .38,
+                gain:
+                    (note.roll?.velocityForStroke(strokeIndex, note.velocity) ??
+                        note.velocity) /
+                    127 *
+                    .38,
                 accented: note.articulation == NoteArticulation.accent,
                 chokeTick: chokeTick == null
                     ? null
@@ -195,7 +199,7 @@ final class WebAudioEngine {
             final List<double> strokeOffsets =
                 note.roll?.strokeOffsets(note.musicalDuration) ??
                 const <double>[0];
-            for (final double strokeOffset in strokeOffsets) {
+            for (final (strokeIndex, strokeOffset) in strokeOffsets.indexed) {
               final double strokeTick = tick + strokeOffset;
               events.add(
                 _PlaybackEvent(
@@ -205,7 +209,14 @@ final class WebAudioEngine {
                   sampleKey: fallback,
                   defaultSampleKey: fallback,
                   instrumentId: note.instrumentId,
-                  gain: note.velocity / 127 * .38,
+                  gain:
+                      (note.roll?.velocityForStroke(
+                            strokeIndex,
+                            note.velocity,
+                          ) ??
+                          note.velocity) /
+                      127 *
+                      .38,
                   accented: note.articulation == NoteArticulation.accent,
                   chokeTick: chokeTick == null
                       ? null
@@ -953,7 +964,7 @@ final class WebAudioEngine {
       final initialAnchorTick = anchorTick;
       if ((cutoffTick == null || initialAnchorTick < cutoffTick) &&
           _timeAtTick(initialTick) >= now &&
-          _timeAtTick(initialAnchorTick) <= horizon) {
+          _timeAtTick(initialTick) <= horizon) {
         _schedule(index, event, initialTick, now);
       }
     }
@@ -969,7 +980,7 @@ final class WebAudioEngine {
       iteration++;
       occurrenceTick += period;
     }
-    while (_timeAtTick(occurrenceTick - (event.tick - anchorTick)) <= horizon &&
+    while (_timeAtTick(occurrenceTick) <= horizon &&
         (cutoffTick == null ||
             occurrenceTick - (event.tick - anchorTick) < cutoffTick)) {
       _schedule(index, event, occurrenceTick, now);

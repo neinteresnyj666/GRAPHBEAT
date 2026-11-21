@@ -95,22 +95,6 @@ final class Measure {
           '${instrument.name}.',
         );
       }
-      if (note.roll case final RollSpec roll) {
-        if (instrument.family != InstrumentFamily.snare &&
-            instrument.family != InstrumentFamily.tom) {
-          throw ArgumentError(
-            'Measured rolls are currently supported on snare and toms only.',
-          );
-        }
-        if (note.musicalDuration.compareTo(
-              MusicalPosition.fromTicks(roll.strokeCount * 40),
-            ) <
-            0) {
-          throw ArgumentError(
-            'A double-stroke roll needs at least 40 ticks for every stroke.',
-          );
-        }
-      }
       if (note.graceGroup case final GraceGroup group) {
         for (final GraceHit grace in group.hits) {
           final DrumInstrument? graceInstrument = DrumKit.byId(

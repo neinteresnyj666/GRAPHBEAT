@@ -528,6 +528,43 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     }
   }
 
+  NotationCell? _rollCellFor(Offset position) {
+    final cell = widget.geometry.cellAt(position);
+    if (cell == null) return null;
+    final layout = widget.geometry.measures[cell.measureIndex];
+    // Roll markers are read-only projections of the parent: normal selection,
+    // context actions and dragging operate on that parent event.
+    for (final n in cell.measure.notes.where(
+      (n) => n.roll != null && widget.geometry.rowForNote(n) == cell.rowIndex,
+    )) {
+      final y =
+          widget.geometry.gridTop +
+          cell.rowIndex * widget.geometry.rowHeight +
+          widget.geometry.rowHeight / 2;
+      for (final offset in n.roll!.strokePositions(n.musicalDuration).skip(1)) {
+        final x = layout.centerXForTick(
+          (n.musicalPosition + offset).approximateTicks,
+        );
+        final delta = position - Offset(x, y);
+        if (delta.dx.abs() + delta.dy.abs() <=
+            NotationMetrics.gridMarkerDiameter * .31 + 2) {
+          return NotationCell(
+            measure: cell.measure,
+            measureIndex: cell.measureIndex,
+            instrument: cell.instrument,
+            rowIndex: cell.rowIndex,
+            tick: n.tick,
+            cellRect: cell.cellRect,
+            existingNoteId: n.id,
+            familyRow: cell.familyRow,
+            exactPosition: n.musicalPosition,
+          );
+        }
+      }
+    }
+    return null;
+  }
+
   /// Сначала ищет близкую реальную головку, затем ячейку: старые ноты доступны и на более грубой сетке.
   NotationCell? _cellFor(
     Offset position, {
@@ -537,6 +574,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final cell = widget.geometry.cellAt(position);
     if (cell == null) return null;
     final layout = widget.geometry.measures[cell.measureIndex];
+    final rollCell = _rollCellFor(position);
+    if (rollCell != null) return rollCell;
     DrumNote? closest;
     var distance = double.infinity;
     for (final n in cell.measure.notes.where(
@@ -788,6 +827,16 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       return;
     }
 
+    final rollCell = _rollCellFor(position);
+    if (rollCell != null) {
+      ref
+          .read(editorControllerProvider.notifier)
+          .selectNote(
+            measureId: rollCell.measure.id,
+            noteId: rollCell.existingNoteId!,
+          );
+      return;
+    }
     final _GraceHitTarget? graceHit = _graceHitAt(position);
     if (graceHit != null) {
       _lastTappedCell = null;

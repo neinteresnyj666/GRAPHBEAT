@@ -1007,32 +1007,37 @@ Object _encodeGraceGroup(GraceGroup group) => <String, Object>{
   ],
 };
 
-Object _encodeRollSpec(RollSpec roll) => <String, Object>{
-  'kind': roll.kind.name,
-  'strokeCount': roll.strokeCount,
-  'lead': roll.lead.name,
-};
+Object? _encodeRollSpec(RollSpec? roll) => roll == null
+    ? null
+    : <String, Object>{
+        'kind': roll.kind.name,
+        'slashes': roll.slashes,
+        'expanded': roll.expanded,
+        if (roll.writtenDurationTicks != null)
+          'writtenDuration': roll.writtenDurationTicks!,
+        'lead': roll.lead.name,
+        if (roll.sourcePair != null)
+          'sourcePair': GracePairCodec.encode(roll.sourcePair!),
+      };
 
 RollSpec? _decodeStoredRollSpec(Object? encoded) {
   if (encoded == null || encoded == '') return null;
   final dynamic raw = encoded is String ? jsonDecode(encoded) : encoded;
   if (raw is! Map ||
-      raw['kind'] is! String ||
-      raw['strokeCount'] is! int ||
-      raw['lead'] is! String ||
-      (raw['measured'] != null && raw['measured'] is! bool) ||
-      (raw['strokesPerQuarter'] != null && raw['strokesPerQuarter'] is! int)) {
-    throw const FormatException('Invalid stored roll specification.');
-  }
-  if (raw['kind'] != RollKind.doubleStroke.name) return null;
-  final int count = raw['strokeCount'] as int;
-  if (count < 2 || count > 128) {
-    throw const FormatException('Invalid stored roll stroke count.');
+      raw['slashes'] is! int ||
+      raw['slashes'] < 1 ||
+      raw['slashes'] > 3 ||
+      (raw['expanded'] != null && raw['expanded'] is! bool) ||
+      (raw['writtenDuration'] != null &&
+          (raw['writtenDuration'] is! int || raw['writtenDuration'] <= 0))) {
+    throw const FormatException('Invalid measured roll specification.');
   }
   return RollSpec(
-    kind: RollKind.doubleStroke,
-    strokeCount: count,
-    lead: StickingLead.values.byName(raw['lead'] as String),
+    slashes: raw['slashes'] as int,
+    expanded: raw['expanded'] == true,
+    writtenDurationTicks: raw['writtenDuration'] as int?,
+    sourcePair: GracePairCodec.decode(raw['sourcePair']),
+    lead: raw['lead'] == 'left' ? StickingLead.left : StickingLead.right,
   );
 }
 

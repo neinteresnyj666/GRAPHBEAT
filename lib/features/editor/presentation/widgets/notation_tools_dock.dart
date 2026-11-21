@@ -7,6 +7,7 @@ import '../../domain/entities/note.dart';
 import '../../domain/entities/note_duration.dart';
 import '../painters/staff_glyphs.dart';
 import 'rhythm_tools.dart';
+import 'studio_menu.dart';
 
 /// Editing commands shown in the existing empty gutter left of the instrument
 /// rail. Symbols use the same Bravura SMuFL note/rest glyph set as the score.
@@ -36,6 +37,8 @@ class NotationToolsDock extends StatelessWidget {
     required this.onBeam,
     required this.onGrace,
     required this.onRoll,
+    this.rollSpec,
+    this.onCycleRoll,
     required this.onStemDirection,
     required this.onRest,
     this.onResetDurations,
@@ -69,7 +72,9 @@ class NotationToolsDock extends StatelessWidget {
   final ValueChanged<bool> onDynamic;
   final ValueChanged<BeamDirective> onBeam;
   final ValueChanged<bool> onGrace;
-  final ValueChanged<bool> onRoll;
+  final ValueChanged<RollSpec?> onRoll;
+  final RollSpec? rollSpec;
+  final VoidCallback? onCycleRoll;
   final ValueChanged<StemDirection> onStemDirection;
   final VoidCallback onRest;
   final ValueChanged<bool>? onResetDurations;
@@ -295,13 +300,57 @@ class NotationToolsDock extends StatelessWidget {
                   child: _GraceGlyph(color: p.textPrimary, drag: true),
                   onTap: () => onDrag?.call(),
                 ),
-                _ToolButton(
-                  label: 'Double-stroke roll',
-                  selected: false,
-                  enabled: rollEnabled,
-                  palette: p,
-                  child: const _RollGlyph(),
-                  onTap: () => onRoll(true),
+                MenuAnchor(
+                  style: studioMenuStyle(p),
+                  menuChildren: [
+                    MenuItemButton(
+                      style: studioMenuButtonStyle(p),
+                      onPressed: rollSpec == null
+                          ? null
+                          : () => onRoll(
+                              rollSpec!.withExpanded(!rollSpec!.expanded),
+                            ),
+                      child: Text(
+                        rollSpec?.expanded == true
+                            ? 'Compact notation'
+                            : 'Expanded notation',
+                      ),
+                    ),
+                    MenuItemButton(
+                      style: studioMenuButtonStyle(p),
+                      onPressed: rollSpec == null ? null : () => onRoll(null),
+                      child: const Text('Remove roll'),
+                    ),
+                  ],
+                  builder: (context, menu, _) => _ToolButton(
+                    label: 'Drum roll',
+                    selected: rollSpec != null,
+                    enabled: rollEnabled,
+                    palette: p,
+                    child: _RollGlyph(
+                      slashes: rollSpec?.notationSlashCount ?? 1,
+                    ),
+                    onTap: () {
+                      if (onCycleRoll != null) {
+                        onCycleRoll!();
+                      } else {
+                        onRoll(
+                          RollSpec(
+                            writtenDurationTicks: durationTicks,
+                            slashes: rollSpec == null
+                                ? RollSpec.automaticSlashes(durationTicks)
+                                : rollSpec!.slashes %
+                                          RollSpec.maxSlashesFor(
+                                            durationTicks,
+                                          ) +
+                                      1,
+                          ),
+                        );
+                      }
+                    },
+                    onSecondaryTap: () =>
+                        menu.isOpen ? menu.close() : menu.open(),
+                  ),
                 ),
               ],
             ),
@@ -512,6 +561,7 @@ class _ToolButton extends StatefulWidget {
     this.height = 30,
     required this.child,
     required this.onTap,
+    this.onSecondaryTap,
   });
   final String label;
   final bool selected;
@@ -521,6 +571,7 @@ class _ToolButton extends StatefulWidget {
   final double width, height;
   final Widget child;
   final VoidCallback onTap;
+  final VoidCallback? onSecondaryTap;
   @override
   State<_ToolButton> createState() => _ToolButtonState();
 }
@@ -537,6 +588,7 @@ class _ToolButtonState extends State<_ToolButton> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.enabled ? widget.onTap : null,
+        onSecondaryTap: widget.enabled ? widget.onSecondaryTap : null,
         child: Transform.translate(
           // Shift the complete cell, including its hover outline, so glyphs
           // stay centered in their buttons while clearing the panel edge.
@@ -748,16 +800,23 @@ class _GracePainter extends CustomPainter {
 }
 
 class _RollGlyph extends StatelessWidget {
-  const _RollGlyph();
+  const _RollGlyph({this.slashes = 2});
+  final int slashes;
 
   @override
-  Widget build(BuildContext context) => Image.asset(
-    'assets/icons/roll.png',
-    width: 18,
-    height: 30,
-    fit: BoxFit.contain,
-    filterQuality: FilterQuality.none,
-    isAntiAlias: false,
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Image.asset(
+        'assets/icons/roll.png',
+        width: 18,
+        height: 30,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.none,
+        isAntiAlias: false,
+      ),
+      Text('$slashes', style: const TextStyle(fontSize: 9)),
+    ],
   );
 }
 

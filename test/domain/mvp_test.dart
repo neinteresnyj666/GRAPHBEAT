@@ -117,7 +117,7 @@ void main() {
         .copyWith(
           roll: const RollSpec(
             kind: RollKind.doubleStroke,
-            strokeCount: 4,
+            slashes: 2,
             lead: StickingLead.left,
           ),
           sticking: StickingHand.left,
@@ -141,7 +141,7 @@ void main() {
       principal.tick,
     )!;
     expect(restoredSnare.roll?.kind, RollKind.doubleStroke);
-    expect(restoredSnare.roll?.strokeCount, 4);
+    expect(restoredSnare.roll?.slashes, 2);
     expect(restoredSnare.roll?.lead, StickingLead.left);
     expect(restoredSnare.sticking, StickingHand.left);
 
@@ -151,8 +151,8 @@ void main() {
       bank: <String, Float32List>{'snare': snareSample},
     );
     final ByteData data = ByteData.sublistView(wav);
-    for (var stroke = 0; stroke < 4; stroke++) {
-      final int tick = principal.tick + principal.durationTicks * stroke ~/ 4;
+    for (var offset = 0; offset < principal.durationTicks; offset += 240) {
+      final int tick = principal.tick + offset;
       final int sample = PatternAudio.sampleForPatternTick(restored, tick) + 8;
       expect(data.getInt16(44 + sample * 2, Endian.little), greaterThan(0));
     }
@@ -226,43 +226,40 @@ void main() {
     expect(pcm.getInt16(44 + onset * 2, Endian.little), greaterThan(0));
     expect(pcm.getInt16(44 + (onset - 1) * 2, Endian.little), 0);
   });
-  test(
-    'measure rejects unsupported roll targets and impossible roll counts',
-    () {
-      expect(
-        () => Measure(
-          id: 'invalid-roll-target',
-          timeSignature: const TimeSignature(4, 4),
-          notes: <DrumNote>[
-            DrumNote(
-              id: 'kick-roll',
-              instrumentId: 'kick',
-              tick: 0,
-              durationTicks: 120,
-              roll: const RollSpec(kind: RollKind.doubleStroke, strokeCount: 2),
-            ),
-          ],
-        ),
-        throwsArgumentError,
-      );
-      expect(
-        () => Measure(
-          id: 'impossible-roll-density',
-          timeSignature: const TimeSignature(4, 4),
-          notes: <DrumNote>[
-            DrumNote(
-              id: 'snare-roll',
-              instrumentId: 'snare',
-              tick: 0,
-              durationTicks: 1,
-              roll: const RollSpec(kind: RollKind.doubleStroke, strokeCount: 2),
-            ),
-          ],
-        ),
-        throwsArgumentError,
-      );
-    },
-  );
+  test('measured rolls retain short notes and support kick repetitions', () {
+    expect(
+      () => Measure(
+        id: 'invalid-roll-target',
+        timeSignature: const TimeSignature(4, 4),
+        notes: <DrumNote>[
+          DrumNote(
+            id: 'kick-roll',
+            instrumentId: 'kick',
+            tick: 0,
+            durationTicks: 120,
+            roll: const RollSpec(kind: RollKind.doubleStroke, slashes: 2),
+          ),
+        ],
+      ),
+      returnsNormally,
+    );
+    expect(
+      () => Measure(
+        id: 'short-roll',
+        timeSignature: const TimeSignature(4, 4),
+        notes: <DrumNote>[
+          DrumNote(
+            id: 'snare-roll',
+            instrumentId: 'snare',
+            tick: 0,
+            durationTicks: 1,
+            roll: const RollSpec(kind: RollKind.doubleStroke, slashes: 2),
+          ),
+        ],
+      ),
+      returnsNormally,
+    );
+  });
   test('a grace group on the opening beat receives a WAV pickup', () {
     final DrumPattern source = createInitialPattern();
     final DrumNote original = source.measures.first.noteAt('snare', 960)!;
