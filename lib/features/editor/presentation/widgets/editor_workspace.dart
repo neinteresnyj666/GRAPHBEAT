@@ -690,27 +690,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                           child: widget.structureDock!,
                         ),
                       ),
-                    if (widget.structureDock != null)
-                      Positioned(
-                        right: 204,
-                        top: 0,
-                        bottom: 0,
-                        width: 16,
-                        child: IgnorePointer(
-                          child: const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.centerLeft,
-                                end: Alignment.centerRight,
-                                colors: <Color>[
-                                  Color(0x75000000),
-                                  Colors.transparent,
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),

@@ -241,8 +241,9 @@ class _EditorStructureSidebarState
     );
     final inSection = index >= section.startIndex && index < section.endIndex;
     return DecoratedBox(
+      // The workspace supplies the canvas and the same grid-panel shadow
+      // on both sides. An opaque fill here would hide that shared shadow.
       decoration: BoxDecoration(
-        color: colors.canvas,
         border: Border(
           left: BorderSide(color: colors.borderStrong.withValues(alpha: .55)),
         ),
