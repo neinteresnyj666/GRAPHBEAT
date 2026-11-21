@@ -563,7 +563,9 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     } finally {
       if (mounted) {
         await _stopStudio();
-        if (mounted) setState(() => _toolRouteOpen = false);
+        if (mounted) {
+          setState(() => _toolRouteOpen = false);
+        }
       }
     }
   }

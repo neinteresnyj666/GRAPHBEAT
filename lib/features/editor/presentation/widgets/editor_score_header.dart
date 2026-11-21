@@ -122,6 +122,28 @@ class EditorScoreHeader extends ConsumerWidget {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
+            SizedBox.square(
+              dimension: 34,
+              child: showingPages
+                  ? IconButton(
+                      tooltip: 'Edit page layout',
+                      isSelected: editingPageLayout,
+                      onPressed: onTogglePageLayoutEditor,
+                      icon: const Icon(Icons.straighten_rounded, size: 17),
+                      selectedIcon: Icon(
+                        Icons.straighten_rounded,
+                        size: 17,
+                        color: palette.accent,
+                      ),
+                      style: IconButton.styleFrom(
+                        backgroundColor: editingPageLayout
+                            ? palette.selectedOverlay
+                            : null,
+                      ),
+                      padding: EdgeInsets.zero,
+                    )
+                  : null,
+            ),
             _ScoreViewModeControl(
               sheetView: sheetView,
               onChanged: onSheetViewChanged,
@@ -129,27 +151,6 @@ class EditorScoreHeader extends ConsumerWidget {
               onPaginatedChanged: onPaginatedSheetChanged,
               palette: palette,
             ),
-            if (showingPages)
-              SizedBox.square(
-                dimension: 34,
-                child: IconButton(
-                  tooltip: 'Edit page layout',
-                  isSelected: editingPageLayout,
-                  onPressed: onTogglePageLayoutEditor,
-                  icon: const Icon(Icons.straighten_rounded, size: 17),
-                  selectedIcon: Icon(
-                    Icons.straighten_rounded,
-                    size: 17,
-                    color: palette.accent,
-                  ),
-                  style: IconButton.styleFrom(
-                    backgroundColor: editingPageLayout
-                        ? palette.selectedOverlay
-                        : null,
-                  ),
-                  padding: EdgeInsets.zero,
-                ),
-              ),
           ],
         );
         final Widget header;
@@ -271,34 +272,8 @@ class _ScoreViewModeControl extends StatefulWidget {
 class _ScoreViewModeControlState extends State<_ScoreViewModeControl> {
   final GlobalKey _sheetKey = GlobalKey();
 
-  Future<void> _showLayoutMenu() async {
-    final RenderObject? object = _sheetKey.currentContext?.findRenderObject();
-    if (object is! RenderBox) return;
-    final Offset origin = object.localToGlobal(Offset.zero);
-    final Size size = object.size;
-    final bool? value = await showMenu<bool>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        origin.dx,
-        origin.dy + size.height,
-        MediaQuery.sizeOf(context).width - origin.dx - size.width,
-        0,
-      ),
-      items: <PopupMenuEntry<bool>>[
-        CheckedPopupMenuItem<bool>(
-          value: false,
-          checked: !widget.paginatedSheet,
-          child: const Text('Continuous'),
-        ),
-        CheckedPopupMenuItem<bool>(
-          value: true,
-          checked: widget.paginatedSheet,
-          child: const Text('Pages'),
-        ),
-      ],
-    );
-    if (value != null) widget.onPaginatedChanged(value);
-  }
+  void _toggleSheetLayout() =>
+      widget.onPaginatedChanged(!widget.paginatedSheet);
 
   @override
   Widget build(BuildContext context) {
@@ -351,14 +326,14 @@ class _ScoreViewModeControlState extends State<_ScoreViewModeControl> {
         if (event is KeyDownEvent &&
             HardwareKeyboard.instance.isShiftPressed &&
             event.logicalKey == LogicalKeyboardKey.f10) {
-          _showLayoutMenu();
+          _toggleSheetLayout();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
       },
       child: GestureDetector(
         key: _sheetKey,
-        onSecondaryTap: _showLayoutMenu,
+        onSecondaryTap: _toggleSheetLayout,
         child: option(
           selected: widget.sheetView,
           icon: Icons.menu_book_rounded,
@@ -424,6 +399,7 @@ class _VariationSelector extends StatelessWidget {
     }
     return AttachedPopupMenuButton<String>(
       tooltip: 'Pattern variations',
+      menuWidth: 220,
       onSelected: (String action) async {
         if (action == 'create') {
           onCreate();
@@ -487,7 +463,7 @@ class _VariationSelector extends StatelessWidget {
               checked: variation.id == activeVariationId,
               child: Text(variation.name),
             ),
-        const PopupMenuDivider(),
+        if (variations.isNotEmpty) const PopupMenuDivider(),
         PopupMenuItem<String>(
           value: 'create-from-selection',
           enabled: selectedCount > 0 && variations.length < 16,
@@ -871,7 +847,7 @@ class _MetronomeSettingsButtonState
     return MenuAnchor(
       controller: _menuController,
       animated: true,
-      alignmentOffset: Offset.zero,
+      alignmentOffset: const Offset(0, 4),
       onClose: () {
         _closeTimer?.cancel();
         _isHoveringMenu = false;
@@ -885,7 +861,9 @@ class _MetronomeSettingsButtonState
         padding: const WidgetStatePropertyAll(EdgeInsets.zero),
         minimumSize: const WidgetStatePropertyAll(Size(252, 0)),
         maximumSize: const WidgetStatePropertyAll(Size(252, double.infinity)),
-        alignment: AlignmentDirectional.topStart,
+        // Center the settings panel directly under the metronome button, as in
+        // the reference. MenuAnchor otherwise pins its left edge to the icon.
+        alignment: AlignmentDirectional.topCenter,
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.md),
@@ -981,7 +959,13 @@ class _MetronomeSettingsButtonState
               final box =
                   _metronomeAnchorKey.currentContext!.findRenderObject()!
                       as RenderBox;
-              menuController.open(position: Offset(0, box.size.height + 4));
+              const double menuWidth = 252;
+              menuController.open(
+                position: Offset(
+                  (box.size.width - menuWidth) / 2,
+                  box.size.height + 4,
+                ),
+              );
             }
           },
           child: IconButton(

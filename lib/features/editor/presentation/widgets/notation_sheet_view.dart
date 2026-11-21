@@ -849,7 +849,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                       tick: painter.scoreCursorTickForPoint(
                         measureId,
                         details.localPosition,
-                        editorState.grid.tickStep,
+                        editorState.grid,
                       ),
                       surface: CursorSurface.score,
                     );

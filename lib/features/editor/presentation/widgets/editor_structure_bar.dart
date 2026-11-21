@@ -43,9 +43,12 @@ class _EditorStructureBarState extends ConsumerState<EditorStructureBar> {
         .firstOrNull
         ?.firstMeasureId;
     final EditorController editor = ref.read(editorControllerProvider.notifier);
+    final double horizontalInset = MediaQuery.sizeOf(context).width < 700
+        ? 12
+        : 28;
     return Container(
       width: double.infinity,
-      margin: EdgeInsets.symmetric(horizontal: context.isCompact ? 10 : 22),
+      margin: EdgeInsets.symmetric(horizontal: horizontalInset),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
         color: palette.surface,

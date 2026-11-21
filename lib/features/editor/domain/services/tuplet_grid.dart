@@ -48,9 +48,7 @@ abstract final class TupletGrid {
   ) {
     final g = groupAt(bar, instrument, p);
     if (g != null) return snapIn(g, p);
-    final step = grid.tickStep;
-    var tick = (p.approximateTicks / step).round() * step;
-    tick = tick.clamp(0, ((bar.lengthTicks - 1) ~/ step) * step);
+    final tick = grid.snapTick(p.approximateTicks.round(), bar.lengthTicks);
     var result = MusicalPosition.fromTicks(tick);
     // A point outside a group must not be rounded into its private grid.
     final entered = groupAt(bar, instrument, result);
@@ -68,7 +66,7 @@ abstract final class TupletGrid {
         .where((g) => g.localGrid && appliesToRow(g, row, rows))
         .toList();
     final result = <MusicalPosition>{
-      for (var tick = 0; tick < bar.lengthTicks; tick += grid.tickStep)
+      for (final tick in grid.points(bar.lengthTicks))
         if (!groups.any((g) => g.contains(MusicalPosition.fromTicks(tick))))
           MusicalPosition.fromTicks(tick),
       for (final g in groups)

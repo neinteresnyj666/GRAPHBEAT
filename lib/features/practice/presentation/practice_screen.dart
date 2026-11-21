@@ -298,27 +298,24 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
           child: Column(
             children: <Widget>[
               AppToolbar(
-                height: 72,
+                height: 82,
                 color: Colors.transparent,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
                   children: <Widget>[
-                    const StudioBrand(showSubtitle: false),
-                    const SizedBox(width: AppSpacing.xl),
+                    StudioBrand(title: 'PRACTICE', subtitle: 'GROOVE SESSION'),
+                    const Spacer(),
                     Container(width: 1, height: 22, color: palette.border),
                     const SizedBox(width: AppSpacing.lg),
-                    Text('PRACTICE', style: StudioTypography.overline(palette)),
-                    const Spacer(),
                     AppIconButton(
                       icon: Icons.history_rounded,
                       tooltip: 'Practice history',
                       onPressed: () => unawaited(_showHistory()),
                     ),
-                    AppIconButton(
-                      icon: Icons.close_rounded,
-                      tooltip: 'Back to groove',
-                      onPressed: () => unawaited(_exit()),
-                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Container(width: 1, height: 22, color: palette.border),
+                    const SizedBox(width: AppSpacing.lg),
+                    StudioReturnButton(onPressed: () => unawaited(_exit())),
                   ],
                 ),
               ),

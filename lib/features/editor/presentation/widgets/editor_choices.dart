@@ -34,6 +34,7 @@ abstract final class EditorChoices {
       const <AppDropdownItem<GridMode>>[
         AppDropdownItem<GridMode>(value: GridMode.straight, label: 'Straight'),
         AppDropdownItem<GridMode>(value: GridMode.triplet, label: 'Triplet'),
+        AppDropdownItem<GridMode>(value: GridMode.dotted, label: 'Dotted'),
       ];
 
   static String? _describeTimeSignature(TimeSignature signature) {

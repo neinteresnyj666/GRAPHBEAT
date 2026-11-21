@@ -97,6 +97,7 @@ final class MeasureLayout {
     required this.width,
     required this.cellWidth,
     required this.stepCount,
+    required this.gridTicks,
   });
 
   final Measure measure;
@@ -105,6 +106,7 @@ final class MeasureLayout {
   final double width;
   final double cellWidth;
   final int stepCount;
+  final List<int> gridTicks;
 
   double get right => left + width;
 
@@ -146,7 +148,7 @@ final class MeasureLayout {
     var high = stepCount - 1;
     while (low < high) {
       final int middle = (low + high) ~/ 2;
-      final double center = centerXForTick(middle * grid.tickStep);
+      final double center = centerXForTick(gridTicks[middle]);
       if (center < x) {
         low = middle + 1;
       } else {
@@ -154,8 +156,8 @@ final class MeasureLayout {
       }
     }
     if (low == 0) return 0;
-    final double current = centerXForTick(low * grid.tickStep);
-    final double previous = centerXForTick((low - 1) * grid.tickStep);
+    final double current = centerXForTick(gridTicks[low]);
+    final double previous = centerXForTick(gridTicks[low - 1]);
     return (x - previous) <= (current - x) ? low - 1 : low;
   }
 
@@ -168,34 +170,34 @@ final class MeasureLayout {
     final double targetX = centerXForTimelineTick(tick);
     while (low < high) {
       final int middle = (low + high) ~/ 2;
-      if (centerXForTick(middle * grid.tickStep) < targetX) {
+      if (centerXForTick(gridTicks[middle]) < targetX) {
         low = middle + 1;
       } else {
         high = middle;
       }
     }
     if (low == 0) return 0;
-    final double current = centerXForTick(low * grid.tickStep);
-    final double previous = centerXForTick((low - 1) * grid.tickStep);
+    final double current = centerXForTick(gridTicks[low]);
+    final double previous = centerXForTick(gridTicks[low - 1]);
     return (targetX - previous).abs() <= (current - targetX).abs()
         ? low - 1
         : low;
   }
 
   Rect cellRectFor(int index, GridSubdivision grid, double top, double height) {
-    final double center = centerXForTick(index * grid.tickStep);
+    final double center = centerXForTick(gridTicks[index]);
     final double cellLeft = index == 0
         ? left
-        : (centerXForTick((index - 1) * grid.tickStep) + center) / 2;
+        : (centerXForTick(gridTicks[index - 1]) + center) / 2;
     final double cellRight = index == stepCount - 1
         ? right
-        : (center + centerXForTick((index + 1) * grid.tickStep)) / 2;
+        : (center + centerXForTick(gridTicks[index + 1])) / 2;
     return Rect.fromLTRB(cellLeft, top, cellRight, top + height);
   }
 
   int? tickForX(double x, GridSubdivision grid) {
     final int? index = cellIndexForX(x, grid);
-    return index == null ? null : index * grid.tickStep;
+    return index == null ? null : gridTicks[index];
   }
 
   bool contains(double x) => x >= left && x < right;
@@ -249,15 +251,17 @@ final class NotationGeometry {
     for (var index = 0; index < measures.length; index++) {
       final Measure measure = measures[index];
       final double width = baseWidths[index] * (1 + growth);
-      final int stepCount = (measure.lengthTicks / grid.tickStep).ceil();
+      final List<int> gridTicks = grid.points(measure.lengthTicks);
+      final int stepCount = gridTicks.length;
       layouts.add(
         MeasureLayout(
           measure: measure,
           index: index,
           left: left,
           width: width,
-          cellWidth: width * grid.tickStep / measure.lengthTicks,
+          cellWidth: stepCount == 0 ? width : width / stepCount,
           stepCount: stepCount,
+          gridTicks: List<int>.unmodifiable(gridTicks),
         ),
       );
       left += width + NotationMetrics.measureGap;
@@ -397,7 +401,7 @@ final class NotationGeometry {
     double nearestDistance = double.infinity;
     for (final MeasureLayout layout in measures) {
       for (var cellIndex = 0; cellIndex < layout.stepCount; cellIndex++) {
-        final int localTick = cellIndex * grid.tickStep;
+        final int localTick = layout.gridTicks[cellIndex];
         final double distance = (layout.centerXForTick(localTick) - x).abs();
         if (distance < nearestDistance) {
           nearestDistance = distance;

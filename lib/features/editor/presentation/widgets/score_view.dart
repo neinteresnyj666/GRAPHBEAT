@@ -201,9 +201,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
             final String? focusedId = widget.focusedMeasureId;
             final EditorState state = ref.read(editorControllerProvider);
             if (focusedId != null && focusedId == state.selectedMeasureId) {
-              final GridMode nextMode = state.grid.isTriplet
-                  ? GridMode.straight
-                  : GridMode.triplet;
+              final GridMode nextMode =
+                  GridMode.values[(GridMode.values.indexOf(state.grid.mode) +
+                          1) %
+                      GridMode.values.length];
               ref.read(editorControllerProvider.notifier).setGridMode(nextMode);
               _announceGridMode(nextMode);
               return KeyEventResult.handled;
@@ -1452,7 +1453,11 @@ class _GridModeAnnouncement extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            mode == GridMode.triplet ? 'Triplet' : 'Straight',
+            switch (mode) {
+              GridMode.straight => 'Straight',
+              GridMode.triplet => 'Triplet',
+              GridMode.dotted => 'Dotted',
+            },
             style: TextStyle(
               color: palette.textPrimary,
               fontSize: 12,
@@ -1491,6 +1496,9 @@ class _GridModeGlyphPainter extends CustomPainter {
       );
       canvas.restore();
       canvas.drawLine(Offset(headX + 3, 25), Offset(headX + 3, 9), ink);
+    }
+    if (mode == GridMode.dotted) {
+      canvas.drawCircle(Offset(headXs.first + 10, 25), 1.7, ink);
     }
     canvas.drawLine(
       Offset(headXs.first + 3, 9),

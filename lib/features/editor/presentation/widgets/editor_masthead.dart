@@ -22,10 +22,6 @@ class EditorMasthead extends StatelessWidget {
     required this.onUndo,
     required this.onRedo,
     required this.onShowHelp,
-    required this.onOpenMetronome,
-    required this.onOpenRhythmDictation,
-    required this.onOpenPractice,
-    required this.onOpenMixer,
     required this.onRename,
     required this.onNameEditingChanged,
   });
@@ -34,10 +30,6 @@ class EditorMasthead extends StatelessWidget {
   final VoidCallback onUndo;
   final VoidCallback onRedo;
   final VoidCallback onShowHelp;
-  final VoidCallback onOpenMetronome;
-  final VoidCallback onOpenRhythmDictation;
-  final VoidCallback onOpenPractice;
-  final VoidCallback onOpenMixer;
 
   /// Called with the trimmed text once inline editing is committed.
   final ValueChanged<String> onRename;
@@ -57,13 +49,14 @@ class EditorMasthead extends StatelessWidget {
         if (constraints.maxWidth < 480) {
           return AppToolbar(
             height: short ? 48 : 60,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
             child: Row(
               children: [
                 if (constraints.maxWidth >= 370)
-                  const Flexible(
+                  Flexible(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: StudioBrand(showSubtitle: false),
+                      child: const StudioBrand(showSubtitle: false),
                     ),
                   ),
                 Expanded(
@@ -81,37 +74,16 @@ class EditorMasthead extends StatelessWidget {
                   size: 36,
                 ),
                 AppIconButton(
+                  icon: Icons.redo_rounded,
+                  tooltip: 'Redo (${PlatformShortcuts.redo})',
+                  onPressed: state.canRedo ? onRedo : null,
+                  size: 36,
+                ),
+                AppIconButton(
                   icon: Icons.help_outline_rounded,
                   tooltip: 'Help and shortcuts',
                   onPressed: onShowHelp,
                   size: 36,
-                ),
-                PopupMenuButton<VoidCallback>(
-                  tooltip: 'Studio tools',
-                  onSelected: (action) => action(),
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      enabled: state.canRedo,
-                      value: onRedo,
-                      child: const Text('Redo'),
-                    ),
-                    PopupMenuItem(
-                      value: onOpenMetronome,
-                      child: const Text('Metronome'),
-                    ),
-                    PopupMenuItem(
-                      value: onOpenRhythmDictation,
-                      child: const Text('Rhythm dictation'),
-                    ),
-                    PopupMenuItem(
-                      value: onOpenPractice,
-                      child: const Text('Practice this groove'),
-                    ),
-                    PopupMenuItem(
-                      value: onOpenMixer,
-                      child: const Text('Kit mixer'),
-                    ),
-                  ],
                 ),
               ],
             ),
@@ -123,6 +95,9 @@ class EditorMasthead extends StatelessWidget {
               : compact
               ? 60
               : 82,
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? AppSpacing.lg : 20,
+          ),
           color: Colors.transparent,
           child: Row(
             children: <Widget>[
@@ -131,7 +106,7 @@ class EditorMasthead extends StatelessWidget {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: StudioBrand(showSubtitle: false),
+                    child: const StudioBrand(showSubtitle: false),
                   ),
                 )
               else
@@ -184,32 +159,6 @@ class EditorMasthead extends StatelessWidget {
                 size: compact ? 36 : 38,
               ),
               const SizedBox(width: AppSpacing.xs),
-              AppIconButton(
-                icon: Icons.timer_outlined,
-                tooltip: 'Open standalone metronome',
-                onPressed: onOpenMetronome,
-                size: compact ? 36 : 38,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              AppIconButton(
-                icon: Icons.hearing_rounded,
-                tooltip: 'Open rhythm dictation',
-                onPressed: onOpenRhythmDictation,
-                size: compact ? 36 : 38,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              AppIconButton(
-                icon: Icons.fitness_center_rounded,
-                tooltip: 'Practice this groove',
-                onPressed: onOpenPractice,
-                size: compact ? 36 : 38,
-              ),
-              AppIconButton(
-                icon: Icons.tune_rounded,
-                tooltip: 'Kit mixer',
-                onPressed: onOpenMixer,
-                size: compact ? 36 : 38,
-              ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
                 child: Container(width: 1, height: 18, color: palette.border),

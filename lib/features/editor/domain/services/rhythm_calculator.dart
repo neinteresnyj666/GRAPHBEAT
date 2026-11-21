@@ -12,12 +12,9 @@ abstract final class RhythmCalculator {
     required GridSubdivision grid,
     required TimeSignature timeSignature,
   }) {
-    final int step = grid.tickStep;
     final int measureTicks = timeSignature.measureTicks;
-    final int maxOnset = ((measureTicks - 1) ~/ step) * step;
     final int nonNegative = tick < 0 ? 0 : tick;
-    final int snapped = ((nonNegative + step ~/ 2) ~/ step) * step;
-    return snapped > maxOnset ? maxOnset : snapped;
+    return grid.snapTick(nonNegative, measureTicks);
   }
 
   static int stepIndexForTick({
@@ -25,9 +22,10 @@ abstract final class RhythmCalculator {
     required GridSubdivision grid,
     required int measureTicks,
   }) {
-    final int index = tick ~/ grid.tickStep;
-    final int last = (measureTicks - 1) ~/ grid.tickStep;
-    return index.clamp(0, last);
+    final List<int> points = grid.points(measureTicks);
+    if (points.isEmpty) return 0;
+    final int snapped = grid.snapTick(tick, measureTicks);
+    return points.indexOf(snapped).clamp(0, points.length - 1);
   }
 
   static int tickForStepIndex({
@@ -35,9 +33,9 @@ abstract final class RhythmCalculator {
     required GridSubdivision grid,
     required int measureTicks,
   }) {
-    final int step = grid.tickStep;
-    final int last = (measureTicks - 1) ~/ step;
-    return index.clamp(0, last) * step;
+    final List<int> points = grid.points(measureTicks);
+    if (points.isEmpty) return 0;
+    return points[index.clamp(0, points.length - 1)];
   }
 
   /// Start ticks of the felt pulses: quarter notes in 4/4, dotted quarters in
@@ -60,7 +58,7 @@ abstract final class RhythmCalculator {
 
   /// Number of grid cells in a measure for the current signature.
   static int cellCount(TimeSignature timeSignature, GridSubdivision grid) {
-    return (timeSignature.measureTicks / grid.tickStep).ceil();
+    return grid.points(timeSignature.measureTicks).length;
   }
 
   /// Format a grid-cell position as readable musical time, used in the
@@ -73,8 +71,18 @@ abstract final class RhythmCalculator {
     final int pulseTicks = timeSignature.pulseTicks;
     final int pulse = tick ~/ pulseTicks;
     final int withinPulse = tick % pulseTicks;
-    final int subdivisionsPerPulse = pulseTicks ~/ grid.tickStep;
     if (withinPulse == 0) return 'Beat ${pulse + 1}';
+    if (grid.isDotted) {
+      final List<int> points = grid.points(timeSignature.measureTicks);
+      final int index = points.indexOf(tick);
+      if (index > 0) {
+        final int relative = tick - pulse * pulseTicks;
+        final String subdivision = relative * 2 >= pulseTicks ? '&' : 'e';
+        return 'Beat ${pulse + 1}$subdivision';
+      }
+      return 'Tick $tick';
+    }
+    final int subdivisionsPerPulse = pulseTicks ~/ grid.tickStep;
     if (subdivisionsPerPulse <= 0) return 'Tick $tick';
     final int subdivision = withinPulse ~/ grid.tickStep;
     return 'Beat ${pulse + 1}.$subdivision';
@@ -91,20 +99,27 @@ abstract final class RhythmCalculator {
     required double pixelsPerCell,
   }) {
     if (pixelsPerCell < 18) return const <SubdivisionLabel>[];
-    final int step = grid.tickStep;
     final int pulseTicks = timeSignature.pulseTicks;
-    final int cellsPerPulse = pulseTicks ~/ step;
-    if (cellsPerPulse <= 0) return const <SubdivisionLabel>[];
+    final int cellsPerPulse = pulseTicks ~/ grid.tickStep;
+    if (cellsPerPulse <= 0 && !grid.isDotted) {
+      return const <SubdivisionLabel>[];
+    }
 
     final List<SubdivisionLabel> labels = <SubdivisionLabel>[];
     final List<int> pulses = pulseStartTicks(timeSignature);
+    final List<int> allPoints = grid.points(timeSignature.measureTicks);
     for (var pulseIndex = 0; pulseIndex < pulses.length; pulseIndex++) {
       final int pulseStart = pulses[pulseIndex];
-      for (var cell = 0; cell < cellsPerPulse; cell++) {
-        final int tick = pulseStart + cell * step;
+      final List<int> pulsePoints = allPoints
+          .where((tick) => tick >= pulseStart && tick < pulseStart + pulseTicks)
+          .toList();
+      for (var cell = 0; cell < pulsePoints.length; cell++) {
+        final int tick = pulsePoints[cell];
         if (tick >= timeSignature.measureTicks) break;
         final String label;
-        if (grid.isTriplet && cellsPerPulse == 3) {
+        if (grid.isDotted) {
+          label = cell == 0 ? '${pulseIndex + 1}' : '&';
+        } else if (grid.isTriplet && cellsPerPulse == 3) {
           label = cell == 0
               ? '${pulseIndex + 1}'
               : (cell == 1 ? 'trip' : 'let');

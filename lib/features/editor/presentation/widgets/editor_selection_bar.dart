@@ -52,13 +52,13 @@ class EditorSelectionBar extends ConsumerWidget {
         subdivisions.length - 1,
       );
       final GridSubdivision subdivision = subdivisions[nextIndex];
-      onGridChanged(
-        state.grid.isTriplet ? subdivision.tripletEquivalent : subdivision,
-      );
+      onGridChanged(subdivision.withMode(state.grid.mode));
     }
 
     void scrollMode(int direction) {
-      onGridModeChanged(direction > 0 ? GridMode.triplet : GridMode.straight);
+      const modes = GridMode.values;
+      final int index = modes.indexOf(state.grid.mode);
+      onGridModeChanged(modes[(index + direction).clamp(0, modes.length - 1)]);
     }
 
     return Container(
@@ -104,11 +104,7 @@ class EditorSelectionBar extends ConsumerWidget {
             value: state.grid.straightEquivalent,
             items: EditorChoices.grids,
             onSelected: (GridSubdivision subdivision) {
-              onGridChanged(
-                state.grid.isTriplet
-                    ? subdivision.tripletEquivalent
-                    : subdivision,
-              );
+              onGridChanged(subdivision.withMode(state.grid.mode));
             },
             tooltip: 'Grid subdivision',
             eyebrow: 'GRID',
@@ -118,7 +114,7 @@ class EditorSelectionBar extends ConsumerWidget {
             onScroll: scrollSubdivision,
           ),
           AppDropdown<GridMode>(
-            value: state.grid.isTriplet ? GridMode.triplet : GridMode.straight,
+            value: state.grid.mode,
             items: EditorChoices.gridModes,
             onSelected: onGridModeChanged,
             tooltip: 'Grid mode',

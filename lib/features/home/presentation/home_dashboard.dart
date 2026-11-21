@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/studio_navigation.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/widgets/studio_brand.dart';
 
 import '../../projects/data/project_database.dart';
 import '../data/recent_projects.dart';
@@ -35,36 +36,39 @@ class HomeDashboard extends ConsumerWidget {
   final ValueChanged<String> onOpen, onDelete;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    backgroundColor: _palette(context).background,
-    body: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final compact = box.maxWidth < 900 && box.maxHeight > box.maxWidth;
-          final scale = math.min(box.maxWidth / 1672, box.maxHeight / 941);
-          final design = Size(box.maxWidth / scale, box.maxHeight / scale);
-          return Stack(
-            children: [
-              Positioned.fill(child: _HomeBackdrop()),
-              Positioned.fill(
-                child: FittedBox(
-                  fit: BoxFit.contain,
-                  child: SizedBox(
-                    key: ValueKey('home-fit-canvas'),
-                    width: compact ? 390 : design.width,
-                    height: compact ? 680 : design.height,
-                    child: compact
-                        ? _compact(context, ref)
-                        : _desktop(context, ref, design),
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(studioNavigationProvider);
+    return Scaffold(
+      backgroundColor: _palette(context).background,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final compact = box.maxWidth < 900 && box.maxHeight > box.maxWidth;
+            final scale = math.min(box.maxWidth / 1672, box.maxHeight / 941);
+            final design = Size(box.maxWidth / scale, box.maxHeight / scale);
+            return Stack(
+              children: [
+                Positioned.fill(child: _HomeBackdrop()),
+                Positioned.fill(
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    child: SizedBox(
+                      key: ValueKey('home-fit-canvas'),
+                      width: compact ? 390 : design.width,
+                      height: compact ? 680 : design.height,
+                      child: compact
+                          ? _compact(context, ref)
+                          : _desktop(context, ref, design),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _desktop(BuildContext context, WidgetRef ref, Size design) {
     final modesTop = design.height - 357;
@@ -77,7 +81,7 @@ class HomeDashboard extends ConsumerWidget {
           width: 188,
           child: SizedBox(
             key: const ValueKey('home-sidebar'),
-            child: _sidebar(context),
+            child: _sidebar(context, ref),
           ),
         ),
         Positioned(
@@ -123,16 +127,6 @@ class HomeDashboard extends ConsumerWidget {
                       Icons.play_arrow_outlined,
                       onNew,
                       primary: true,
-                    ),
-                  ),
-                  SizedBox(width: 32),
-                  SizedBox(
-                    width: 197,
-                    child: _action(
-                      context,
-                      'Open Project',
-                      Icons.folder_open_outlined,
-                      onLibrary,
                     ),
                   ),
                 ],
@@ -220,7 +214,7 @@ class HomeDashboard extends ConsumerWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _mobileNavigation(context),
+        _mobileNavigation(context, ref),
         SizedBox(height: 24),
         Container(
           width: 42,
@@ -261,23 +255,14 @@ class HomeDashboard extends ConsumerWidget {
           ),
         ),
         SizedBox(height: 19),
-        Row(
-          children: [
-            Expanded(
-              flex: 3,
-              child: _compactAction(
-                context,
-                'Create New Project',
-                onNew,
-                primary: true,
-              ),
-            ),
-            SizedBox(width: 10),
-            Expanded(
-              flex: 2,
-              child: _compactAction(context, 'Open Project', onLibrary),
-            ),
-          ],
+        SizedBox(
+          width: double.infinity,
+          child: _compactAction(
+            context,
+            'Create New Project',
+            onNew,
+            primary: true,
+          ),
         ),
         SizedBox(height: 22),
         SizedBox(
@@ -434,7 +419,7 @@ class HomeDashboard extends ConsumerWidget {
           ),
   );
 
-  Widget _sidebar(BuildContext context) => Container(
+  Widget _sidebar(BuildContext context, WidgetRef ref) => Container(
     decoration: BoxDecoration(
       color: _palette(context).background.withValues(alpha: .96),
       border: Border(right: BorderSide(color: _palette(context).border)),
@@ -442,10 +427,17 @@ class HomeDashboard extends ConsumerWidget {
     child: Column(
       children: [
         SizedBox(height: 46),
-        Image.asset(
-          'assets/branding/logo-transparent.png',
-          width: 78,
-          height: 78,
+        StudioLogoMark(
+          asset: 'assets/branding/logo-mark.png',
+          size: 78,
+          hoverEnabled: ref
+              .read(studioNavigationProvider.notifier)
+              .hasPreviousSurface,
+          onTap: ref.read(studioNavigationProvider.notifier).hasPreviousSurface
+              ? () => ref
+                    .read(studioNavigationProvider.notifier)
+                    .returnToPrevious()
+              : null,
         ),
         SizedBox(height: 12),
         Text(
@@ -466,7 +458,6 @@ class HomeDashboard extends ConsumerWidget {
           ),
         ),
         SizedBox(height: 44),
-        _nav(context, 'Home', Icons.home_outlined, () {}, selected: true),
         _nav(context, 'Projects', Icons.folder_open_outlined, onLibrary),
         _nav(context, 'Templates', Icons.grid_view_rounded, onTemplates),
         _nav(context, 'Settings', Icons.settings_outlined, onSettings),
@@ -496,14 +487,18 @@ class HomeDashboard extends ConsumerWidget {
     ),
   );
 
-  Widget _mobileNavigation(BuildContext context) => Row(
+  Widget _mobileNavigation(BuildContext context, WidgetRef ref) => Row(
     children: [
-      ClipOval(
-        child: Image.asset(
-          'assets/branding/logo-transparent.png',
-          width: 40,
-          height: 40,
-        ),
+      StudioLogoMark(
+        asset: 'assets/branding/logo-mark.png',
+        size: 40,
+        hoverEnabled: ref
+            .read(studioNavigationProvider.notifier)
+            .hasPreviousSurface,
+        onTap: ref.read(studioNavigationProvider.notifier).hasPreviousSurface
+            ? () =>
+                  ref.read(studioNavigationProvider.notifier).returnToPrevious()
+            : null,
       ),
       SizedBox(width: 12),
       Expanded(
@@ -835,7 +830,7 @@ class HomeDashboard extends ConsumerWidget {
     context: context,
     applicationName: 'Ostinato',
     applicationIcon: Image.asset(
-      'assets/branding/logo-transparent.png',
+      'assets/branding/logo-mark.png',
       width: 52,
       height: 52,
     ),

@@ -16,6 +16,7 @@ import '../../domain/entities/pattern.dart';
 import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/musical_position.dart';
+import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/note_duration.dart';
 import '../../domain/entities/time_signature.dart';
@@ -850,17 +851,26 @@ class StaffPainter extends CustomPainter {
         .clamp(0.0, length);
   }
 
-  int snappedMeasureTickForX(String measureId, double screenX, int step) {
+  int snappedMeasureTickForX(
+    String measureId,
+    double screenX,
+    GridSubdivision grid,
+  ) {
     final index = pattern.indexOfMeasure(measureId);
     if (index < 0) return 0;
-    final lastStep = (pattern.measures[index].lengthTicks - 1) ~/ step;
-    final stepIndex = (measureTickForX(index, screenX) / step).round();
-    return stepIndex.clamp(0, lastStep) * step;
+    return grid.snapTick(
+      measureTickForX(index, screenX).round(),
+      pattern.measures[index].lengthTicks,
+    );
   }
 
   /// A notehead click follows its engraved column, including off-grid tuplets
   /// and tied continuations. Only blank-space clicks use the input grid.
-  int scoreCursorTickForPoint(String measureId, Offset point, int step) {
+  int scoreCursorTickForPoint(
+    String measureId,
+    Offset point,
+    GridSubdivision grid,
+  ) {
     final index = pattern.indexOfMeasure(measureId);
     if (index < 0) return 0;
     var left = 60.0;
@@ -887,7 +897,7 @@ class StaffPainter extends CustomPainter {
       }
     }
     return tick?.clamp(0, measure.lengthTicks - 1) ??
-        snappedMeasureTickForX(measureId, point.dx, step);
+        snappedMeasureTickForX(measureId, point.dx, grid);
   }
 
   double _cursorXBeforeNote(int measureIndex, int localTick, double onsetX) {

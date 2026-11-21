@@ -29,6 +29,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/logo.jpg
+    - assets/branding/logo-mark.png
     - assets/branding/home-drums-clean.png
     - assets/branding/home-drums-cyberpunk.png
     - assets/branding/logo-transparent.png

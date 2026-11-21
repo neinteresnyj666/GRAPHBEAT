@@ -1295,7 +1295,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
         ? 'Step sequencer'
         : 'Measure ${widget.pattern.indexOfMeasure(keyboardCell.measure.id) + 1}, '
               '${keyboardCell.instrument.name}, step '
-              '${keyboardCell.tick ~/ widget.geometry.grid.tickStep + 1}, '
+              '${widget.geometry.grid.points(keyboardCell.measure.lengthTicks).indexOf(keyboardCell.tick) + 1}, '
               '${keyboardCell.existingNote == null ? 'empty' : 'hit'}';
 
     return CallbackShortcuts(

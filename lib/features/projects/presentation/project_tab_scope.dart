@@ -33,5 +33,6 @@ final class ProjectTabsScope extends InheritedWidget {
   @override
   bool updateShouldNotify(ProjectTabsScope oldWidget) =>
       openProject != oldWidget.openProject ||
-      onProjectRemoved != oldWidget.onProjectRemoved;
+      onProjectRemoved != oldWidget.onProjectRemoved ||
+      openStudioTool != oldWidget.openStudioTool;
 }

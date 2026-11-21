@@ -1,5 +1,3 @@
-import '../../../../app/widgets/studio_mode_transition.dart';
-import '../../../../app/studio_navigation.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
 import '../widgets/tuplet_menu.dart';
 import '../widgets/sticking_assignment_dialog.dart';
@@ -15,10 +13,6 @@ import '../widgets/score_view.dart';
 import '../widgets/notation_sheet_view.dart';
 import '../painters/staff_painter.dart';
 import '../../../playback/presentation/playback_controller.dart';
-import '../../../playback/data/web_audio_engine.dart';
-import '../../../playback/presentation/standalone_metronome_screen.dart';
-import '../../../rhythm_dictation/presentation/rhythm_dictation_screen.dart';
-import '../../../practice/presentation/practice_screen.dart';
 import '../../../projects/presentation/project_actions.dart';
 
 import 'package:flutter/material.dart';
@@ -49,7 +43,6 @@ import '../widgets/note_context_menu.dart';
 import '../widgets/measure_time_menu.dart';
 import '../widgets/measure_context_menu.dart';
 import '../widgets/project_name_dialog.dart';
-import '../widgets/instrument_mixer_dialog.dart';
 import '../widgets/notation_tools_dock.dart';
 import '../../data/initial_pattern.dart';
 
@@ -77,7 +70,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   int _pageZoomPercent = 100;
   String? _focusedMeasureId;
   bool _projectNameEditing = false;
-  bool _toolRouteOpen = false;
   int? _zoomIndicatorPercent;
   Timer? _zoomIndicatorTimer;
   final int _resetGridZoomSignal = 0;
@@ -264,29 +256,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   void dispose() {
     _zoomIndicatorTimer?.cancel();
     super.dispose();
-  }
-
-  Future<void> _openTool(WidgetBuilder builder) async {
-    if (_toolRouteOpen) return;
-    _toolRouteOpen = true;
-    // The toolbar click can unlock the studio clock before the first Play.
-    unawaited(
-      WebAudioEngine.unlockFromUserGesture().catchError((Object _) {
-        // Play can retry and report an activation failure.
-      }),
-    );
-    try {
-      await ref.read(playbackProvider.notifier).stop();
-      if (!mounted) return;
-
-      final route = studioModeRoute<void>(context: context, builder: builder);
-      await Navigator.of(context, rootNavigator: true).push<void>(route);
-      // push completes when the pop is requested. Keep blocking duplicate
-      // opens until the outgoing transition and overlay removal finish.
-      await route.completed;
-    } finally {
-      _toolRouteOpen = false;
-    }
   }
 
   @override
@@ -714,49 +683,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                     onUndo: controller.undo,
                     onRedo: controller.redo,
                     onShowHelp: () => showStudioHelp(context),
-                    onOpenMetronome: () =>
-                        ProjectTabsScope.maybeOf(context)?.openStudioTool !=
-                            null
-                        ? ProjectTabsScope.maybeOf(context)!
-                              .openStudioTool!(StudioTool.metronome)
-                        : unawaited(
-                            _openTool(
-                              (_) => const ProviderScope(
-                                child: StandaloneMetronomeScreen(),
-                              ),
-                            ),
-                          ),
-                    onOpenRhythmDictation: () =>
-                        ProjectTabsScope.maybeOf(context)?.openStudioTool !=
-                            null
-                        ? ProjectTabsScope.maybeOf(context)!
-                              .openStudioTool!(StudioTool.rhythmTrainer)
-                        : unawaited(
-                            _openTool(
-                              (_) => const ProviderScope(
-                                child: RhythmDictationScreen(),
-                              ),
-                            ),
-                          ),
-                    onOpenPractice: () =>
-                        ProjectTabsScope.maybeOf(context)?.openStudioTool !=
-                            null
-                        ? ProjectTabsScope.maybeOf(context)!
-                              .openStudioTool!(StudioTool.practice)
-                        : unawaited(
-                            _openTool(
-                              (_) => PracticeScreen(source: state.pattern),
-                            ),
-                          ),
-                    onOpenMixer: () {
-                      unawaited(
-                        showInstrumentMixer(
-                          context,
-                          state: ref.read(editorControllerProvider),
-                          controller: controller,
-                        ),
-                      );
-                    },
                     onRename: (String name) {
                       unawaited(commitProjectName(name));
                     },

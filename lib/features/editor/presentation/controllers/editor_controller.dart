@@ -287,7 +287,6 @@ final class EditorController extends Notifier<EditorState> {
     if (gridSteps < 1 || !state.visibleInstrumentIds.contains(instrumentId)) {
       return;
     }
-    final int interval = state.grid.tickStep * gridSteps;
     var changed = false;
     final List<Measure> measures = <Measure>[];
     for (final Measure measure in state.pattern.measures) {
@@ -295,9 +294,17 @@ final class EditorController extends Notifier<EditorState> {
         measures.add(measure);
         continue;
       }
-      final Set<int> targetTicks = <int>{
-        for (var tick = 0; tick < measure.lengthTicks; tick += interval) tick,
-      };
+      final List<int> allGridTicks = TupletGrid.points(
+        measure,
+        instrumentId,
+        state.visibleInstrumentIds,
+        state.grid,
+      ).map((position) => position.approximateTicks.round()).toList();
+      final List<int> targetGridTicks = <int>[
+        for (var index = 0; index < allGridTicks.length; index += gridSteps)
+          allGridTicks[index],
+      ];
+      final Set<int> targetTicks = targetGridTicks.toSet();
       final List<DrumNote> notes = <DrumNote>[
         for (final DrumNote note in measure.notes)
           if (!state.rowContains(instrumentId, note) ||
@@ -310,7 +317,7 @@ final class EditorController extends Notifier<EditorState> {
         for (final DrumNote note in notes)
           if (state.rowContains(instrumentId, note)) note.tick,
       };
-      for (var tick = 0; tick < measure.lengthTicks; tick += interval) {
+      for (final tick in targetGridTicks) {
         if (!existingTicks.add(tick)) continue;
         notes.add(
           DrumNote(
@@ -6279,7 +6286,27 @@ final class EditorController extends Notifier<EditorState> {
       }
       return;
     }
-    final tick = n.tick + steps * state.grid.tickStep;
+    final List<MusicalPosition> gridPoints = TupletGrid.points(
+      m,
+      n.instrumentId,
+      state.visibleInstrumentIds,
+      state.grid,
+    );
+    final int currentIndex = gridPoints.indexWhere(
+      (position) => position == n.musicalPosition,
+    );
+    final int snappedIndex = currentIndex >= 0
+        ? currentIndex
+        : RhythmCalculator.stepIndexForTick(
+            tick: n.tick,
+            grid: state.grid,
+            measureTicks: m.lengthTicks,
+          );
+    final int targetIndex = (snappedIndex + steps).clamp(
+      0,
+      gridPoints.length - 1,
+    );
+    final int tick = gridPoints[targetIndex].approximateTicks.round();
     if (state.selectionOrigin == SelectionOrigin.grid ||
         state.selectionOrigin == SelectionOrigin.gridNotes) {
       moveNote(
@@ -6599,7 +6626,6 @@ final class EditorController extends Notifier<EditorState> {
       for (var index = 0; index < orderedSelection.length; index++)
         if (index.isOdd) orderedSelection[index],
     ];
-    final int step = state.grid.tickStep;
     var movedCount = 0;
     for (final NoteSelection ref in candidates) {
       final Measure? measure = pattern.measureById(ref.measureId);
@@ -6610,10 +6636,25 @@ final class EditorController extends Notifier<EditorState> {
       );
       if (noteIndex < 0) continue;
       final DrumNote note = measureNotes[noteIndex];
-      final int preferredOffset = movedCount.isEven ? step : -step;
-      final List<int> offsets = <int>[preferredOffset, -preferredOffset];
-      for (final int offset in offsets) {
-        final int nextTick = note.tick + offset;
+      final List<int> measureTicks = state.grid.points(measure.lengthTicks);
+      final int currentGridIndex = measureTicks.indexWhere(
+        (tick) => tick == note.tick,
+      );
+      final int resolvedIndex = currentGridIndex >= 0
+          ? currentGridIndex
+          : RhythmCalculator.stepIndexForTick(
+              tick: note.tick,
+              grid: state.grid,
+              measureTicks: measure.lengthTicks,
+            );
+      final List<int> destinationIndices = movedCount.isEven
+          ? <int>[resolvedIndex + 1, resolvedIndex - 1]
+          : <int>[resolvedIndex - 1, resolvedIndex + 1];
+      for (final int destinationIndex in destinationIndices) {
+        if (destinationIndex < 0 || destinationIndex >= measureTicks.length) {
+          continue;
+        }
+        final int nextTick = measureTicks[destinationIndex];
         if (nextTick < 0 ||
             nextTick + note.durationTicks > measure.lengthTicks) {
           continue;

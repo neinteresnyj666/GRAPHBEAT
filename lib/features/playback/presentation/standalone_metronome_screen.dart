@@ -579,42 +579,16 @@ class _MetronomeHeader extends StatelessWidget {
     final StudioPalette palette = context.studio;
     return AppToolbar(
       height: 82,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       color: Colors.transparent,
       child: Row(
         children: <Widget>[
-          const StudioBrand(),
+          StudioBrand(title: 'METRONOME', subtitle: 'PRECISE RHYTHM. ALWAYS.'),
+          const Spacer(),
           const SizedBox(width: AppSpacing.xl),
           Container(width: 1, height: 22, color: palette.border),
-          const SizedBox(width: AppSpacing.xl),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  'METRONOME',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    letterSpacing: 1.2,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  'PRECISE RHYTHM. ALWAYS.',
-                  style: StudioTypography.overline(
-                    palette,
-                    color: palette.textDisabled,
-                  ).copyWith(fontSize: 9, letterSpacing: .9),
-                ),
-              ],
-            ),
-          ),
-          AppIconButton(
-            icon: Icons.arrow_back_rounded,
-            tooltip: 'Return to groove editor',
-            onPressed: onBack,
-            size: 38,
-          ),
+          const SizedBox(width: AppSpacing.lg),
+          StudioReturnButton(onPressed: onBack),
         ],
       ),
     );

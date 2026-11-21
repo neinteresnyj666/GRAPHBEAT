@@ -12,11 +12,13 @@ class AttachedPopupMenuButton<T> extends StatefulWidget {
     required this.itemBuilder,
     required this.onSelected,
     this.tooltip,
+    this.menuWidth,
   });
   final Widget child;
   final PopupMenuItemBuilder<T> itemBuilder;
   final ValueChanged<T> onSelected;
   final String? tooltip;
+  final double? menuWidth;
   @override
   State<AttachedPopupMenuButton<T>> createState() =>
       _AttachedPopupMenuButtonState<T>();
@@ -34,7 +36,7 @@ class _AttachedPopupMenuButtonState<T>
     }
     final box = _key.currentContext!.findRenderObject()! as RenderBox;
     setState(() {
-      _width = box.size.width;
+      _width = math.max(box.size.width, widget.menuWidth ?? 0);
       _height = math.max(
         40,
         math.min(
@@ -46,7 +48,7 @@ class _AttachedPopupMenuButtonState<T>
       );
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _menu.open(position: Offset(0, box.size.height));
+      if (mounted) _menu.open(position: Offset(0, box.size.height + 4));
     });
   }
 
@@ -58,19 +60,19 @@ class _AttachedPopupMenuButtonState<T>
       controller: _menu,
       animated: true,
       style: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(palette.canvas),
+        // Flat, compact dropdown surface used by the editor's voicing,
+        // variation, playback and library filter controls.
+        backgroundColor: WidgetStatePropertyAll(palette.surfaceElevated),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         elevation: const WidgetStatePropertyAll(0),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(vertical: 3),
+          EdgeInsets.symmetric(vertical: 2),
         ),
         minimumSize: WidgetStatePropertyAll(Size(_width, 0)),
         maximumSize: WidgetStatePropertyAll(Size(_width, _height)),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
-            borderRadius: const BorderRadius.vertical(
-              bottom: Radius.circular(7),
-            ),
+            borderRadius: BorderRadius.circular(7),
             side: BorderSide(color: palette.borderStrong),
           ),
         ),
@@ -90,14 +92,14 @@ class _AttachedPopupMenuButtonState<T>
               style: ButtonStyle(
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 padding: const WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                  EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 ),
-                minimumSize: WidgetStatePropertyAll(Size(_width, 32)),
+                minimumSize: WidgetStatePropertyAll(Size(_width, 30)),
                 maximumSize: WidgetStatePropertyAll(
                   Size(_width, double.infinity),
                 ),
                 textStyle: const WidgetStatePropertyAll(
-                  TextStyle(fontFamily: 'Inter', fontSize: 11),
+                  TextStyle(fontFamily: 'Inter', fontSize: 12),
                 ),
                 foregroundColor: WidgetStateProperty.resolveWith(
                   (s) => s.contains(WidgetState.disabled)
@@ -120,7 +122,7 @@ class _AttachedPopupMenuButtonState<T>
                       child: DefaultTextStyle(
                         style: TextStyle(
                           fontFamily: 'Inter',
-                          fontSize: 11,
+                          fontSize: 12,
                           color: entry.enabled
                               ? palette.textPrimary
                               : palette.textDisabled,
@@ -137,17 +139,14 @@ class _AttachedPopupMenuButtonState<T>
               ),
             ),
       ],
-      builder: (context, controller, child) => Tooltip(
-        message: widget.tooltip ?? '',
-        child: Semantics(
-          button: true,
-          label: widget.tooltip,
-          child: InkWell(
-            key: _key,
-            borderRadius: BorderRadius.circular(7),
-            onTap: _open,
-            child: widget.child,
-          ),
+      builder: (context, controller, child) => Semantics(
+        button: true,
+        label: widget.tooltip,
+        child: InkWell(
+          key: _key,
+          borderRadius: BorderRadius.circular(7),
+          onTap: _open,
+          child: widget.child,
         ),
       ),
     );

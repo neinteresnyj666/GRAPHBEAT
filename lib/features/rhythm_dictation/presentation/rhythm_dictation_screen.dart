@@ -1,4 +1,3 @@
-import '../../../app/studio_navigation.dart';
 import '../../home/presentation/studio_settings_dialog.dart';
 
 import 'dart:async';
@@ -339,54 +338,22 @@ class _DictationHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final StudioPalette palette = context.studio;
     return AppToolbar(
-      height: 70,
+      height: 82,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       color: Colors.transparent,
       child: Row(
         children: <Widget>[
-          const StudioBrand(),
-          const SizedBox(width: AppSpacing.lg),
-          Container(width: 1, height: 24, color: palette.border),
-          const SizedBox(width: AppSpacing.lg),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  'EAR TRAINING  /  RHYTHM DICTATION',
-                  style: StudioTypography.overline(
-                    palette,
-                    color: palette.textPrimary,
-                  ).copyWith(fontWeight: FontWeight.w700, letterSpacing: 1),
-                ),
-                Text(
-                  'LISTEN · REPEAT · IMPROVE',
-                  style: StudioTypography.overline(
-                    palette,
-                    color: palette.textDisabled,
-                  ).copyWith(fontSize: 9),
-                ),
-              ],
-            ),
-          ),
+          StudioBrand(title: 'EAR TRAINING', subtitle: 'RHYTHM DICTATION'),
+          const Spacer(),
           IconButton(
             tooltip: 'Recent sessions',
             onPressed: onHistory,
             icon: const Icon(Icons.history_rounded, size: 19),
           ),
-          TextButton.icon(
-            onPressed: onBack,
-            icon: const Icon(Icons.arrow_back_rounded, size: 17),
-            label: Text(
-              ref.watch(studioNavigationProvider) == StudioSurface.home
-                  ? 'Back to Home'
-                  : 'Back to editor',
-            ),
-            style: TextButton.styleFrom(
-              foregroundColor: palette.textSecondary,
-              textStyle: Theme.of(context).textTheme.labelLarge,
-            ),
-          ),
+          const SizedBox(width: AppSpacing.sm),
+          Container(width: 1, height: 22, color: palette.border),
+          const SizedBox(width: AppSpacing.lg),
+          StudioReturnButton(onPressed: onBack),
         ],
       ),
     );
