@@ -230,14 +230,7 @@ class NotationToolsDock extends StatelessWidget {
                   enabled: hasSelection,
                   palette: p,
                   selectedGlow: true,
-                  child: Text(
-                    '>',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
-                    ),
-                  ),
+                  child: _AccentGlyph(color: p.textPrimary),
                   onTap: () => onArticulation(NoteArticulation.accent),
                 ),
                 _ToolButton(
@@ -247,14 +240,7 @@ class NotationToolsDock extends StatelessWidget {
                   palette: p,
                   selectedGlow: true,
                   onTap: onStrongAccent,
-                  child: Text(
-                    '^',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w700,
-                      color: p.textPrimary,
-                    ),
-                  ),
+                  child: _MarcatoGlyph(color: p.textPrimary),
                 ),
                 _ToolButton(
                   label: 'Crescendo',
@@ -314,7 +300,7 @@ class NotationToolsDock extends StatelessWidget {
                   selected: false,
                   enabled: rollEnabled,
                   palette: p,
-                  child: _RollGlyph(color: p.textPrimary),
+                  child: const _RollGlyph(),
                   onTap: () => onRoll(true),
                 ),
               ],
@@ -418,11 +404,7 @@ class NotationToolsDock extends StatelessWidget {
                   selected: false,
                   enabled: multi,
                   palette: p,
-                  child: Icon(
-                    Icons.horizontal_rule_rounded,
-                    size: 18,
-                    color: p.textPrimary,
-                  ),
+                  child: _BreakSecondaryGlyph(color: p.textPrimary),
                   onTap: () => onBeam(BeamDirective.breakSecondary),
                 ),
               ],
@@ -555,36 +537,44 @@ class _ToolButtonState extends State<_ToolButton> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.enabled ? widget.onTap : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          width: widget.width,
-          height: widget.height,
-          decoration: BoxDecoration(
-            color: widget.selectedGlow
-                ? Colors.transparent
-                : widget.selected || (hovered && widget.enabled)
-                ? widget.palette.surfaceInteractive
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(5),
-            border: widget.selectedGlow && hovered && widget.enabled
-                ? Border.all(color: widget.palette.border, width: 1)
-                : null,
-          ),
-          alignment: Alignment.center,
-          child: Opacity(
-            opacity: widget.enabled ? 1 : .38,
-            child: widget.selectedGlow && widget.selected
-                ? Stack(
-                    alignment: Alignment.center,
-                    children: <Widget>[
-                      ImageFiltered(
-                        imageFilter: ImageFilter.blur(sigmaX: 2.4, sigmaY: 2.4),
-                        child: Opacity(opacity: .82, child: widget.child),
-                      ),
-                      widget.child,
-                    ],
-                  )
-                : widget.child,
+        child: Transform.translate(
+          // Shift the complete cell, including its hover outline, so glyphs
+          // stay centered in their buttons while clearing the panel edge.
+          offset: const Offset(2, 0),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            width: widget.width,
+            height: widget.height,
+            decoration: BoxDecoration(
+              color: widget.selectedGlow
+                  ? Colors.transparent
+                  : widget.selected || (hovered && widget.enabled)
+                  ? widget.palette.surfaceInteractive
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(5),
+              border: widget.selectedGlow && hovered && widget.enabled
+                  ? Border.all(color: widget.palette.border, width: 1)
+                  : null,
+            ),
+            alignment: Alignment.center,
+            child: Opacity(
+              opacity: widget.enabled ? 1 : .38,
+              child: widget.selectedGlow && widget.selected
+                  ? Stack(
+                      alignment: Alignment.center,
+                      children: <Widget>[
+                        ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: 2.4,
+                            sigmaY: 2.4,
+                          ),
+                          child: Opacity(opacity: .82, child: widget.child),
+                        ),
+                        widget.child,
+                      ],
+                    )
+                  : widget.child,
+            ),
           ),
         ),
       ),
@@ -758,44 +748,154 @@ class _GracePainter extends CustomPainter {
 }
 
 class _RollGlyph extends StatelessWidget {
-  const _RollGlyph({required this.color});
-  final Color color;
+  const _RollGlyph();
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 21,
-    height: 20,
-    child: CustomPaint(painter: _RollGlyphPainter(color)),
+  Widget build(BuildContext context) => Image.asset(
+    'assets/icons/roll.png',
+    width: 18,
+    height: 30,
+    fit: BoxFit.contain,
+    filterQuality: FilterQuality.none,
+    isAntiAlias: false,
   );
 }
 
-class _RollGlyphPainter extends CustomPainter {
-  const _RollGlyphPainter(this.color);
+class _AccentGlyph extends StatelessWidget {
+  const _AccentGlyph({required this.color});
   final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 22,
+    height: 22,
+    child: CustomPaint(painter: _AccentGlyphPainter(color)),
+  );
+}
+
+class _AccentGlyphPainter extends CustomPainter {
+  const _AccentGlyphPainter(this.color);
+  final Color color;
+
   @override
   void paint(Canvas canvas, Size size) {
     final Paint ink = Paint()
       ..color = color
-      ..strokeWidth = 1.8
-      ..strokeCap = StrokeCap.butt;
-    StaffGlyphs.drawCentered(
-      canvas,
-      String.fromCharCode(0xE0A4),
-      const Offset(5, 15),
-      color,
-      size: 19,
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.square
+      ..style = PaintingStyle.stroke;
+    // Mirrored from the previous chevron and centered in the button cell.
+    canvas.drawPath(
+      Path()
+        ..moveTo(15.5, 5.5)
+        ..lineTo(6.5, 11)
+        ..lineTo(15.5, 16.5),
+      ink,
     );
-    canvas.drawLine(const Offset(8.3, 14), const Offset(8.3, 3), ink);
-    for (final double centerY in <double>[6.0, 9.5]) {
-      canvas.drawLine(
-        Offset(3.5, centerY + 2.8),
-        Offset(13.1, centerY - 2.8),
-        ink,
-      );
-    }
   }
 
   @override
-  bool shouldRepaint(covariant _RollGlyphPainter oldDelegate) =>
+  bool shouldRepaint(covariant _AccentGlyphPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _MarcatoGlyph extends StatelessWidget {
+  const _MarcatoGlyph({required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 22,
+    height: 22,
+    child: CustomPaint(painter: _MarcatoGlyphPainter(color)),
+  );
+}
+
+class _MarcatoGlyphPainter extends CustomPainter {
+  const _MarcatoGlyphPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint ink = Paint()
+      ..color = color
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.square
+      ..style = PaintingStyle.stroke;
+    canvas.drawPath(
+      Path()
+        ..moveTo(6, 15.5)
+        ..lineTo(11, 6.5)
+        ..lineTo(16, 15.5),
+      ink,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MarcatoGlyphPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _BreakSecondaryGlyph extends StatelessWidget {
+  const _BreakSecondaryGlyph({required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 22,
+    height: 22,
+    child: CustomPaint(painter: _BreakSecondaryGlyphPainter(color)),
+  );
+}
+
+class _BreakSecondaryGlyphPainter extends CustomPainter {
+  const _BreakSecondaryGlyphPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint link = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8;
+    final Paint center = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+    // Match the chain/link pictogram: two short linked loops with a clean
+    // interruption through the middle, never a slash across the chain.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTRB(2.5, 6, 9.5, 16),
+        const Radius.circular(4.2),
+      ),
+      link,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTRB(12.5, 6, 19.5, 16),
+        const Radius.circular(4.2),
+      ),
+      link,
+    );
+    // The two small ends emphasize that the secondary connection is broken.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTRB(8.6, 9.2, 10.1, 12.8),
+        const Radius.circular(.5),
+      ),
+      center,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTRB(11.9, 9.2, 13.4, 12.8),
+        const Radius.circular(.5),
+      ),
+      center,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BreakSecondaryGlyphPainter oldDelegate) =>
       oldDelegate.color != color;
 }
 

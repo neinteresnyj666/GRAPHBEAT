@@ -659,8 +659,8 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
             child: Row(
               children: [
                 if (widget.onToggleExpanded != null)
-                  Expanded(
-                    flex: 3,
+                  SizedBox(
+                    width: 22,
                     child: Tooltip(
                       message:
                           '${widget.expanded ? 'Collapse' : 'Expand'} ${DrumKit.requireById(family).name}',
@@ -714,9 +714,8 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
                   ),
                 if (widget.onToggleExpanded == null &&
                     family != widget.instrument.id)
-                  const Spacer(flex: 3),
+                  const SizedBox(width: 6),
                 Expanded(
-                  flex: 7,
                   child: InkWell(
                     key: ValueKey('instrument-actions-${widget.instrument.id}'),
                     onTap: widget.onPressed,
@@ -726,10 +725,12 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: widget.onToggleExpanded == null
-                                ? (widget.compact ? 5 : 7)
-                                : 3,
+                          padding: EdgeInsets.only(
+                            left: widget.onToggleExpanded != null
+                                ? 3
+                                : family != widget.instrument.id
+                                ? (widget.compact ? 4 : 5)
+                                : (widget.compact ? 5 : 7),
                           ),
                           child: text,
                         ),

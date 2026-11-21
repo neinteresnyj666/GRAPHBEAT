@@ -54,6 +54,9 @@ class _RhythmSymbolPainter extends CustomPainter {
       (size.height - design.height * scale) / 2,
     );
     canvas.scale(scale);
+    // The feel button now contains only the note pair. Recenter that pair and
+    // its triplet bracket in the button instead of leaving equation spacing.
+    if (kind == RhythmSymbolKind.feelButton) canvas.translate(-14, 0);
     // Optical centering leaves breathing room above the raised tuplet digit.
     // Use the same baseline shift for every equation so the menu stays aligned.
     if (kind == RhythmSymbolKind.feel) canvas.translate(0, 8);
@@ -65,7 +68,7 @@ class _RhythmSymbolPainter extends CustomPainter {
       ..color = color
       ..strokeWidth = 3;
     final fill = Paint()..color = color;
-    void bracket(double x, double right, double y) {
+    void bracket(double x, double right, double y, {double digitOffsetY = 0}) {
       canvas.drawPath(
         Path()
           ..moveTo(x, y + 5)
@@ -83,7 +86,7 @@ class _RhythmSymbolPainter extends CustomPainter {
       StaffGlyphs.drawCentered(
         canvas,
         '\uE883',
-        Offset((x + right) / 2, y),
+        Offset((x + right) / 2, y + digitOffsetY),
         color,
         size: 40,
       );
@@ -144,7 +147,9 @@ class _RhythmSymbolPainter extends CustomPainter {
     }
 
     if (kind == RhythmSymbolKind.triplet) {
-      bracket(6, 74, 28);
+      // The tuplet digit is vertically centered on the bracket line, as in
+      // the reference; the compact bracket span keeps the whole mark centered.
+      bracket(13, 67, 31);
     } else if (kind == RhythmSymbolKind.tie) {
       pair(16, 43, beams: 0);
       canvas.drawPath(
@@ -154,8 +159,6 @@ class _RhythmSymbolPainter extends CustomPainter {
         stroke,
       );
     } else if (kind == RhythmSymbolKind.feelButton) {
-      canvas.drawLine(const Offset(7, 35), const Offset(28, 35), stroke);
-      canvas.drawLine(const Offset(7, 44), const Offset(28, 44), stroke);
       pair(43, 76, beams: 1, rightBeams: 2, dotLeft: true);
       bracket(43, 81, 7);
     } else {
