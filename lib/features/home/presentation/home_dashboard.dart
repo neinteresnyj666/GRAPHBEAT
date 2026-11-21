@@ -853,12 +853,12 @@ class _HomeBackdrop extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         Image.asset(
-          'assets/branding/home-drums-clean.png',
+          'assets/branding/home-drums-cyberpunk.png',
           color: _palette(context).accentSecondary,
           colorBlendMode: BlendMode.modulate,
           fit: BoxFit.cover,
           alignment: Alignment.centerRight,
-          filterQuality: FilterQuality.medium,
+          filterQuality: FilterQuality.high,
           excludeFromSemantics: true,
         ),
         DecoratedBox(

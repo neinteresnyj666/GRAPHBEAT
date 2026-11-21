@@ -30,6 +30,7 @@ flutter:
   assets:
     - assets/branding/logo.jpg
     - assets/branding/home-drums-clean.png
+    - assets/branding/home-drums-cyberpunk.png
     - assets/branding/logo-transparent.png
     - assets/icons/
     - assets/audio/drums/

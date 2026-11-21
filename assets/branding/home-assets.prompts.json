@@ -20,5 +20,14 @@
       "listening ear",
       "minimal acoustic drum kit"
     ]
+  },
+  "cyberpunk_background": {
+    "file": "assets/branding/home-drums-cyberpunk.png",
+    "mode": "Built-in image_gen, generated from scratch using two reference images",
+    "references": [
+      "C:/Users/7ERXOTb/Downloads/Cyberpunk Drum Notation Studio Dashboard.png",
+      "C:/Users/7ERXOTb/Downloads/ChatGPT Image Nov 21, 2026, 12_13_27 AM.png"
+    ],
+    "prompt": "Create a NEW FROM-SCRATCH high-resolution wide 16:9 background illustration for an existing drum notation studio homepage. Use attached Image 1 (Cyberpunk Drum Notation Studio Dashboard) as the exact STYLE AND COMPOSITION reference and attached Image 2 (isolated original photographic drum kit) as exact INSTRUMENT GEOMETRY reference. Output ONLY THE BACKGROUND ART, without ANY interface, lettering, icons, buttons, panels, logo, cards, borders, or watermarks. The real application UI will be overlaid separately. Faithfully recreate the background layer behind the UI in Image 1: extremely dark neutral charcoal and near-black monochrome cyberpunk / technical hard-surface illustration, restrained silver-gray thin outlines on a physically coherent drum kit, subtle faceted polygonal shells and cymbals, fine angular diagonal circuit-like architectural lines across the right and lower background. No neon colors or blue/green cast. Keep left 45% mostly empty nearly black soft atmospheric gradient for copy. Position the SAME kit and camera angle as Image 2 and Image 1: one large bass drum lower center-right, one mounted rack tom above it to right, one shallow snare on its own stand farther right, exactly two cymbals, a small distant left/back cymbal near upper center-right on its own thin straight stand, a large tilted cymbal upper right on a separate tripod stand. The front bass drum, rack tom, snare, two cymbals and stands must have clean mechanically credible anatomy and connections. No floor tom, no hi-hat, no extra drums or stands, no duplicated hardware. Preserve silhouette, arrangement, proportions, clear rims/lugs and relative positions from reference. Entire drums and feet should fit the frame with a little floor below; do not crop cymbal or bass. Style should match Image 1 as closely as possible, finely rendered angular low-poly cyberpunk illustration with dark matte panels, thin silver edge highlights, sparse fine geometric linework receding into darkness, black floor with restrained angular shapes, faint soft upper background illumination. Keep all drum details subdued dark charcoal rather than bright photo chrome. Premium crisp clean high resolution, no blur, no distorted noisy details. Render at the highest available landscape resolution. Do NOT reproduce the reference interface: generate the reusable full-bleed background alone."
   }
 }
