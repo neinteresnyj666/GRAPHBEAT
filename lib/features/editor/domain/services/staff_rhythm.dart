@@ -225,7 +225,7 @@ abstract final class StaffRhythm {
     final notes = <DrumNote>[];
     for (final note in bar.notes) {
       final roll = note.roll;
-      if (roll == null || !roll.expanded) {
+      if (roll == null || !roll.expanded || roll.kind == RollKind.buzz) {
         notes.add(note);
         continue;
       }
@@ -617,13 +617,22 @@ abstract final class StaffRhythm {
           }
         }
         final groups =
-            <({MusicalPosition end, int rollDensity}), List<DrumNote>>{};
+            <
+              ({MusicalPosition end, int rollDensity, RollKind? rollKind}),
+              List<DrumNote>
+            >{};
         for (final n in attacks[onset]!) {
           final explicit = n.durationIsExplicit || n.roll != null;
           final end = explicit ? onset + n.musicalDuration : inferredEnd;
           // A shared stem would imply the same tremolo for every chord member.
           // Keep different densities (including a single ordinary hit) separate.
-          (groups[(end: end, rollDensity: n.roll?.slashes ?? 0)] ??= []).add(n);
+          (groups[(
+                    end: end,
+                    rollDensity: n.roll?.slashes ?? 0,
+                    rollKind: n.roll?.kind,
+                  )] ??=
+                  [])
+              .add(n);
         }
         for (final entry in groups.entries) {
           events.add(

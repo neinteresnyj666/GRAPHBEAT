@@ -349,8 +349,9 @@ expanded presentation, never a fixed attack count. strokePositions uses exact
 MusicalPosition offsets strictly before the source end; partial final intervals
 are clipped, not redistributed. Tempo changes seconds only. All instrument
 families may use measured rolls. Source IDs and attack positions remain unchanged by density/display commands;
-only explicit 64th-pair compression reduces source count. Buzz/unmeasured and legacy
-counted-roll compatibility are deliberately out of scope during development.
+only explicit 64th-pair compression reduces source count. The measured-roll tool
+excludes unmeasured rolls and legacy counted-roll migration. The Rudiments
+catalogue separately supports RollKind.buzz as requested by the user.
 Canvas and SVG/PDF reuse StaffOrnamentLayout.rollStrokes unchanged, including
 stemless whole-note ornaments. Secondary click offers compact/expanded and remove; primary click cycles
 allowed densities. Expanded notation uses transient unique IDs during analysis and restores
@@ -443,3 +444,23 @@ Drag grace hits use the principal hit's velocity and the same baseline playback
 gain as ordinary hits. Lower drag grace stems point down when all their heads
 are in the lower staff half; screen and PDF share this decision. Do not flip the
 main voice as a side effect.
+
+
+## Rudiments catalogue
+
+Home's Rudiments route is a separate reference workspace, not an editor tab.
+Keep the 40 authored definitions (15/4/11/10 families) independent of input Grid
+and user projects. Use StaffPainter/StaffRhythm, existing flam/drag groups and
+WebAudioEngine/PlaybackPreparation. Open copy creates a new project identity;
+viewing, tempo and handedness changes never modify working editor tabs.
+GraceHit.sticking labels small strokes; GraceGroup.gainScale=.5 is educational
+quiet-grace dynamics. Null retains the editor's established defaults. Persist
+these optional fields and RollKind in portable/SQLite JSON and preserve them
+through copies and grace movement.
+Buzz uses the bundled Bravura E22A glyph and decaying nonuniform rebound timing,
+not measured slashes; do not expand it as measured notation or silently cycle it
+into a double-stroke roll. Different roll kinds must not share an ornament stem.
+Playback changes repaint only the playhead via a notifier. Dispose/Back stops
+transport and cancels pending preparation. Tests: rudiment_catalog_test,
+rudiments_screen_test, and the existing Home/roll/drag suites. Source and adopted
+musical conventions are documented in docs/RUDIMENTS.md.

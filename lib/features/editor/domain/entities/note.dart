@@ -56,12 +56,14 @@ final class GraceHit {
     this.velocity = 64,
     this.articulation = NoteArticulation.normal,
     this.technique = DrumTechnique.standard,
+    this.sticking,
   }) : assert(delayTicksBefore > 0),
        assert(velocity >= 1 && velocity <= 127);
 
   final String id;
   final String instrumentId;
   final int delayTicksBefore;
+  final StickingHand? sticking;
   final int velocity;
   final NoteArticulation articulation;
   final DrumTechnique technique;
@@ -79,6 +81,7 @@ final class GraceHit {
     velocity: velocity ?? this.velocity,
     articulation: articulation ?? this.articulation,
     technique: technique ?? this.technique,
+    sticking: sticking,
   );
 }
 
@@ -94,8 +97,16 @@ enum GraceGroupKind {
 
 /// Ordered grace strokes owned by one principal note.
 final class GraceGroup {
-  GraceGroup({required this.kind, required List<GraceHit> hits, this.pair})
-    : hits = List<GraceHit>.unmodifiable(hits) {
+  GraceGroup({
+    required this.kind,
+    required List<GraceHit> hits,
+    this.pair,
+    this.gainScale,
+  }) : hits = List<GraceHit>.unmodifiable(hits) {
+    if (gainScale != null &&
+        (!gainScale!.isFinite || gainScale! < 0 || gainScale! > 2)) {
+      throw ArgumentError('Invalid grace gain scale.');
+    }
     if (this.hits.isEmpty ||
         this.hits.length > 8 ||
         this.hits.map((GraceHit hit) => hit.id).toSet().length !=
@@ -121,10 +132,14 @@ final class GraceGroup {
 
   final GraceGroupKind kind;
   final GracePair? pair;
+
+  /// Optional educational dynamics; null retains the editor's existing sound.
+  final double? gainScale;
   int offsetForHit(GraceHit hit) => -hit.delayTicksBefore;
   double playbackGainFor(int principalVelocity) {
     final double principalGain = principalVelocity / 127 * .38;
-    return kind == GraceGroupKind.flam ? principalGain * 1.4 : principalGain;
+    return principalGain *
+        (gainScale ?? (kind == GraceGroupKind.flam ? 1.4 : 1));
   }
 
   /// Nearest-to-principal first; playback reverses this list in time.
@@ -155,7 +170,7 @@ final class GracePair {
   final bool reversed;
 }
 
-enum RollKind { doubleStroke }
+enum RollKind { doubleStroke, buzz }
 
 enum StickingLead { right, left }
 
@@ -258,6 +273,12 @@ final class RollSpec {
   );
 
   int velocityForStroke(int index, int principalVelocity) {
+    if (kind == RollKind.buzz) {
+      const envelope = [1.0, .76, .64, .56, .49, .44, .39, .35];
+      return (principalVelocity * envelope[index % envelope.length])
+          .round()
+          .clamp(1, 127);
+    }
     final pair = sourcePair;
     if (pair == null || index.isEven) return principalVelocity;
     return (principalVelocity * pair.second.velocity / pair.first.velocity)
@@ -268,6 +289,14 @@ final class RollSpec {
   /// Exact onsets, including one initial hit for a note shorter than the step.
   /// A partial final interval is clipped, never stretched or rounded.
   List<MusicalPosition> strokePositions(MusicalPosition duration) {
+    if (kind == RollKind.buzz) {
+      // Rebounds within one hand stroke, not a measured binary roll. The
+      // shortening intervals and decaying velocities model a pressed bounce.
+      return [
+        for (final part in [0, 18, 34, 48, 61, 73, 84, 94])
+          (duration * part).dividedBy(100),
+      ];
+    }
     final result = <MusicalPosition>[];
     final step = stepFor(duration);
     for (

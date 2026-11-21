@@ -993,6 +993,7 @@ Map<String, Object>? _encodeExactTimeMap(DrumNote note) {
 
 Object _encodeGraceGroup(GraceGroup group) => <String, Object>{
   'kind': group.kind.name,
+  if (group.gainScale != null) 'gainScale': group.gainScale!,
   if (group.pair != null) 'pair': GracePairCodec.encode(group.pair!),
   'hits': <Object>[
     for (final GraceHit hit in group.hits)
@@ -1001,6 +1002,7 @@ Object _encodeGraceGroup(GraceGroup group) => <String, Object>{
         'instrument': hit.instrumentId,
         'delay': hit.delayTicksBefore,
         'velocity': hit.velocity,
+        if (hit.sticking != null) 'sticking': hit.sticking!.name,
         'articulation': hit.articulation.name,
         'technique': hit.technique.name,
       },
@@ -1033,6 +1035,7 @@ RollSpec? _decodeStoredRollSpec(Object? encoded) {
     throw const FormatException('Invalid measured roll specification.');
   }
   return RollSpec(
+    kind: RollKind.values.byName(raw['kind'] as String? ?? 'doubleStroke'),
     slashes: raw['slashes'] as int,
     expanded: raw['expanded'] == true,
     writtenDurationTicks: raw['writtenDuration'] as int?,
@@ -1063,6 +1066,9 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
           instrumentId: item['instrument'] as String,
           delayTicksBefore: item['delay'] as int,
           velocity: item['velocity'] as int,
+          sticking: item['sticking'] == null
+              ? null
+              : StickingHand.values.byName(item['sticking'] as String),
           articulation: _decodeStoredArticulation(
             item['articulation'] as String? ?? 'normal',
             item['instrument'] as String,
@@ -1078,6 +1084,7 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
   ];
   return GraceGroup(
     kind: kind,
+    gainScale: (raw['gainScale'] as num?)?.toDouble(),
     hits: hits,
     pair: GracePairCodec.decode(raw['pair']),
   );

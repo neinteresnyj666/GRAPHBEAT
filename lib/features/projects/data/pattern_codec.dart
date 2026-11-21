@@ -791,6 +791,7 @@ abstract final class PatternCodec {
     if (group == null) return null;
     return <String, Object>{
       'kind': group.kind.name,
+      if (group.gainScale != null) 'gainScale': group.gainScale!,
       if (group.pair != null)
         'pair': GracePairCodec.encode(group.pair!, includeIds: false),
       'hits': <Object>[
@@ -799,6 +800,7 @@ abstract final class PatternCodec {
             'instrument': hit.instrumentId,
             'delay': hit.delayTicksBefore,
             'velocity': hit.velocity,
+            if (hit.sticking != null) 'sticking': hit.sticking!.name,
             'articulation': hit.articulation.name,
             'technique': hit.technique.name,
           },
@@ -832,6 +834,7 @@ abstract final class PatternCodec {
       throw const FormatException('Invalid measured roll specification.');
     }
     return RollSpec(
+      kind: RollKind.values.byName(raw['kind'] as String? ?? 'doubleStroke'),
       slashes: raw['slashes'] as int,
       expanded: raw['expanded'] == true,
       writtenDurationTicks: raw['writtenDuration'] as int?,
@@ -935,6 +938,9 @@ abstract final class PatternCodec {
           instrumentId: instrumentId,
           delayTicksBefore: delay,
           velocity: velocity,
+          sticking: rawHit['sticking'] == null
+              ? null
+              : StickingHand.values.byName(rawHit['sticking'] as String),
           articulation: articulation,
           technique: technique,
         ),
@@ -943,6 +949,7 @@ abstract final class PatternCodec {
     try {
       return GraceGroup(
         kind: kind,
+        gainScale: (raw['gainScale'] as num?)?.toDouble(),
         hits: hits,
         pair: GracePairCodec.decode(raw['pair'], preserveIds: false),
       );

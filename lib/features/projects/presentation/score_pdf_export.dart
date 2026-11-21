@@ -518,6 +518,15 @@ class _ScoreSvgPainter {
                 );
                 final double graceY =
                     _top + StaffRhythm.position(grace.instrumentId) * 5;
+                if (grace.sticking != null) {
+                  _drawInterText(
+                    grace.sticking!.label.toLowerCase(),
+                    graceX,
+                    12,
+                    9,
+                    fill: '#3A3A3A',
+                  );
+                }
                 final double graceHeadX = graceX + 1;
                 _drawNotehead(
                   graceInstrument,
@@ -623,13 +632,26 @@ class _ScoreSvgPainter {
           final rolled = token.notes.where((n) => n.roll != null).firstOrNull;
           if (rolled?.roll case final RollSpec roll) {
             final yy = _top + StaffRhythm.position(rolled!.instrumentId) * 5;
-            for (final points in StaffOrnamentLayout.rollStrokes(
-              stemX: xx,
-              stemEnd: yy - 37,
-              stemsUp: true,
-              beamCount: 0,
-              strokeCount: roll.slashCountFor(rolled.musicalDuration),
-            )) {
+            if (roll.kind == RollKind.buzz) {
+              _drawGlyph(
+                'bravura',
+                0xE22A,
+                xx,
+                yy - 28,
+                40,
+                centerVertically: true,
+              );
+            }
+            for (final points
+                in (roll.kind == RollKind.buzz
+                    ? <List<Offset>>[]
+                    : StaffOrnamentLayout.rollStrokes(
+                        stemX: xx,
+                        stemEnd: yy - 37,
+                        stemsUp: true,
+                        beamCount: 0,
+                        strokeCount: roll.slashCountFor(rolled.musicalDuration),
+                      ))) {
               final coordinates = points
                   .map((p) => '${_n(_x(p.dx))},${_n(_y(p.dy))}')
                   .join(' ');
@@ -663,13 +685,28 @@ class _ScoreSvgPainter {
             .where((DrumNote note) => note.roll != null)
             .firstOrNull;
         if (rolledNote?.roll case final RollSpec roll) {
-          for (final points in StaffOrnamentLayout.rollStrokes(
-            stemX: stemX,
-            stemEnd: stemEnd,
-            stemsUp: up,
-            beamCount: token.beams,
-            strokeCount: roll.slashCountFor(rolledNote!.musicalDuration),
-          )) {
+          if (roll.kind == RollKind.buzz) {
+            _drawGlyph(
+              'bravura',
+              0xE22A,
+              stemX,
+              stemEnd + (up ? 20 : -20),
+              40,
+              centerVertically: true,
+            );
+          }
+          for (final points
+              in (roll.kind == RollKind.buzz
+                  ? <List<Offset>>[]
+                  : StaffOrnamentLayout.rollStrokes(
+                      stemX: stemX,
+                      stemEnd: stemEnd,
+                      stemsUp: up,
+                      beamCount: token.beams,
+                      strokeCount: roll.slashCountFor(
+                        rolledNote!.musicalDuration,
+                      ),
+                    ))) {
             final coordinates = points
                 .map((p) => '${_n(_x(p.dx))},${_n(_y(p.dy))}')
                 .join(' ');

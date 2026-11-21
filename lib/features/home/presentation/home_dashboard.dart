@@ -20,6 +20,7 @@ class HomeDashboard extends ConsumerWidget {
     required this.onLibrary,
     required this.onImport,
     required this.onTemplates,
+    required this.onRudiments,
     required this.onSettings,
     required this.onEditor,
     required this.onTool,
@@ -30,6 +31,7 @@ class HomeDashboard extends ConsumerWidget {
       onLibrary,
       onImport,
       onTemplates,
+      onRudiments,
       onSettings,
       onEditor;
   final ValueChanged<StudioTool> onTool;
@@ -460,6 +462,7 @@ class HomeDashboard extends ConsumerWidget {
         SizedBox(height: 44),
         _nav(context, 'Projects', Icons.folder_open_outlined, onLibrary),
         _nav(context, 'Templates', Icons.grid_view_rounded, onTemplates),
+        _nav(context, 'Rudiments', Icons.queue_music_rounded, onRudiments),
         _nav(context, 'Settings', Icons.settings_outlined, onSettings),
         _nav(
           context,
@@ -515,6 +518,8 @@ class HomeDashboard extends ConsumerWidget {
               onLibrary();
             case 'Templates':
               onTemplates();
+            case 'Rudiments':
+              onRudiments();
             case 'Settings':
               onSettings();
             case 'About':
@@ -522,7 +527,13 @@ class HomeDashboard extends ConsumerWidget {
           }
         },
         itemBuilder: (_) => [
-          for (final title in ['Projects', 'Templates', 'Settings', 'About'])
+          for (final title in [
+            'Projects',
+            'Templates',
+            'Rudiments',
+            'Settings',
+            'About',
+          ])
             PopupMenuItem(value: title, child: Text(title)),
         ],
       ),

@@ -1695,6 +1695,16 @@ class StaffPainter extends CustomPainter {
                   );
                   final double graceY =
                       top + StaffRhythm.position(grace.instrumentId) * 5;
+                  if (grace.sticking != null) {
+                    text(
+                      canvas,
+                      grace.sticking!.label.toLowerCase(),
+                      graceX,
+                      12,
+                      size: 9,
+                      color: palette.textSecondary,
+                    );
+                  }
                   final double graceHeadX = _snapStaffCoordinate(
                     graceX +
                         _headStemwardOffset(
@@ -1830,13 +1840,26 @@ class StaffPainter extends CustomPainter {
               if (rolled?.roll case final RollSpec roll) {
                 final yy =
                     staffTop + StaffRhythm.position(rolled!.instrumentId) * 5;
-                for (final points in StaffOrnamentLayout.rollStrokes(
-                  stemX: xx,
-                  stemEnd: yy - 37,
-                  stemsUp: true,
-                  beamCount: 0,
-                  strokeCount: roll.slashCountFor(rolled.musicalDuration),
-                )) {
+                if (roll.kind == RollKind.buzz) {
+                  StaffGlyphs.drawCentered(
+                    canvas,
+                    '\uE22A',
+                    Offset(xx, yy - 28),
+                    palette.textPrimary,
+                  );
+                }
+                for (final points
+                    in (roll.kind == RollKind.buzz
+                        ? <List<Offset>>[]
+                        : StaffOrnamentLayout.rollStrokes(
+                            stemX: xx,
+                            stemEnd: yy - 37,
+                            stemsUp: true,
+                            beamCount: 0,
+                            strokeCount: roll.slashCountFor(
+                              rolled.musicalDuration,
+                            ),
+                          ))) {
                   canvas.drawPath(
                     Path()..addPolygon(points, true),
                     Paint()..color = palette.textPrimary,
@@ -1892,13 +1915,26 @@ class StaffPainter extends CustomPainter {
                 .where((DrumNote note) => note.roll != null)
                 .firstOrNull;
             if (rolledNote?.roll case final RollSpec roll) {
-              for (final points in StaffOrnamentLayout.rollStrokes(
-                stemX: stemX,
-                stemEnd: stemEnd,
-                stemsUp: up,
-                beamCount: t.beams,
-                strokeCount: roll.slashCountFor(rolledNote!.musicalDuration),
-              )) {
+              if (roll.kind == RollKind.buzz) {
+                StaffGlyphs.drawCentered(
+                  canvas,
+                  '\uE22A',
+                  Offset(stemX, stemEnd + (up ? 20 : -20)),
+                  palette.textPrimary,
+                );
+              }
+              for (final points
+                  in (roll.kind == RollKind.buzz
+                      ? <List<Offset>>[]
+                      : StaffOrnamentLayout.rollStrokes(
+                          stemX: stemX,
+                          stemEnd: stemEnd,
+                          stemsUp: up,
+                          beamCount: t.beams,
+                          strokeCount: roll.slashCountFor(
+                            rolledNote!.musicalDuration,
+                          ),
+                        ))) {
                 canvas.drawPath(
                   Path()..addPolygon(points, true),
                   Paint()..color = palette.textPrimary,

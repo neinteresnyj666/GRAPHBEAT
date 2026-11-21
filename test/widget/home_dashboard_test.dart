@@ -1,3 +1,4 @@
+import 'package:ostinato/app/widgets/studio_brand.dart';
 import 'package:ostinato/app/theme/app_colors.dart';
 import 'package:ostinato/app/widgets/studio_mode_transition.dart';
 import 'package:ostinato/features/playback/presentation/standalone_metronome_screen.dart';
@@ -68,7 +69,15 @@ void main() {
       inExclusiveRange(0, 1),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Home'));
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(StudioBrand),
+            matching: find.byType(StudioLogoMark),
+          )
+          .hitTestable()
+          .last,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Metronome'));
     await tester.pump();
@@ -84,7 +93,15 @@ void main() {
       inExclusiveRange(0, 1),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Home'));
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(StudioBrand),
+            matching: find.byType(StudioLogoMark),
+          )
+          .hitTestable()
+          .last,
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
     expect(
@@ -126,7 +143,15 @@ void main() {
       c.addNote(measureId: id, instrument: DrumKit.snare, tick: 0);
       await tester.pumpAndSettle();
       final before = editor.read(editorControllerProvider).pattern;
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(StudioBrand),
+              matching: find.byType(StudioLogoMark),
+            )
+            .hitTestable()
+            .last,
+      );
       await tester.pumpAndSettle();
       expect(root.read(studioNavigationProvider), StudioSurface.home);
       await tester.tap(find.text('Editor'));
@@ -139,9 +164,17 @@ void main() {
         identical(resumed.read(editorControllerProvider).pattern, before),
         isTrue,
       );
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(StudioBrand),
+              matching: find.byType(StudioLogoMark),
+            )
+            .hitTestable()
+            .last,
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Open Project'));
+      await tester.tap(find.text('Projects'));
       await tester.pumpAndSettle();
       expect(find.text('Project library'), findsOneWidget);
       expect(find.text('Import .ost'), findsOneWidget);
@@ -176,7 +209,15 @@ void main() {
         tester.element(find.byType(EditorScreen)),
       );
       expect(editor.read(editorControllerProvider).pattern.id, first.id);
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(StudioBrand),
+              matching: find.byType(StudioLogoMark),
+            )
+            .hitTestable()
+            .last,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('First saved groove'));
       await tester.pumpAndSettle();
@@ -215,7 +256,15 @@ void main() {
         toolScope.read(rhythmDictationProvider).midiInputCompensationMs,
         5,
       );
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(StudioBrand),
+              matching: find.byType(StudioLogoMark),
+            )
+            .hitTestable()
+            .last,
+      );
       await tester.pumpAndSettle();
       expect(find.byType(HomeDashboard), findsOneWidget);
       expect(find.byType(RhythmDictationScreen), findsNothing);
@@ -236,7 +285,15 @@ void main() {
         tester.element(find.byType(StandaloneMetronomeScreen)),
       );
       expect(scope.read(standaloneMetronomeProvider).volume, .7);
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(StudioBrand),
+              matching: find.byType(StudioLogoMark),
+            )
+            .hitTestable()
+            .last,
+      );
       await tester.pumpAndSettle();
       expect(root.read(standaloneMetronomeProvider).playing, isFalse);
       await tester.tap(find.text('Practice Mode'));
@@ -255,7 +312,15 @@ void main() {
       );
       final pattern = editor.read(editorControllerProvider).pattern;
       expect(pattern.totalNotes, greaterThan(0));
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(StudioBrand),
+              matching: find.byType(StudioLogoMark),
+            )
+            .hitTestable()
+            .last,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Practice Mode'));
       await tester.pumpAndSettle();
@@ -263,7 +328,15 @@ void main() {
         tester.widget<PracticeScreen>(find.byType(PracticeScreen)).source.id,
         pattern.id,
       );
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(StudioBrand),
+              matching: find.byType(StudioLogoMark),
+            )
+            .hitTestable()
+            .last,
+      );
       await tester.pumpAndSettle();
       expect(find.byType(HomeDashboard), findsOneWidget);
       expect(tester.takeException(), isNull);

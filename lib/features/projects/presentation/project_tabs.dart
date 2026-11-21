@@ -1,3 +1,4 @@
+import '../../rudiments/presentation/rudiments_screen.dart';
 import '../../../app/widgets/studio_mode_transition.dart';
 import '../../../app/studio_navigation.dart';
 import '../../home/presentation/home_dashboard.dart';
@@ -533,6 +534,24 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     );
   }
 
+  Future<void> _openRudiments() async {
+    if (_toolRouteOpen) return;
+    setState(() => _toolRouteOpen = true);
+    await _stopStudio();
+    if (!mounted) return;
+    final route = studioModeRoute<DrumPattern>(
+      context: context,
+      builder: (_) => const RudimentsScreen(),
+    );
+    try {
+      final copy = await Navigator.of(context).push(route);
+      await route.completed;
+      if (mounted && copy != null) _openProject(copy);
+    } finally {
+      if (mounted) setState(() => _toolRouteOpen = false);
+    }
+  }
+
   Future<void> _openStudioTool(StudioTool tool) async {
     if (_toolRouteOpen) return;
     if (tool == StudioTool.practice && _activeTab == null) {
@@ -611,6 +630,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
                   onLibrary: () => _homeActions.execute('open'),
                   onImport: () => _homeActions.execute('import'),
                   onTemplates: _showTemplates,
+                  onRudiments: _openRudiments,
                   onSettings: _settings,
                   onEditor: _resumeEditor,
                   onTool: _openStudioTool,

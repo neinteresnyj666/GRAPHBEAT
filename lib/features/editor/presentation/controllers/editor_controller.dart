@@ -3141,6 +3141,7 @@ final class EditorController extends Notifier<EditorState> {
       for (final note in selected) {
         if (consumed.contains(note.id)) continue;
         if (note.roll != null) {
+          if (note.roll!.kind == RollKind.buzz) continue;
           final written =
               note.roll!.writtenDurationTicks ??
               _engravedWrittenDurationFor(bar, note);
@@ -3285,6 +3286,7 @@ final class EditorController extends Notifier<EditorState> {
                       roll: roll == null
                           ? null
                           : RollSpec(
+                              kind: roll.kind,
                               slashes: roll.slashes,
                               expanded: roll.expanded,
                               lead: roll.lead,
@@ -3878,6 +3880,7 @@ final class EditorController extends Notifier<EditorState> {
           return note.copyWith(
             graceGroup: GraceGroup(
               kind: group.kind,
+              gainScale: group.gainScale,
               pair: group.pair,
               hits: [
                 for (final h in group.hits)
@@ -3908,6 +3911,7 @@ final class EditorController extends Notifier<EditorState> {
         return note.copyWith(
           graceGroup: GraceGroup(
             kind: group.kind,
+            gainScale: group.gainScale,
             hits: updated,
             pair: group.pair,
           ),
@@ -6947,6 +6951,7 @@ GraceGroup? _cloneGraceGroup(GraceGroup? group) {
   if (group == null) return null;
   return GraceGroup(
     kind: group.kind,
+    gainScale: group.gainScale,
     pair: group.pair == null
         ? null
         : GracePair(
@@ -6961,6 +6966,7 @@ GraceGroup? _cloneGraceGroup(GraceGroup? group) {
           instrumentId: hit.instrumentId,
           delayTicksBefore: hit.delayTicksBefore,
           velocity: hit.velocity,
+          sticking: hit.sticking,
           articulation: hit.articulation,
           technique: hit.technique,
         ),
