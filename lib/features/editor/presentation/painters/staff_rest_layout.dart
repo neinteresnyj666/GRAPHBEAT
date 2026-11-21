@@ -1,7 +1,8 @@
 import 'tuplet_bracket_layout.dart';
 
 import 'dart:math' as math;
-import 'dart:ui';
+
+import 'package:flutter/painting.dart';
 
 import '../../domain/entities/note.dart';
 import '../../domain/services/staff_rhythm.dart';
@@ -11,6 +12,60 @@ import 'staff_measure_layout.dart';
 /// Shared screen/PDF placement. Rests in independent voices are valid, but
 /// their ink must not cover noteheads, stems, beams or another rest.
 abstract final class StaffRestLayout {
+  static double preferredY({
+    required int baseDuration,
+    required bool defaultUp,
+    required bool multipleVoices,
+    double staffTop = 88,
+    int lane = 0,
+  }) {
+    final sign = defaultUp ? -1 : 1;
+    final shift = multipleVoices ? sign * 10.0 : 0.0;
+    return switch (baseDuration) {
+      >= 3840 => staffTop + 30 + shift,
+      >= 1920 => staffTop + 20 + shift,
+      _ =>
+        (multipleVoices
+                ? (defaultUp ? 77.0 : 143.0) + staffTop - 88
+                : staffTop + 20) +
+            sign * lane * 14,
+    };
+  }
+
+  static String glyphForDuration(int durationTicks) => switch (durationTicks) {
+    >= 3840 => '\uE4E3',
+    >= 1920 => '\uE4E4',
+    >= 960 => '\uE4E5',
+    >= 480 => '\uE4E6',
+    >= 240 => '\uE4E7',
+    >= 120 => '\uE4E8',
+    _ => '\uE4E9',
+  };
+
+  /// Bounds the ink as it is actually painted: whole and half rests are
+  /// baseline-anchored, while shorter rests use the centered text helper.
+  static Rect hitBounds(StaffToken token, Offset origin) {
+    if (token.baseDuration >= 1920) return inkBounds(token, origin);
+    final TextPainter text = TextPainter(
+      text: TextSpan(
+        text: glyphForDuration(token.baseDuration),
+        style: const TextStyle(fontFamily: 'Bravura', fontSize: 31),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final Rect bounds = Rect.fromCenter(
+      center: origin,
+      width: text.width,
+      height: text.height,
+    );
+    text.dispose();
+    return token.dotted
+        ? bounds.expandToInclude(
+            Rect.fromCircle(center: origin + const Offset(11, -1), radius: 1.6),
+          )
+        : bounds;
+  }
+
   static Rect inkBounds(StaffToken token, Offset origin) {
     // Bravura SVG glyph bounds, at the same 31-unit size as both renderers.
     final (width, top, bottom) = switch (token.baseDuration) {
@@ -170,11 +225,10 @@ abstract final class StaffRestLayout {
           .where((t) => t.isRest && !t.isMeasureRest && !t.isSpacer)
           .toList();
       if (rests.isEmpty) continue;
-      final initialY =
-          (voice.defaultUp ? 77.0 : 143.0) +
-          staffTop -
-          88 +
-          sign * voice.lane * 14;
+      final multipleVoices =
+          plan.voices.any((v) => v.tokens.any((t) => !t.isRest)) &&
+          plan.voices.map((v) => v.profileVoice).toSet().length > 1;
+      bool isLongRest(StaffToken token) => token.baseDuration >= 1920;
       final minY = rests
           .map((t) => 5.1 - inkBounds(t, Offset.zero).top)
           .reduce(math.max);
@@ -190,12 +244,21 @@ abstract final class StaffRestLayout {
         for (var n = 1; n <= 5; n++) ...[sign * n * 2, -sign * n * 2],
         for (var n = 1; n <= 14; n++) ...[sign * n * 12, -sign * n * 12],
       ]) {
-        final y = (initialY + dy).clamp(minY, maxY);
         final row = <StaffToken, Offset>{};
         final rowInk = <Rect>[];
-        var rowOverlap = 0.0, movement = (y - initialY).abs();
+        var rowOverlap = 0.0, movement = 0.0;
         var previousX = double.negativeInfinity;
         for (final token in rests) {
+          final double targetY = preferredY(
+            baseDuration: token.baseDuration,
+            defaultUp: voice.defaultUp,
+            multipleVoices: multipleVoices,
+            staffTop: staffTop,
+            lane: voice.lane,
+          );
+          final double y = isLongRest(token)
+              ? targetY
+              : (targetY + dy).clamp(minY, maxY);
           final xx = x(token.positionTicks);
           Offset? placed;
           var overlapScore = double.infinity, moveScore = double.infinity;
@@ -242,6 +305,7 @@ abstract final class StaffRestLayout {
           rowInk.add(inkBounds(token, placed).inflate(3));
           previousX = placed.dx;
           rowOverlap += overlapScore;
+          movement += (y - targetY).abs();
           movement += moveScore * .2;
         }
         if (row.length != rests.length) continue;

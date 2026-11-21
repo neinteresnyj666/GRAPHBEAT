@@ -33,6 +33,7 @@ final class StaffNotePreview {
     required this.center,
     this.existingNoteId,
     this.isRest = false,
+    this.isRestTarget = false,
     this.exactPosition,
   });
 
@@ -42,6 +43,10 @@ final class StaffNotePreview {
   final Offset center;
   final String? existingNoteId;
   final bool isRest;
+
+  /// True only when the pointer is over a rest already present in the score.
+  /// Rest placement over a note still needs a visible ghost preview.
+  final bool isRestTarget;
   final MusicalPosition? exactPosition;
 
   @override
@@ -51,11 +56,34 @@ final class StaffNotePreview {
       other.instrument.id == instrument.id &&
       other.tick == tick &&
       other.existingNoteId == existingNoteId &&
-      other.isRest == isRest;
+      other.isRest == isRest &&
+      other.isRestTarget == isRestTarget;
 
   @override
-  int get hashCode =>
-      Object.hash(measureId, instrument.id, tick, existingNoteId, isRest);
+  int get hashCode => Object.hash(
+    measureId,
+    instrument.id,
+    tick,
+    existingNoteId,
+    isRest,
+    isRestTarget,
+  );
+}
+
+final class StaffRestHit {
+  const StaffRestHit({
+    required this.measureId,
+    required this.restId,
+    required this.instrumentId,
+    required this.tick,
+    required this.glyphOrigin,
+  });
+
+  final String measureId;
+  final String restId;
+  final String instrumentId;
+  final int tick;
+  final Offset glyphOrigin;
 }
 
 class StaffPainter extends CustomPainter {
@@ -72,6 +100,7 @@ class StaffPainter extends CustomPainter {
     this.insertionCursorTick,
     this.voicing = StaffVoicing.handsFeet,
     this.hoveredTimeSignatureMeasureId,
+    this.hoveredRestId,
     this.notePreview,
     this.previewDurationTicks = 240,
     this.highlightedMeasureId,
@@ -100,6 +129,7 @@ class StaffPainter extends CustomPainter {
   final int? insertionCursorTick;
   final StaffVoicing voicing;
   final String? hoveredTimeSignatureMeasureId;
+  final String? hoveredRestId;
   final StaffNotePreview? notePreview;
   final int previewDurationTicks;
   final String? highlightedMeasureId;
@@ -125,6 +155,7 @@ class StaffPainter extends CustomPainter {
   /// Prevents a section label from being repeated when a system continues it.
   final bool firstMeasureContinuesSection;
   final _restLayouts = <int, Map<StaffToken, Offset>>{};
+  final _notationPlans = <int, NotationPlan>{};
   static const scale = 1.2;
   static const height = 272.0;
   static const staffLinesTop = 88.0;
@@ -157,6 +188,9 @@ class StaffPainter extends CustomPainter {
       height + paddingFor(pattern) * 2 * scale;
   double get renderedHeight => heightFor(pattern);
   double get staffTop => staffLinesTop + paddingFor(pattern);
+
+  NotationPlan _notationPlanFor(int index, Measure measure) => _notationPlans
+      .putIfAbsent(index, () => StaffRhythm.plan(measure, voicing));
 
   Map<String, double> _headOffsets(
     List<DrumNote> notes, {
@@ -537,6 +571,80 @@ class StaffPainter extends CustomPainter {
     return nearest;
   }
 
+  /// Hit-tests the visible ink of an explicitly entered rest, using the same
+  /// layout positions as painting so rests remain targetable when collision
+  /// avoidance moves them away from their rhythmic onset.
+  StaffRestHit? restAt(Offset point) {
+    final Offset localPoint = point / scale;
+    var left = 60.0;
+    for (var index = 0; index < pattern.measureCount; index++) {
+      final Measure measure = pattern.measures[index];
+      final NotationPlan plan = _notationPlanFor(index, measure);
+      final StaffMeasureLayout geometry = measureLayout(index);
+      final double start = left + geometry.startInset;
+      final double usable = geometry.usable;
+      double x(num tick) => start + tick / measure.lengthTicks * usable;
+      final Map<StaffToken, Offset> positions = _restLayouts.putIfAbsent(
+        index,
+        () => StaffRestLayout.positions(plan, x, staffTop: staffTop),
+      );
+
+      for (final voice in plan.voices) {
+        for (final StaffToken token in voice.tokens) {
+          if (!token.isRest ||
+              token.isSpacer ||
+              token.isMeasureRest ||
+              token.restSourceIds.isEmpty) {
+            continue;
+          }
+          final Offset? origin = positions[token];
+          if (origin == null ||
+              !StaffRestLayout.hitBounds(
+                token,
+                origin,
+              ).inflate(4).contains(localPoint)) {
+            continue;
+          }
+          final double tokenTick = token.positionTicks;
+          final StaffRest? sourceRest = measure.rests.where((StaffRest rest) {
+            final DrumInstrument? instrument = DrumKit.byId(rest.instrumentId);
+            return token.restSourceIds.contains(rest.id) &&
+                instrument != null &&
+                voicing.voiceOf(instrument) == voice.profileVoice &&
+                tokenTick >= rest.tick - .001 &&
+                tokenTick < rest.tick + rest.durationTicks - .001;
+          }).firstOrNull;
+          if (sourceRest == null) continue;
+          return StaffRestHit(
+            measureId: measure.id,
+            restId: sourceRest.id,
+            instrumentId: sourceRest.instrumentId,
+            tick: sourceRest.tick,
+            glyphOrigin: origin * scale,
+          );
+        }
+      }
+      left += barWidth(index);
+    }
+    return null;
+  }
+
+  double restPreviewY(Measure measure, DrumInstrument instrument, int ticks) {
+    final profiles = {
+      voicing.voiceOf(instrument),
+      for (final note in measure.notes)
+        voicing.voiceOf(DrumKit.requireById(note.instrumentId)),
+      for (final rest in measure.rests)
+        voicing.voiceOf(DrumKit.requireById(rest.instrumentId)),
+    };
+    return StaffRestLayout.preferredY(
+      baseDuration: NoteDuration.base(ticks),
+      defaultUp: voicing.voiceOf(instrument) == 0,
+      multipleVoices: measure.notes.isNotEmpty && profiles.length > 1,
+      staffTop: staffTop,
+    );
+  }
+
   /// Maps a score hover to the nearest drum pitch and selected note value.
   /// The preview is limited to the currently selected measure.
   StaffNotePreview? previewAt(
@@ -597,7 +705,9 @@ class StaffPainter extends CustomPainter {
               hoveredNote.musicalPosition.approximateTicks /
                   measure.lengthTicks *
                   usable,
-          staffTop + StaffRhythm.position(hoveredInstrument.id) * 5.0,
+          isRest
+              ? staffTop + 20
+              : staffTop + StaffRhythm.position(hoveredInstrument.id) * 5.0,
         ),
         existingNoteId: hoveredNote.id,
         isRest: isRest,
@@ -674,10 +784,13 @@ class StaffPainter extends CustomPainter {
       tick: tick,
       center: Offset(
         start + tick / measure.lengthTicks * usable,
-        staffTop + staffPosition * 5.0,
+        isRest
+            ? restPreviewY(measure, instrument, durationTicks)
+            : staffTop + staffPosition * 5.0,
       ),
       existingNoteId: existingAtPosition?.id ?? existingRest?.id,
       isRest: isRest,
+      isRestTarget: existingRest != null,
     );
   }
 
@@ -1114,8 +1227,10 @@ class StaffPainter extends CustomPainter {
     double size = 12,
     bool music = false,
     bool alignLeft = false,
+    bool glow = false,
     Color? color,
   }) {
+    final Color foreground = color ?? palette.textPrimary;
     final p = TextPainter(
       text: TextSpan(
         text: s,
@@ -1123,13 +1238,21 @@ class StaffPainter extends CustomPainter {
             ? TextStyle(
                 fontFamily: 'Bravura',
                 fontSize: size,
-                color: color ?? palette.textPrimary,
+                color: foreground,
+                shadows: glow
+                    ? [
+                        Shadow(
+                          color: foreground.withValues(alpha: .28),
+                          blurRadius: size * .16,
+                        ),
+                        Shadow(
+                          color: foreground.withValues(alpha: .32),
+                          blurRadius: size * .07,
+                        ),
+                      ]
+                    : null,
               )
-            : StudioTypography.figure(
-                palette,
-                size: size,
-                color: color ?? palette.textPrimary,
-              ),
+            : StudioTypography.figure(palette, size: size, color: foreground),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
@@ -1409,7 +1532,7 @@ class StaffPainter extends CustomPainter {
             ..strokeCap = StrokeCap.round,
         );
       }
-      final notationPlan = StaffRhythm.plan(m, voicing);
+      final notationPlan = _notationPlanFor(index, m);
       final restPositions = _restLayouts.putIfAbsent(
         index,
         () => StaffRestLayout.positions(
@@ -1420,20 +1543,6 @@ class StaffPainter extends CustomPainter {
         ),
       );
       for (final notationVoice in notationPlan.voices) {
-        if (m.notes.isEmpty &&
-            m.rests.isEmpty &&
-            notationVoice.tuplets.isEmpty) {
-          text(
-            canvas,
-            '\uE4E3',
-            _snapStaffCoordinate(left + w / 2),
-            _snapStaffCoordinate(top + 20),
-            size: 31,
-            music: true,
-            color: palette.textPrimary,
-          );
-          continue;
-        }
         final tokens = notationVoice.tokens;
         final beamLinks = notationVoice.beams;
         final stemDirections = notationVoice.directions;
@@ -1452,24 +1561,37 @@ class StaffPainter extends CustomPainter {
             x(t.positionTicks) + notationVoice.engravingOffset,
           );
           if (t.isRest) {
-            final glyph = switch (t.baseDuration) {
-              >= 3840 => '\uE4E3',
-              >= 1920 => '\uE4E4',
-              >= 960 => '\uE4E5',
-              >= 480 => '\uE4E6',
-              >= 240 => '\uE4E7',
-              >= 120 => '\uE4E8',
-              _ => '\uE4E9',
-            };
-            text(
-              canvas,
-              glyph,
-              restPositions[t]?.dx ?? xx,
-              restPositions[t]?.dy ?? ((up ? 77 : 143) + paddingFor(pattern)),
-              size: 31,
-              music: true,
-              color: palette.textPrimary,
-            );
+            final glyph = StaffRestLayout.glyphForDuration(t.baseDuration);
+            final Offset restOrigin =
+                restPositions[t] ??
+                Offset(xx, (up ? 77 : 143) + paddingFor(pattern));
+            final bool restHovered =
+                hoveredRestId != null &&
+                t.restSourceIds.contains(hoveredRestId);
+            if (t.baseDuration >= 1920) {
+              StaffGlyphs.draw(
+                canvas,
+                glyph,
+                restOrigin,
+                palette.textPrimary,
+                size: 31,
+                glow: restHovered,
+              );
+            } else {
+              text(
+                canvas,
+                glyph,
+                restOrigin.dx,
+                restOrigin.dy,
+                size: 31,
+                music: true,
+                glow: restHovered,
+                color: palette.textPrimary,
+              );
+            }
+            if (t.dotted) {
+              canvas.drawCircle(restOrigin + const Offset(11, -1), 1.6, ink);
+            }
           } else {
             final headOffsets = _headOffsets(t.notes, stemsUp: up);
             for (final n in t.notes) {
@@ -2066,7 +2188,9 @@ class StaffPainter extends CustomPainter {
       );
     }
     final StaffNotePreview? preview = notePreview;
-    if (preview != null && preview.existingNoteId == null) {
+    if (preview != null &&
+        (preview.existingNoteId == null ||
+            (preview.isRest && !preview.isRestTarget))) {
       final Color previewColor = palette.textPrimary.withValues(alpha: .24);
       if (preview.isRest) {
         final String glyph = switch (previewDurationTicks) {
@@ -2163,6 +2287,7 @@ class StaffPainter extends CustomPainter {
       tieContext != old.tieContext ||
       voicing != old.voicing ||
       hoveredTimeSignatureMeasureId != old.hoveredTimeSignatureMeasureId ||
+      hoveredRestId != old.hoveredRestId ||
       notePreview != old.notePreview ||
       previewDurationTicks != old.previewDurationTicks ||
       highlightedMeasureId != old.highlightedMeasureId ||

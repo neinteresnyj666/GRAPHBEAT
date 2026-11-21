@@ -155,7 +155,9 @@ final class EditorState {
   final bool placementIsRest;
 
   static final _scoreProjections =
-      Expando<({Set<String> visible, DrumPattern score})>();
+      Expando<
+        ({Set<String> visible, PlaybackFilter filter, DrumPattern score})
+      >();
 
   /// Share the filtered score across selection, zoom and other view changes.
   late final DrumPattern scorePattern = _projectVisibleScore();
@@ -168,17 +170,24 @@ final class EditorState {
         .toSet();
     final cached = _scoreProjections[pattern];
     if (cached != null &&
+        cached.filter == playbackFilter &&
         cached.visible.length == visible.length &&
         cached.visible.containsAll(visible)) {
       return cached.score;
     }
 
     final measures = <Measure>[];
-    final visibilityKey = (visible.toList()..sort()).join('|');
+    final visibilityKey =
+        '${playbackFilter.name}:${(visible.toList()..sort()).join('|')}';
+    // Entered rests are score symbols, not hits on a visible grid row. Their
+    // instrument anchor chooses a voice but must not make them disappear when
+    // that instrument has no row in the kit. Audition filtering still applies.
+    bool includesRest(StaffRest rest) =>
+        playbackFilter.includes(DrumKit.requireById(rest.instrumentId));
     var filtered = false;
     for (final measure in pattern.measures) {
       if (measure.notes.every((note) => visible.contains(note.instrumentId)) &&
-          measure.rests.every((rest) => visible.contains(rest.instrumentId))) {
+          measure.rests.every(includesRest)) {
         measures.add(measure);
       } else {
         filtered = true;
@@ -189,16 +198,18 @@ final class EditorState {
               notes: measure.notes
                   .where((note) => visible.contains(note.instrumentId))
                   .toList(),
-              rests: measure.rests
-                  .where((rest) => visible.contains(rest.instrumentId))
-                  .toList(),
+              rests: measure.rests.where(includesRest).toList(),
             ),
           ),
         );
       }
     }
     final score = filtered ? pattern.copyWith(measures: measures) : pattern;
-    _scoreProjections[pattern] = (visible: visible, score: score);
+    _scoreProjections[pattern] = (
+      visible: visible,
+      filter: playbackFilter,
+      score: score,
+    );
     return score;
   }
 

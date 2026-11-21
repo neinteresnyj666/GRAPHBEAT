@@ -1016,11 +1016,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                                   }
                                 },
                                 onToggleDot: controller.togglePlacementDot,
+                                canToggleDot: controller.canTogglePlacementDot,
                                 canSetDuration:
                                     controller.canSetPlacementDuration,
-                                onRest: () => controller.setPlacementRest(
-                                  !state.placementIsRest,
-                                ),
+                                onRest: controller.toggleRest,
                                 onArticulation: controller.setArticulation,
                                 onStrongAccent: controller.setSelectedMarcato,
                                 onDynamic: (bool crescendo) =>

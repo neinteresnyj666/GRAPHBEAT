@@ -14,6 +14,7 @@ import 'package:ostinato/features/projects/presentation/score_pdf_export.dart';
 import 'package:ostinato/features/playback/domain/pattern_audio.dart';
 
 import '../fixtures/notation_examples.dart';
+import '../domain/entered_rests_test.dart' show restFixture;
 
 Future<ui.Image> raster(
   DrumPattern p,
@@ -52,6 +53,26 @@ void main() {
           ),
         );
       await loader.load();
+    }
+  });
+  test('blank bars paint only staff lines in the writing area', () async {
+    for (final mode in StaffVoicing.values) {
+      final image = await raster(restFixture(), mode);
+      final data = (await image.toByteData())!;
+      // Away from the clef, meter, measure number and barlines, every column
+      // must match: a hard-coded whole-rest fallback would add ink here.
+      for (var y = 110; y < 220; y++) {
+        final reference = (y * image.width + (image.width * .8).floor()) * 4;
+        for (var x = (image.width * .3).floor(); x < image.width * .75; x++) {
+          final at = (y * image.width + x) * 4;
+          expect(
+            data.getUint32(at),
+            data.getUint32(reference),
+            reason: '$mode unexpected ink at $x,$y',
+          );
+        }
+      }
+      image.dispose();
     }
   });
   test('screen pixels and exported vector notation are identical on every input grid', () async {

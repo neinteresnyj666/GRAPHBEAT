@@ -428,7 +428,9 @@ void main() {
     final before = EditorState.initial(pattern: p)
         .copyWith(visibleInstrumentIds: ['snare']);
     final first = before.scorePattern.measures.single;
-    expect(first.rests, isEmpty);
+    // Hiding a hit row must not discard authored score rests anchored there.
+    expect(first.rests.single.id, 'r');
+    expect(first.notes.map((n) => n.instrumentId), ['snare']);
     for (final grid in GridSubdivision.values) {
       final after = before.copyWith(
         pattern: p.copyWith(grid: grid),

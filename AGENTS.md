@@ -171,6 +171,35 @@ readability; provide representative visual examples for review.
 Report implemented behavior, adopted musical/style rules, verification actually
 performed, and remaining limitations. Never claim checks that were not run.
 
+## Authored rest input
+
+Bars without note attacks are blank by default. Print only authored rests there;
+retain inferred silent coverage as nonprinting spacers, without automatic
+leading/trailing rest chains or whole-measure glyphs. This rule applies to the
+shared screen/PDF plan. Once the bar contains notes, retain ordinary rhythmic
+silence spelling. With rest input active, plain Up/Down do not change instruments;
+Shift+Up/Down still changes input duration. Rest-only bars use the central rest row.
+Authored rests are score symbols: their instrument anchor chooses a voice, not
+visibility in the grid rail. Score projection retains them without adding kit
+rows; only the explicit playback category filter may hide them. Cache projection
+by both visible hit instruments and playback category. Returning from duration
+or Rest controls restores the active score-input focus/position, never a hidden
+score or a modal's background. Duration changes resnap the ghost and W destination
+together. Tests cover full bars of eighth/sixteenth rests on non-kit anchors.
+
+R toggles score rest input without converting selected notes; W inserts at the
+preview and Q removes. Plain V is not an insertion shortcut; preserve Ctrl+V.
+The dock Rest command converts selected notes even when rest input is already on.
+Keep each selected written value and its physical instrument. Adjacent authored
+rests must not be compacted into inferred silence or a whole-measure rest.
+StaffToken.restSourceIds distinguishes authored rests from inferred silence and
+maps combined chord-rest glyphs back to their sources. Identical rests in one
+profile share a glyph; another voicing may split them without losing sources.
+Use the shared screen/PDF rest layout; independent profiles have separate rows.
+StaffRest currently stores integer ticks: reject fractional conversions atomically
+rather than rounding or deleting attacks without a representable explicit rest.
+Regression coverage: entered_rests_test.dart and score_rest_input_test.dart.
+
 ## Manual Linear stem buttons
 
 Manual stem buttons are enabled only in Linear. New commands store nullable

@@ -29,6 +29,7 @@ class NotationToolsDock extends StatelessWidget {
     required this.onDuration,
     required this.onToggleDot,
     required this.canSetDuration,
+    this.canToggleDot,
     required this.onArticulation,
     required this.onStrongAccent,
     required this.onDynamic,
@@ -62,6 +63,7 @@ class NotationToolsDock extends StatelessWidget {
   final ValueChanged<int> onDuration;
   final VoidCallback onToggleDot;
   final bool Function(int ticks) canSetDuration;
+  final bool Function()? canToggleDot;
   final ValueChanged<NoteArticulation> onArticulation;
   final VoidCallback onStrongAccent;
   final ValueChanged<bool> onDynamic;
@@ -197,9 +199,9 @@ class NotationToolsDock extends StatelessWidget {
                 _ToolButton(
                   label: 'Dotted duration',
                   selected: NoteDuration.isDotted(durationTicks),
-                  enabled: canSetDuration(
-                    NoteDuration.toggleDot(durationTicks),
-                  ),
+                  enabled:
+                      canToggleDot?.call() ??
+                      canSetDuration(NoteDuration.toggleDot(durationTicks)),
                   palette: p,
                   onTap: onToggleDot,
                   child: SizedBox(

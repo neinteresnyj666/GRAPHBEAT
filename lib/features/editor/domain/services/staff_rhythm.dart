@@ -22,6 +22,7 @@ class StaffToken {
     this.tieToNext = false,
     this.isMeasureRest = false,
     this.isSpacer = false,
+    this.restSourceIds = const {},
   });
   final int tick;
   final int duration;
@@ -36,6 +37,9 @@ class StaffToken {
 
   /// Time outside a local auxiliary voice; fills the plan without printed rests.
   final bool isSpacer;
+
+  /// Explicitly entered rests are authored values, not inferred silent padding.
+  final Set<String> restSourceIds;
   MusicalPosition get position =>
       exactPosition ?? MusicalPosition.fromTicks(tick);
   MusicalPosition get length =>
@@ -165,8 +169,50 @@ abstract final class StaffRhythm {
   static MusicalPosition _min(MusicalPosition a, MusicalPosition b) =>
       a.compareTo(b) < 0 ? a : b;
 
-  static NotationPlan plan(Measure bar, StaffVoicing mode) =>
-      (_plans[bar] ??= {}).putIfAbsent(mode, () => _buildPlan(bar, mode));
+  static NotationPlan plan(
+    Measure bar,
+    StaffVoicing mode,
+  ) => (_plans[bar] ??= {}).putIfAbsent(mode, () {
+    final result = _buildPlan(bar, mode);
+    if (bar.notes.isNotEmpty) return result;
+    // A bar without attacks is a blank writing surface. Keep exact silent
+    // coverage for consumers, but print only rests the user actually entered.
+    return NotationPlan(
+      meter: result.meter,
+      voices: List.unmodifiable([
+        for (final voice in result.voices)
+          NotationVoice(
+            index: voice.index,
+            profileVoice: voice.profileVoice,
+            lane: voice.lane,
+            engravingLevel: voice.engravingLevel,
+            resolvedDirections: voice.resolvedDirections,
+            beams: voice.beams,
+            tuplets: List.unmodifiable(
+              voice.tuplets.where(
+                (group) => voice.tokens.any(
+                  (t) => t.restSourceIds.isNotEmpty && t.tupletId == group.id,
+                ),
+              ),
+            ),
+            tokens: List.unmodifiable([
+              for (final token in voice.tokens)
+                if (token.restSourceIds.isEmpty)
+                  StaffToken(
+                    token.tick,
+                    token.duration,
+                    const [],
+                    exactPosition: token.position,
+                    exactDuration: token.length,
+                    isSpacer: true,
+                  )
+                else
+                  token,
+            ]),
+          ),
+      ]),
+    );
+  });
 
   /// Regional tuplets are musical spans, not permanent instrument voices.
   /// Sequential and aligned compatible groups can use the ordinary voice plan.
@@ -323,6 +369,7 @@ abstract final class StaffRhythm {
               : <StaffToken>[
                   for (final t in v.tokens)
                     if (t.isRest &&
+                        t.restSourceIds.isEmpty &&
                         ((t.position + t.length).compareTo(starts.first) <= 0 ||
                             t.position.compareTo(ends.last) >= 0))
                       StaffToken(
@@ -493,7 +540,30 @@ abstract final class StaffRhythm {
           spans = next;
         }
         for (final (start, end) in spans) {
-          events.add(_NotationEvent(start, end, const [], sustained: true));
+          final duplicate = events.indexWhere(
+            (event) =>
+                event.notes.isEmpty && event.start == start && event.end == end,
+          );
+          if (duplicate < 0) {
+            events.add(
+              _NotationEvent(
+                start,
+                end,
+                const [],
+                sustained: true,
+                restSourceIds: {rest.id},
+              ),
+            );
+          } else {
+            final old = events[duplicate];
+            events[duplicate] = _NotationEvent(
+              start,
+              end,
+              const [],
+              sustained: true,
+              restSourceIds: {...old.restSourceIds, rest.id},
+            );
+          }
         }
       }
       events.sort((a, b) {
@@ -542,6 +612,7 @@ abstract final class StaffRhythm {
               meter,
               tuplets,
               sustained: event.sustained,
+              restSourceIds: event.restSourceIds,
             ),
           );
           cursor = event.end;
@@ -569,7 +640,9 @@ abstract final class StaffRhythm {
         final compact = <StaffToken>[];
         for (var i = 0; i < tokens.length; i++) {
           final first = tokens[i];
-          if (!first.isRest || first.isSpacer) {
+          if (!first.isRest ||
+              first.isSpacer ||
+              first.restSourceIds.isNotEmpty) {
             compact.add(first);
             continue;
           }
@@ -578,6 +651,7 @@ abstract final class StaffRhythm {
           while (last + 1 < tokens.length &&
               tokens[last + 1].isRest &&
               !tokens[last + 1].isSpacer &&
+              tokens[last + 1].restSourceIds.isEmpty &&
               tokens[last + 1].position == restEnd) {
             last++;
             restEnd = tokens[last].position + tokens[last].length;
@@ -1048,7 +1122,36 @@ abstract final class StaffRhythm {
     NotationMeter meter,
     List<NotationTuplet> groups, {
     bool sustained = false,
+    Set<String> restSourceIds = const {},
   }) {
+    if (restSourceIds.isNotEmpty) {
+      final group = _groupAt(start, groups);
+      final length = end - start;
+      final written = group == null
+          ? length
+          : (length * group.actualCount).dividedBy(group.normalCount);
+      final sameContext = group != null
+          ? end.compareTo(group.end) <= 0
+          : !groups.any(
+              (g) => g.start.compareTo(end) < 0 && g.end.compareTo(start) > 0,
+            );
+      if (sameContext &&
+          written.isWholeTick &&
+          NoteDuration.isSupported(written.wholeTicks)) {
+        return [
+          StaffToken(
+            start.approximateTicks.round(),
+            length.approximateTicks.round(),
+            const [],
+            exactPosition: start,
+            exactDuration: length,
+            tupletId: group?.id,
+            tupletBaseDuration: group == null ? null : written.wholeTicks,
+            restSourceIds: Set.unmodifiable(restSourceIds),
+          ),
+        ];
+      }
+    }
     final result = <StaffToken>[];
     var p = start;
     while (p.compareTo(end) < 0) {
@@ -1065,6 +1168,7 @@ abstract final class StaffRhythm {
                 const [],
                 exactPosition: p,
                 exactDuration: value,
+                restSourceIds: restSourceIds,
               ),
             );
             p = p + value;
@@ -1101,6 +1205,7 @@ abstract final class StaffRhythm {
           notes,
           exactPosition: p,
           exactDuration: value,
+          restSourceIds: restSourceIds,
           tupletId: g?.id,
           tupletBaseDuration: writtenBase,
           isContinuation: notes.isNotEmpty && !isFirst,
@@ -1359,8 +1464,10 @@ final class _NotationEvent {
     this.end,
     this.notes, {
     required this.sustained,
+    this.restSourceIds = const {},
   });
   final MusicalPosition start, end;
   final List<DrumNote> notes;
   final bool sustained;
+  final Set<String> restSourceIds;
 }

@@ -77,6 +77,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   ];
 
   String? _hoveredTimeSignatureMeasureId;
+  String? _hoveredRestId;
   StaffNotePreview? _editPreview;
   int? _announcedDurationTicks;
   GridMode? _announcedGridMode;
@@ -87,6 +88,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   Offset? _selectionStart;
   Offset? _selectionCurrent;
   bool _instrumentCycleModifierHeld = false;
+  bool _leftControlDown = false;
+  bool _rightControlDown = false;
+  bool _controlTapPending = false;
+  bool _controlUsedForChord = false;
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'score-staff');
   StaffPainter? _currentPainter;
   (DrumPattern, int)? _focusedScoreKey;
@@ -116,11 +121,117 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     super.dispose();
   }
 
+  void _resumeScoreInput({bool resnap = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !widget.active ||
+          widget.focusedMeasureId == null ||
+          _editPreview == null ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      final state = ref.read(editorControllerProvider);
+      final preview = _editPreview!;
+      final measure = state.pattern.measureById(preview.measureId);
+      final painter = _currentPainter;
+      if (measure == null ||
+          painter == null ||
+          preview.measureId != widget.focusedMeasureId) {
+        return;
+      }
+      if (resnap) {
+        final duration = state.placementDurationTicks;
+        final group = TupletGrid.groupAt(
+          measure,
+          preview.instrument.id,
+          preview.exactPosition ?? MusicalPosition.fromTicks(preview.tick),
+        );
+        final maxTick =
+            math.max(0, (measure.lengthTicks - duration) ~/ duration) *
+            duration;
+        final tick = group == null
+            ? ((preview.tick / duration).round() * duration).clamp(0, maxTick)
+            : preview.tick;
+        setState(
+          () => _editPreview = _previewForPosition(
+            painter,
+            state,
+            preview.measureId,
+            preview.instrument.id,
+            tick,
+          ),
+        );
+      }
+      _keyboardFocusNode.requestFocus();
+    });
+  }
+
   KeyEventResult _handleScoreKeyEvent(FocusNode node, KeyEvent event) {
+    final bool isLeftControl =
+        event.logicalKey == LogicalKeyboardKey.controlLeft;
+    final bool isRightControl =
+        event.logicalKey == LogicalKeyboardKey.controlRight;
+    if (isLeftControl || isRightControl) {
+      if (event is KeyDownEvent) {
+        if (isLeftControl) {
+          _leftControlDown = true;
+        } else {
+          _rightControlDown = true;
+        }
+        if (!_controlTapPending) {
+          final String? focusedId = widget.focusedMeasureId;
+          final EditorState state = ref.read(editorControllerProvider);
+          _controlTapPending =
+              focusedId != null && focusedId == state.selectedMeasureId;
+          _controlUsedForChord = false;
+        }
+        return KeyEventResult.ignored;
+      }
+      if (event is KeyUpEvent) {
+        if (isLeftControl) {
+          _leftControlDown = false;
+        } else {
+          _rightControlDown = false;
+        }
+        if (!_leftControlDown && !_rightControlDown) {
+          final bool shouldToggle = _controlTapPending && !_controlUsedForChord;
+          _controlTapPending = false;
+          _controlUsedForChord = false;
+          if (shouldToggle && mounted) {
+            final String? focusedId = widget.focusedMeasureId;
+            final EditorState state = ref.read(editorControllerProvider);
+            if (focusedId != null && focusedId == state.selectedMeasureId) {
+              final GridMode nextMode = state.grid.isTriplet
+                  ? GridMode.straight
+                  : GridMode.triplet;
+              ref.read(editorControllerProvider.notifier).setGridMode(nextMode);
+              _announceGridMode(nextMode);
+              return KeyEventResult.handled;
+            }
+          }
+        }
+        return KeyEventResult.ignored;
+      }
+    } else if (event is KeyDownEvent &&
+        (_leftControlDown || _rightControlDown)) {
+      _controlUsedForChord = true;
+    }
+
     if (event is KeyUpEvent && event.logicalKey == LogicalKeyboardKey.keyE) {
       _instrumentCycleModifierHeld = false;
       return KeyEventResult.handled;
     }
+    if (event is KeyDownEvent &&
+        widget.focusedMeasureId != null &&
+        event.logicalKey == LogicalKeyboardKey.keyR &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isShiftPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed) {
+      ref.read(editorControllerProvider.notifier).toggleRestInput();
+      return KeyEventResult.handled;
+    }
+
     final String? measureId = widget.focusedMeasureId;
     final StaffNotePreview? preview = _editPreview;
     if (event is! KeyDownEvent || measureId == null || preview == null) {
@@ -139,23 +250,14 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         !HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isAltPressed &&
         !HardwareKeyboard.instance.isMetaPressed;
-    final bool controlOnly =
-        HardwareKeyboard.instance.isControlPressed &&
+    if (!HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isShiftPressed &&
         !HardwareKeyboard.instance.isAltPressed &&
-        !HardwareKeyboard.instance.isMetaPressed;
-
-    if (controlOnly &&
-        (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
-            event.logicalKey == LogicalKeyboardKey.arrowRight)) {
-      final GridMode nextMode = state.grid.isTriplet
-          ? GridMode.straight
-          : GridMode.triplet;
-      ref.read(editorControllerProvider.notifier).setGridMode(nextMode);
-      _announceGridMode(nextMode);
+        !HardwareKeyboard.instance.isMetaPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyD) {
+      ref.read(editorControllerProvider.notifier).togglePlacementDot();
       return KeyEventResult.handled;
     }
-
     if (shiftOnly &&
         !HardwareKeyboard.instance.isControlPressed &&
         (event.logicalKey == LogicalKeyboardKey.arrowUp ||
@@ -188,17 +290,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         default:
           break;
       }
-    }
-
-    if (!HardwareKeyboard.instance.isControlPressed &&
-        !HardwareKeyboard.instance.isShiftPressed &&
-        !HardwareKeyboard.instance.isAltPressed &&
-        !HardwareKeyboard.instance.isMetaPressed &&
-        event.logicalKey == LogicalKeyboardKey.keyR) {
-      // Match the palette's rest action: convert the current selection, or
-      // make subsequent W placements rests at the selected duration.
-      ref.read(editorControllerProvider.notifier).setPlacementRest(true);
-      return KeyEventResult.handled;
     }
 
     if (event.logicalKey == LogicalKeyboardKey.keyE &&
@@ -248,14 +339,18 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                 preview.exactPosition ?? MusicalPosition.fromTicks(tick),
               ).approximateTicks.round()
             : ((tick + duration ~/ 2) ~/ duration) * duration;
-        if (state.placementIsRest) {
-          editor.removeScoreRestAt(
-            measureId: measureId,
-            voiceAnchor: preview.instrument,
-            tick: snappedTick,
-            durationTicks: duration,
-          );
-        } else {
+        final StaffRest? hoveredRest = measure.rests
+            .where((StaffRest rest) => rest.id == preview.existingNoteId)
+            .firstOrNull;
+        final bool removedRest = editor.removeScoreRestAt(
+          measureId: measureId,
+          voiceAnchor: hoveredRest == null
+              ? preview.instrument
+              : DrumKit.requireById(hoveredRest.instrumentId),
+          tick: hoveredRest?.tick ?? snappedTick,
+          durationTicks: hoveredRest?.durationTicks ?? duration,
+        );
+        if (!removedRest && !state.placementIsRest) {
           final DrumNote? targetNote = measure.noteAt(
             preview.instrument.id,
             snappedTick,
@@ -287,6 +382,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         break;
       case LogicalKeyboardKey.arrowUp:
       case LogicalKeyboardKey.arrowDown:
+        if (state.placementIsRest) return KeyEventResult.handled;
         final direction = event.logicalKey == LogicalKeyboardKey.arrowUp
             ? 1
             : -1;
@@ -509,46 +605,32 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     final geometry = painter.measureLayout(displayMeasureIndex);
     final int safeTick = tick.clamp(0, measure.lengthTicks - 1);
     final int voice = state.voicing.voiceOf(instrument);
-    final StaffRest? existingRest = state.placementIsRest
-        ? measure.rests.where((StaffRest rest) {
-            return state.voicing.voiceOf(
-                      DrumKit.requireById(rest.instrumentId),
-                    ) ==
-                    voice &&
-                rest.tick == safeTick;
-          }).firstOrNull
-        : null;
+    final StaffRest? existingRest = measure.rests.where((StaffRest rest) {
+      return state.voicing.voiceOf(DrumKit.requireById(rest.instrumentId)) ==
+              voice &&
+          rest.tick == safeTick;
+    }).firstOrNull;
     return StaffNotePreview(
       measureId: measureId,
       instrument: instrument,
       tick: safeTick,
       center: Offset(
         left + geometry.x(safeTick),
-        88 + StaffRhythm.position(instrumentId) * 5.0,
+        state.placementIsRest || existingRest != null
+            ? painter.restPreviewY(
+                measure,
+                instrument,
+                state.placementDurationTicks,
+              )
+            : painter.staffTop + StaffRhythm.position(instrumentId) * 5.0,
       ),
-      existingNoteId: state.placementIsRest
-          ? existingRest?.id
-          : measure.noteAt(instrumentId, safeTick)?.id,
-      isRest: state.placementIsRest,
-    );
-  }
-
-  void _placeScoreCursor(
-    Offset position,
-    String measureId,
-    StaffPainter painter,
-    EditorState state,
-  ) {
-    final controller = ref.read(editorControllerProvider.notifier);
-    if (state.loopRange == null) controller.clearSelection();
-    controller.setGridInsertionCursor(
-      measureId: measureId,
-      tick: painter.snappedMeasureTickForX(
-        measureId,
-        position.dx,
-        state.grid.tickStep,
-      ),
-      surface: CursorSurface.score,
+      existingNoteId:
+          existingRest?.id ??
+          (state.placementIsRest
+              ? null
+              : measure.noteAt(instrumentId, safeTick)?.id),
+      isRest: state.placementIsRest || existingRest != null,
+      isRestTarget: existingRest != null,
     );
   }
 
@@ -711,6 +793,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         (editor) => editor.placementDurationRevision,
       ),
       (previous, next) {
+        _resumeScoreInput(resnap: true);
         final int duration = ref
             .read(editorControllerProvider)
             .placementDurationTicks;
@@ -724,6 +807,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
           if (mounted) setState(() => _announcedDurationTicks = null);
         });
       },
+    );
+    ref.listen<bool>(
+      editorControllerProvider.select((editor) => editor.placementIsRest),
+      (previous, next) => _resumeScoreInput(),
     );
     final DrumPattern fullScorePattern = state.scorePattern;
     final int focusedMeasureIndex = widget.focusedMeasureId == null
@@ -792,6 +879,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: state.voicing,
       hoveredTimeSignatureMeasureId: _hoveredTimeSignatureMeasureId,
+      hoveredRestId: _hoveredRestId,
       notePreview: activePreview,
       previewDurationTicks: state.placementDurationTicks,
       insertionCursorTick:
@@ -816,6 +904,10 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       onFocusChange: (hasFocus) {
         if (!hasFocus) {
           _instrumentCycleModifierHeld = false;
+          _leftControlDown = false;
+          _rightControlDown = false;
+          _controlTapPending = false;
+          _controlUsedForChord = false;
         }
       },
       child: Listener(
@@ -837,14 +929,25 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                     onPointerSignal: _onScorePointerSignal,
                     child: MouseRegion(
                       onHover: (event) {
+                        final restHit =
+                            widget.focusedMeasureId == state.selectedMeasureId
+                            ? painter.restAt(event.localPosition)
+                            : null;
                         final measureId =
                             widget.focusedMeasureId == state.selectedMeasureId
                             ? painter.timeSignatureMeasureAt(
                                 event.localPosition,
                               )
                             : null;
-                        final preview =
-                            widget.focusedMeasureId == state.selectedMeasureId
+                        final preview = restHit != null
+                            ? _previewForPosition(
+                                painter,
+                                state,
+                                restHit.measureId,
+                                restHit.instrumentId,
+                                restHit.tick,
+                              )
+                            : widget.focusedMeasureId == state.selectedMeasureId
                             ? painter.previewAt(
                                 event.localPosition,
                                 selectedMeasureId: state.selectedMeasureId,
@@ -854,16 +957,22 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               )
                             : null;
                         if (measureId != _hoveredTimeSignatureMeasureId ||
+                            restHit?.restId != _hoveredRestId ||
                             (preview != null && preview != _editPreview)) {
                           setState(() {
                             _hoveredTimeSignatureMeasureId = measureId;
+                            _hoveredRestId = restHit?.restId;
                             if (preview != null) _editPreview = preview;
                           });
                         }
                       },
                       onExit: (_) {
-                        if (_hoveredTimeSignatureMeasureId != null) {
-                          setState(() => _hoveredTimeSignatureMeasureId = null);
+                        if (_hoveredTimeSignatureMeasureId != null ||
+                            _hoveredRestId != null) {
+                          setState(() {
+                            _hoveredTimeSignatureMeasureId = null;
+                            _hoveredRestId = null;
+                          });
                         }
                       },
                       child: GestureDetector(
@@ -1075,6 +1184,23 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             );
                             return;
                           }
+                          final restHit = widget.stickingMode
+                              ? null
+                              : painter.restAt(details.localPosition);
+                          if (restHit != null &&
+                              restHit.measureId == widget.focusedMeasureId) {
+                            setState(() {
+                              _hoveredRestId = restHit.restId;
+                              _editPreview = _previewForPosition(
+                                painter,
+                                state,
+                                restHit.measureId,
+                                restHit.instrumentId,
+                                restHit.tick,
+                              );
+                            });
+                            return;
+                          }
                           final editor = ref.read(
                             editorControllerProvider.notifier,
                           );
@@ -1089,7 +1215,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             return;
                           }
                           if (measureId == null) {
-                            editor.clearGridInsertionCursor();
                             return;
                           }
                           if (measureId == widget.focusedMeasureId) {
@@ -1104,12 +1229,6 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               setState(() => _editPreview = preview);
                             }
                           }
-                          _placeScoreCursor(
-                            details.localPosition,
-                            measureId,
-                            painter,
-                            state,
-                          );
                         },
                         child: Stack(
                           children: [
@@ -1234,14 +1353,20 @@ class _DurationAnnouncement extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String label = switch (durationTicks) {
-      960 => 'Quarter note',
-      480 => 'Eighth note',
-      240 => 'Sixteenth note',
-      120 => 'Thirty-second note',
-      60 => 'Sixty-fourth note',
+    final int baseDuration = NoteDuration.base(durationTicks);
+    final String baseLabel = switch (baseDuration) {
+      >= 3840 => 'Whole note',
+      >= 1920 => 'Half note',
+      >= 960 => 'Quarter note',
+      >= 480 => 'Eighth note',
+      >= 240 => 'Sixteenth note',
+      >= 120 => 'Thirty-second note',
+      >= 60 => 'Sixty-fourth note',
       _ => 'Note',
     };
+    final String label = NoteDuration.isDotted(durationTicks)
+        ? 'Dotted $baseLabel'
+        : baseLabel;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: palette.surfaceElevated.withValues(alpha: .96),
@@ -1483,24 +1608,20 @@ class _DurationNotePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Offset head = Offset(9, size.height - 7);
+    final int baseDuration = NoteDuration.base(durationTicks);
+    final bool whole = baseDuration >= 3840;
+    final Offset head = whole
+        ? Offset(size.width / 2, size.height / 2)
+        : Offset(9, size.height - 7);
     StaffGlyphs.head(
       canvas,
       head,
       DrumKit.snare,
-      durationTicks,
+      baseDuration,
       NoteArticulation.normal,
       color,
     );
-    const Offset stemTip = Offset(15, 3);
-    canvas.drawLine(
-      Offset(head.dx + 5, head.dy - 1),
-      stemTip,
-      Paint()
-        ..color = color
-        ..strokeWidth = 1.5,
-    );
-    final int beams = switch (durationTicks) {
+    final int beams = switch (baseDuration) {
       960 => 0,
       480 => 1,
       240 => 2,
@@ -1508,7 +1629,24 @@ class _DurationNotePainter extends CustomPainter {
       60 => 4,
       _ => 0,
     };
-    if (beams > 0) StaffGlyphs.flag(canvas, stemTip, beams, true, color);
+    if (!whole) {
+      const Offset stemTip = Offset(15, 3);
+      canvas.drawLine(
+        Offset(head.dx + 5, head.dy - 1),
+        stemTip,
+        Paint()
+          ..color = color
+          ..strokeWidth = 1.5,
+      );
+      if (beams > 0) StaffGlyphs.flag(canvas, stemTip, beams, true, color);
+    }
+    if (NoteDuration.isDotted(durationTicks)) {
+      canvas.drawCircle(
+        Offset(head.dx + (whole ? 9 : 11), head.dy - 4),
+        1.6,
+        Paint()..color = color,
+      );
+    }
   }
 
   @override
