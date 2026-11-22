@@ -1844,7 +1844,7 @@ class StaffPainter extends CustomPainter {
                   StaffGlyphs.drawCentered(
                     canvas,
                     '\uE22A',
-                    Offset(xx, yy - 28),
+                    Offset(xx + StaffGlyphs.buzzRollCenteringOffset, yy - 28),
                     palette.textPrimary,
                   );
                 }
@@ -1919,7 +1919,10 @@ class StaffPainter extends CustomPainter {
                 StaffGlyphs.drawCentered(
                   canvas,
                   '\uE22A',
-                  Offset(stemX, stemEnd + (up ? 20 : -20)),
+                  Offset(
+                    stemX + StaffGlyphs.buzzRollCenteringOffset,
+                    stemEnd + (up ? 20 : -20),
+                  ),
                   palette.textPrimary,
                 );
               }

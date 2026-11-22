@@ -9,6 +9,13 @@ Keep the musical core, playback, persistence, editor, and assets in this project
 Do not add native platform targets. Run Flutter commands from this directory.
 Release output: `build/web`.
 
+## Build and restart after changes
+
+After every implementation change, rebuild the browser app with `flutter build web`
+from this directory and restart the app/server serving this project's `build/web`.
+Do not stop after formatting or static analysis: verify that the rebuilt output is
+the version being served so the user can see the change.
+
 ## Product goal
 
 Users enter drum parts through the Piano Roll / Step Sequencer and receive

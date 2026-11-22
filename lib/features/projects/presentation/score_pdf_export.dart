@@ -636,7 +636,7 @@ class _ScoreSvgPainter {
               _drawGlyph(
                 'bravura',
                 0xE22A,
-                xx,
+                xx + StaffGlyphs.buzzRollCenteringOffset,
                 yy - 28,
                 40,
                 centerVertically: true,
@@ -689,7 +689,7 @@ class _ScoreSvgPainter {
             _drawGlyph(
               'bravura',
               0xE22A,
-              stemX,
+              stemX + StaffGlyphs.buzzRollCenteringOffset,
               stemEnd + (up ? 20 : -20),
               40,
               centerVertically: true,

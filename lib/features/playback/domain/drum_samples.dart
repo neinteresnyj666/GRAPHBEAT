@@ -38,6 +38,10 @@ abstract final class DrumSamples {
   };
 
   static String keyFor(DrumNote note) {
+    if (note.roll?.kind == RollKind.buzz &&
+        DrumKit.familyId(note.instrumentId) == 'snare') {
+      return 'snare-ghost';
+    }
     return _key(note.instrumentId, note.articulation, note.technique);
   }
 

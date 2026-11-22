@@ -239,135 +239,139 @@ class _RudimentsScreenState extends State<RudimentsScreen> {
 
   Widget _catalog(StudioPalette p) => LayoutBuilder(
     builder: (context, box) {
-      final columns = box.maxWidth >= 1000
-          ? 4
-          : box.maxWidth >= 620
-          ? 2
-          : 1;
-      final cardWidth = (box.maxWidth - (columns - 1) * 20) / columns;
-      return SingleChildScrollView(
-        child: Column(
+      final families = RudimentFamily.values;
+      if (box.maxWidth >= 1000) {
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 20,
-              runSpacing: 24,
-              children: [
-                for (final family in RudimentFamily.values)
-                  SizedBox(
-                    width: cardWidth,
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(12, 14, 12, 18),
-                      decoration: BoxDecoration(
-                        border: Border(left: BorderSide(color: p.border)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                switch (family) {
-                                  RudimentFamily.rolls => Icons.graphic_eq,
-                                  RudimentFamily.paradiddles =>
-                                    Icons.swap_horiz,
-                                  RudimentFamily.flams =>
-                                    Icons.music_note_outlined,
-                                  RudimentFamily.drags => Icons.queue_music,
-                                },
-                                size: 25,
-                                color: p.textPrimary,
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                family.label.toUpperCase(),
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: 1.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Divider(color: p.border),
-                          const SizedBox(height: 8),
-                          for (final item in rudiments.where(
-                            (r) => r.family == family,
-                          ))
-                            Semantics(
-                              button: true,
-                              label: '${item.number}. ${item.name}',
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(6),
-                                  hoverColor: p.hoverOverlay,
-                                  onTap: () => _choose(item),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 10,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        SizedBox(
-                                          width: 30,
-                                          child: Text(
-                                            item.number.toString().padLeft(
-                                              2,
-                                              '0',
-                                            ),
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              color: p.textSecondary,
-                                              fontFeatures: const [
-                                                FontFeature.tabularFigures(),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                        Expanded(
-                                          child: Text(
-                                            item.name,
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                              height: 1.25,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var index = 0; index < families.length; index++) ...[
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: SingleChildScrollView(
+                          child: _familyContents(p, families[index]),
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                border: Border.all(color: p.border),
-                borderRadius: BorderRadius.circular(9),
+                    if (index < families.length - 1)
+                      SizedBox(width: 1, child: ColoredBox(color: p.border)),
+                  ],
+                ],
               ),
-              child: Text(
-                '40 ITEMS · 4 FAMILIES / SOURCE: DRUMEO',
-                style: TextStyle(
-                  color: p.textSecondary,
-                  fontSize: 11,
-                  letterSpacing: 1.4,
-                ),
+            ),
+          ],
+        );
+      }
+
+      final columns = box.maxWidth >= 620 ? 2 : 1;
+      final cardWidth = (box.maxWidth - (columns - 1) * 20) / columns;
+      return Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 20,
+                    runSpacing: 24,
+                    children: [
+                      for (final family in families)
+                        SizedBox(
+                          width: cardWidth,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 10),
+                            child: _familyContents(p, family),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget _familyContents(StudioPalette p, RudimentFamily family) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 14, 12, 18),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              switch (family) {
+                RudimentFamily.rolls => Icons.graphic_eq,
+                RudimentFamily.paradiddles => Icons.swap_horiz,
+                RudimentFamily.flams => Icons.music_note_outlined,
+                RudimentFamily.drags => Icons.queue_music,
+              },
+              size: 25,
+              color: p.textPrimary,
+            ),
+            const SizedBox(width: 12),
+            Text(
+              family.label.toUpperCase(),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.5,
               ),
             ),
           ],
         ),
-      );
-    },
+        const SizedBox(height: 12),
+        Divider(color: p.border),
+        const SizedBox(height: 8),
+        for (final item in rudiments.where((r) => r.family == family))
+          Semantics(
+            button: true,
+            label: '${item.number}. ${item.name}',
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                hoverColor: p.hoverOverlay,
+                onTap: () => _choose(item),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 30,
+                        child: Text(
+                          item.number.toString().padLeft(2, '0'),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: p.textSecondary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          item.name,
+                          style: const TextStyle(fontSize: 14, height: 1.25),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
   );
   Widget _detail(StudioPalette p) => SingleChildScrollView(
     child: Column(
@@ -530,10 +534,6 @@ class _RudimentsScreenState extends State<RudimentsScreen> {
               },
               icon: const Icon(Icons.edit_note),
               label: const Text('Open copy in editor'),
-            ),
-            SelectableText(
-              _selected!.source,
-              style: TextStyle(color: p.textSecondary, fontSize: 11),
             ),
           ],
         ),

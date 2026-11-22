@@ -7,11 +7,8 @@ UI/transport are in presentation/rudiments_screen.dart. The library is bundled,
 requires no Internet at runtime, and does not create a project on browsing.
 Open copy in editor creates a fresh project ID; existing editor tabs are retained.
 
-## Sources and musical interpretation
+## Notation references and musical interpretation
 
-- https://www.drumeo.com/beat/rudiments/
-- https://drumeoblog.s3.amazonaws.com/beat/wp-content/uploads/2022/10/24091139/DrumRudiments-NoQR.pdf
-- Individual Drumeo lesson URL is stored with each definition and shown in UI.
 - https://www.w3.org/2019/03/smufl13/tables/tremolos.html (buzzRoll U+E22A)
 
 The reference poster's above/below convention is represented as explicit R/L
@@ -22,7 +19,7 @@ Roll doubles use the existing measured-roll timing; the hand is repeated for the
 double, rather than assigning alternating hands to every sounded stroke.
 Expanded rolls reveal the underlying measured notes using the shared notation plan.
 Single Dragadiddle starts with a measured double replacing the first paradiddle
-note, rather than incorrectly adding two extra grace strokes (Drumeo lesson).
+note, rather than incorrectly adding two extra grace strokes.
 Flam Drag has R-(LL)-R / L-(RR)-L, with a flam on the first principal.
 
 GraceHit.sticking labels the small grace heads. GraceGroup.gainScale is optional:

@@ -9,6 +9,11 @@ import '../../domain/services/staff_rhythm.dart';
 /// Bravura uses four staff spaces per em. Draw at the musical baseline,
 /// not the centre of the font's (much taller) text line box.
 abstract final class StaffGlyphs {
+  /// E22A's visible bounds are centered on its glyph origin, while Bravura's
+  /// advance box is shifted right. Compensate when centering its text layout
+  /// so the visible buzz-roll Z aligns with the note stem.
+  static const double buzzRollCenteringOffset = 3.1;
+
   static final Map<int, double> _noteheadHalfWidths = <int, double>{};
   static const double beamThickness = 4;
   static const double beamSeparation = 8;
