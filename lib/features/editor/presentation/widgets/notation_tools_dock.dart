@@ -8,6 +8,7 @@ import '../../domain/entities/note_duration.dart';
 import '../painters/staff_glyphs.dart';
 import 'rhythm_tools.dart';
 import 'studio_menu.dart';
+import 'notation_tool_glyphs.dart';
 
 /// Editing commands shown in the existing empty gutter left of the instrument
 /// rail. Symbols use the same Bravura SMuFL note/rest glyph set as the score.
@@ -300,6 +301,23 @@ class NotationToolsDock extends StatelessWidget {
                   child: _GraceGlyph(color: p.textPrimary, drag: true),
                   onTap: () => onDrag?.call(),
                 ),
+                _ToolButton(
+                  label: 'Multiple bounce roll',
+                  selected: rollSpec?.kind == RollKind.buzz,
+                  enabled: rollEnabled,
+                  palette: p,
+                  selectedGlow: true,
+                  child: _BuzzRollGlyph(color: p.textPrimary),
+                  onTap: () => onRoll(
+                    rollSpec?.kind == RollKind.buzz
+                        ? null
+                        : RollSpec(
+                            kind: RollKind.buzz,
+                            slashes: 1,
+                            writtenDurationTicks: durationTicks,
+                          ),
+                  ),
+                ),
                 MenuAnchor(
                   style: studioMenuStyle(p),
                   menuChildren: [
@@ -453,7 +471,7 @@ class NotationToolsDock extends StatelessWidget {
                   selected: false,
                   enabled: multi,
                   palette: p,
-                  child: _BreakSecondaryGlyph(color: p.textPrimary),
+                  child: BreakSecondaryBeamGlyph(color: p.textPrimary),
                   onTap: () => onBeam(BeamDirective.breakSecondary),
                 ),
               ],
@@ -820,6 +838,42 @@ class _RollGlyph extends StatelessWidget {
   );
 }
 
+class _BuzzRollGlyph extends StatelessWidget {
+  const _BuzzRollGlyph({required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 22,
+    height: 22,
+    child: CustomPaint(painter: _BuzzRollGlyphPainter(color)),
+  );
+}
+
+class _BuzzRollGlyphPainter extends CustomPainter {
+  const _BuzzRollGlyphPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const double glyphSize = 24;
+    StaffGlyphs.drawCentered(
+      canvas,
+      String.fromCharCode(0xE22A),
+      Offset(
+        size.width / 2 + StaffGlyphs.buzzRollCenteringOffset * glyphSize / 40,
+        size.height / 2,
+      ),
+      color,
+      size: glyphSize,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BuzzRollGlyphPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
 class _AccentGlyph extends StatelessWidget {
   const _AccentGlyph({required this.color});
   final Color color;
@@ -892,69 +946,6 @@ class _MarcatoGlyphPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MarcatoGlyphPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-class _BreakSecondaryGlyph extends StatelessWidget {
-  const _BreakSecondaryGlyph({required this.color});
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 22,
-    height: 22,
-    child: CustomPaint(painter: _BreakSecondaryGlyphPainter(color)),
-  );
-}
-
-class _BreakSecondaryGlyphPainter extends CustomPainter {
-  const _BreakSecondaryGlyphPainter(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint link = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8;
-    final Paint center = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    // Match the chain/link pictogram: two short linked loops with a clean
-    // interruption through the middle, never a slash across the chain.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTRB(2.5, 6, 9.5, 16),
-        const Radius.circular(4.2),
-      ),
-      link,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTRB(12.5, 6, 19.5, 16),
-        const Radius.circular(4.2),
-      ),
-      link,
-    );
-    // The two small ends emphasize that the secondary connection is broken.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTRB(8.6, 9.2, 10.1, 12.8),
-        const Radius.circular(.5),
-      ),
-      center,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTRB(11.9, 9.2, 13.4, 12.8),
-        const Radius.circular(.5),
-      ),
-      center,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _BreakSecondaryGlyphPainter oldDelegate) =>
       oldDelegate.color != color;
 }
 
