@@ -261,6 +261,40 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   @override
   Widget build(BuildContext context) {
     final WidgetRef ref = this.ref;
+    ref.listen(
+      playbackProvider.select(
+        (PlaybackState value) => (
+          playing: value.playing,
+          sectionLoop: value.sectionLoop,
+          tick: value.tick,
+        ),
+      ),
+      (previous, current) {
+        if (!current.playing ||
+            !current.sectionLoop ||
+            _sheetView ||
+            !_staffEditMode) {
+          return;
+        }
+        final DrumPattern pattern = ref.read(editorControllerProvider).pattern;
+        double start = 0;
+        String? measureId;
+        for (final Measure measure in pattern.measures) {
+          final double end = start + measure.lengthTicks;
+          if (current.tick >= start && current.tick < end) {
+            measureId = measure.id;
+            break;
+          }
+          start = end;
+        }
+        measureId ??= pattern.measures.lastOrNull?.id;
+        if (measureId == null || measureId == _focusedMeasureId) return;
+        setState(() => _focusedMeasureId = measureId);
+        ref
+            .read(editorControllerProvider.notifier)
+            .selectMeasure(measureId, preserveRangeSelection: true);
+      },
+    );
     final EditorState state = ref.watch(editorControllerProvider);
     final EditorController controller = ref.read(
       editorControllerProvider.notifier,

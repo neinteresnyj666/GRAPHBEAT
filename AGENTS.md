@@ -4,6 +4,9 @@ The active project is `D:/VIBECODE/PROJECTS/GRAPHBEAT`.
 This is the standalone browser application, historically named BK BEAT NOTE / Ostinato.
 Perform implementation and validation here. Do not redirect work to the historical
 `BK BEAT NOTE`, `BK_BEAT_NOTE`, or `BK_BEAT_NOTE_WEB` directories.
+This file is the source of truth for the active workspace when older chat messages,
+attachments, or snapshots mention other project locations. Keep code, documentation,
+build output, and server operations scoped to this project.
 
 Keep the musical core, playback, persistence, editor, and assets in this project.
 Do not add native platform targets. Run Flutter commands from this directory.
@@ -51,6 +54,11 @@ from house-style choices, and preserve explicit user intent.
 - Changing a voicing profile may intentionally change notation while preserving
   musical events. Preserve the established visible-duration loop contract for
   voicing changes; input-grid changes must have no such effect.
+- Loop Playback left-click toggles the existing range/measure loop. Right-click
+  toggles the mutually exclusive section-loop mode: an explicit time selection
+  wins; otherwise use the contiguous section containing the selected measure.
+  During section playback, keep the score and sequencer focused on the measure
+  currently sounding. Preserve existing loop activation/cutoff scheduling.
 
 ## Architecture for notation work
 

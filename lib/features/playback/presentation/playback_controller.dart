@@ -31,23 +31,27 @@ final playbackPreferencesProvider = Provider<PlaybackPreferences>(
 class PlaybackPreferences extends ChangeNotifier {
   bool click = false;
   bool loop = true;
+  bool sectionLoop = false;
   bool clickOnly = false;
   MetronomeRate metronomeRate = MetronomeRate.quarter;
 
   void update({
     bool? click,
     bool? loop,
+    bool? sectionLoop,
     bool? clickOnly,
     MetronomeRate? metronomeRate,
   }) {
     final bool changed =
         (click != null && this.click != click) ||
         (loop != null && this.loop != loop) ||
+        (sectionLoop != null && this.sectionLoop != sectionLoop) ||
         (clickOnly != null && this.clickOnly != clickOnly) ||
         (metronomeRate != null && this.metronomeRate != metronomeRate);
     if (!changed) return;
     if (click != null) this.click = click;
     if (loop != null) this.loop = loop;
+    if (sectionLoop != null) this.sectionLoop = sectionLoop;
     if (clickOnly != null) this.clickOnly = clickOnly;
     if (metronomeRate != null) this.metronomeRate = metronomeRate;
     notifyListeners();
@@ -72,13 +76,14 @@ class PlaybackState {
     this.busy = false,
     this.click = false,
     this.loop = true,
+    this.sectionLoop = false,
     this.clickOnly = false,
     this.metronomeRate = MetronomeRate.quarter,
     this.tick = 0,
     this.error,
   });
 
-  final bool playing, busy, click, loop, clickOnly;
+  final bool playing, busy, click, loop, sectionLoop, clickOnly;
   final MetronomeRate metronomeRate;
   final double tick;
   final String? error;
@@ -120,7 +125,8 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (current.metronomeRate != preferences.metronomeRate) {
       _engine?.setMetronomeRate(preferences.metronomeRate.tickStep);
     }
-    if (current.loop != preferences.loop) {
+    if (current.loop != preferences.loop ||
+        current.sectionLoop != preferences.sectionLoop) {
       final editor = ref.read(editorControllerProvider);
       final bounds = _loopBounds(editor, useSelection: preferences.loop);
       _engine?.setLoop(
@@ -136,6 +142,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       busy: current.busy,
       click: preferences.click,
       loop: preferences.loop,
+      sectionLoop: preferences.sectionLoop,
       clickOnly: preferences.clickOnly,
       metronomeRate: preferences.metronomeRate,
       tick: current.tick,
@@ -155,6 +162,7 @@ class PlaybackController extends Notifier<PlaybackState> {
           playing: true,
           click: state.click,
           loop: state.loop,
+          sectionLoop: state.sectionLoop,
           clickOnly: state.clickOnly,
           metronomeRate: state.metronomeRate,
           tick: tick,
@@ -167,6 +175,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         state = PlaybackState(
           click: state.click,
           loop: state.loop,
+          sectionLoop: state.sectionLoop,
           clickOnly: state.clickOnly,
           metronomeRate: state.metronomeRate,
         );
@@ -292,6 +301,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     return PlaybackState(
       click: preferences.click,
       loop: preferences.loop,
+      sectionLoop: preferences.sectionLoop,
       clickOnly: preferences.clickOnly,
       metronomeRate: preferences.metronomeRate,
     );
@@ -315,13 +325,16 @@ class PlaybackController extends Notifier<PlaybackState> {
         .fold<int>(0, (total, measure) => total + measure.lengthTicks);
     final int scopedMeasureEnd =
         measureStartTick + pattern.measures[startIndex].lengthTicks;
-    _activeMeasureScope = measureScopeId == null
+    _activeMeasureScope = state.sectionLoop
+        ? _sectionBounds(pattern, startMeasureId)
+        : measureScopeId == null
         ? null
         : (measureStartTick, scopedMeasureEnd);
     state = PlaybackState(
       busy: true,
       click: state.click,
       loop: state.loop,
+      sectionLoop: state.sectionLoop,
       clickOnly: state.clickOnly,
       metronomeRate: state.metronomeRate,
     );
@@ -395,6 +408,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         playing: true,
         click: state.click,
         loop: state.loop,
+        sectionLoop: state.sectionLoop,
         clickOnly: state.clickOnly,
         metronomeRate: state.metronomeRate,
         tick: startTick.toDouble(),
@@ -404,6 +418,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         state = PlaybackState(
           click: state.click,
           loop: state.loop,
+          sectionLoop: state.sectionLoop,
           clickOnly: state.clickOnly,
           metronomeRate: state.metronomeRate,
           error: 'Audio could not start: $error',
@@ -417,11 +432,13 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (!state.playing && !state.busy) return;
     final click = state.click;
     final loop = state.loop;
+    final sectionLoop = state.sectionLoop;
     final clickOnly = state.clickOnly;
     final metronomeRate = state.metronomeRate;
     state = PlaybackState(
       click: click,
       loop: loop,
+      sectionLoop: sectionLoop,
       clickOnly: clickOnly,
       metronomeRate: metronomeRate,
     );
@@ -495,8 +512,61 @@ class PlaybackController extends Notifier<PlaybackState> {
     ref.read(playbackPreferencesProvider).update(metronomeRate: rate);
   }
 
-  Future<void> toggleLoop() async {
-    ref.read(playbackPreferencesProvider).update(loop: !state.loop);
+  Future<void> toggleLoop({String? measureScopeId}) async {
+    final PlaybackPreferences preferences = ref.read(
+      playbackPreferencesProvider,
+    );
+    if (preferences.sectionLoop) {
+      _setActiveScope(measureScopeId, section: false);
+      preferences.update(loop: true, sectionLoop: false);
+      return;
+    }
+    preferences.update(loop: !preferences.loop);
+  }
+
+  void toggleSectionLoop({String? measureScopeId}) {
+    final PlaybackPreferences preferences = ref.read(
+      playbackPreferencesProvider,
+    );
+    final bool enable = !preferences.sectionLoop;
+    _setActiveScope(measureScopeId, section: enable);
+    preferences.update(loop: enable, sectionLoop: enable);
+  }
+
+  void _setActiveScope(String? measureId, {required bool section}) {
+    final EditorState editor = ref.read(editorControllerProvider);
+    final String id = measureId ?? editor.selectedMeasureId;
+    _activeMeasureScope = section
+        ? _sectionBounds(editor.pattern, id)
+        : measureId == null
+        ? null
+        : _measureBounds(editor.pattern, id);
+  }
+
+  (int, int) _measureBounds(DrumPattern pattern, String measureId) {
+    final int index = pattern.indexOfMeasure(measureId);
+    if (index < 0) return (0, pattern.totalTicks);
+    final int start = pattern.measures
+        .take(index)
+        .fold<int>(0, (int total, measure) => total + measure.lengthTicks);
+    return (start, start + pattern.measures[index].lengthTicks);
+  }
+
+  (int, int) _sectionBounds(DrumPattern pattern, String measureId) {
+    final int measureIndex = pattern.indexOfMeasure(measureId);
+    if (measureIndex < 0) return (0, pattern.totalTicks);
+    final MeasureSection section = pattern.sections.firstWhere(
+      (MeasureSection value) =>
+          measureIndex >= value.startIndex && measureIndex < value.endIndex,
+      orElse: () => pattern.sections.first,
+    );
+    final int start = pattern.measures
+        .take(section.startIndex)
+        .fold<int>(0, (int total, measure) => total + measure.lengthTicks);
+    final int end = pattern.measures
+        .take(section.endIndex)
+        .fold<int>(0, (int total, measure) => total + measure.lengthTicks);
+    return (start, end);
   }
 
   void _schedulePrepare(DrumPattern pattern) {

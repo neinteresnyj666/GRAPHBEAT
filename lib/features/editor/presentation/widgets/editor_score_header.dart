@@ -687,6 +687,7 @@ class _PlaybackControls extends ConsumerWidget {
           playing: value.playing,
           busy: value.busy,
           loop: value.loop,
+          sectionLoop: value.sectionLoop,
           pulse: pulse,
           beat: pulse ? _beatAtTick(state.pattern, value.tick) : (0, 0),
         );
@@ -724,30 +725,97 @@ class _PlaybackControls extends ConsumerWidget {
         ),
         const SizedBox(width: 8),
         _MetronomeSettingsButton(palette: palette),
-        IconButton(
-          tooltip: 'Loop playback',
-          onPressed: controller.toggleLoop,
-          icon: Icon(
-            Icons.repeat,
-            size: 19,
-            color: playback.loop ? palette.textPrimary : null,
-            shadows: playback.loop
-                ? <Shadow>[
-                    Shadow(
-                      color: palette.textPrimary.withValues(alpha: .28),
-                      blurRadius: 3,
-                    ),
-                    Shadow(
-                      color: palette.textPrimary.withValues(alpha: .32),
-                      blurRadius: 1.3,
-                    ),
-                  ]
-                : null,
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onSecondaryTap: () =>
+              controller.toggleSectionLoop(measureScopeId: measureScopeId),
+          child: IconButton(
+            tooltip: playback.sectionLoop
+                ? 'Loop section (right-click to disable)'
+                : 'Loop playback (right-click for section loop)',
+            onPressed: () =>
+                controller.toggleLoop(measureScopeId: measureScopeId),
+            icon: playback.sectionLoop
+                ? const _SectionLoopGlyph()
+                : Icon(
+                    Icons.repeat,
+                    size: 19,
+                    color: playback.loop ? palette.textPrimary : null,
+                    shadows: playback.loop
+                        ? <Shadow>[
+                            Shadow(
+                              color: palette.textPrimary.withValues(alpha: .28),
+                              blurRadius: 3,
+                            ),
+                            Shadow(
+                              color: palette.textPrimary.withValues(alpha: .32),
+                              blurRadius: 1.3,
+                            ),
+                          ]
+                        : null,
+                  ),
           ),
         ),
       ],
     );
   }
+}
+
+class _SectionLoopGlyph extends StatelessWidget {
+  const _SectionLoopGlyph();
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 30,
+    child: Stack(
+      alignment: Alignment.center,
+      children: <Widget>[
+        Icon(
+          Icons.repeat,
+          size: 19,
+          color: Colors.white,
+          shadows: <Shadow>[
+            Shadow(color: Colors.white.withValues(alpha: .28), blurRadius: 3),
+            Shadow(color: Colors.white.withValues(alpha: .32), blurRadius: 1.3),
+          ],
+        ),
+        const CustomPaint(
+          size: Size.square(30),
+          painter: _SectionLoopGlyphPainter(),
+        ),
+      ],
+    ),
+  );
+}
+
+class _SectionLoopGlyphPainter extends CustomPainter {
+  const _SectionLoopGlyphPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint paint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.square
+      ..strokeJoin = StrokeJoin.miter;
+    final double left = size.width * .07;
+    final double right = size.width * .93;
+    final double top = size.height * .13;
+    final double bottom = size.height * .87;
+    final double bracket = size.width * .10;
+
+    canvas
+      ..drawLine(Offset(left + bracket, top), Offset(left, top), paint)
+      ..drawLine(Offset(left, top), Offset(left, bottom), paint)
+      ..drawLine(Offset(left, bottom), Offset(left + bracket, bottom), paint)
+      ..drawLine(Offset(right - bracket, top), Offset(right, top), paint)
+      ..drawLine(Offset(right, top), Offset(right, bottom), paint)
+      ..drawLine(Offset(right, bottom), Offset(right - bracket, bottom), paint);
+  }
+
+  @override
+  bool shouldRepaint(_SectionLoopGlyphPainter oldDelegate) => false;
 }
 
 class _MetronomeSettingsButton extends ConsumerStatefulWidget {

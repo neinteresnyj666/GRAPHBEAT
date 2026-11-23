@@ -1017,8 +1017,9 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                                     isRest: state.placementIsRest,
                                   )
                                 : null;
-                            _staffPreviewActive = preview != null;
-                            _editPreview = preview;
+                            // Drag-selection must not enter score edit mode;
+                            // only a deliberate double-click enables previews.
+                            _editPreview = _staffPreviewActive ? preview : null;
                             _selectionStart = position;
                             _selectionCurrent = _selectionStart;
                           });
@@ -1097,6 +1098,58 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           final NoteSelection? note = painter.noteAt(
                             details.localPosition,
                           );
+                          if (note != null) {
+                            ref
+                                .read(editorControllerProvider.notifier)
+                                .clearGridInsertionCursor();
+                          }
+                          final String? staffMeasureId = painter.measureAtStaff(
+                            details.localPosition,
+                          );
+                          final String? signatureMeasureId = painter
+                              .timeSignatureMeasureAt(details.localPosition);
+                          if (note == null &&
+                              staffMeasureId == widget.focusedMeasureId &&
+                              staffMeasureId == state.selectedMeasureId &&
+                              signatureMeasureId == null) {
+                            final StaffRestHit? restHit = painter.restAt(
+                              details.localPosition,
+                            );
+                            final StaffNotePreview? preview = restHit != null
+                                ? _previewForPosition(
+                                    painter,
+                                    state,
+                                    restHit.measureId,
+                                    restHit.instrumentId,
+                                    restHit.tick,
+                                  )
+                                : painter.previewAt(
+                                    details.localPosition,
+                                    selectedMeasureId: staffMeasureId!,
+                                    visibleInstruments: DrumKit.all,
+                                    durationTicks: state.placementDurationTicks,
+                                    isRest: state.placementIsRest,
+                                  );
+                            setState(() {
+                              _staffPreviewActive = preview != null;
+                              _editPreview = preview;
+                            });
+                            ref
+                                .read(editorControllerProvider.notifier)
+                                .clearGridInsertionCursor();
+                            return;
+                          }
+                          if (note == null &&
+                              (staffMeasureId != widget.focusedMeasureId ||
+                                  signatureMeasureId != null)) {
+                            setState(() {
+                              _staffPreviewActive = false;
+                              _editPreview = null;
+                            });
+                            ref
+                                .read(editorControllerProvider.notifier)
+                                .clearGridInsertionCursor();
+                          }
                           if (widget.stickingMode) {
                             final Set<NoteSelection> selected = <NoteSelection>{
                               ...state.selectedNotes,
@@ -1196,7 +1249,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               staffMeasureId == state.selectedMeasureId &&
                               timeSignatureMeasureId == null;
                           final StaffNotePreview? previewAtClick =
-                              !inFocusedStaff
+                              !_staffPreviewActive || !inFocusedStaff
                               ? null
                               : clickedRest != null
                               ? _previewForPosition(
@@ -1213,13 +1266,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                                   durationTicks: state.placementDurationTicks,
                                   isRest: state.placementIsRest,
                                 );
-                          final bool previewTarget =
-                              inFocusedStaff &&
-                              (clickedRest != null || previewAtClick != null);
-                          if (_staffPreviewActive != previewTarget ||
+                          if (!inFocusedStaff ||
                               _editPreview != previewAtClick) {
                             setState(() {
-                              _staffPreviewActive = previewTarget;
+                              if (!inFocusedStaff) {
+                                _staffPreviewActive = false;
+                              }
                               _editPreview = previewAtClick;
                             });
                           }
@@ -1304,13 +1356,15 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             return;
                           }
                           if (measureId == widget.focusedMeasureId) {
-                            final preview = painter.previewAt(
-                              details.localPosition,
-                              selectedMeasureId: measureId,
-                              visibleInstruments: DrumKit.all,
-                              durationTicks: state.placementDurationTicks,
-                              isRest: state.placementIsRest,
-                            );
+                            final preview = _staffPreviewActive
+                                ? painter.previewAt(
+                                    details.localPosition,
+                                    selectedMeasureId: measureId,
+                                    visibleInstruments: DrumKit.all,
+                                    durationTicks: state.placementDurationTicks,
+                                    isRest: state.placementIsRest,
+                                  )
+                                : null;
                             if (preview != null) {
                               setState(() => _editPreview = preview);
                             }
