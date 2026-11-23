@@ -27,6 +27,7 @@ class EditorStructureSidebar extends ConsumerStatefulWidget {
 class _EditorStructureSidebarState
     extends ConsumerState<EditorStructureSidebar> {
   String? _browsedSectionId;
+  String? _contextMenuMeasureId;
   final _sectionsScroll = ScrollController();
   final _measuresScroll = ScrollController();
   @override
@@ -158,10 +159,11 @@ class _EditorStructureSidebarState
     final pattern = ref.read(editorControllerProvider).pattern;
     final target = pattern.measureById(measureId);
     if (target == null) return;
+    setState(() => _contextMenuMeasureId = measureId);
     final action = await showAppContextMenu<String>(
       context: context,
       globalPosition: position,
-      closeOnPointerExit: false,
+      menuAtPointer: true,
       skin: AppContextMenuSkin(
         menu: studioMenuStyle(
           context.studio,
@@ -171,28 +173,22 @@ class _EditorStructureSidebarState
         item: studioMenuButtonStyle(context.studio),
       ),
       items: [
-        const AppMenuItem(
-          value: 'add',
-          label: 'Add measure after',
-          iconOnly: true,
-          icon: Icons.add_rounded,
-          accent: studioMenuAccent,
-        ),
         AppMenuItem(
           value: 'delete',
           label: 'Delete measure',
           iconOnly: true,
           icon: Icons.delete_outline_rounded,
           destructive: true,
+          destructiveOnHoverOnly: true,
           enabled: pattern.measureCount > 1,
         ),
       ],
     );
+    if (mounted && _contextMenuMeasureId == measureId) {
+      setState(() => _contextMenuMeasureId = null);
+    }
     if (!mounted) return;
-    if (action == 'add') {
-      editor.addMeasureAfter(measureId);
-      widget.onNavigate(ref.read(editorControllerProvider).selectedMeasureId);
-    } else if (action == 'delete') {
+    if (action == 'delete') {
       final current = ref.read(editorControllerProvider).pattern;
       if (current.measureCount <= 1 || current.measureById(measureId) == null) {
         return;
@@ -341,31 +337,40 @@ class _EditorStructureSidebarState
                 color: colors.borderStrong.withValues(alpha: .55),
               ),
             ),
-            InkWell(
-              borderRadius: BorderRadius.circular(4),
-              hoverColor: colors.hoverOverlay,
-              onSecondaryTapUp: (d) => _measureMenu(
-                inSection
-                    ? widget.focusedMeasureId
-                    : pattern.measures[section.startIndex].id,
-                d.globalPosition,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('MEASURE', style: muted),
-                    Text(
-                      '${(index + 1).toString().padLeft(2, '0')} / ${pattern.measureCount.toString().padLeft(2, '0')}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w600,
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final bool showAddMeasure = constraints.maxWidth >= 176;
+                  return Row(
+                    children: [
+                      Text('MEASURE', style: muted),
+                      const Spacer(),
+                      Text(
+                        '${(index + 1).toString().padLeft(2, '0')} / ${pattern.measureCount.toString().padLeft(2, '0')}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                      if (showAddMeasure) const SizedBox(width: 8),
+                      if (showAddMeasure)
+                        SizedBox(
+                          width: 27,
+                          height: 26,
+                          child: IconButton(
+                            tooltip: 'Add measure after selection',
+                            onPressed: editor.addMeasureAfterSelection,
+                            padding: EdgeInsets.zero,
+                            iconSize: 17,
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
             const SizedBox(height: 8),
@@ -385,14 +390,52 @@ class _EditorStructureSidebarState
                   itemCount: section.measureCount,
                   itemBuilder: (context, i) {
                     final n = section.startIndex + i;
-                    return _SidebarButton(
+                    final measure = pattern.measures[n];
+                    final tile = _SidebarButton(
                       label: '${n + 1}'.padLeft(2, '0'),
-                      onSecondaryTapUp: (d) => _measureMenu(
-                        pattern.measures[n].id,
-                        d.globalPosition,
-                      ),
+                      forceHovered: _contextMenuMeasureId == measure.id,
+                      onSecondaryTapUp: (d) =>
+                          _measureMenu(measure.id, d.globalPosition),
                       selected: n == index,
-                      onTap: () => widget.onNavigate(pattern.measures[n].id),
+                      onTap: () => widget.onNavigate(measure.id),
+                    );
+                    return DragTarget<String>(
+                      onWillAcceptWithDetails: (details) =>
+                          details.data != measure.id,
+                      onAcceptWithDetails: (details) {
+                        editor.moveMeasure(details.data, measure.id);
+                        widget.onNavigate(details.data);
+                      },
+                      builder: (context, candidates, rejected) => DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(7),
+                          border: candidates.isEmpty
+                              ? null
+                              : Border.all(
+                                  color: colors.textPrimary.withValues(
+                                    alpha: .8,
+                                  ),
+                                  width: 1.5,
+                                ),
+                        ),
+                        child: Draggable<String>(
+                          data: measure.id,
+                          affinity: Axis.vertical,
+                          maxSimultaneousDrags: 1,
+                          feedback: Material(
+                            color: Colors.transparent,
+                            child: SizedBox(
+                              width: 52,
+                              child: _SidebarButton(
+                                label: '${n + 1}'.padLeft(2, '0'),
+                                selected: true,
+                              ),
+                            ),
+                          ),
+                          childWhenDragging: Opacity(opacity: .35, child: tile),
+                          child: tile,
+                        ),
+                      ),
                     );
                   },
                 ),
@@ -510,13 +553,14 @@ class _SidebarButton extends StatefulWidget {
     required this.label,
     this.onTap,
     this.selected = false,
+    this.forceHovered = false,
     this.icon,
     this.trailingIcon = false,
     this.onSecondaryTapUp,
   });
   final String label;
   final VoidCallback? onTap;
-  final bool selected, trailingIcon;
+  final bool selected, trailingIcon, forceHovered;
   final IconData? icon;
   final GestureTapUpCallback? onSecondaryTapUp;
   @override
@@ -528,6 +572,7 @@ class _SidebarButtonState extends State<_SidebarButton> {
   @override
   Widget build(BuildContext context) {
     final colors = context.studio;
+    final bool hovered = _hovered || widget.forceHovered;
     final ink = widget.selected ? const Color(0xff171717) : colors.textPrimary;
     final text = Text(
       widget.label,
@@ -541,8 +586,8 @@ class _SidebarButtonState extends State<_SidebarButton> {
       opacity: widget.onTap == null ? .35 : 1,
       child: Material(
         color: widget.selected
-            ? (_hovered ? const Color(0xfff6f5f1) : const Color(0xffe4e3df))
-            : (_hovered ? colors.surfaceInteractive : colors.canvas),
+            ? (hovered ? const Color(0xfff6f5f1) : const Color(0xffe4e3df))
+            : (hovered ? colors.surfaceInteractive : colors.canvas),
         borderRadius: BorderRadius.circular(7),
         child: InkWell(
           onTap: widget.onTap,
@@ -555,7 +600,7 @@ class _SidebarButtonState extends State<_SidebarButton> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(7),
               border: Border.all(
-                color: _hovered
+                color: hovered
                     ? colors.textPrimary
                     : widget.selected
                     ? const Color(0xffeeede8)

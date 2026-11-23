@@ -42,6 +42,11 @@ final class WebAudioEngine {
     required bool loop,
     required bool metronome,
     required bool clickOnly,
+    int countInBeatCount = 0,
+    int countInBeatTicks = 960,
+    int countInBeatsPerBar = 4,
+    int countInTempo = 120,
+    bool accentCountInBars = true,
   }) async => throw UnsupportedError('Web Audio requires a browser.');
   void stop() {}
   void dispose() {}

@@ -17,6 +17,7 @@ class AppMenuItem<T> {
     this.icon,
     this.enabled = true,
     this.destructive = false,
+    this.destructiveOnHoverOnly = false,
     this.checked = false,
     this.accent,
     this.shortcut,
@@ -31,6 +32,7 @@ class AppMenuItem<T> {
   final bool iconOnly;
   final bool enabled;
   final bool destructive;
+  final bool destructiveOnHoverOnly;
   final bool checked;
 
   /// Highlight color for a positive, forwarding action (add/insert). Uses the
@@ -64,6 +66,7 @@ Future<T?> showAppContextMenu<T>({
   required List<AppMenuItem<T>> items,
   AppContextMenuSkin? skin,
   ValueChanged<bool>? onHoverChanged,
+  bool menuAtPointer = false,
   // Structural actions stay open until explicitly dismissed; note hover menus
   // retain their established leave-to-close behavior.
   bool closeOnPointerExit = true,
@@ -77,6 +80,7 @@ Future<T?> showAppContextMenu<T>({
       skin: skin,
       onHoverChanged: onHoverChanged,
       closeOnPointerExit: closeOnPointerExit,
+      menuAtPointer: menuAtPointer,
       onDismiss: (value) {
         entry.remove();
         entry.dispose();
@@ -92,10 +96,19 @@ Future<T?> showAppContextMenu<T>({
 
 /// Disabled wins over accent and destructive so a row never looks actionable
 /// while it cannot run.
-Color _itemForeground(StudioPalette palette, AppMenuItem<Object?> item) {
+Color _itemForeground(
+  StudioPalette palette,
+  AppMenuItem<Object?> item,
+  Set<WidgetState> states,
+) {
   if (!item.enabled) return palette.textDisabled;
   if (item.accent != null) return item.accent!;
-  if (item.destructive) return palette.error;
+  if (item.destructive &&
+      (!item.destructiveOnHoverOnly ||
+          states.contains(WidgetState.hovered) ||
+          states.contains(WidgetState.focused))) {
+    return palette.error;
+  }
   return palette.textPrimary;
 }
 
@@ -106,6 +119,7 @@ class _AppContextMenuLayer<T> extends StatefulWidget {
     required this.onDismiss,
     this.skin,
     this.onHoverChanged,
+    required this.menuAtPointer,
     required this.closeOnPointerExit,
   });
 
@@ -113,6 +127,7 @@ class _AppContextMenuLayer<T> extends StatefulWidget {
   final List<AppMenuItem<T>> items;
   final AppContextMenuSkin? skin;
   final ValueChanged<bool>? onHoverChanged;
+  final bool menuAtPointer;
   final bool closeOnPointerExit;
   final ValueChanged<T?> onDismiss;
 
@@ -128,13 +143,18 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
   final MenuController _controller = MenuController();
   Timer? _closeTimer;
   bool _dismissed = false;
+  Object? _hoveredMenuItemValue;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_controller.isOpen) {
-        _controller.open(position: const Offset(_anchorSize + 8, 0));
+        _controller.open(
+          position: widget.menuAtPointer
+              ? Offset.zero
+              : const Offset(_anchorSize + 8, 0),
+        );
       }
     });
   }
@@ -248,8 +268,12 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
               child: const SizedBox.expand(),
             ),
             Positioned(
-              left: widget.globalPosition.dx - _anchorSize / 2,
-              top: widget.globalPosition.dy - _anchorSize / 2,
+              left: widget.menuAtPointer
+                  ? widget.globalPosition.dx
+                  : widget.globalPosition.dx - _anchorSize / 2,
+              top: widget.menuAtPointer
+                  ? widget.globalPosition.dy
+                  : widget.globalPosition.dy - _anchorSize / 2,
               child: MouseRegion(
                 onEnter: (_) => _onHover(true),
                 onExit: (_) => _onHover(false),
@@ -268,8 +292,9 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
                         menuStyle: menuStyle,
                       ),
                   ],
-                  builder: (context, controller, child) =>
-                      SizedBox.square(dimension: _anchorSize),
+                  builder: (context, controller, child) => SizedBox.square(
+                    dimension: widget.menuAtPointer ? 1 : _anchorSize,
+                  ),
                 ),
               ),
             ),
@@ -286,8 +311,21 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
     required ButtonStyle itemStyle,
     required MenuStyle menuStyle,
   }) {
+    void handleHover(bool hovering) {
+      _onHover(hovering);
+      if (!item.destructiveOnHoverOnly) return;
+      final Object? value = item.value;
+      if (_hoveredMenuItemValue == value && !hovering) {
+        setState(() => _hoveredMenuItemValue = null);
+      } else if (hovering && _hoveredMenuItemValue != value) {
+        setState(() => _hoveredMenuItemValue = value);
+      }
+    }
+
     final ButtonStyle style = itemStyle.copyWith(
-      foregroundColor: WidgetStatePropertyAll(_itemForeground(palette, item)),
+      foregroundColor: WidgetStateProperty.resolveWith(
+        (states) => _itemForeground(palette, item, states),
+      ),
       backgroundColor: item.accent == null
           ? null
           : WidgetStateProperty.resolveWith<Color?>((states) {
@@ -300,7 +338,17 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
     );
     final Widget leadingIcon = item.icon == null
         ? const SizedBox(width: 16)
-        : Icon(item.icon, size: 16, color: item.enabled ? item.accent : null);
+        : Icon(
+            item.icon,
+            size: 16,
+            color: item.destructiveOnHoverOnly
+                ? (_hoveredMenuItemValue == item.value
+                      ? palette.error
+                      : palette.textSecondary)
+                : item.enabled
+                ? item.accent
+                : null,
+          );
     if (item.iconOnly) {
       return Tooltip(
         message: item.label,
@@ -312,7 +360,7 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
           onPressed: item.enabled && item.value != null
               ? () => _dismiss(item.value)
               : null,
-          onHover: _onHover,
+          onHover: handleHover,
           style: style.copyWith(
             minimumSize: const WidgetStatePropertyAll(Size(38, 38)),
             fixedSize: const WidgetStatePropertyAll(Size(38, 38)),
@@ -327,7 +375,7 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
     if (children != null && children.isNotEmpty) {
       return SubmenuButton(
         key: item.key,
-        onHover: _onHover,
+        onHover: handleHover,
         style: style,
         menuStyle: menuStyle.copyWith(alignment: AlignmentDirectional.topEnd),
         alignmentOffset: const Offset(12, 0),
@@ -354,7 +402,7 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
       onPressed: item.enabled && item.value != null
           ? () => _dismiss(item.value)
           : null,
-      onHover: _onHover,
+      onHover: handleHover,
       style: style,
       leadingIcon: leadingIcon,
       trailingIcon: item.checked

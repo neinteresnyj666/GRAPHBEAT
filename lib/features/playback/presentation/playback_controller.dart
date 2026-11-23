@@ -22,6 +22,47 @@ final playbackProvider = NotifierProvider<PlaybackController, PlaybackState>(
   PlaybackController.new,
 );
 
+/// Count-in preferences are studio-wide, shared by all open projects.
+final playbackCountInProvider =
+    NotifierProvider<PlaybackCountInController, PlaybackCountInSettings>(
+      PlaybackCountInController.new,
+    );
+
+class PlaybackCountInSettings {
+  const PlaybackCountInSettings({
+    this.enabled = false,
+    this.bars = 1,
+    this.accentFirstBeat = true,
+  });
+
+  final bool enabled;
+  final int bars;
+  final bool accentFirstBeat;
+}
+
+class PlaybackCountInController extends Notifier<PlaybackCountInSettings> {
+  @override
+  PlaybackCountInSettings build() => const PlaybackCountInSettings();
+
+  void toggleEnabled() => state = PlaybackCountInSettings(
+    enabled: !state.enabled,
+    bars: state.bars,
+    accentFirstBeat: state.accentFirstBeat,
+  );
+
+  void setBars(int bars) => state = PlaybackCountInSettings(
+    enabled: state.enabled,
+    bars: bars.clamp(1, 4),
+    accentFirstBeat: state.accentFirstBeat,
+  );
+
+  void toggleAccentFirstBeat() => state = PlaybackCountInSettings(
+    enabled: state.enabled,
+    bars: state.bars,
+    accentFirstBeat: !state.accentFirstBeat,
+  );
+}
+
 final playbackPreferencesProvider = Provider<PlaybackPreferences>(
   (ref) => PlaybackPreferences(),
 );
@@ -389,6 +430,19 @@ class PlaybackController extends Notifier<PlaybackState> {
         }
       }
 
+      final PlaybackCountInSettings countIn = ref.read(playbackCountInProvider);
+      var countInMeasure = pattern.measures[startIndex];
+      var measureOffset = 0;
+      for (final measure in pattern.measures) {
+        final int measureEnd = measureOffset + measure.lengthTicks;
+        if (startTick < measureEnd) {
+          countInMeasure = measure;
+          break;
+        }
+        measureOffset = measureEnd;
+      }
+      final int countInPulses = countInMeasure.timeSignature.pulseCount;
+
       await _engine!.play(
         startTick: startTick,
         endTick: pattern.totalTicks,
@@ -399,6 +453,11 @@ class PlaybackController extends Notifier<PlaybackState> {
         loop: state.loop,
         metronome: state.click,
         clickOnly: state.clickOnly,
+        countInBeatCount: countIn.enabled ? countIn.bars * countInPulses : 0,
+        countInBeatTicks: countInMeasure.timeSignature.pulseTicks,
+        countInBeatsPerBar: countInPulses,
+        countInTempo: pattern.tempoAtTick(startTick),
+        accentCountInBars: countIn.accentFirstBeat,
       );
       if (!ref.mounted || token != _generation) {
         _engine?.stop();

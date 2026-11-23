@@ -68,6 +68,7 @@ final class WebAudioEngine {
   double _metronomeNormalGain = 1;
   double _metronomeAccentGain = 1;
   bool _metronomeSoundAccent = true;
+  web.GainNode? _countInGain;
   Set<String> _mutedInstrumentIds = <String>{};
   Map<String, InstrumentMixSettings> _instrumentMix =
       const <String, InstrumentMixSettings>{};
@@ -406,6 +407,11 @@ final class WebAudioEngine {
     required bool loop,
     required bool metronome,
     required bool clickOnly,
+    int countInBeatCount = 0,
+    int countInBeatTicks = _ticksPerQuarter,
+    int countInBeatsPerBar = 4,
+    int countInTempo = 120,
+    bool accentCountInBars = true,
   }) async {
     _ensureAudioGraph();
     final context = _context!;
@@ -431,14 +437,29 @@ final class WebAudioEngine {
     _metronomeEnabled = metronome;
     final now = _context!.currentTime;
     _anchorTransportTick = startTick.toDouble();
+    final int safeCountInBeats = math.max(0, countInBeatCount);
+    final double countInBeatSeconds =
+        math.max(1, countInBeatTicks) *
+        60 /
+        (math.max(1, countInTempo) * _ticksPerQuarter);
+    final double countInSeconds = safeCountInBeats * countInBeatSeconds;
     _anchorAudioTime = _loopStartAudioTime(
-      now,
+      now + countInSeconds,
       startTick,
       loopNotes,
       lead: .012,
     );
     _setDrumGain(clickOnly ? 0 : 1, now);
     _setMetronomeGain(metronome ? _metronomeVolume : 0, now);
+    if (safeCountInBeats > 0) {
+      _scheduleCountIn(
+        startTime: now + .04,
+        beatSeconds: countInBeatSeconds,
+        beatCount: safeCountInBeats,
+        beatsPerBar: math.max(1, countInBeatsPerBar),
+        accentFirstBeat: accentCountInBars,
+      );
+    }
     _playing = true;
     _scheduler = Timer.periodic(
       const Duration(milliseconds: _schedulerMilliseconds),
@@ -461,6 +482,60 @@ final class WebAudioEngine {
     }
     _scheduled.clear();
     _scheduledKeys.clear();
+    final web.GainNode? countInGain = _countInGain;
+    _countInGain = null;
+    if (countInGain != null) {
+      try {
+        countInGain.gain.setValueAtTime(0, _context?.currentTime ?? 0);
+        countInGain.disconnect();
+      } catch (_) {
+        // The shared audio context may already be closed during disposal.
+      }
+    }
+  }
+
+  void _scheduleCountIn({
+    required double startTime,
+    required double beatSeconds,
+    required int beatCount,
+    required int beatsPerBar,
+    required bool accentFirstBeat,
+  }) {
+    final web.AudioContext? context = _context;
+    final web.GainNode? master = _masterGain;
+    if (context == null || master == null || beatCount <= 0) return;
+    final web.GainNode gain = context.createGain();
+    gain.gain.setValueAtTime(_metronomeVolume, startTime);
+    gain.gain.setValueAtTime(0, startTime + beatSeconds * beatCount);
+    gain.connect(master);
+    _countInGain = gain;
+
+    for (var beat = 0; beat < beatCount; beat++) {
+      final bool accented = accentFirstBeat && beat % beatsPerBar == 0;
+      final web.AudioBuffer? buffer =
+          _buffers[accented
+              ? _metronomeAccentSampleKey
+              : _metronomeSampleKey] ??
+          _buffers[_metronomeSampleKey];
+      if (buffer == null) continue;
+      final String key = 'count-in:$beat';
+      if (!_scheduledKeys.add(key)) continue;
+      final web.AudioBufferSourceNode source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(gain);
+      final double when = startTime + beatSeconds * beat;
+      source.start(when);
+      _scheduled.add(
+        _ScheduledSound(
+          key: key,
+          source: source,
+          when: when,
+          endTime: when + buffer.duration,
+          metronome: true,
+          countIn: true,
+        ),
+      );
+    }
   }
 
   /// Moves the active transport cursor and reschedules only future sounds.
@@ -1070,7 +1145,9 @@ final class WebAudioEngine {
   void _cancelFutureSounds(double now, {bool metronomeOnly = false}) {
     final canceled = <_ScheduledSound>[];
     for (final sound in _scheduled) {
-      if (sound.when <= now + .003 || (metronomeOnly && !sound.metronome)) {
+      if (sound.countIn ||
+          sound.when <= now + .003 ||
+          (metronomeOnly && !sound.metronome)) {
         continue;
       }
       try {
@@ -1322,6 +1399,7 @@ final class _ScheduledSound {
     required this.when,
     required this.endTime,
     required this.metronome,
+    this.countIn = false,
   });
 
   final String key;
@@ -1329,6 +1407,7 @@ final class _ScheduledSound {
   final double when;
   final double endTime;
   final bool metronome;
+  final bool countIn;
 }
 
 extension _FirstOrNull<T> on Iterable<T> {

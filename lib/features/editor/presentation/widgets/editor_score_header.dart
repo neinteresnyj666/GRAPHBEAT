@@ -664,6 +664,120 @@ class _PlaybackFilterSelector extends StatelessWidget {
   };
 }
 
+class _CountInButton extends ConsumerWidget {
+  const _CountInButton({required this.palette});
+
+  final StudioPalette palette;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final PlaybackCountInSettings settings = ref.watch(playbackCountInProvider);
+    final PlaybackCountInController controller = ref.read(
+      playbackCountInProvider.notifier,
+    );
+    final ThemeData theme = Theme.of(context);
+    final MenuStyle menuStyle = MenuStyle(
+      backgroundColor: WidgetStatePropertyAll(
+        theme.colorScheme.surfaceContainerHighest,
+      ),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      elevation: const WidgetStatePropertyAll(0),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+      ),
+      minimumSize: const WidgetStatePropertyAll(Size(216, 0)),
+      maximumSize: const WidgetStatePropertyAll(Size(216, double.infinity)),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          side: BorderSide(color: palette.borderStrong),
+        ),
+      ),
+    );
+
+    return AppMenuAnchor(
+      animated: true,
+      alignmentOffset: const Offset(0, 4),
+      style: menuStyle,
+      builder: (BuildContext context, MenuController menu, Widget? child) =>
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onSecondaryTap: () => menu.isOpen ? menu.close() : menu.open(),
+            child: child,
+          ),
+      menuChildren: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 7),
+          child: Text(
+            'COUNT-IN LENGTH',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: palette.textSecondary,
+              letterSpacing: .9,
+              fontSize: 9,
+            ),
+          ),
+        ),
+        for (int bars = 1; bars <= 4; bars++)
+          MenuItemButton(
+            onPressed: () => controller.setBars(bars),
+            leadingIcon: Icon(
+              settings.bars == bars
+                  ? Icons.check_rounded
+                  : Icons.circle_outlined,
+              size: 14,
+              color: settings.bars == bars
+                  ? palette.textPrimary
+                  : Colors.transparent,
+            ),
+            child: Text('$bars ${bars == 1 ? 'bar' : 'bars'}'),
+          ),
+        Divider(height: 8, color: palette.border),
+        MenuItemButton(
+          onPressed: controller.toggleAccentFirstBeat,
+          leadingIcon: Icon(
+            settings.accentFirstBeat
+                ? Icons.check_rounded
+                : Icons.circle_outlined,
+            size: 14,
+            color: settings.accentFirstBeat
+                ? palette.textPrimary
+                : Colors.transparent,
+          ),
+          child: const Text('Accent first pulse'),
+        ),
+      ],
+      child: IconButton(
+        style: IconButton.styleFrom(
+          minimumSize: const Size(40, 38),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          side: BorderSide(color: palette.borderStrong),
+        ),
+        tooltip: settings.enabled
+            ? 'Count-in on · ${settings.bars} ${settings.bars == 1 ? 'bar' : 'bars'} (right-click for settings)'
+            : 'Count-in off (right-click for settings)',
+        onPressed: controller.toggleEnabled,
+        icon: Icon(
+          Icons.hourglass_bottom_rounded,
+          size: 19,
+          color: settings.enabled ? palette.textPrimary : null,
+          shadows: settings.enabled
+              ? <Shadow>[
+                  Shadow(
+                    color: palette.textPrimary.withValues(alpha: .28),
+                    blurRadius: 3,
+                  ),
+                  Shadow(
+                    color: palette.textPrimary.withValues(alpha: .32),
+                    blurRadius: 1.3,
+                  ),
+                ]
+              : null,
+        ),
+      ),
+    );
+  }
+}
+
 class _PlaybackControls extends ConsumerWidget {
   const _PlaybackControls({
     required this.state,
@@ -725,6 +839,8 @@ class _PlaybackControls extends ConsumerWidget {
           downbeat: beat.$2 == 0,
         ),
         const SizedBox(width: 8),
+        _CountInButton(palette: palette),
+        const SizedBox(width: 4),
         _MetronomeSettingsButton(palette: palette),
         GestureDetector(
           behavior: HitTestBehavior.opaque,
