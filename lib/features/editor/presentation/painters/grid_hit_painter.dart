@@ -64,19 +64,29 @@ abstract final class GridHitPainter {
       palette,
     );
     if (!preview && roll != null) {
-      final int slashes = roll.notationSlashCount;
       final Paint rollInk = Paint()
         ..color = palette.background
-        ..strokeWidth = (diameter * .06).clamp(.8, 1.5)
+        ..strokeWidth = (diameter * .12).clamp(1.4, 2.6)
         ..strokeCap = StrokeCap.round;
-      for (var index = 0; index < slashes; index++) {
-        final double x = center.dx + r * .25 + index * r * .18;
-        final double y = center.dy - r * .88;
+      if (roll.kind == RollKind.doubleStroke) {
+        // Match the compact roll mark from the reference: one bold diagonal
+        // across the centre of the diamond, independent of slash density.
         canvas.drawLine(
-          Offset(x, y + r * .28),
-          Offset(x + r * .25, y),
+          center + Offset(-r * .32, r * .32),
+          center + Offset(r * .32, -r * .32),
           rollInk,
         );
+      } else {
+        final int slashes = roll.notationSlashCount;
+        for (var index = 0; index < slashes; index++) {
+          final double x = center.dx + r * .25 + index * r * .18;
+          final double y = center.dy - r * .88;
+          canvas.drawLine(
+            Offset(x, y + r * .28),
+            Offset(x + r * .25, y),
+            rollInk,
+          );
+        }
       }
     }
     if (!preview &&

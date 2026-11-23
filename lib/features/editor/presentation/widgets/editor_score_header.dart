@@ -12,10 +12,8 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_dialog.dart';
-import '../../domain/entities/instrument.dart';
-import '../../domain/entities/note.dart';
 import '../../domain/entities/staff_voicing.dart';
-import '../painters/staff_glyphs.dart';
+import 'score_duration_glyph.dart';
 
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/pattern_variation.dart';
@@ -1037,48 +1035,17 @@ class _MetronomeRateButton extends StatelessWidget {
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     icon: CustomPaint(
-      size: const Size(26, 30),
-      painter: _MetronomeRatePainter(rate: rate, color: palette.textPrimary),
+      size: const Size(24, 26),
+      painter: ScoreDurationGlyphPainter(
+        color: palette.textPrimary,
+        flags: switch (rate) {
+          MetronomeRate.quarter => 0,
+          MetronomeRate.eighth => 1,
+          MetronomeRate.sixteenth => 2,
+        },
+      ),
     ),
   );
-}
-
-class _MetronomeRatePainter extends CustomPainter {
-  const _MetronomeRatePainter({required this.rate, required this.color});
-
-  final MetronomeRate rate;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Offset head = Offset(size.width * .3, size.height - 5);
-    StaffGlyphs.head(
-      canvas,
-      head,
-      DrumKit.snare,
-      rate.tickStep,
-      NoteArticulation.normal,
-      color,
-    );
-    final Offset stemTip = Offset(size.width * .68, 3);
-    canvas.drawLine(
-      Offset(head.dx + 5, head.dy - 1),
-      stemTip,
-      Paint()
-        ..color = color
-        ..strokeWidth = 1.4,
-    );
-    final int beams = switch (rate) {
-      MetronomeRate.quarter => 0,
-      MetronomeRate.eighth => 1,
-      MetronomeRate.sixteenth => 2,
-    };
-    if (beams > 0) StaffGlyphs.flag(canvas, stemTip, beams, true, color);
-  }
-
-  @override
-  bool shouldRepaint(covariant _MetronomeRatePainter oldDelegate) =>
-      rate != oldDelegate.rate || color != oldDelegate.color;
 }
 
 /// A soft white shadow gives the tempo display a short pulse on each metronome

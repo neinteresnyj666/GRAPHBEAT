@@ -9,6 +9,7 @@ import '../painters/staff_glyphs.dart';
 import 'rhythm_tools.dart';
 import 'studio_menu.dart';
 import 'notation_tool_glyphs.dart';
+import 'score_duration_glyph.dart';
 
 /// Editing commands shown in the existing empty gutter left of the instrument
 /// rail. Symbols use the same Bravura SMuFL note/rest glyph set as the score.
@@ -179,7 +180,11 @@ class NotationToolsDock extends StatelessWidget {
                       width: 24,
                       height: 24,
                       child: CustomPaint(
-                        painter: _DurationPainter(p.textPrimary, flags, open),
+                        painter: ScoreDurationGlyphPainter(
+                          color: p.textPrimary,
+                          flags: flags,
+                          openHead: open,
+                        ),
                       ),
                     ),
                     onTap: () => onDuration(
@@ -481,58 +486,6 @@ class NotationToolsDock extends StatelessWidget {
       ),
     );
   }
-}
-
-class _DurationPainter extends CustomPainter {
-  const _DurationPainter(this.color, this.flags, this.openHead);
-  final Color color;
-  final int flags;
-  final bool openHead;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Use the exact Bravura notehead and flag glyphs used by the score.
-    canvas.save();
-    canvas.scale(size.width / 32, size.height / 32);
-    final int head = flags == -1
-        ? 0xE0A2
-        : openHead
-        ? 0xE0A3
-        : 0xE0A4;
-    StaffGlyphs.drawCentered(
-      canvas,
-      String.fromCharCode(head),
-      const Offset(9, 22),
-      color,
-      size: 32,
-    );
-    if (flags == -1) {
-      canvas.restore();
-      return;
-    }
-    final Paint stem = Paint()
-      ..color = color
-      ..strokeWidth = 1.6
-      ..strokeCap = StrokeCap.square;
-    canvas.drawLine(const Offset(14, 21), const Offset(14, 4), stem);
-    if (flags > 0) {
-      StaffGlyphs.flag(
-        canvas,
-        const Offset(14, 4),
-        flags,
-        true,
-        color,
-        size: 32,
-      );
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _DurationPainter oldDelegate) =>
-      oldDelegate.color != color ||
-      oldDelegate.flags != flags ||
-      oldDelegate.openHead != openHead;
 }
 
 class _ToolGroup extends StatelessWidget {
@@ -844,8 +797,8 @@ class _BuzzRollGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 22,
-    height: 22,
+    width: 28,
+    height: 28,
     child: CustomPaint(painter: _BuzzRollGlyphPainter(color)),
   );
 }
@@ -856,17 +809,21 @@ class _BuzzRollGlyphPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const double glyphSize = 24;
+    canvas.save();
+    canvas.scale(size.width / 32, size.height / 32);
+    const double glyphSize = 32;
+    ScoreDurationGlyphPainter(
+      color: color,
+      flags: 0,
+    ).paint(canvas, const Size(32, 32));
     StaffGlyphs.drawCentered(
       canvas,
       String.fromCharCode(0xE22A),
-      Offset(
-        size.width / 2 + StaffGlyphs.buzzRollCenteringOffset * glyphSize / 40,
-        size.height / 2,
-      ),
+      const Offset(14 + StaffGlyphs.buzzRollCenteringOffset * glyphSize / 40, 8),
       color,
-      size: glyphSize,
+      size: 17,
     );
+    canvas.restore();
   }
 
   @override

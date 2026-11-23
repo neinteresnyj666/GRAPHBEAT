@@ -1116,6 +1116,9 @@ DrumTechnique _decodeStoredTechnique(
   try {
     return DrumTechnique.values.byName(raw);
   } on ArgumentError {
-    throw const FormatException('Invalid stored technique.');
+    // Older project-library entries may contain techniques that were removed
+    // from the current model. Keep the project loadable and retain the hit as
+    // a standard technique instead of failing the entire library decode.
+    return DrumTechnique.standard;
   }
 }

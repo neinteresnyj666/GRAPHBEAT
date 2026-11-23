@@ -10,8 +10,8 @@ class BreakSecondaryBeamGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Image.asset(
     'assets/icons/break_secondary_beams.png',
-    width: 22,
-    height: 22,
+    width: 30,
+    height: 30,
     fit: BoxFit.contain,
     color: color,
     filterQuality: FilterQuality.high,
