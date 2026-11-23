@@ -109,6 +109,7 @@ class StaffPainter extends CustomPainter {
     this.hoveredMeasureId,
     this.singleMeasureWidth,
     this.sheetBarWidths,
+    this.notePositionOffsets = const <String, double>{},
     this.measureNumberOffset = 0,
     this.showTempoAtStart = true,
     this.showTempoMarks = true,
@@ -142,6 +143,10 @@ class StaffPainter extends CustomPainter {
 
   /// Pre-scale widths assigned by the paginated score layout.
   final List<double>? sheetBarWidths;
+
+  /// Session-only visual x offsets for noteheads, in unscaled painter units.
+  /// This is deliberately independent from each note's musical position.
+  final Map<String, double> notePositionOffsets;
 
   /// Global one-based measure numbering offset for reflowed score systems.
   final int measureNumberOffset;
@@ -413,6 +418,7 @@ class StaffPainter extends CustomPainter {
               left +
                   measureLayout(i).x(token.positionTicks) +
                   (offsets[note.id] ?? 0) +
+                  (notePositionOffsets[note.id] ?? 0) +
                   voice.engravingOffset +
                   _headStemwardOffset(
                     DrumKit.requireById(note.instrumentId),
@@ -484,6 +490,7 @@ class StaffPainter extends CustomPainter {
             ),
             offset:
                 (offsets[note.id] ?? 0) +
+                (notePositionOffsets[note.id] ?? 0) +
                 lane.engravingOffset +
                 _headStemwardOffset(
                   DrumKit.requireById(note.instrumentId),
@@ -1616,6 +1623,7 @@ class StaffPainter extends CustomPainter {
               final headX = _snapStaffCoordinate(
                 xx +
                     (headOffsets[n.id] ?? 0) +
+                    (notePositionOffsets[n.id] ?? 0) +
                     _headStemwardOffset(instrument, n.technique, up) +
                     _filledHeadStemwardNudge(
                       instrument,
@@ -1852,7 +1860,7 @@ class StaffPainter extends CustomPainter {
                     in (roll.kind == RollKind.buzz
                         ? <List<Offset>>[]
                         : StaffOrnamentLayout.rollStrokes(
-                            stemX: xx,
+                            stemX: xx + (notePositionOffsets[rolled.id] ?? 0),
                             stemEnd: yy - 37,
                             stemsUp: true,
                             beamCount: 0,
@@ -1881,6 +1889,7 @@ class StaffPainter extends CustomPainter {
             final stemX = _snapStaffStrokeCoordinate(
               xx +
                   (headOffsets[anchor.id] ?? 0) +
+                  (notePositionOffsets[anchor.id] ?? 0) +
                   _headStemwardOffset(anchorInstrument, anchor.technique, up) +
                   (up ? 1 : -1) *
                       StaffGlyphs.stemAttachmentX(
@@ -2000,6 +2009,7 @@ class StaffPainter extends CustomPainter {
                             notationVoice.engravingOffset,
                       ) +
                       (nextHeadOffsets[nextAnchor.id] ?? 0) +
+                      (notePositionOffsets[nextAnchor.id] ?? 0) +
                       _headStemwardOffset(
                         nextInstrument,
                         nextAnchor.technique,
@@ -2072,6 +2082,7 @@ class StaffPainter extends CustomPainter {
                   Offset(
                     xx +
                         (headOffsets[note.id] ?? 0) +
+                        (notePositionOffsets[note.id] ?? 0) +
                         _headStemwardOffset(instrument, note.technique, up) +
                         _filledHeadStemwardNudge(
                           instrument,
@@ -2182,6 +2193,7 @@ class StaffPainter extends CustomPainter {
                 final double center = _snapStaffCoordinate(
                   x(note.musicalPosition.approximateTicks) +
                       (headOffsets[note.id] ?? 0) +
+                      (notePositionOffsets[note.id] ?? 0) +
                       _headStemwardOffset(
                         instrument,
                         note.technique,
@@ -2363,6 +2375,7 @@ class StaffPainter extends CustomPainter {
       hoveredMeasureId != old.hoveredMeasureId ||
       singleMeasureWidth != old.singleMeasureWidth ||
       !listEquals(sheetBarWidths, old.sheetBarWidths) ||
+      !mapEquals(notePositionOffsets, old.notePositionOffsets) ||
       measureNumberOffset != old.measureNumberOffset ||
       showTempoAtStart != old.showTempoAtStart ||
       showTempoMarks != old.showTempoMarks ||

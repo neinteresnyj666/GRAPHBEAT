@@ -3,7 +3,7 @@ import '../painters/staff_header_layout.dart';
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -97,6 +97,8 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
   final Map<String, GlobalKey> _measureScrollKeys = <String, GlobalKey>{};
   double _paperSystemPitch = 0;
   double _paperTopInset = 0;
+  NoteSelection? _rulerDragNote;
+  ({int row, int boundary})? _rulerDragBoundary;
 
   String? adjacentMeasure(
     String current, {
@@ -226,6 +228,13 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
   @override
   void didUpdateWidget(covariant NotationSheetView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final validNoteIds = widget.pattern.measures
+        .expand((measure) => measure.notes)
+        .map((note) => note.id)
+        .toSet();
+    widget.pageSettings.noteOffsets.removeWhere(
+      (noteId, _) => !validNoteIds.contains(noteId),
+    );
     if (oldWidget.paginated != widget.paginated ||
         oldWidget.pattern.id != widget.pattern.id) {
       _selectionStart = null;
@@ -678,7 +687,8 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                   widget.pageSettings.measuresPerRow.containsKey(index) ||
                           widget.pageSettings.widthsByRow.containsKey(
                             system.rowKey,
-                          )
+                          ) ||
+                          _systemHasNoteOffsets(system)
                       ? () => _setRowCount(index, null)
                       : null,
                 ),
@@ -705,11 +715,27 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     ),
   );
 
+  bool _systemHasNoteOffsets(_SheetSystem system) {
+    final measureIds = system.measures.map((measure) => measure.id).toSet();
+    return widget.pattern.measures
+        .where((measure) => measureIds.contains(measure.id))
+        .expand((measure) => measure.notes)
+        .any((note) => widget.pageSettings.noteOffsets.containsKey(note.id));
+  }
+
   void _setRowCount(int index, int? count) => setState(() {
     final settings = widget.pageSettings;
     if (count == null) {
       settings.measuresPerRow.remove(index);
-      settings.widthsByRow.remove(_systems[index].rowKey);
+      final system = _systems[index];
+      settings.widthsByRow.remove(system.rowKey);
+      final measureIds = system.measures.map((measure) => measure.id).toSet();
+      final noteIds = widget.pattern.measures
+          .where((measure) => measureIds.contains(measure.id))
+          .expand((measure) => measure.notes)
+          .map((note) => note.id)
+          .toSet();
+      settings.noteOffsets.removeWhere((noteId, _) => noteIds.contains(noteId));
     } else {
       settings.measuresPerRow[index] = count;
     }
@@ -752,6 +778,9 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
       palette: palette,
       zoom: paperScale == null ? widget.zoom : 1,
       sheetBarWidths: barWidths,
+      notePositionOffsets: Map<String, double>.of(
+        widget.pageSettings.noteOffsets,
+      ),
       devicePixelRatio: engravingPixelRatio,
       voicing: editorState.voicing,
       showHeaderAnnotations: false,
@@ -898,6 +927,9 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                         palette: palette,
                         zoom: paperScale == null ? widget.zoom : 1,
                         sheetBarWidths: barWidths,
+                        notePositionOffsets: Map<String, double>.of(
+                          widget.pageSettings.noteOffsets,
+                        ),
                         devicePixelRatio: engravingPixelRatio,
                         voicing: editorState.voicing,
                         sheetSelectionStyle: true,
@@ -951,8 +983,15 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                 ),
               ),
               ..._measureKeyboardTargets(system, painter, palette),
-              if (widget.editingPageLayout && pageRowIndex != null)
-                ..._barlineHandles(pageRowIndex, painter, palette),
+              if (widget.editingPageLayout)
+                _notePositionRuler(
+                  system,
+                  painter,
+                  editorState,
+                  palette,
+                  row: pageRowIndex ?? _systems.indexOf(system),
+                  paperScale: paperScale ?? 1,
+                ),
             ],
           ),
         ),
@@ -990,40 +1029,254 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     return Center(child: score);
   }
 
-  List<Widget> _barlineHandles(
-    int row,
+  Widget _notePositionRuler(
+    _SheetSystem system,
     StaffPainter painter,
-    StudioPalette palette,
-  ) {
+    EditorState editorState,
+    StudioPalette palette, {
+    required int row,
+    required double paperScale,
+  }) {
+    final references = <NoteSelection>{
+      for (final measure in system.measures)
+        for (final note in measure.notes)
+          NoteSelection(measureId: measure.id, noteId: note.id),
+    };
+    final centers = painter.noteCentersFor(references);
+    const rulerHeight = 47.0 * StaffPainter.scale;
+    const rulerTop = 4.0 * StaffPainter.scale;
+    final double baselineY = rulerHeight / 2;
+    final markers = _rulerMarkerPositions(centers, baselineY: baselineY);
+    final boundaries = <double>[];
     var measureLeft = 60.0;
-    final double devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final handles = <Widget>[];
     for (
       var boundary = 1;
       boundary < painter.pattern.measureCount;
       boundary++
     ) {
       measureLeft += painter.barWidth(boundary - 1);
-      final double dividerX =
-          ((measureLeft - 8) * StaffPainter.scale * devicePixelRatio).round() /
-          devicePixelRatio;
-      const double handleWidth = 32 * StaffPainter.scale;
-      handles.add(
-        Positioned(
-          key: ValueKey('sheet-barline-$row-$boundary'),
-          left: dividerX - handleWidth / 2,
-          top: 4 * StaffPainter.scale,
-          width: handleWidth,
-          height: 47 * StaffPainter.scale,
-          child: _SheetBarlineHandle(
-            color: palette.accent,
-            onDrag: (delta, align) =>
-                _resizeBoundary(row, boundary, delta, align),
+      boundaries.add((measureLeft - 8) * StaffPainter.scale);
+    }
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: rulerTop,
+      height: rulerHeight,
+      child: Tooltip(
+        message: 'Drag a note marker to adjust its score position · Drag a measure handle to resize · Shift aligns',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          onHorizontalDragStart: (details) {
+            final point = details.localPosition;
+            final boundaryDistances = <int, double>{
+              for (final (index, x) in boundaries.indexed)
+                index + 1: (x - point.dx).abs(),
+            };
+            final nearestBoundary = boundaryDistances.isEmpty
+                ? null
+                : boundaryDistances.entries.reduce(
+                    (a, b) => a.value <= b.value ? a : b,
+                  );
+            final nearestNote = markers.entries.isEmpty
+                ? null
+                : markers.entries.reduce(
+                    (a, b) =>
+                        (a.value - point).distance <= (b.value - point).distance
+                        ? a
+                        : b,
+                  );
+            final double boundaryDistance =
+                nearestBoundary?.value ?? double.infinity;
+            final double noteDistance = nearestNote == null
+                ? double.infinity
+                : (nearestNote.value - point).distance;
+            if (boundaryDistance <= 18 && boundaryDistance <= noteDistance) {
+              _rulerDragBoundary = (row: row, boundary: nearestBoundary!.key);
+              _rulerDragNote = null;
+            } else if (noteDistance <= 9) {
+              _rulerDragNote = nearestNote!.key;
+              _rulerDragBoundary = null;
+            } else {
+              _rulerDragNote = null;
+              _rulerDragBoundary = null;
+            }
+          },
+          onHorizontalDragUpdate: (details) {
+            final boundary = _rulerDragBoundary;
+            if (boundary != null && details.primaryDelta != null) {
+              _resizeBoundary(
+                boundary.row,
+                boundary.boundary,
+                details.primaryDelta! / paperScale,
+                HardwareKeyboard.instance.isShiftPressed,
+              );
+              return;
+            }
+            final target = _rulerDragNote;
+            if (target == null || details.primaryDelta == null) return;
+            _moveEngravingNote(
+              target,
+              details.primaryDelta! / (StaffPainter.scale * paperScale),
+              align: HardwareKeyboard.instance.isShiftPressed,
+              painter: painter,
+              displayScale: StaffPainter.scale * paperScale,
+            );
+          },
+          onHorizontalDragEnd: (_) {
+            _rulerDragNote = null;
+            _rulerDragBoundary = null;
+          },
+          onHorizontalDragCancel: () {
+            _rulerDragNote = null;
+            _rulerDragBoundary = null;
+          },
+          child: CustomPaint(
+            painter: _NotePositionRulerPainter(
+              painter: painter,
+              grid: editorState.grid,
+              markers: markers,
+              boundaries: boundaries,
+              palette: palette,
+            ),
           ),
         ),
-      );
+      ),
+    );
+  }
+
+  void _moveEngravingNote(
+    NoteSelection selection,
+    double delta, {
+    required bool align,
+    required StaffPainter painter,
+    required double displayScale,
+  }) {
+    final references = <NoteSelection>{selection};
+    final selectedMeasureIndex = painter.pattern.indexOfMeasure(
+      selection.measureId,
+    );
+    if (selectedMeasureIndex < 0) return;
+    final selectedMeasure = painter.pattern.measures[selectedMeasureIndex];
+    final note = selectedMeasure.notes
+        .where((candidate) => candidate.id == selection.noteId)
+        .firstOrNull;
+    if (note == null) return;
+    if (align) {
+      final double relativePosition =
+          note.musicalPosition.approximateTicks / selectedMeasure.lengthTicks;
+      // Shift aligns the corresponding beat positions in this score system,
+      // matching the existing row-local page-layout alignment behavior.
+      for (final candidateMeasure in painter.pattern.measures) {
+        for (final candidate in candidateMeasure.notes) {
+          final double candidatePosition =
+              candidate.musicalPosition.approximateTicks /
+              candidateMeasure.lengthTicks;
+          if (candidate.instrumentId == note.instrumentId &&
+              (candidatePosition - relativePosition).abs() < 1e-9) {
+            references.add(
+              NoteSelection(
+                measureId: candidateMeasure.id,
+                noteId: candidate.id,
+              ),
+            );
+          }
+        }
+      }
     }
-    return handles;
+
+    // Keep every engraving in chronological order across all instruments.
+    // Preserve a visible minimum gap so adjacent noteheads cannot merge at
+    // high zoom levels. The gap is specified in screen pixels and converted
+    // back to painter coordinates for both continuous and paginated layouts.
+    const minVisibleGapPixels = 24.0;
+    final minimumGap = minVisibleGapPixels / displayScale;
+    final events = <({double tick, NoteSelection reference})>[];
+    final measureStartTicks = <double>[];
+    var measureStartTick = 0.0;
+    for (final measure in painter.pattern.measures) {
+      measureStartTicks.add(measureStartTick);
+      for (final candidate in measure.notes) {
+        events.add((
+          tick: measureStartTick + candidate.musicalPosition.approximateTicks,
+          reference: NoteSelection(measureId: measure.id, noteId: candidate.id),
+        ));
+      }
+      measureStartTick += measure.lengthTicks;
+    }
+    events.sort((a, b) => a.tick.compareTo(b.tick));
+    var minDelta = double.negativeInfinity;
+    var maxDelta = double.infinity;
+    for (final reference in references) {
+      final measureIndex = painter.pattern.indexOfMeasure(reference.measureId);
+      if (measureIndex < 0) return;
+      final measure = painter.pattern.measures[measureIndex];
+      final moving = measure.notes
+          .where((candidate) => candidate.id == reference.noteId)
+          .firstOrNull;
+      final center = painter.noteCenterFor(reference);
+      if (moving == null || center == null) return;
+
+      var measureLeft = 60.0;
+      for (var i = 0; i < measureIndex; i++) {
+        measureLeft += painter.barWidth(i);
+      }
+      final currentX = center.dx / StaffPainter.scale;
+      final geometry = painter.measureLayout(measureIndex);
+      var lowerX = measureLeft + geometry.startInset + 2;
+      var upperX = measureLeft + painter.barWidth(measureIndex) - 20;
+
+      NoteSelection? previousReference;
+      NoteSelection? nextReference;
+      final movingTick =
+          measureStartTicks[measureIndex] +
+          moving.musicalPosition.approximateTicks;
+      for (final event in events) {
+        if (event.tick < movingTick) {
+          previousReference = event.reference;
+        } else if (event.tick > movingTick) {
+          nextReference = event.reference;
+          break;
+        }
+      }
+
+      final previousCenter = previousReference == null
+          ? null
+          : painter.noteCenterFor(previousReference);
+      if (previousCenter != null) {
+        final previousX = previousCenter.dx / StaffPainter.scale;
+        // If the existing engraving is already denser than the preferred gap,
+        // never make its spacing worse while still allowing the note to move.
+        final availableGap = currentX - previousX;
+        final gap = math.min(minimumGap, math.max(0.0, availableGap));
+        lowerX = math.max(lowerX, previousX + gap);
+      }
+      final nextCenter = nextReference == null
+          ? null
+          : painter.noteCenterFor(nextReference);
+      if (nextCenter != null) {
+        final nextX = nextCenter.dx / StaffPainter.scale;
+        final availableGap = nextX - currentX;
+        final gap = math.min(minimumGap, math.max(0.0, availableGap));
+        upperX = math.min(upperX, nextX - gap);
+      }
+
+      minDelta = math.max(minDelta, lowerX - currentX);
+      maxDelta = math.min(maxDelta, upperX - currentX);
+    }
+    if (minDelta > maxDelta) return;
+    delta = delta.clamp(minDelta, maxDelta).toDouble();
+    if (delta.abs() < .01) return;
+
+    setState(() {
+      for (final reference in references) {
+        widget.pageSettings.noteOffsets.update(
+          reference.noteId,
+          (value) => value + delta,
+          ifAbsent: () => delta,
+        );
+      }
+    });
   }
 
   void _resizeBoundary(int row, int boundary, double delta, bool align) {
@@ -1465,36 +1718,127 @@ final class _SheetSystem {
       (measures.first.id, measures.last.id, measures.length);
 }
 
-class _SheetBarlineHandle extends StatelessWidget {
-  const _SheetBarlineHandle({required this.color, required this.onDrag});
+Map<NoteSelection, Offset> _rulerMarkerPositions(
+  Map<NoteSelection, Offset> centers, {
+  required double baselineY,
+}) {
+  final entries = centers.entries.toList()
+    ..sort((a, b) {
+      final horizontal = a.value.dx.compareTo(b.value.dx);
+      return horizontal != 0 ? horizontal : a.value.dy.compareTo(b.value.dy);
+    });
+  final result = <NoteSelection, Offset>{};
+  var start = 0;
+  while (start < entries.length) {
+    var end = start + 1;
+    while (end < entries.length &&
+        (entries[end].value.dx - entries[start].value.dx).abs() < 3) {
+      end++;
+    }
+    final count = end - start;
+    for (var i = 0; i < count; i++) {
+      final entry = entries[start + i];
+      final double y = baselineY + (i - (count - 1) / 2) * 5.0;
+      result[entry.key] = Offset(entry.value.dx, y);
+    }
+    start = end;
+  }
+  return result;
+}
 
-  final Color color;
-  final void Function(double delta, bool align) onDrag;
+class _NotePositionRulerPainter extends CustomPainter {
+  const _NotePositionRulerPainter({
+    required this.painter,
+    required this.grid,
+    required this.markers,
+    required this.boundaries,
+    required this.palette,
+  });
+
+  final StaffPainter painter;
+  final GridSubdivision grid;
+  final Map<NoteSelection, Offset> markers;
+  final List<double> boundaries;
+  final StudioPalette palette;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: 'Drag to resize measures · Shift aligns this column',
-    child: MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onHorizontalDragUpdate: (details) => onDrag(
-          details.primaryDelta!,
-          HardwareKeyboard.instance.isShiftPressed,
+  void paint(Canvas canvas, Size size) {
+    final baselineY = size.height / 2;
+    final baseline = Paint()
+      ..color = palette.gridPrimary.withValues(alpha: .8)
+      ..strokeWidth = 1;
+    canvas.drawLine(
+      Offset(0, baselineY),
+      Offset(size.width, baselineY),
+      baseline,
+    );
+
+    for (final x in boundaries) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(x, baselineY), width: 6, height: 32),
+          const Radius.circular(3),
         ),
-        child: Center(
-          child: Container(
-            width: 6,
-            height: 32,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(3),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
+        Paint()..color = palette.accent,
+      );
+    }
+
+    final markerXs = markers.values.map((marker) => marker.dx).toList()..sort();
+    bool hasMarkerNear(double x) {
+      var low = 0;
+      var high = markerXs.length;
+      while (low < high) {
+        final middle = (low + high) >> 1;
+        if (markerXs[middle] < x - 4) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      return low < markerXs.length && markerXs[low] <= x + 4;
+    }
+
+    var measureLeft = 60.0;
+    for (var i = 0; i < painter.pattern.measureCount; i++) {
+      final measure = painter.pattern.measures[i];
+      final geometry = painter.measureLayout(i);
+      for (final tick in grid.points(measure.lengthTicks)) {
+        final double x = (measureLeft + geometry.x(tick)) * StaffPainter.scale;
+        if (x < 0 || x > size.width) continue;
+        if (hasMarkerNear(x)) continue;
+        final bool beat = tick % 960 == 0;
+        canvas.drawLine(
+          Offset(x, baselineY - (beat ? 8 : 4)),
+          Offset(x, baselineY + 5),
+          Paint()
+            ..color = (beat ? palette.textSecondary : palette.gridPrimary)
+                .withValues(alpha: beat ? .8 : .65)
+            ..strokeWidth = 1,
+        );
+      }
+      measureLeft += painter.barWidth(i);
+    }
+
+    for (final marker in markers.values) {
+      final x = marker.dx;
+      canvas.drawLine(
+        Offset(x, marker.dy - 5),
+        Offset(x, marker.dy + 5),
+        Paint()
+          ..color = palette.textPrimary.withValues(alpha: .82)
+          ..strokeWidth = 1.2,
+      );
+      canvas.drawCircle(marker, 2.5, Paint()..color = palette.textPrimary);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _NotePositionRulerPainter oldDelegate) =>
+      painter != oldDelegate.painter ||
+      grid != oldDelegate.grid ||
+      !mapEquals(markers, oldDelegate.markers) ||
+      !listEquals(boundaries, oldDelegate.boundaries) ||
+      palette != oldDelegate.palette;
 }
 
 class _ScrollableSheetSystem extends StatefulWidget {

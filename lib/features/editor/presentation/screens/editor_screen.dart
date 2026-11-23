@@ -762,8 +762,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       onTogglePageLayoutEditor: () => setState(
                         () => _editingPageLayout = !_editingPageLayout,
                       ),
-                      onPaginatedSheetChanged: (value) =>
-                          setState(() => _paginatedSheet = value),
+                      onPaginatedSheetChanged: (value) => setState(() {
+                        _paginatedSheet = value;
+                        _editingPageLayout = false;
+                      }),
                       onSheetViewChanged: (bool sheet) {
                         if (_sheetView == sheet) return;
                         setState(() {

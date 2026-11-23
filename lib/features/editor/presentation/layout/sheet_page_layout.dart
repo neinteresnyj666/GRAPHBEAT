@@ -47,6 +47,10 @@ abstract final class SheetPageLayout {
 final class SheetPageSettings {
   final measuresPerRow = <int, int>{};
   final widthsByRow = <(String first, String last, int count), List<double>>{};
+
+  /// Temporary engraving offsets used by Edit Page Layout. These affect the
+  /// score's visual spacing only; the underlying musical positions stay exact.
+  final noteOffsets = <String, double>{};
 }
 
 List<double> resizeSheetMeasures(

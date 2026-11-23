@@ -83,7 +83,7 @@ class EditorScoreHeader extends ConsumerWidget {
           measureScopeId: playbackMeasureScopeId,
           palette: palette,
         );
-        final bool showingPages = sheetView && paginatedSheet;
+        final bool showingSheet = sheetView;
 
         final leading = Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -123,7 +123,7 @@ class EditorScoreHeader extends ConsumerWidget {
           children: <Widget>[
             SizedBox.square(
               dimension: 34,
-              child: showingPages
+              child: showingSheet
                   ? IconButton(
                       tooltip: 'Edit page layout',
                       isSelected: editingPageLayout,
@@ -269,7 +269,7 @@ class _ScoreViewModeControl extends StatefulWidget {
 }
 
 class _ScoreViewModeControlState extends State<_ScoreViewModeControl> {
-  final GlobalKey _sheetKey = GlobalKey();
+  String? _hoveredOption;
 
   void _toggleSheetLayout() =>
       widget.onPaginatedChanged(!widget.paginatedSheet);
@@ -277,19 +277,31 @@ class _ScoreViewModeControlState extends State<_ScoreViewModeControl> {
   @override
   Widget build(BuildContext context) {
     Widget option({
+      required String id,
       required bool selected,
       required IconData icon,
       required String label,
       required VoidCallback onTap,
     }) => InkWell(
       onTap: onTap,
+      onHover: (hovering) {
+        if (hovering) {
+          if (_hoveredOption != id) setState(() => _hoveredOption = id);
+        } else if (_hoveredOption == id) {
+          setState(() => _hoveredOption = null);
+        }
+      },
       borderRadius: BorderRadius.circular(6),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 9),
         decoration: BoxDecoration(
-          color: selected
+          color: _hoveredOption == id
+              ? widget.palette.textPrimary.withValues(
+                  alpha: selected ? .18 : .08,
+                )
+              : selected
               ? widget.palette.textPrimary.withValues(alpha: .12)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
@@ -300,7 +312,7 @@ class _ScoreViewModeControlState extends State<_ScoreViewModeControl> {
             Icon(
               icon,
               size: 14,
-              color: selected
+              color: selected || _hoveredOption == id
                   ? widget.palette.textPrimary
                   : widget.palette.textSecondary,
             ),
@@ -310,7 +322,7 @@ class _ScoreViewModeControlState extends State<_ScoreViewModeControl> {
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                color: selected
+                color: selected || _hoveredOption == id
                     ? widget.palette.textPrimary
                     : widget.palette.textSecondary,
               ),
@@ -330,15 +342,18 @@ class _ScoreViewModeControlState extends State<_ScoreViewModeControl> {
         }
         return KeyEventResult.ignored;
       },
-      child: GestureDetector(
-        key: _sheetKey,
-        onSecondaryTap: _toggleSheetLayout,
-        child: option(
-          selected: widget.sheetView,
-          icon: Icons.menu_book_rounded,
-          label: 'SHEET',
-          onTap: () => widget.onChanged(true),
-        ),
+      child: option(
+        id: 'sheet',
+        selected: widget.sheetView,
+        icon: Icons.menu_book_rounded,
+        label: 'SHEET',
+        onTap: () {
+          if (widget.sheetView) {
+            _toggleSheetLayout();
+          } else {
+            widget.onChanged(true);
+          }
+        },
       ),
     );
     return Container(
@@ -355,6 +370,7 @@ class _ScoreViewModeControlState extends State<_ScoreViewModeControl> {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           option(
+            id: 'sequencer',
             selected: !widget.sheetView,
             icon: Icons.grid_on_rounded,
             label: 'SEQUENCER',
