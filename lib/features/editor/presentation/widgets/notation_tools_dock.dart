@@ -1,3 +1,5 @@
+import '../../../../core/widgets/app_menu_anchor.dart';
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -323,7 +325,7 @@ class NotationToolsDock extends StatelessWidget {
                           ),
                   ),
                 ),
-                MenuAnchor(
+                AppMenuAnchor(
                   style: studioMenuStyle(p),
                   menuChildren: [
                     MenuItemButton(
@@ -819,7 +821,10 @@ class _BuzzRollGlyphPainter extends CustomPainter {
     StaffGlyphs.drawCentered(
       canvas,
       String.fromCharCode(0xE22A),
-      const Offset(14 + StaffGlyphs.buzzRollCenteringOffset * glyphSize / 40, 8),
+      const Offset(
+        14 + StaffGlyphs.buzzRollCenteringOffset * glyphSize / 40,
+        8,
+      ),
       color,
       size: 17,
     );

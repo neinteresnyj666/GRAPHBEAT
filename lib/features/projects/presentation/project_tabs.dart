@@ -1,3 +1,4 @@
+import '../../../app/widgets/studio_edge_dock.dart';
 import '../../rudiments/presentation/rudiments_screen.dart';
 import '../../../app/widgets/studio_mode_transition.dart';
 import '../../../app/studio_navigation.dart';
@@ -81,7 +82,11 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   bool _initialTabScheduled = false;
   bool _reportedDraftStorageError = false;
   bool _editorOpened = false;
-  bool _toolRouteOpen = false;
+  final Set<StudioSurface> _openedTools = {};
+  final Map<StudioSurface, StudioSurface> _toolReturnSurface = {};
+  final Map<StudioSurface, FocusScopeNode> _toolFocus = {};
+  DrumPattern? _practiceSource;
+  bool _switching = false;
   bool _practiceAfterOpen = false;
   final _homeActions = ProjectActionController();
   final _drafts = SessionDrafts();
@@ -406,6 +411,9 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
 
   @override
   void dispose() {
+    for (final node in _toolFocus.values) {
+      node.dispose();
+    }
     _exit.dispose();
     for (final ProjectTabSession tab in _tabs) {
       tab.dispose();
@@ -534,68 +542,110 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     );
   }
 
-  Future<void> _openRudiments() async {
-    if (_toolRouteOpen) return;
-    setState(() => _toolRouteOpen = true);
-    await _stopStudio();
-    if (!mounted) return;
-    final route = studioModeRoute<DrumPattern>(
-      context: context,
-      builder: (_) => const RudimentsScreen(),
-    );
+  Future<void> _openRudiments() => _switchSurface(StudioSurface.rudiments);
+
+  Future<void> _openStudioTool(StudioTool tool) =>
+      _switchSurface(switch (tool) {
+        StudioTool.metronome => StudioSurface.metronome,
+        StudioTool.rhythmTrainer => StudioSurface.rhythmTrainer,
+        StudioTool.practice => StudioSurface.practice,
+      });
+
+  Future<void> _switchSurface(StudioSurface target) async {
+    if (_switching || ref.read(studioNavigationProvider) == target) return;
+    if (target == StudioSurface.practice && _activeTab == null) {
+      _practiceAfterOpen = true;
+      try {
+        await _homeActions.execute('open');
+      } finally {
+        _practiceAfterOpen = false;
+      }
+      return;
+    }
+    _switching = true;
+    unawaited(WebAudioEngine.unlockFromUserGesture().catchError((Object _) {}));
     try {
-      final copy = await Navigator.of(context).push(route);
-      await route.completed;
-      if (mounted && copy != null) _openProject(copy);
+      await _stopStudio();
+      if (!mounted) return;
+      FocusManager.instance.primaryFocus?.unfocus();
+      if (target == StudioSurface.editor) {
+        _resumeEditor();
+      } else {
+        final previous = ref.read(studioNavigationProvider);
+        if (target != StudioSurface.home) {
+          _toolReturnSurface[target] =
+              previous == StudioSurface.home || previous == StudioSurface.editor
+              ? previous
+              : (_toolReturnSurface[previous] ?? StudioSurface.home);
+        }
+        if (target == StudioSurface.practice) {
+          _practiceSource = _activeTab!.container
+              .read(editorControllerProvider)
+              .pattern;
+        }
+        if (target != StudioSurface.home) {
+          setState(() => _openedTools.add(target));
+        }
+        ref.read(studioNavigationProvider.notifier).open(target);
+      }
     } finally {
-      if (mounted) setState(() => _toolRouteOpen = false);
+      _switching = false;
     }
   }
 
-  Future<void> _openStudioTool(StudioTool tool) async {
-    if (_toolRouteOpen) return;
-    if (tool == StudioTool.practice && _activeTab == null) {
-      _practiceAfterOpen = true;
-      await _homeActions.execute('open');
-      _practiceAfterOpen = false;
-      return;
-    }
-    setState(() => _toolRouteOpen = true);
-    unawaited(WebAudioEngine.unlockFromUserGesture().catchError((Object _) {}));
-    await _stopStudio();
-    if (!mounted) return;
+  Widget _toolSurface(StudioSurface tool, StudioSurface current) {
+    final active = tool == current;
+    void back() =>
+        _switchSurface(_toolReturnSurface[tool] ?? StudioSurface.home);
     final child = switch (tool) {
-      StudioTool.metronome => const StandaloneMetronomeScreen(),
-      StudioTool.rhythmTrainer => const RhythmDictationScreen(),
-      StudioTool.practice => PracticeScreen(
-        source: _activeTab!.container.read(editorControllerProvider).pattern,
+      StudioSurface.metronome => StandaloneMetronomeScreen(
+        active: active,
+        onBack: back,
       ),
+      StudioSurface.rhythmTrainer => RhythmDictationScreen(
+        active: active,
+        onBack: back,
+      ),
+      StudioSurface.practice => PracticeScreen(
+        key: ObjectKey(_practiceSource),
+        source: _practiceSource!,
+        active: active,
+        onBack: back,
+      ),
+      StudioSurface.rudiments => RudimentsScreen(
+        active: active,
+        onHome: () => _switchSurface(StudioSurface.home),
+        onOpenCopy: _openProject,
+      ),
+      _ => const SizedBox.shrink(),
     };
-    final route = studioModeRoute<void>(
-      context: context,
-      builder: (_) =>
-          UncontrolledProviderScope(container: _parent!, child: child),
+    return Positioned.fill(
+      key: ValueKey('tool-slot-${tool.name}'),
+      child: StudioSurfaceTransition(
+        visible: active,
+        animateFirstShow: true,
+        child: FocusScope(
+          node: _toolFocus.putIfAbsent(tool, () => FocusScopeNode()),
+          child: child,
+        ),
+      ),
     );
-    try {
-      await Navigator.of(context).push(route);
-      await route.completed;
-    } finally {
-      if (mounted) {
-        await _stopStudio();
-        if (mounted) {
-          setState(() => _toolRouteOpen = false);
-        }
-      }
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     final surface = ref.watch(studioNavigationProvider);
     ref.listen(studioNavigationProvider, (previous, next) {
-      if (next == StudioSurface.home) {
+      if (previous != next) {
         FocusManager.instance.primaryFocus?.unfocus();
         unawaited(_stopStudio());
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ref.read(studioNavigationProvider) == next) {
+          _toolFocus[next]?.requestFocus();
+        }
+      });
+      if (next == StudioSurface.home) {
         _flushDrafts();
         ref.invalidate(homeProjectsProvider);
       }
@@ -639,6 +689,9 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
                 ),
               ),
             ),
+            for (final tool in _openedTools) _toolSurface(tool, surface),
+            if (StudioEdgeDock.isAvailableOn(surface))
+              StudioEdgeDock(current: surface, onSelected: _switchSurface),
             ProjectActions(
               key: const ValueKey('home-project-actions'),
               controller: _homeActions,
@@ -691,13 +744,11 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
             key: ValueKey(tab.id),
             excluding:
                 tab.id != active.id ||
-                ref.read(studioNavigationProvider) != StudioSurface.editor ||
-                _toolRouteOpen,
+                ref.read(studioNavigationProvider) != StudioSurface.editor,
             child: TickerMode(
               enabled:
                   tab.id == active.id &&
-                  ref.read(studioNavigationProvider) == StudioSurface.editor &&
-                  !_toolRouteOpen,
+                  ref.read(studioNavigationProvider) == StudioSurface.editor,
               child: UncontrolledProviderScope(
                 container: tab.container,
                 child: ProjectTabsScope(
@@ -708,8 +759,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
                     active:
                         tab.id == active.id &&
                         ref.read(studioNavigationProvider) ==
-                            StudioSurface.editor &&
-                        !_toolRouteOpen,
+                            StudioSurface.editor,
                     focusNode: tab.focusNode,
                     tabsBar: ProjectTabsBar(
                       tabs: List<ProjectTabSession>.unmodifiable(_tabs),

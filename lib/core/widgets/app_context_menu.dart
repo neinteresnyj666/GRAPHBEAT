@@ -1,7 +1,11 @@
+import 'app_menu_anchor.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import 'menu_activity.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_spacing.dart';
@@ -76,11 +80,13 @@ Future<T?> showAppContextMenu<T>({
       onDismiss: (value) {
         entry.remove();
         entry.dispose();
+        MenuActivity.closed();
         if (!result.isCompleted) result.complete(value);
       },
     ),
   );
   Overlay.of(context).insert(entry);
+  MenuActivity.opened();
   return result.future;
 }
 
@@ -247,7 +253,7 @@ class _AppContextMenuLayerState<T> extends State<_AppContextMenuLayer<T>> {
               child: MouseRegion(
                 onEnter: (_) => _onHover(true),
                 onExit: (_) => _onHover(false),
-                child: MenuAnchor(
+                child: AppMenuAnchor(
                   controller: _controller,
                   style: menuStyle,
                   animated: true,

@@ -1,3 +1,5 @@
+import 'app_menu_anchor.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -56,7 +58,7 @@ class _AttachedPopupMenuButtonState<T>
   Widget build(BuildContext context) {
     final palette = Theme.of(context).extension<StudioPalette>()!;
     final entries = widget.itemBuilder(context);
-    return MenuAnchor(
+    return AppMenuAnchor(
       controller: _menu,
       animated: true,
       style: MenuStyle(

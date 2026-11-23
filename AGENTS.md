@@ -1,5 +1,16 @@
 # GRAPHBEAT — working scope
 
+## Global mode navigation
+
+Offer the shared right-edge dock in every workspace except Home, including the
+Editor and Rudiments. Keep it overlay-only; do not resize the score/grid
+when it opens. Rightward exit holds it open until a left/top/bottom return to
+the app; never infer a physical screen coordinate. ProjectTabsHost retains lazy tool surfaces with shared navigation.
+Deactivate audio, native Space capture, focus and tickers when a surface hides;
+returning must not restart playback. Use AppMenuAnchor for new anchored menus so
+MenuActivity blocks dock activation while menus are open. Navigator modals block
+it separately. See docs/STUDIO_NAVIGATION.md and studio_edge_dock_test.dart.
+
 The active project is `D:/VIBECODE/PROJECTS/GRAPHBEAT`.
 This is the standalone browser application, historically named BK BEAT NOTE / Ostinato.
 Perform implementation and validation here. Do not redirect work to the historical

@@ -1,3 +1,5 @@
+import '../../../../core/widgets/app_menu_anchor.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -531,7 +533,7 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<double?>(
     valueListenable: _rootMenuMaxHeight,
-    builder: (context, maxHeight, _) => MenuAnchor(
+    builder: (context, maxHeight, _) => AppMenuAnchor(
       style: _instrumentMenuStyle(
         Theme.of(context).extension<StudioPalette>()!,
         maximumHeight: maxHeight,
@@ -876,7 +878,7 @@ class _DrumKitMenuState extends ConsumerState<_DrumKitMenu> {
   Widget build(BuildContext context) {
     MenuController? menuController;
     final bool compact = widget.compact;
-    return MenuAnchor(
+    return AppMenuAnchor(
       style: _instrumentMenuStyle(widget.palette, maximumHeight: 420),
       animated: true,
       menuChildren: <Widget>[

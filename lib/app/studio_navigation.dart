@@ -1,6 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-enum StudioSurface { home, editor }
+enum StudioSurface {
+  home,
+  editor,
+  metronome,
+  rhythmTrainer,
+  practice,
+  rudiments,
+}
 
 enum StudioTool { metronome, rhythmTrainer, practice }
 
@@ -22,8 +29,16 @@ class StudioNavigation extends Notifier<StudioSurface> {
   }
 
   void editor() {
-    _previousSurface = StudioSurface.editor;
-    state = StudioSurface.editor;
+    open(StudioSurface.editor);
+  }
+
+  void open(StudioSurface surface) {
+    if (surface == StudioSurface.home) {
+      home();
+      return;
+    }
+    _previousSurface = surface;
+    state = surface;
   }
 
   void returnToPrevious() {

@@ -27,15 +27,31 @@ import '../domain/practice_pattern.dart';
 /// A non-destructive practice workspace over a snapshot of an editor groove.
 /// Range edits and mute/reveal controls never mutate the source project.
 class PracticeScreen extends ConsumerStatefulWidget {
-  const PracticeScreen({super.key, required this.source});
+  const PracticeScreen({
+    super.key,
+    required this.source,
+    this.active = true,
+    this.onBack,
+  });
 
   final DrumPattern source;
+  final bool active;
+  final VoidCallback? onBack;
 
   @override
   ConsumerState<PracticeScreen> createState() => _PracticeScreenState();
 }
 
 class _PracticeScreenState extends ConsumerState<PracticeScreen> {
+  @override
+  void didUpdateWidget(PracticeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active && !widget.active) {
+      _prepareTimer?.cancel();
+      unawaited(_stop());
+    }
+  }
+
   late final WebAudioEngine _engine;
   late final PlaybackPreparation _preparation;
   Timer? _prepareTimer;
@@ -279,7 +295,10 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
   Widget build(BuildContext context) {
     final palette = context.studio;
     final practice = _practicePattern;
-    if (!_playing && !_busy && !identical(_warmPattern, practice)) {
+    if (widget.active &&
+        !_playing &&
+        !_busy &&
+        !identical(_warmPattern, practice)) {
       _warmPattern = practice;
       _prepareTimer?.cancel();
       _prepareTimer = Timer(const Duration(milliseconds: 120), () {
@@ -356,7 +375,12 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
 
   Future<void> _exit() async {
     await _stop();
-    if (mounted) await Navigator.of(context).maybePop();
+    if (!mounted) return;
+    if (widget.onBack != null) {
+      widget.onBack!();
+    } else {
+      await Navigator.of(context).maybePop();
+    }
   }
 
   Future<void> _showHistory() async {

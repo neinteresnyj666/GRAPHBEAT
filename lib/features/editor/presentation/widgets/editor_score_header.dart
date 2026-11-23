@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_menu_anchor.dart';
 import '../../domain/entities/playback_filter.dart';
 import '../../../../core/widgets/attached_popup_menu.dart';
 
@@ -910,7 +911,7 @@ class _MetronomeSettingsButtonState
       }),
     );
 
-    return MenuAnchor(
+    return AppMenuAnchor(
       controller: _menuController,
       animated: true,
       alignmentOffset: const Offset(0, 4),

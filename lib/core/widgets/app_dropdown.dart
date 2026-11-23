@@ -1,3 +1,5 @@
+import 'app_menu_anchor.dart';
+
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
@@ -179,7 +181,7 @@ class _HoverCloseDropdownState<T> extends State<_HoverCloseDropdown<T>> {
       ),
     );
 
-    return MenuAnchor(
+    return AppMenuAnchor(
       controller: _controller,
       style: menuStyle,
       alignmentOffset: const Offset(0, 6),

@@ -22,7 +22,9 @@ import 'standalone_metronome_controller.dart';
 /// A separate in-app workspace for practicing against the shared Web Audio
 /// clock. The editor remains mounted behind this route with its tab state intact.
 class StandaloneMetronomeScreen extends ConsumerStatefulWidget {
-  const StandaloneMetronomeScreen({super.key});
+  const StandaloneMetronomeScreen({super.key, this.onBack, this.active = true});
+  final VoidCallback? onBack;
+  final bool active;
 
   @override
   ConsumerState<StandaloneMetronomeScreen> createState() =>
@@ -32,6 +34,17 @@ class StandaloneMetronomeScreen extends ConsumerStatefulWidget {
 class _StandaloneMetronomeScreenState
     extends ConsumerState<StandaloneMetronomeScreen>
     with SingleTickerProviderStateMixin {
+  final _inputFocus = FocusNode();
+  @override
+  void didUpdateWidget(StandaloneMetronomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active && widget.active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.active) _inputFocus.requestFocus();
+      });
+    }
+  }
+
   late final AnimationController _swing = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 500),
@@ -40,11 +53,15 @@ class _StandaloneMetronomeScreenState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.active) _inputFocus.requestFocus();
+    });
     unawaited(ref.read(standaloneMetronomeProvider.notifier).warmUp());
   }
 
   @override
   void dispose() {
+    _inputFocus.dispose();
     _swing.dispose();
     super.dispose();
   }
@@ -107,6 +124,8 @@ class _StandaloneMetronomeScreenState
         }
       },
       child: Focus(
+        key: const ValueKey('metronome-keyboard'),
+        focusNode: _inputFocus,
         autofocus: true,
         onKeyEvent: (FocusNode node, KeyEvent event) {
           if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -115,7 +134,7 @@ class _StandaloneMetronomeScreenState
             return KeyEventResult.handled;
           }
           if (event.logicalKey == LogicalKeyboardKey.escape) {
-            Navigator.of(context).maybePop();
+            (widget.onBack ?? () => Navigator.of(context).maybePop())();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -127,7 +146,8 @@ class _StandaloneMetronomeScreenState
               child: Column(
                 children: <Widget>[
                   _MetronomeHeader(
-                    onBack: () => Navigator.of(context).maybePop(),
+                    onBack:
+                        widget.onBack ?? () => Navigator.of(context).maybePop(),
                   ),
                   Expanded(
                     child: compact

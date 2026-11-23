@@ -17,12 +17,32 @@ import '../domain/rudiment_catalog.dart';
 
 /// Isolated reference workspace: no editor provider or project is mutated.
 class RudimentsScreen extends StatefulWidget {
-  const RudimentsScreen({super.key});
+  const RudimentsScreen({
+    super.key,
+    this.active = true,
+    this.onHome,
+    this.onOpenCopy,
+  });
+  final bool active;
+  final VoidCallback? onHome;
+  final ValueChanged<DrumPattern>? onOpenCopy;
   @override
   State<RudimentsScreen> createState() => _RudimentsScreenState();
 }
 
 class _RudimentsScreenState extends State<RudimentsScreen> {
+  final _inputFocus = FocusNode();
+  @override
+  void didUpdateWidget(RudimentsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active && !widget.active) _stop();
+    if (!oldWidget.active && widget.active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.active) _inputFocus.requestFocus();
+      });
+    }
+  }
+
   Rudiment? _selected;
   int _tempo = 80, _generation = 0;
   bool _left = false,
@@ -39,6 +59,9 @@ class _RudimentsScreenState extends State<RudimentsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.active) _inputFocus.requestFocus();
+    });
     _engine = WebAudioEngine(
       onTick: (t) {
         if (mounted) _tick.value = t;
@@ -130,6 +153,7 @@ class _RudimentsScreenState extends State<RudimentsScreen> {
 
   @override
   void dispose() {
+    _inputFocus.dispose();
     _generation++;
     _preparation.cancel();
     _engine.dispose();
@@ -151,6 +175,7 @@ class _RudimentsScreenState extends State<RudimentsScreen> {
               },
             },
             child: Focus(
+              focusNode: _inputFocus,
               autofocus: true,
               child: Padding(
                 padding: const EdgeInsets.all(22),
@@ -165,7 +190,11 @@ class _RudimentsScreenState extends State<RudimentsScreen> {
                             if (_selected != null) {
                               _choose(null);
                             } else {
-                              Navigator.of(context).pop();
+                              if (widget.onHome != null) {
+                                widget.onHome!();
+                              } else {
+                                Navigator.of(context).pop();
+                              }
                             }
                           },
                           icon: Icon(
@@ -520,7 +549,8 @@ class _RudimentsScreenState extends State<RudimentsScreen> {
             OutlinedButton.icon(
               onPressed: () {
                 _stop();
-                Navigator.of(context).pop(
+                (widget.onOpenCopy ??
+                    (copy) => Navigator.of(context).pop(copy))(
                   DrumPattern(
                     id: IdFactory.next('project'),
                     name: _selected!.name,

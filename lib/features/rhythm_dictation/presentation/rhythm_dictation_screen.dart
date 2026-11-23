@@ -33,7 +33,9 @@ import 'rhythm_dictation_controller.dart';
 import 'rhythm_space_input.dart';
 
 class RhythmDictationScreen extends ConsumerWidget {
-  const RhythmDictationScreen({super.key});
+  const RhythmDictationScreen({super.key, this.active = true, this.onBack});
+  final bool active;
+  final VoidCallback? onBack;
 
   Future<void> _chooseMeter(
     BuildContext context,
@@ -118,10 +120,12 @@ class RhythmDictationScreen extends ConsumerWidget {
         }
       },
       child: _RhythmSpaceCapture(
+        enabled: active,
         onSpaceDown: controller.recordSpaceEvent,
         captureActive:
-            state.phase == RhythmExercisePhase.responseCountIn ||
-            state.phase == RhythmExercisePhase.answering,
+            active &&
+            (state.phase == RhythmExercisePhase.responseCountIn ||
+                state.phase == RhythmExercisePhase.answering),
         child: Scaffold(
           backgroundColor: palette.background,
           body: SafeArea(
@@ -129,7 +133,7 @@ class RhythmDictationScreen extends ConsumerWidget {
               child: Column(
                 children: <Widget>[
                   _DictationHeader(
-                    onBack: () => Navigator.of(context).maybePop(),
+                    onBack: onBack ?? () => Navigator.of(context).maybePop(),
                     onHistory: () => _showHistory(context, ref),
                   ),
                   Expanded(
@@ -288,11 +292,13 @@ class _RhythmSpaceCapture extends StatefulWidget {
   const _RhythmSpaceCapture({
     required this.onSpaceDown,
     required this.captureActive,
+    required this.enabled,
     required this.child,
   });
 
   final bool Function(double) onSpaceDown;
   final bool captureActive;
+  final bool enabled;
   final Widget child;
 
   @override
@@ -307,7 +313,10 @@ class _RhythmSpaceCaptureState extends State<_RhythmSpaceCapture> {
     super.initState();
     _spaceInput.listen(
       (time) => widget.onSpaceDown(time),
-      () => mounted && ModalRoute.of(context)?.isCurrent != false,
+      () =>
+          mounted &&
+          widget.enabled &&
+          ModalRoute.of(context)?.isCurrent != false,
       () => widget.captureActive,
     );
   }
