@@ -1,3 +1,5 @@
+import '../../learning/presentation/learning_center.dart';
+import '../../learning/data/learning_progress.dart';
 import '../../../app/widgets/studio_mode_glyph.dart';
 
 import 'dart:math' as math;
@@ -468,6 +470,14 @@ class HomeDashboard extends ConsumerWidget {
         _nav(context, 'Settings', Icons.settings_outlined, onSettings),
         _nav(
           context,
+          'Learn',
+          Icons.menu_book_outlined,
+          () => showLearningCenter(context),
+        ),
+        if (ref.watch(learningProgressProvider)['welcomeDismissed'] != true)
+          _learningInvite(context, ref),
+        _nav(
+          context,
           'About',
           Icons.info_outline_rounded,
           () => _about(context),
@@ -524,6 +534,8 @@ class HomeDashboard extends ConsumerWidget {
               onRudiments();
             case 'Settings':
               onSettings();
+            case 'Learn':
+              showLearningCenter(context);
             case 'About':
               _about(context);
           }
@@ -534,6 +546,7 @@ class HomeDashboard extends ConsumerWidget {
             'Templates',
             'Rudiments',
             'Settings',
+            'Learn',
             'About',
           ])
             PopupMenuItem(value: title, child: Text(title)),
@@ -541,6 +554,48 @@ class HomeDashboard extends ConsumerWidget {
       ),
     ],
   );
+  Widget _learningInvite(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+    child: Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: _palette(context).surface,
+        border: Border.all(color: _palette(context).border),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'NEW HERE?',
+            style: TextStyle(fontSize: 9, letterSpacing: 1),
+          ),
+          const SizedBox(height: 8),
+          InkWell(
+            onTap: () => showLearningCenter(context),
+            child: const Text(
+              'Build your first groove →',
+              style: TextStyle(fontSize: 11, height: 1.5),
+            ),
+          ),
+          const SizedBox(height: 6),
+          InkWell(
+            onTap: () => ref.read(learningProgressProvider.notifier).update({
+              'welcomeDismissed': true,
+            }),
+            child: Text(
+              'Later',
+              style: TextStyle(
+                fontSize: 10,
+                color: _palette(context).textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
   Widget _nav(
     BuildContext context,
     String label,

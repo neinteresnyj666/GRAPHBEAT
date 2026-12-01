@@ -34,6 +34,9 @@ flutter:
     - assets/branding/home-drums-cyberpunk.png
     - assets/branding/logo-transparent.png
     - assets/icons/
+    - assets/guide/
+    - assets/guide/ru/
+    - assets/guide/en/
     - assets/audio/drums/
     - assets/audio/metronome/
     - assets/fonts/score_glyph_paths.json

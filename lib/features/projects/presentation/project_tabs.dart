@@ -1,3 +1,6 @@
+import '../../learning/presentation/learning_center.dart';
+import '../../learning/presentation/learning_lab.dart';
+import '../../learning/domain/learning_catalog.dart';
 import '../../../app/widgets/studio_edge_dock.dart';
 import '../../rudiments/presentation/rudiments_screen.dart';
 import '../../../app/widgets/studio_mode_transition.dart';
@@ -87,6 +90,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   final Map<StudioSurface, FocusScopeNode> _toolFocus = {};
   DrumPattern? _practiceSource;
   bool _switching = false;
+  bool _lessonOpen = false;
   bool _practiceAfterOpen = false;
   final _homeActions = ProjectActionController();
   final _drafts = SessionDrafts();
@@ -542,6 +546,33 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
     );
   }
 
+  Future<void> _startLesson(String id) async {
+    if (_lessonOpen) return;
+    final LearningCatalog catalog =
+        ref.read(learningCatalogProvider).asData?.value ??
+        (await ref.read(learningCatalogProvider.future));
+
+    final lesson = catalog.lessons.where((l) => l.id == id).firstOrNull;
+    if (!mounted || lesson == null || _lessonOpen) return;
+
+    setState(() => _lessonOpen = true);
+    try {
+      await _stopStudio();
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        studioModeRoute<void>(
+          context: context,
+          builder: (_) => LearningLab(lesson: lesson),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _lessonOpen = false);
+        ref.invalidate(homeProjectsProvider);
+      }
+    }
+  }
+
   Future<void> _openRudiments() => _switchSurface(StudioSurface.rudiments);
 
   Future<void> _openStudioTool(StudioTool tool) =>
@@ -594,7 +625,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
   }
 
   Widget _toolSurface(StudioSurface tool, StudioSurface current) {
-    final active = tool == current;
+    final active = tool == current && !_lessonOpen;
     void back() =>
         _switchSurface(_toolReturnSurface[tool] ?? StudioSurface.home);
     final child = switch (tool) {
@@ -655,50 +686,68 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
       openProject: _openProject,
       onProjectRemoved: _forgetSavedProject,
       openStudioTool: _openStudioTool,
-      child: Scaffold(
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_editorOpened)
+      startLesson: _startLesson,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.f1): () =>
+              showLearningCenter(
+                context,
+                onStartLesson: _startLesson,
+                topic: switch (surface) {
+                  StudioSurface.home => 'orientation',
+                  StudioSurface.editor => 'editor',
+                  StudioSurface.metronome => 'metronome',
+                  StudioSurface.rhythmTrainer => 'trainer',
+                  StudioSurface.practice => 'practice',
+                  StudioSurface.rudiments => 'rudiments',
+                },
+              ),
+        },
+        child: Scaffold(
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (_editorOpened)
+                Positioned.fill(
+                  key: const ValueKey('editor-mode-slot'),
+                  child: StudioSurfaceTransition(
+                    key: const ValueKey('editor-mode-surface'),
+                    visible: surface == StudioSurface.editor && !_lessonOpen,
+                    animateFirstShow: true,
+                    child: _workspace(context),
+                  ),
+                ),
               Positioned.fill(
-                key: const ValueKey('editor-mode-slot'),
+                key: const ValueKey('home-mode-slot'),
                 child: StudioSurfaceTransition(
-                  key: const ValueKey('editor-mode-surface'),
-                  visible: surface == StudioSurface.editor,
-                  animateFirstShow: true,
-                  child: _workspace(context),
+                  key: const ValueKey('home-mode-surface'),
+                  visible: surface == StudioSurface.home,
+                  maintainState: false,
+                  child: HomeDashboard(
+                    onNew: _newBlankProject,
+                    onLibrary: () => _homeActions.execute('open'),
+                    onImport: () => _homeActions.execute('import'),
+                    onTemplates: _showTemplates,
+                    onRudiments: _openRudiments,
+                    onSettings: _settings,
+                    onEditor: _resumeEditor,
+                    onTool: _openStudioTool,
+                    onOpen: _openSaved,
+                    onDelete: _deleteSaved,
+                  ),
                 ),
               ),
-            Positioned.fill(
-              key: const ValueKey('home-mode-slot'),
-              child: StudioSurfaceTransition(
-                key: const ValueKey('home-mode-surface'),
-                visible: surface == StudioSurface.home,
-                maintainState: false,
-                child: HomeDashboard(
-                  onNew: _newBlankProject,
-                  onLibrary: () => _homeActions.execute('open'),
-                  onImport: () => _homeActions.execute('import'),
-                  onTemplates: _showTemplates,
-                  onRudiments: _openRudiments,
-                  onSettings: _settings,
-                  onEditor: _resumeEditor,
-                  onTool: _openStudioTool,
-                  onOpen: _openSaved,
-                  onDelete: _deleteSaved,
-                ),
+              for (final tool in _openedTools) _toolSurface(tool, surface),
+              if (StudioEdgeDock.isAvailableOn(surface))
+                StudioEdgeDock(current: surface, onSelected: _switchSurface),
+              ProjectActions(
+                key: const ValueKey('home-project-actions'),
+                controller: _homeActions,
+                hasProject: false,
+                showButton: false,
               ),
-            ),
-            for (final tool in _openedTools) _toolSurface(tool, surface),
-            if (StudioEdgeDock.isAvailableOn(surface))
-              StudioEdgeDock(current: surface, onSelected: _switchSurface),
-            ProjectActions(
-              key: const ValueKey('home-project-actions'),
-              controller: _homeActions,
-              hasProject: false,
-              showButton: false,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -755,6 +804,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
                   openProject: _openProject,
                   onProjectRemoved: _forgetSavedProject,
                   openStudioTool: _openStudioTool,
+                  startLesson: _startLesson,
                   child: EditorScreen(
                     active:
                         tab.id == active.id &&

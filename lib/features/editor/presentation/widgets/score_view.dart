@@ -1,3 +1,4 @@
+import '../../../../core/utilities/studio_commands.dart';
 import '../../domain/services/tuplet_grid.dart';
 import '../../domain/entities/musical_position.dart';
 
@@ -209,7 +210,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     }
     if (event is KeyDownEvent &&
         widget.focusedMeasureId != null &&
-        event.logicalKey == LogicalKeyboardKey.keyR &&
+        event.logicalKey == StudioCommands.keys['rest']! &&
         !HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isShiftPressed &&
         !HardwareKeyboard.instance.isAltPressed &&
@@ -240,7 +241,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         !HardwareKeyboard.instance.isShiftPressed &&
         !HardwareKeyboard.instance.isAltPressed &&
         !HardwareKeyboard.instance.isMetaPressed &&
-        event.logicalKey == LogicalKeyboardKey.keyD) {
+        event.logicalKey == StudioCommands.keys['dot']!) {
       ref.read(editorControllerProvider.notifier).togglePlacementDot();
       return KeyEventResult.handled;
     }
@@ -311,12 +312,12 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     if (!HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isAltPressed &&
         !HardwareKeyboard.instance.isMetaPressed &&
-        (event.logicalKey == LogicalKeyboardKey.keyW ||
-            event.logicalKey == LogicalKeyboardKey.keyQ)) {
+        (event.logicalKey == StudioCommands.keys['insert']! ||
+            event.logicalKey == StudioCommands.keys['removePreview']!)) {
       final StaffPainter? painter = _currentPainter;
       if (painter == null) return KeyEventResult.handled;
       final editor = ref.read(editorControllerProvider.notifier);
-      if (event.logicalKey == LogicalKeyboardKey.keyW) {
+      if (event.logicalKey == StudioCommands.keys['insert']!) {
         if (state.placementIsRest) {
           editor.addScoreRest(
             measureId: measureId,

@@ -19,6 +19,7 @@ class EditorMasthead extends StatelessWidget {
   const EditorMasthead({
     super.key,
     required this.state,
+    this.learningMode = false,
     required this.onUndo,
     required this.onRedo,
     required this.onShowHelp,
@@ -27,6 +28,7 @@ class EditorMasthead extends StatelessWidget {
   });
 
   final EditorState state;
+  final bool learningMode;
   final VoidCallback onUndo;
   final VoidCallback onRedo;
   final VoidCallback onShowHelp;
@@ -66,7 +68,7 @@ class EditorMasthead extends StatelessWidget {
                     onEditingChanged: onNameEditingChanged,
                   ),
                 ),
-                const ProjectActions(),
+                ProjectActions(saveOnly: learningMode),
                 AppIconButton(
                   icon: Icons.undo_rounded,
                   tooltip: 'Undo (${PlatformShortcuts.undo})',
@@ -144,7 +146,7 @@ class EditorMasthead extends StatelessWidget {
                   ),
                 ),
               ],
-              const ProjectActions(),
+              ProjectActions(saveOnly: learningMode),
               AppIconButton(
                 icon: Icons.undo_rounded,
                 tooltip: 'Undo (${PlatformShortcuts.undo})',

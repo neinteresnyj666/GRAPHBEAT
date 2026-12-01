@@ -1,3 +1,5 @@
+import '../../../learning/presentation/learning_targets.dart';
+import '../../../../core/utilities/studio_commands.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
 import '../widgets/tuplet_menu.dart';
 import '../widgets/sticking_assignment_dialog.dart';
@@ -52,17 +54,31 @@ class EditorScreen extends ConsumerStatefulWidget {
     this.tabsBar,
     this.focusNode,
     this.active = true,
+    this.lessonMode = false,
+    this.onViewChanged,
   });
 
   final Widget? tabsBar;
   final FocusNode? focusNode;
   final bool active;
+  final bool lessonMode;
+  final void Function(bool sheet, bool pages)? onViewChanged;
 
   @override
   ConsumerState<EditorScreen> createState() => _EditorScreenState();
 }
 
 class _EditorScreenState extends ConsumerState<EditorScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.lessonMode) {
+      _sheetView = false;
+      _staffEditMode = true;
+      _focusedMeasureId = ref.read(editorControllerProvider).selectedMeasureId;
+    }
+  }
+
   bool _staffEditMode = false;
   bool _sheetView = true;
   bool _paginatedSheet = false;
@@ -585,28 +601,23 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       bindings: _projectNameEditing
           ? const <ShortcutActivator, VoidCallback>{}
           : <ShortcutActivator, VoidCallback>{
-              const SingleActivator(LogicalKeyboardKey.keyS, control: true):
-                  saveProject,
-              const SingleActivator(LogicalKeyboardKey.keyS, meta: true):
-                  saveProject,
-              const SingleActivator(LogicalKeyboardKey.space): () {
+              StudioCommands.binding('save', meta: false): saveProject,
+              StudioCommands.binding('save', meta: true): saveProject,
+              StudioCommands.binding('play'): () {
                 ref
                     .read(playbackProvider.notifier)
                     .toggle(measureScopeId: playbackScopeId);
               },
-              const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+              StudioCommands.binding('previousMeasure'): () =>
                   _navigateFocusedMeasure(-1),
-              const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+              StudioCommands.binding('nextMeasure'): () =>
                   _navigateFocusedMeasure(1),
-              const SingleActivator(
-                LogicalKeyboardKey.keyD,
-                control: true,
-              ): () {
+              StudioCommands.binding('addMeasure', meta: false): () {
                 if (_sheetView && !_keyboardIsInTextField) {
                   controller.addMeasureAfterSelection();
                 }
               },
-              const SingleActivator(LogicalKeyboardKey.keyD, meta: true): () {
+              StudioCommands.binding('addMeasure', meta: true): () {
                 if (_sheetView && !_keyboardIsInTextField) {
                   controller.addMeasureAfterSelection();
                 }
@@ -641,49 +652,30 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                 ): () =>
                     _handleArrow(vertical: 1, swap: true),
               },
-              const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
-                  controller.undo,
-              const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
-                  controller.undo,
-              const SingleActivator(
-                LogicalKeyboardKey.keyZ,
-                control: true,
-                shift: true,
-              ): controller.redo,
-              const SingleActivator(
-                LogicalKeyboardKey.keyZ,
-                meta: true,
-                shift: true,
-              ): controller.redo,
+              StudioCommands.binding('undo', meta: false): controller.undo,
+              StudioCommands.binding('undo', meta: true): controller.undo,
+              StudioCommands.binding('redo', meta: false): controller.redo,
+              StudioCommands.binding('redo', meta: true): controller.redo,
               const SingleActivator(LogicalKeyboardKey.keyY, control: true):
                   controller.redo,
               const SingleActivator(LogicalKeyboardKey.keyY, meta: true):
                   controller.redo,
-              const SingleActivator(
-                LogicalKeyboardKey.keyC,
-                control: true,
-              ): () {
+              StudioCommands.binding('copy', meta: false): () {
                 controller.copySelectedNotes();
               },
-              const SingleActivator(LogicalKeyboardKey.keyC, meta: true): () {
+              StudioCommands.binding('copy', meta: true): () {
                 controller.copySelectedNotes();
               },
-              const SingleActivator(
-                LogicalKeyboardKey.keyX,
-                control: true,
-              ): () {
+              StudioCommands.binding('cut', meta: false): () {
                 controller.cutSelectedNotes();
               },
-              const SingleActivator(LogicalKeyboardKey.keyX, meta: true): () {
+              StudioCommands.binding('cut', meta: true): () {
                 controller.cutSelectedNotes();
               },
-              const SingleActivator(
-                LogicalKeyboardKey.keyV,
-                control: true,
-              ): () {
+              StudioCommands.binding('paste', meta: false): () {
                 controller.pasteNotes();
               },
-              const SingleActivator(LogicalKeyboardKey.keyV, meta: true): () {
+              StudioCommands.binding('paste', meta: true): () {
                 controller.pasteNotes();
               },
               const SingleActivator(LogicalKeyboardKey.delete): () {
@@ -712,18 +704,26 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             child: StudioBackdrop(
               child: Column(
                 children: <Widget>[
-                  EditorMasthead(
-                    state: state,
-                    onUndo: controller.undo,
-                    onRedo: controller.redo,
-                    onShowHelp: () => showStudioHelp(context),
-                    onRename: (String name) {
-                      unawaited(commitProjectName(name));
-                    },
-                    onNameEditingChanged: (bool editing) {
-                      if (_projectNameEditing == editing) return;
-                      setState(() => _projectNameEditing = editing);
-                    },
+                  LearningTarget(
+                    id: 'masthead',
+                    child: EditorMasthead(
+                      learningMode: widget.lessonMode,
+                      state: state,
+                      onUndo: controller.undo,
+                      onRedo: controller.redo,
+                      onShowHelp: () => showStudioHelp(
+                        context,
+                        topic: _sheetView ? 'sheet' : 'editor',
+                      ),
+                      onRename: (String name) {
+                        if (widget.lessonMode) return;
+                        unawaited(commitProjectName(name));
+                      },
+                      onNameEditingChanged: (bool editing) {
+                        if (_projectNameEditing == editing) return;
+                        setState(() => _projectNameEditing = editing);
+                      },
+                    ),
                   ),
                   if (widget.tabsBar case final Widget bar) bar,
                   Padding(
@@ -731,316 +731,335 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                       horizontal: context.isCompact ? AppSpacing.md : 28,
                       vertical: 6,
                     ),
-                    child: EditorScoreHeader(
-                      state: state,
-                      tempoDisplayValue: state.tempoControlValue,
-                      playbackMeasureScopeId: playbackScopeId,
-                      onTempoChanged: (int bpm) {
-                        if (playbackScopeId == null &&
-                            (state.selectionRange != null ||
-                                (state.selectedMeasureIndex == 0 &&
-                                    state.pattern.tempoRegions.isEmpty))) {
-                          controller.setTempo(bpm);
-                        } else {
-                          controller.setTempoForMeasure(
-                            state.selectedMeasureId,
-                            bpm,
-                          );
-                        }
-                      },
-                      onVoicingChanged: controller.setVoicing,
-                      onVariationChanged: controller.switchVariation,
-                      onVariationCreate: controller.createVariation,
-                      onVariationCreateFromSelection:
-                          controller.createVariationFromSelection,
-                      onVariationRename: controller.renameVariation,
-                      onVariationDelete: controller.deleteVariation,
-                      selectedCount: selectedNoteRefs.length,
-                      sheetView: _sheetView,
-                      paginatedSheet: _paginatedSheet,
-                      editingPageLayout: _editingPageLayout,
-                      onTogglePageLayoutEditor: () => setState(
-                        () => _editingPageLayout = !_editingPageLayout,
-                      ),
-                      onPaginatedSheetChanged: (value) => setState(() {
-                        _paginatedSheet = value;
-                        _editingPageLayout = false;
-                      }),
-                      onSheetViewChanged: (bool sheet) {
-                        if (_sheetView == sheet) return;
-                        setState(() {
-                          _sheetView = sheet;
-                          if (sheet) {
-                            _staffEditMode = false;
+                    child: LearningTarget(
+                      id: 'transport',
+                      child: EditorScoreHeader(
+                        state: state,
+                        tempoDisplayValue: state.tempoControlValue,
+                        playbackMeasureScopeId: playbackScopeId,
+                        onTempoChanged: (int bpm) {
+                          if (playbackScopeId == null &&
+                              (state.selectionRange != null ||
+                                  (state.selectedMeasureIndex == 0 &&
+                                      state.pattern.tempoRegions.isEmpty))) {
+                            controller.setTempo(bpm);
                           } else {
-                            _focusedMeasureId = state.selectedMeasureId;
-                            _staffEditMode = true;
+                            controller.setTempoForMeasure(
+                              state.selectedMeasureId,
+                              bpm,
+                            );
                           }
-                        });
-                        if (sheet) controller.clearGridInsertionCursor();
-                      },
-                      zoomIndicatorPercent: _zoomIndicatorPercent,
+                        },
+                        onVoicingChanged: controller.setVoicing,
+                        onVariationChanged: controller.switchVariation,
+                        onVariationCreate: controller.createVariation,
+                        onVariationCreateFromSelection:
+                            controller.createVariationFromSelection,
+                        onVariationRename: controller.renameVariation,
+                        onVariationDelete: controller.deleteVariation,
+                        selectedCount: selectedNoteRefs.length,
+                        sheetView: _sheetView,
+                        paginatedSheet: _paginatedSheet,
+                        editingPageLayout: _editingPageLayout,
+                        onTogglePageLayoutEditor: () => setState(
+                          () => _editingPageLayout = !_editingPageLayout,
+                        ),
+                        onPaginatedSheetChanged: (value) => setState(() {
+                          _paginatedSheet = value;
+                          widget.onViewChanged?.call(_sheetView, value);
+                          _editingPageLayout = false;
+                        }),
+                        onSheetViewChanged: (bool sheet) {
+                          if (_sheetView == sheet) return;
+                          setState(() {
+                            _sheetView = sheet;
+                            widget.onViewChanged?.call(sheet, _paginatedSheet);
+                            if (sheet) {
+                              _staffEditMode = false;
+                            } else {
+                              _focusedMeasureId = state.selectedMeasureId;
+                              _staffEditMode = true;
+                            }
+                          });
+                          if (sheet) controller.clearGridInsertionCursor();
+                        },
+                        zoomIndicatorPercent: _zoomIndicatorPercent,
+                      ),
                     ),
                   ),
                   Expanded(
-                    child: _ScoreAndGrid(
-                      sheetKey: _sheetKey,
-                      active: widget.active,
-                      pattern: state.scorePattern,
-                      zoom: state.zoom,
-                      paginatedSheet: _paginatedSheet,
-                      pageZoom: _pageZoomPercent / 100,
-                      editingPageLayout: _editingPageLayout,
-                      onZoomStep: _zoomSheet,
-                      selectedMeasureId: state.selectedMeasureId,
-                      focusedMeasureId: _focusedMeasureId,
-                      stickingMode: false,
-                      onNoteContext: (target, position) => openNoteActions(
-                        target.measureId,
-                        ref
-                            .read(editorControllerProvider)
-                            .pattern
-                            .measureById(target.measureId)
-                            ?.noteById(target.noteId),
-                        position,
-                      ),
-                      sheetView: _sheetView,
-                      onSheetMeasureContext: openSheetMeasureMenu,
-                      onMeasureSelected:
-                          (
-                            String measureId, {
-                            bool extend = false,
-                            bool toggle = false,
-                            bool preserveRange = false,
-                          }) {
-                            controller.selectMeasures(
-                              measureId,
-                              extend: extend,
-                              toggle: toggle,
-                              preserveRangeSelection:
-                                  preserveRange &&
-                                  ref
-                                          .read(editorControllerProvider)
-                                          .loopRange !=
-                                      null,
-                            );
-                            if (!preserveRange) {
-                              controller.clearGridInsertionCursor();
-                            }
-                          },
-                      onEditMeasure: (String measureId) {
-                        controller.selectMeasure(
-                          measureId,
-                          preserveRangeSelection: true,
-                        );
-                        controller.clearGridInsertionCursor();
-                        setState(() {
-                          _focusedMeasureId = measureId;
-                          _sheetView = false;
-                          _staffEditMode = true;
-                        });
-                      },
-                      onClearSelection: () {
-                        controller.clearSelection();
-                        controller.clearMeasureSelection();
-                        controller.clearGridInsertionCursor();
-                      },
-                      grid: EditorWorkspace(
-                        state: state,
-                        structureDock: !_sheetView && _staffEditMode
-                            ? EditorStructureSidebar(
-                                focusedMeasureId:
-                                    _focusedMeasureId ??
-                                    state.selectedMeasureId,
-                                onNavigate: _openStructureMeasure,
-                              )
-                            : null,
-                        stickingMode: false,
-                        toolsDock: !_sheetView && _staffEditMode
-                            ? NotationToolsDock(
-                                selectedCount: selectedNoteRefs.length,
-                                durationTicks:
-                                    controller.selectedWrittenDuration,
-                                restSelected: state.placementIsRest,
-                                rollEnabled: rollEligibleNotes.isNotEmpty,
-                                stemControlsEnabled:
-                                    state.voicing == StaffVoicing.linear,
-                                selectedStemDirection:
-                                    selectedNotes.isNotEmpty &&
-                                        selectedNotes
-                                                .map(
-                                                  (n) =>
-                                                      n.linearStemDirection ??
-                                                      n.stemDirection,
-                                                )
-                                                .toSet()
-                                                .length ==
-                                            1
-                                    ? selectedNotes.first.linearStemDirection ??
-                                          selectedNotes.first.stemDirection
-                                    : null,
-                                accentSelected: selectedNotes.any(
-                                  (note) =>
-                                      note.articulation ==
-                                      NoteArticulation.accent,
-                                ),
-                                strongAccentSelected: selectedNotes.any(
-                                  (note) =>
-                                      note.articulation ==
-                                          NoteArticulation.accent &&
-                                      note.velocity >= 127,
-                                ),
-                                ghostSelected: selectedNotes.any(
-                                  (note) =>
-                                      note.articulation ==
-                                      NoteArticulation.ghost,
-                                ),
-                                crescendoSelected: selectedNotes.any(
-                                  (note) =>
-                                      note.dynamicMark == DynamicMark.crescendo,
-                                ),
-                                diminuendoSelected: selectedNotes.any(
-                                  (note) =>
-                                      note.dynamicMark ==
-                                      DynamicMark.diminuendo,
-                                ),
-                                graceEnabled:
-                                    controller.canCreateGraceFromSelection,
-                                graceSelected: selectedNotes.any(
-                                  (note) =>
-                                      note.graceGroup?.kind ==
-                                      GraceGroupKind.flam,
-                                ),
-                                dragSelected: selectedNotes.any(
-                                  (note) =>
-                                      note.graceGroup?.kind ==
-                                      GraceGroupKind.drag,
-                                ),
-                                onDrag: () {
-                                  if (!controller.canCreateGraceFromSelection) {
-                                    return;
-                                  }
-                                  final error = controller
-                                      .createGraceFromSelection(
-                                        GraceGroupKind.drag,
-                                      );
-                                  if (error != null) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text(error)),
-                                    );
-                                  }
-                                },
-                                onDuration: controller.setPlacementDuration,
-                                onTriplet: () {
-                                  final error = controller
-                                      .makeSelectedTriplets();
-                                  if (error != null) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text(error)),
-                                    );
-                                  }
-                                },
-                                onTie: () {
-                                  final error = controller.toggleSelectedTies();
-                                  if (error != null) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text(error)),
-                                    );
-                                  }
-                                },
-                                tieSelected: selectedNotes.any(
-                                  (n) => n.tieToNext,
-                                ),
-                                onTripletFeel: () async {
-                                  final feel = await showTripletFeel(
-                                    context,
-                                    RhythmicPerformance(state.pattern)
-                                        .feelAtMeasure(
-                                          state.pattern.indexOfMeasure(
-                                            state.selectedMeasure.id,
-                                          ),
-                                        ),
-                                  );
-                                  if (feel != null && mounted) {
-                                    controller.setTripletFeel(feel);
-                                  }
-                                },
-                                onToggleDot: controller.togglePlacementDot,
-                                canToggleDot: controller.canTogglePlacementDot,
-                                canSetDuration:
-                                    controller.canSetPlacementDuration,
-                                onRest: controller.toggleRest,
-                                onArticulation: controller.setArticulation,
-                                onStrongAccent: controller.setSelectedMarcato,
-                                onDynamic: (bool crescendo) =>
-                                    controller.applySelectedDynamicContour(
-                                      crescendo: crescendo,
-                                    ),
-                                onBeam: controller.setBeamDirective,
-                                onResetDurations: (all) =>
-                                    controller.useAutomaticNoteDurations(
-                                      entireProject: all,
-                                    ),
-                                onGrace: (bool enabled) {
-                                  if (enabled &&
-                                      !controller.canCreateGraceFromSelection) {
-                                    return;
-                                  }
-                                  final error = enabled
-                                      ? controller.createGraceFromSelection(
-                                          GraceGroupKind.flam,
-                                        )
-                                      : controller.clearSelectedGrace();
-                                  if (error != null) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text(error)),
-                                    );
-                                  }
-                                },
-                                rollSpec: firstRollNote?.roll,
-                                onRoll: controller.setRollSpec,
-                                onCycleRoll: controller.cycleSelectedRolls,
-                                onStemDirection:
-                                    controller.setSelectedStemDirection,
-                              )
-                            : null,
-                        wheelInputEnabled: widget.active && !_sheetView,
-                        resetZoomSignal: _resetGridZoomSignal,
-                        onGridZoomChanged: _showZoomIndicator,
+                    child: LearningTarget(
+                      id: 'workspace',
+                      child: _ScoreAndGrid(
+                        sheetKey: _sheetKey,
+                        active: widget.active,
+                        pattern: state.scorePattern,
+                        zoom: state.zoom,
+                        paginatedSheet: _paginatedSheet,
+                        pageZoom: _pageZoomPercent / 100,
+                        editingPageLayout: _editingPageLayout,
+                        onZoomStep: _zoomSheet,
+                        selectedMeasureId: state.selectedMeasureId,
                         focusedMeasureId: _focusedMeasureId,
-                        onMeasureTap: (measureId) {
+                        stickingMode: false,
+                        onNoteContext: (target, position) => openNoteActions(
+                          target.measureId,
+                          ref
+                              .read(editorControllerProvider)
+                              .pattern
+                              .measureById(target.measureId)
+                              ?.noteById(target.noteId),
+                          position,
+                        ),
+                        sheetView: _sheetView,
+                        onSheetMeasureContext: openSheetMeasureMenu,
+                        onMeasureSelected:
+                            (
+                              String measureId, {
+                              bool extend = false,
+                              bool toggle = false,
+                              bool preserveRange = false,
+                            }) {
+                              controller.selectMeasures(
+                                measureId,
+                                extend: extend,
+                                toggle: toggle,
+                                preserveRangeSelection:
+                                    preserveRange &&
+                                    ref
+                                            .read(editorControllerProvider)
+                                            .loopRange !=
+                                        null,
+                              );
+                              if (!preserveRange) {
+                                controller.clearGridInsertionCursor();
+                              }
+                            },
+                        onEditMeasure: (String measureId) {
                           controller.selectMeasure(
                             measureId,
-                            preserveRangeSelection:
-                                ref
-                                    .read(editorControllerProvider)
-                                    .selectedMeasureId !=
-                                measureId,
+                            preserveRangeSelection: true,
                           );
-                          if (!_sheetView) {
-                            setState(() {
-                              _focusedMeasureId = measureId;
-                              _staffEditMode = true;
-                            });
-                          }
+                          controller.clearGridInsertionCursor();
+                          setState(() {
+                            _focusedMeasureId = measureId;
+                            _sheetView = false;
+                            _staffEditMode = true;
+                          });
                         },
-                        onCellTap: (NotationCell cell) {
-                          unawaited(
-                            ref
-                                .read(playbackProvider.notifier)
-                                .previewInstrument(cell.instrument),
-                          );
-                          controller.addNote(
-                            measureId: cell.measure.id,
-                            instrument: cell.instrument,
-                            tick: cell.tick,
-                            exactPosition: cell.musicalPosition,
-                          );
+                        onClearSelection: () {
+                          controller.clearSelection();
+                          controller.clearMeasureSelection();
+                          controller.clearGridInsertionCursor();
                         },
-                        onRulerContext: _openRulerGridMenu,
-                        onCellContext: openNoteMenu,
+                        grid: EditorWorkspace(
+                          state: state,
+                          structureDock: !_sheetView && _staffEditMode
+                              ? EditorStructureSidebar(
+                                  focusedMeasureId:
+                                      _focusedMeasureId ??
+                                      state.selectedMeasureId,
+                                  onNavigate: _openStructureMeasure,
+                                )
+                              : null,
+                          stickingMode: false,
+                          toolsDock: !_sheetView && _staffEditMode
+                              ? NotationToolsDock(
+                                  selectedCount: selectedNoteRefs.length,
+                                  durationTicks:
+                                      controller.selectedWrittenDuration,
+                                  restSelected: state.placementIsRest,
+                                  rollEnabled: rollEligibleNotes.isNotEmpty,
+                                  stemControlsEnabled:
+                                      state.voicing == StaffVoicing.linear,
+                                  selectedStemDirection:
+                                      selectedNotes.isNotEmpty &&
+                                          selectedNotes
+                                                  .map(
+                                                    (n) =>
+                                                        n.linearStemDirection ??
+                                                        n.stemDirection,
+                                                  )
+                                                  .toSet()
+                                                  .length ==
+                                              1
+                                      ? selectedNotes
+                                                .first
+                                                .linearStemDirection ??
+                                            selectedNotes.first.stemDirection
+                                      : null,
+                                  accentSelected: selectedNotes.any(
+                                    (note) =>
+                                        note.articulation ==
+                                        NoteArticulation.accent,
+                                  ),
+                                  strongAccentSelected: selectedNotes.any(
+                                    (note) =>
+                                        note.articulation ==
+                                            NoteArticulation.accent &&
+                                        note.velocity >= 127,
+                                  ),
+                                  ghostSelected: selectedNotes.any(
+                                    (note) =>
+                                        note.articulation ==
+                                        NoteArticulation.ghost,
+                                  ),
+                                  crescendoSelected: selectedNotes.any(
+                                    (note) =>
+                                        note.dynamicMark ==
+                                        DynamicMark.crescendo,
+                                  ),
+                                  diminuendoSelected: selectedNotes.any(
+                                    (note) =>
+                                        note.dynamicMark ==
+                                        DynamicMark.diminuendo,
+                                  ),
+                                  graceEnabled:
+                                      controller.canCreateGraceFromSelection,
+                                  graceSelected: selectedNotes.any(
+                                    (note) =>
+                                        note.graceGroup?.kind ==
+                                        GraceGroupKind.flam,
+                                  ),
+                                  dragSelected: selectedNotes.any(
+                                    (note) =>
+                                        note.graceGroup?.kind ==
+                                        GraceGroupKind.drag,
+                                  ),
+                                  onDrag: () {
+                                    if (!controller
+                                        .canCreateGraceFromSelection) {
+                                      return;
+                                    }
+                                    final error = controller
+                                        .createGraceFromSelection(
+                                          GraceGroupKind.drag,
+                                        );
+                                    if (error != null) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(content: Text(error)),
+                                          );
+                                    }
+                                  },
+                                  onDuration: controller.setPlacementDuration,
+                                  onTriplet: () {
+                                    final error = controller
+                                        .makeSelectedTriplets();
+                                    if (error != null) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(content: Text(error)),
+                                          );
+                                    }
+                                  },
+                                  onTie: () {
+                                    final error = controller
+                                        .toggleSelectedTies();
+                                    if (error != null) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(content: Text(error)),
+                                          );
+                                    }
+                                  },
+                                  tieSelected: selectedNotes.any(
+                                    (n) => n.tieToNext,
+                                  ),
+                                  onTripletFeel: () async {
+                                    final feel = await showTripletFeel(
+                                      context,
+                                      RhythmicPerformance(state.pattern)
+                                          .feelAtMeasure(
+                                            state.pattern.indexOfMeasure(
+                                              state.selectedMeasure.id,
+                                            ),
+                                          ),
+                                    );
+                                    if (feel != null && mounted) {
+                                      controller.setTripletFeel(feel);
+                                    }
+                                  },
+                                  onToggleDot: controller.togglePlacementDot,
+                                  canToggleDot:
+                                      controller.canTogglePlacementDot,
+                                  canSetDuration:
+                                      controller.canSetPlacementDuration,
+                                  onRest: controller.toggleRest,
+                                  onArticulation: controller.setArticulation,
+                                  onStrongAccent: controller.setSelectedMarcato,
+                                  onDynamic: (bool crescendo) =>
+                                      controller.applySelectedDynamicContour(
+                                        crescendo: crescendo,
+                                      ),
+                                  onBeam: controller.setBeamDirective,
+                                  onResetDurations: (all) =>
+                                      controller.useAutomaticNoteDurations(
+                                        entireProject: all,
+                                      ),
+                                  onGrace: (bool enabled) {
+                                    if (enabled &&
+                                        !controller
+                                            .canCreateGraceFromSelection) {
+                                      return;
+                                    }
+                                    final error = enabled
+                                        ? controller.createGraceFromSelection(
+                                            GraceGroupKind.flam,
+                                          )
+                                        : controller.clearSelectedGrace();
+                                    if (error != null) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(content: Text(error)),
+                                          );
+                                    }
+                                  },
+                                  rollSpec: firstRollNote?.roll,
+                                  onRoll: controller.setRollSpec,
+                                  onCycleRoll: controller.cycleSelectedRolls,
+                                  onStemDirection:
+                                      controller.setSelectedStemDirection,
+                                )
+                              : null,
+                          wheelInputEnabled: widget.active && !_sheetView,
+                          resetZoomSignal: _resetGridZoomSignal,
+                          onGridZoomChanged: _showZoomIndicator,
+                          focusedMeasureId: _focusedMeasureId,
+                          onMeasureTap: (measureId) {
+                            controller.selectMeasure(
+                              measureId,
+                              preserveRangeSelection:
+                                  ref
+                                      .read(editorControllerProvider)
+                                      .selectedMeasureId !=
+                                  measureId,
+                            );
+                            if (!_sheetView) {
+                              setState(() {
+                                _focusedMeasureId = measureId;
+                                _staffEditMode = true;
+                              });
+                            }
+                          },
+                          onCellTap: (NotationCell cell) {
+                            unawaited(
+                              ref
+                                  .read(playbackProvider.notifier)
+                                  .previewInstrument(cell.instrument),
+                            );
+                            controller.addNote(
+                              measureId: cell.measure.id,
+                              instrument: cell.instrument,
+                              tick: cell.tick,
+                              exactPosition: cell.musicalPosition,
+                            );
+                          },
+                          onRulerContext: _openRulerGridMenu,
+                          onCellContext: openNoteMenu,
+                        ),
+                        onMeasureTimeRequest: openMeasureMenu,
                       ),
-                      onMeasureTimeRequest: openMeasureMenu,
                     ),
                   ),
                   EditorSelectionBar(

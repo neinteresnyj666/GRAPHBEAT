@@ -13,6 +13,7 @@ final class ProjectTabsScope extends InheritedWidget {
     required this.openProject,
     this.onProjectRemoved,
     this.openStudioTool,
+    this.startLesson,
     required super.child,
   });
 
@@ -26,6 +27,7 @@ final class ProjectTabsScope extends InheritedWidget {
 
   final ValueChanged<String>? onProjectRemoved;
   final ValueChanged<StudioTool>? openStudioTool;
+  final ValueChanged<String>? startLesson;
 
   static ProjectTabsScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ProjectTabsScope>();
@@ -33,6 +35,7 @@ final class ProjectTabsScope extends InheritedWidget {
   @override
   bool updateShouldNotify(ProjectTabsScope oldWidget) =>
       openProject != oldWidget.openProject ||
+      startLesson != oldWidget.startLesson ||
       onProjectRemoved != oldWidget.onProjectRemoved ||
       openStudioTool != oldWidget.openStudioTool;
 }

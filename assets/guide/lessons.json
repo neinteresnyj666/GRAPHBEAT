@@ -1,0 +1,503 @@
+[
+  {
+    "id": "first-groove",
+    "version": 1,
+    "minutes": 4,
+    "topic": "sequencer",
+    "title": {
+      "ru": "Первый грув",
+      "en": "Your first groove"
+    },
+    "steps": [
+      {
+        "id": "kick",
+        "title": {
+          "ru": "Добавьте бочку",
+          "en": "Place the kick"
+        },
+        "body": {
+          "ru": "Кликните по пустой ячейке Kick на первой доле. Ромбик и нота обозначают один удар.",
+          "en": "Click the empty Kick cell on beat 1. The diamond and score note are the same hit."
+        },
+        "condition": "hit",
+        "target": "grid:kick:0",
+        "instrument": "kick",
+        "tick": 0
+      },
+      {
+        "id": "snare",
+        "title": {
+          "ru": "Добавьте малый барабан",
+          "en": "Place the snare"
+        },
+        "body": {
+          "ru": "Кликните Snare на второй доле.",
+          "en": "Click Snare on beat 2."
+        },
+        "condition": "hit",
+        "target": "grid:snare:960",
+        "instrument": "snare",
+        "tick": 960
+      },
+      {
+        "id": "hat",
+        "title": {
+          "ru": "Добавьте хэт",
+          "en": "Add the hi-hat"
+        },
+        "body": {
+          "ru": "Кликните Hi-Hat на первой доле. Несколько инструментов могут звучать одновременно.",
+          "en": "Click Hi-Hat on beat 1. Different instruments may sound together."
+        },
+        "condition": "hit",
+        "target": "grid:hi-hat:0",
+        "instrument": "hi-hat",
+        "tick": 0
+      },
+      {
+        "id": "play",
+        "title": {
+          "ru": "Послушайте результат",
+          "en": "Hear your groove"
+        },
+        "body": {
+          "ru": "Нажмите Play. Используйте кнопку транспорта, чтобы фокус сетки не менял поведение пробела.",
+          "en": "Press Play. The transport button avoids Space changing meaning with grid keyboard focus."
+        },
+        "condition": "playing",
+        "target": "transport"
+      },
+      {
+        "id": "tempo",
+        "title": {
+          "ru": "Измените темп",
+          "en": "Change the tempo"
+        },
+        "body": {
+          "ru": "Измените BPM с 90 на любое другое значение. Позиции ударов останутся прежними.",
+          "en": "Change BPM from 90 to another value. Attack positions stay unchanged."
+        },
+        "condition": "tempo",
+        "target": "transport"
+      },
+      {
+        "id": "range",
+        "title": {
+          "ru": "Выберите время лупа",
+          "en": "Select loop time"
+        },
+        "body": {
+          "ru": "Остановите Play и протяните ЛКМ по линейке от первой до третьей доли. Рамка по нотам — другой выбор.",
+          "en": "Stop Play, then left-drag the ruler from beat 1 to beat 3. A note selection box is a different selection."
+        },
+        "condition": "range",
+        "target": "ruler"
+      },
+      {
+        "id": "loop",
+        "title": {
+          "ru": "Включите Loop",
+          "en": "Enable Loop"
+        },
+        "body": {
+          "ru": "Включите обычный Loop. Диапазон с линейки определяет границы повтора.",
+          "en": "Enable normal Loop. The ruler range defines its bounds."
+        },
+        "condition": "loop",
+        "target": "transport"
+      },
+      {
+        "id": "save",
+        "title": {
+          "ru": "Сохраните учебный грув",
+          "en": "Save the demo groove"
+        },
+        "body": {
+          "ru": "Остановите звук и нажмите Save. Только это действие создаст копию в библиотеке. Можно пропустить, если копия не нужна.",
+          "en": "Stop playback and press Save. Only this explicit action adds the demo to your library. Skip if no copy is needed."
+        },
+        "condition": "saved",
+        "target": "masthead"
+      }
+    ]
+  },
+  {
+    "id": "edit-notes",
+    "version": 1,
+    "minutes": 2,
+    "topic": "sequencer",
+    "title": {
+      "ru": "Выделение и перемещение",
+      "en": "Select and move"
+    },
+    "seed": true,
+    "steps": [
+      {
+        "id": "select",
+        "title": {
+          "ru": "Выберите удар",
+          "en": "Select a hit"
+        },
+        "body": {
+          "ru": "Ctrl/Cmd+клик по ромбику выбирает его без удаления. Обычный клик удаляет удар.",
+          "en": "Ctrl/Cmd-click selects a diamond without deleting. A plain click removes the hit."
+        },
+        "condition": "selection",
+        "target": "grid"
+      },
+      {
+        "id": "move",
+        "title": {
+          "ru": "Переместите удар",
+          "en": "Move a hit"
+        },
+        "body": {
+          "ru": "Перетащите выбранный ромбик по времени. Сравните нотацию; затем можно отменить действие.",
+          "en": "Drag the selected diamond in time. Compare the score; Undo remains available."
+        },
+        "condition": "changed",
+        "target": "grid"
+      },
+      {
+        "id": "grid",
+        "title": {
+          "ru": "Поменяйте Grid",
+          "en": "Change Grid"
+        },
+        "body": {
+          "ru": "Выберите другой Grid внизу. Существующая партия не должна меняться.",
+          "en": "Choose another Grid below. Existing music must stay unchanged."
+        },
+        "condition": "grid",
+        "target": "workspace"
+      }
+    ]
+  },
+  {
+    "id": "sheet",
+    "version": 1,
+    "minutes": 2,
+    "topic": "sheet",
+    "seed": true,
+    "title": {
+      "ru": "Sheet и Pages",
+      "en": "Sheet and Pages"
+    },
+    "steps": [
+      {
+        "id": "sheet",
+        "title": {
+          "ru": "Откройте Sheet",
+          "en": "Open Sheet"
+        },
+        "body": {
+          "ru": "Нажмите SHEET. Ноты показывают ту же партию.",
+          "en": "Press SHEET. The score shows the same music."
+        },
+        "condition": "sheet",
+        "target": "view"
+      },
+      {
+        "id": "pages",
+        "title": {
+          "ru": "Переключите вид",
+          "en": "Change layout"
+        },
+        "body": {
+          "ru": "Нажмите активную кнопку SHEET ещё раз для переключения Continuous / Pages.",
+          "en": "Press the active SHEET control again to switch Continuous / Pages."
+        },
+        "condition": "pages",
+        "target": "view"
+      },
+      {
+        "id": "measure",
+        "title": {
+          "ru": "Добавьте такт",
+          "en": "Add a measure"
+        },
+        "body": {
+          "ru": "Используйте контекстное меню такта или {{addMeasure}}, когда активен Sheet.",
+          "en": "Use the measure context menu or {{addMeasure}} while Sheet is active."
+        },
+        "condition": "measures",
+        "target": "score"
+      }
+    ]
+  },
+  {
+    "id": "structure",
+    "version": 1,
+    "minutes": 3,
+    "topic": "structure",
+    "seed": true,
+    "title": {
+      "ru": "Структура произведения",
+      "en": "Arrange the piece"
+    },
+    "steps": [
+      {
+        "id": "bar",
+        "title": {
+          "ru": "Добавьте такт",
+          "en": "Add a measure"
+        },
+        "body": {
+          "ru": "Добавьте такт кнопкой + в блоке MEASURE или через Sheet.",
+          "en": "Add a measure using + in MEASURE or through Sheet."
+        },
+        "condition": "measures",
+        "target": "structure"
+      },
+      {
+        "id": "section",
+        "title": {
+          "ru": "Создайте секцию",
+          "en": "Create a section"
+        },
+        "body": {
+          "ru": "Нажмите Add section и создайте отдельную секцию.",
+          "en": "Use Add section to create a section."
+        },
+        "condition": "section",
+        "target": "structure"
+      }
+    ]
+  },
+  {
+    "id": "notation",
+    "version": 1,
+    "minutes": 3,
+    "topic": "notation",
+    "seed": true,
+    "title": {
+      "ru": "Артикуляции и стикинг",
+      "en": "Articulation and sticking"
+    },
+    "steps": [
+      {
+        "id": "select",
+        "title": {
+          "ru": "Выберите ноту",
+          "en": "Select a note"
+        },
+        "body": {
+          "ru": "Ctrl/Cmd+клик по Snare или рамка выделения.",
+          "en": "Ctrl/Cmd-click Snare or box-select it."
+        },
+        "condition": "selection",
+        "target": "grid"
+      },
+      {
+        "id": "accent",
+        "title": {
+          "ru": "Назначьте акцент",
+          "en": "Apply an accent"
+        },
+        "body": {
+          "ru": "Примените Accent на левой панели к выбранной ноте.",
+          "en": "Apply Accent in the left notation tools."
+        },
+        "condition": "accent",
+        "target": "workspace"
+      },
+      {
+        "id": "sticking",
+        "title": {
+          "ru": "Назначьте стикинг",
+          "en": "Assign sticking"
+        },
+        "body": {
+          "ru": "ПКМ по ромбику → Sticking. Выберите ноты внутри окна, примените паттерн и подтвердите Apply.",
+          "en": "Right-click a diamond → Sticking. Select inside the dialog, apply a pattern, then confirm Apply."
+        },
+        "condition": "sticking",
+        "target": "grid"
+      }
+    ]
+  },
+  {
+    "id": "loop",
+    "version": 1,
+    "minutes": 2,
+    "topic": "playback",
+    "seed": true,
+    "title": {
+      "ru": "Повторение фрагмента",
+      "en": "Loop a passage"
+    },
+    "steps": [
+      {
+        "id": "range",
+        "title": {
+          "ru": "Выделите время",
+          "en": "Select time"
+        },
+        "body": {
+          "ru": "Протяните по линейке. Выделение нот в сетке не задаёт Loop.",
+          "en": "Drag the ruler. Selecting notes in the grid does not define Loop."
+        },
+        "condition": "range",
+        "target": "ruler"
+      },
+      {
+        "id": "loop",
+        "title": {
+          "ru": "Запустите повтор",
+          "en": "Start the loop"
+        },
+        "body": {
+          "ru": "Включите Loop и нажмите Play. Удар ровно на правой границе не входит в повтор.",
+          "en": "Enable Loop and press Play. An attack exactly at the right boundary is excluded."
+        },
+        "condition": "loop-playing",
+        "target": "transport"
+      }
+    ]
+  },
+  {
+    "id": "metronome",
+    "workspace": "metronome",
+    "version": 1,
+    "minutes": 2,
+    "topic": "metronome",
+    "title": {
+      "ru": "Ваш метроном",
+      "en": "Your metronome"
+    },
+    "steps": [
+      {
+        "id": "tempo",
+        "title": {
+          "ru": "Настройте BPM",
+          "en": "Set BPM"
+        },
+        "body": {
+          "ru": "Измените темп со 120 на любое другое значение. Это учебный метроном; ваш основной темп сохранится.",
+          "en": "Change tempo from 120. This is a separate demo metronome; your original tempo stays unchanged."
+        },
+        "condition": "metro-tempo",
+        "target": "tool"
+      },
+      {
+        "id": "meter",
+        "title": {
+          "ru": "Выберите размер",
+          "en": "Choose a meter"
+        },
+        "body": {
+          "ru": "Выберите пресет 3/4 или 6/8. Посмотрите на число пульсов.",
+          "en": "Choose 3/4 or 6/8. Notice the number of pulses."
+        },
+        "condition": "metro-meter",
+        "target": "tool"
+      },
+      {
+        "id": "play",
+        "title": {
+          "ru": "Послушайте пульс",
+          "en": "Hear the pulse"
+        },
+        "body": {
+          "ru": "Нажмите Play. При выходе из урока звук остановится.",
+          "en": "Press Play. Leaving the lesson stops sound."
+        },
+        "condition": "metro-play",
+        "target": "tool"
+      }
+    ]
+  },
+  {
+    "id": "trainer",
+    "workspace": "trainer",
+    "seed": true,
+    "version": 1,
+    "minutes": 3,
+    "topic": "trainer",
+    "title": {
+      "ru": "Первый ритмический диктант",
+      "en": "Your first dictation"
+    },
+    "steps": [
+      {
+        "id": "listen",
+        "title": {
+          "ru": "Запустите упражнение",
+          "en": "Start an exercise"
+        },
+        "body": {
+          "ru": "Нажмите Start exercise. Сначала прослушайте отсчёт и образец.",
+          "en": "Press Start exercise. Listen to the count-in and example first."
+        },
+        "condition": "trainer-start",
+        "target": "tool"
+      },
+      {
+        "id": "respond",
+        "title": {
+          "ru": "Ответьте в ритм",
+          "en": "Repeat the rhythm"
+        },
+        "body": {
+          "ru": "Дождитесь очереди ответа и нажмите Space хотя бы один раз. Подключать MIDI для этого урока не нужно.",
+          "en": "Wait for the response phase and tap Space. MIDI is optional for this lesson."
+        },
+        "condition": "trainer-tap",
+        "target": "tool"
+      },
+      {
+        "id": "result",
+        "title": {
+          "ru": "Прочитайте результат",
+          "en": "Read the result"
+        },
+        "body": {
+          "ru": "Дождитесь результата. Сравните правильные, ранние, поздние и пропущенные удары. Учебная попытка не записывается в историю.",
+          "en": "Wait for the result. Compare correct, early, late and missed hits. This demo take is not added to history."
+        },
+        "condition": "trainer-result",
+        "target": "tool"
+      }
+    ]
+  },
+  {
+    "id": "practice",
+    "workspace": "practice",
+    "seed": true,
+    "version": 1,
+    "minutes": 3,
+    "topic": "practice",
+    "title": {
+      "ru": "Занятие с повторениями",
+      "en": "Practice with repeats"
+    },
+    "steps": [
+      {
+        "id": "play",
+        "title": {
+          "ru": "Запустите учебный грув",
+          "en": "Start the demo groove"
+        },
+        "body": {
+          "ru": "Нажмите Start practice. Диапазон, темп и партии относятся только к учебной копии.",
+          "en": "Press Start practice. Range, tempo and parts belong to the demo snapshot only."
+        },
+        "condition": "practice-play",
+        "target": "tool"
+      },
+      {
+        "id": "review",
+        "title": {
+          "ru": "Оцените чистоту серии",
+          "en": "Review a set"
+        },
+        "body": {
+          "ru": "После серии нажмите Clean set или Not yet. Это ваша оценка исполнения, а не автоматическое прослушивание микрофона. Учебная сессия не записывается в историю.",
+          "en": "After the repeats, choose Clean set or Not yet. This is your judgement, not automatic microphone scoring. The lesson does not write practice history."
+        },
+        "condition": "practice-review",
+        "target": "tool"
+      }
+    ]
+  }
+]

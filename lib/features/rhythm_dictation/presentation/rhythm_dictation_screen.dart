@@ -33,8 +33,14 @@ import 'rhythm_dictation_controller.dart';
 import 'rhythm_space_input.dart';
 
 class RhythmDictationScreen extends ConsumerWidget {
-  const RhythmDictationScreen({super.key, this.active = true, this.onBack});
+  const RhythmDictationScreen({
+    super.key,
+    this.active = true,
+    this.onBack,
+    this.learningMode = false,
+  });
   final bool active;
+  final bool learningMode;
   final VoidCallback? onBack;
 
   Future<void> _chooseMeter(
@@ -58,6 +64,7 @@ class RhythmDictationScreen extends ConsumerWidget {
     final StudioPalette palette = context.studio;
 
     ref.listen<RhythmDictationState>(rhythmDictationProvider, (previous, next) {
+      if (learningMode) return;
       final RhythmExercise? exercise = next.exercise;
       final RhythmEvaluation? result = next.evaluation;
       if (previous?.phase == RhythmExercisePhase.result ||

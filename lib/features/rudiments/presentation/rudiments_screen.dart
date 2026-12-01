@@ -1,3 +1,5 @@
+import '../../learning/presentation/learning_center.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -184,6 +186,15 @@ class _RudimentsScreenState extends State<RudimentsScreen> {
                   children: [
                     Row(
                       children: [
+                        IconButton(
+                          tooltip: 'Learning Center',
+                          onPressed: () =>
+                              showLearningCenter(context, topic: 'rudiments'),
+                          icon: const Icon(
+                            Icons.help_outline_rounded,
+                            size: 19,
+                          ),
+                        ),
                         IconButton(
                           tooltip: _selected == null ? 'Home' : 'All rudiments',
                           onPressed: () {

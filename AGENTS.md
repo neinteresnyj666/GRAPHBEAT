@@ -1,5 +1,19 @@
 # GRAPHBEAT — working scope
 
+## In-app learning
+
+Home Learn, workspace Help and F1 use the shared Learning Center. Author content
+in assets/guide/{ru,en} with catalog.json and versioned lessons.json; do not restore
+the old hard-coded Help bullets. Preserve the user's USER_GUIDE.md changes.
+StudioCommands supplies shared binding definitions/labels. Keep focus context
+explicit, especially Space in grid keyboard mode versus transport versus trainer.
+Lessons run existing screens in an isolated ProviderContainer and never mutate
+working project tabs. Only explicit Save creates a demo library copy. Keep demo
+training out of normal history. LearningTarget resolves real render/notation
+geometry; never guess cell coordinates or intercept editing pointer input.
+Progress and demo recovery use a separate local-storage key. See
+docs/LEARNING_CENTER.md and test/widget/learning_center_test.dart.
+
 ## Global mode navigation
 
 Offer the shared right-edge dock in every workspace except Home, including the

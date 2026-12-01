@@ -102,10 +102,12 @@ class ProjectActions extends ConsumerStatefulWidget {
     this.hasProject = true,
     this.controller,
     this.showButton = true,
+    this.saveOnly = false,
   });
   final ProjectActionController? controller;
   final bool showButton;
   final bool hasProject;
+  final bool saveOnly;
   @override
   ConsumerState<ProjectActions> createState() => _ProjectActionsState();
 }
@@ -1325,50 +1327,54 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
             onPressed: busy || saving ? null : () => run(() => action('save')),
             icon: const Icon(Icons.save_outlined, size: 20),
           ),
-        PopupMenuButton<String>(
-          tooltip: 'Projects and export',
-          enabled: !busy,
-          onSelected: (v) => run(() => action(v)),
-          icon: const Icon(Icons.folder_open_outlined, size: 20),
-          itemBuilder: (_) => [
-            if (widget.hasProject)
-              PopupMenuItem(
-                enabled: false,
-                child: Text(
-                  pattern == saved ? 'Saved locally' : 'Unsaved changes',
-                ),
-              ),
-            for (final item in [
-              ('new', 'New project'),
-              ('open', 'Open library'),
-              if (widget.hasProject) ('rename', 'Rename'),
-              ('import', 'Import project file'),
+        if (!widget.saveOnly)
+          PopupMenuButton<String>(
+            tooltip: 'Projects and export',
+            enabled: !busy,
+            onSelected: (v) => run(() => action(v)),
+            icon: const Icon(Icons.folder_open_outlined, size: 20),
+            itemBuilder: (_) => [
               if (widget.hasProject)
-                ('project-file', 'Export project file (.ost)'),
-              ('assignment-import', 'Open practice assignment (.osttask)'),
-              if (widget.hasProject) ...[
-                ('assignment-export', 'Create practice assignment (.osttask)'),
-                ('wav', 'Export WAV'),
-                ('png', 'Export score PNG'),
-                ('pdf', 'Export score PDF'),
-              ],
-            ])
-              PopupMenuItem(
-                value: item.$1,
-                enabled:
-                    canExport ||
-                    ![
-                      'project-file',
-                      'assignment-import',
-                      'assignment-export',
-                      'wav',
-                      'png',
-                      'pdf',
-                    ].contains(item.$1),
-                child: Text(item.$2),
-              ),
-          ],
-        ),
+                PopupMenuItem(
+                  enabled: false,
+                  child: Text(
+                    pattern == saved ? 'Saved locally' : 'Unsaved changes',
+                  ),
+                ),
+              for (final item in [
+                ('new', 'New project'),
+                ('open', 'Open library'),
+                if (widget.hasProject) ('rename', 'Rename'),
+                ('import', 'Import project file'),
+                if (widget.hasProject)
+                  ('project-file', 'Export project file (.ost)'),
+                ('assignment-import', 'Open practice assignment (.osttask)'),
+                if (widget.hasProject) ...[
+                  (
+                    'assignment-export',
+                    'Create practice assignment (.osttask)',
+                  ),
+                  ('wav', 'Export WAV'),
+                  ('png', 'Export score PNG'),
+                  ('pdf', 'Export score PDF'),
+                ],
+              ])
+                PopupMenuItem(
+                  value: item.$1,
+                  enabled:
+                      canExport ||
+                      ![
+                        'project-file',
+                        'assignment-import',
+                        'assignment-export',
+                        'wav',
+                        'png',
+                        'pdf',
+                      ].contains(item.$1),
+                  child: Text(item.$2),
+                ),
+            ],
+          ),
       ],
     );
   }

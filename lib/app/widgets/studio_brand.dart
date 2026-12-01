@@ -1,3 +1,5 @@
+import '../../features/learning/presentation/learning_center.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -158,14 +160,33 @@ class StudioReturnButton extends ConsumerWidget {
         ref.watch(studioNavigationProvider) == StudioSurface.home
         ? 'Back to Home'
         : 'Back to editor';
-    return TextButton.icon(
-      onPressed: onPressed,
-      icon: const Icon(Icons.arrow_back_rounded, size: 17),
-      label: Text(label),
-      style: TextButton.styleFrom(
-        foregroundColor: context.studio.textSecondary,
-        textStyle: Theme.of(context).textTheme.labelLarge,
-      ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: 'Learning Center',
+          icon: const Icon(Icons.help_outline_rounded, size: 19),
+          onPressed: () => showLearningCenter(
+            context,
+            topic: switch (ref.read(studioNavigationProvider)) {
+              StudioSurface.metronome => 'metronome',
+              StudioSurface.rhythmTrainer => 'trainer',
+              StudioSurface.practice => 'practice',
+              StudioSurface.rudiments => 'rudiments',
+              _ => 'orientation',
+            },
+          ),
+        ),
+        TextButton.icon(
+          onPressed: onPressed,
+          icon: const Icon(Icons.arrow_back_rounded, size: 17),
+          label: Text(label),
+          style: TextButton.styleFrom(
+            foregroundColor: context.studio.textSecondary,
+            textStyle: Theme.of(context).textTheme.labelLarge,
+          ),
+        ),
+      ],
     );
   }
 }

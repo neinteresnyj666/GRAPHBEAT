@@ -31,11 +31,15 @@ class PracticeScreen extends ConsumerStatefulWidget {
     super.key,
     required this.source,
     this.active = true,
+    this.learningMode = false,
+    this.onLearningEvent,
     this.onBack,
   });
 
   final DrumPattern source;
   final bool active;
+  final bool learningMode;
+  final ValueChanged<String>? onLearningEvent;
   final VoidCallback? onBack;
 
   @override
@@ -180,6 +184,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
       );
       if (!mounted || token != _generation) return;
       setState(() {
+        widget.onLearningEvent?.call('practice-play');
         _playing = true;
         _busy = false;
         _repetitions = 0;
@@ -201,7 +206,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
     _generation++;
     _engine.stop();
     final startedAt = _sessionStarted;
-    if (save && startedAt != null) {
+    if (save && !widget.learningMode && startedAt != null) {
       _sessionStarted = null;
       final record = PracticeSessionRecord(
         id: 'practice-${DateTime.now().microsecondsSinceEpoch}',
@@ -242,6 +247,7 @@ class _PracticeScreenState extends ConsumerState<PracticeScreen> {
   }
 
   void _reviewCycle(bool clean) {
+    widget.onLearningEvent?.call('practice-review');
     setState(() {
       _awaitingReview = false;
       _repetitions = 0;

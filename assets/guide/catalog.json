@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "articles": [
+    {
+      "id": "orientation",
+      "title": "Быстрый ориентир",
+      "group": "orientation",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Start here"
+    },
+    {
+      "id": "projects",
+      "title": "Home, проекты и библиотека",
+      "group": "projects",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Projects and library"
+    },
+    {
+      "id": "editor",
+      "title": "Редактор: основные области",
+      "group": "editor",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Find your way around Editor"
+    },
+    {
+      "id": "sequencer",
+      "title": "Sequencer: ввод, выделение и перемещение",
+      "group": "sequencer",
+      "keywords": [
+        "пиано ролл",
+        "midi editor",
+        "ромбик",
+        "kick",
+        "бочка",
+        "выделить",
+        "удалить"
+      ],
+      "related": [
+        "gestures",
+        "shortcuts",
+        "notation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Write and edit in the grid"
+    },
+    {
+      "id": "sheet",
+      "title": "Sheet: просмотр и редактирование партитуры",
+      "group": "sheet",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Sheet and Pages"
+    },
+    {
+      "id": "notation",
+      "title": "Редактирование нотного стана",
+      "group": "notation",
+      "keywords": [
+        "стикинг",
+        "sticking",
+        "flam",
+        "форшлаг",
+        "drag",
+        "ролл",
+        "штиль"
+      ],
+      "related": [
+        "sequencer",
+        "shortcuts"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Notation, techniques and sticking"
+    },
+    {
+      "id": "playback",
+      "title": "Воспроизведение, темп, метроном и Count-in",
+      "group": "playback",
+      "keywords": [
+        "loop",
+        "луп",
+        "зациклить",
+        "повторять",
+        "space",
+        "пробел"
+      ],
+      "related": [
+        "sequencer",
+        "practice"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Playback, tempo and Loop"
+    },
+    {
+      "id": "metronome",
+      "title": "Metronome — отдельный метроном",
+      "group": "metronome",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Metronome"
+    },
+    {
+      "id": "trainer",
+      "title": "Ear Training — ритмический диктант",
+      "group": "trainer",
+      "keywords": [],
+      "related": [
+        "metronome",
+        "practice"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Rhythm Trainer and MIDI"
+    },
+    {
+      "id": "practice",
+      "title": "Practice Mode",
+      "group": "practice",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Practice a passage"
+    },
+    {
+      "id": "rudiments",
+      "title": "Rudiments",
+      "group": "rudiments",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "40 drum rudiments"
+    },
+    {
+      "id": "structure",
+      "title": "Секции и размеры тактов",
+      "group": "structure",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Arrange sections and measures"
+    },
+    {
+      "id": "files",
+      "title": "Сохранение, импорт, экспорт и микшер",
+      "group": "files",
+      "keywords": [
+        "сохранить",
+        "save",
+        "экспорт",
+        "pdf",
+        "wav",
+        "потерял проекты"
+      ],
+      "related": [
+        "projects"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Save, import, export and mixer"
+    },
+    {
+      "id": "shortcuts",
+      "title": "Клавиатурные сочетания",
+      "group": "shortcuts",
+      "keywords": [
+        "клавиши",
+        "хоткеи",
+        "бинды",
+        "space удаляет ноту"
+      ],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Keyboard reference"
+    },
+    {
+      "id": "gestures",
+      "title": "Справка по жестам — краткая таблица",
+      "group": "gestures",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Mouse gestures at a glance"
+    },
+    {
+      "id": "notes",
+      "title": "Замечания по текущей версии",
+      "group": "notes",
+      "keywords": [],
+      "related": [
+        "orientation"
+      ],
+      "verified": "2026-12-01",
+      "titleEn": "Storage and availability"
+    }
+  ]
+}

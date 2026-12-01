@@ -1,3 +1,5 @@
+import '../../../learning/presentation/learning_targets.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -591,64 +593,141 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                                     Positioned(
                                                       left: 0,
                                                       top: 0,
-                                                      child: NotationCanvas(
-                                                        geometry: geometry,
-                                                        pattern: widget
-                                                            .state
-                                                            .pattern,
-                                                        selectedMeasureId: widget
-                                                            .state
-                                                            .selectedMeasureId,
-                                                        stickingMode:
-                                                            widget.stickingMode,
-                                                        selection: widget
-                                                            .state
-                                                            .selection,
-                                                        selectedNotes: widget
-                                                            .state
-                                                            .selectedNotes,
-                                                        selectionOrigin: widget
-                                                            .state
-                                                            .selectionOrigin,
-                                                        selectionRange: widget
-                                                            .state
-                                                            .selectionRange,
-                                                        loopRange: widget
-                                                            .state
-                                                            .loopRange,
-                                                        insertionCursorTick:
-                                                            widget
+                                                      child: LearningTarget(
+                                                        id: 'grid',
+                                                        reveal: (target) {
+                                                          final parts = target
+                                                              .split(':');
+                                                          final row =
+                                                              parts.length == 3
+                                                              ? geometry
+                                                                    .rowIndexById[parts[1]]
+                                                              : null;
+                                                          if (row != null) {
+                                                            _revealKeyboardCell(
+                                                              geometry.cellRectFor(
+                                                                measureIndex: 0,
+                                                                rowIndex: row,
+                                                                tick:
+                                                                    int.tryParse(
+                                                                      parts[2],
+                                                                    ) ??
+                                                                    0,
+                                                              ),
+                                                            );
+                                                          }
+                                                          final viewportContext =
+                                                              _workspaceViewportKey
+                                                                  .currentContext;
+                                                          if (viewportContext !=
+                                                              null) {
+                                                            Scrollable.ensureVisible(
+                                                              viewportContext,
+                                                              duration:
+                                                                  const Duration(
+                                                                    milliseconds:
+                                                                        220,
+                                                                  ),
+                                                              alignment: 1,
+                                                            );
+                                                          }
+                                                        },
+                                                        region: (target, size) {
+                                                          if (target ==
+                                                              'ruler') {
+                                                            return Rect.fromLTWH(
+                                                              0,
+                                                              0,
+                                                              size.width,
+                                                              NotationMetrics
+                                                                      .measureHeaderHeight +
+                                                                  NotationMetrics
+                                                                      .beatLabelHeight,
+                                                            );
+                                                          }
+                                                          final parts = target
+                                                              .split(':');
+                                                          if (parts.length ==
+                                                              3) {
+                                                            final row = geometry
+                                                                .rowIndexById[parts[1]];
+                                                            if (row != null) {
+                                                              return geometry
+                                                                  .cellRectFor(
+                                                                    measureIndex:
+                                                                        0,
+                                                                    rowIndex:
+                                                                        row,
+                                                                    tick:
+                                                                        int.tryParse(
+                                                                          parts[2],
+                                                                        ) ??
+                                                                        0,
+                                                                  );
+                                                            }
+                                                          }
+                                                          return Offset.zero &
+                                                              size;
+                                                        },
+                                                        child: NotationCanvas(
+                                                          geometry: geometry,
+                                                          pattern: widget
+                                                              .state
+                                                              .pattern,
+                                                          selectedMeasureId: widget
+                                                              .state
+                                                              .selectedMeasureId,
+                                                          stickingMode: widget
+                                                              .stickingMode,
+                                                          selection: widget
+                                                              .state
+                                                              .selection,
+                                                          selectedNotes: widget
+                                                              .state
+                                                              .selectedNotes,
+                                                          selectionOrigin: widget
+                                                              .state
+                                                              .selectionOrigin,
+                                                          selectionRange: widget
+                                                              .state
+                                                              .selectionRange,
+                                                          loopRange: widget
+                                                              .state
+                                                              .loopRange,
+                                                          insertionCursorTick:
+                                                              widget
+                                                                      .state
+                                                                      .insertionCursorSurface ==
+                                                                  CursorSurface
+                                                                      .grid
+                                                              ? widget
                                                                     .state
-                                                                    .insertionCursorSurface ==
-                                                                CursorSurface
-                                                                    .grid
-                                                            ? widget
-                                                                  .state
-                                                                  .insertionCursorTick
-                                                            : null,
-                                                        onMeasureTap:
-                                                            widget.onMeasureTap,
-                                                        onCellTap:
-                                                            widget.onCellTap,
-                                                        onKeyboardCellChanged:
-                                                            _revealKeyboardCell,
-                                                        onRulerContext: widget
-                                                            .onRulerContext,
-                                                        onCellContext: widget
-                                                            .onCellContext,
-                                                        onMeasureContext:
-                                                            _openMeasureContext,
-                                                        onHoverInstrumentChanged:
-                                                            (instrumentId) {
-                                                              if (_hoveredPreviewInstrumentId ==
-                                                                  instrumentId) {
-                                                                return;
-                                                              }
-                                                              setState(() {
-                                                                _hoveredPreviewInstrumentId =
-                                                                    instrumentId;
-                                                              });
-                                                            },
+                                                                    .insertionCursorTick
+                                                              : null,
+                                                          onMeasureTap: widget
+                                                              .onMeasureTap,
+                                                          onCellTap:
+                                                              widget.onCellTap,
+                                                          onKeyboardCellChanged:
+                                                              _revealKeyboardCell,
+                                                          onRulerContext: widget
+                                                              .onRulerContext,
+                                                          onCellContext: widget
+                                                              .onCellContext,
+                                                          onMeasureContext:
+                                                              _openMeasureContext,
+                                                          onHoverInstrumentChanged:
+                                                              (instrumentId) {
+                                                                if (_hoveredPreviewInstrumentId ==
+                                                                    instrumentId) {
+                                                                  return;
+                                                                }
+                                                                setState(() {
+                                                                  _hoveredPreviewInstrumentId =
+                                                                      instrumentId;
+                                                                });
+                                                              },
+                                                        ),
                                                       ),
                                                     ),
                                                   ],

@@ -1,3 +1,5 @@
+import 'studio_commands.dart';
+
 import 'package:flutter/foundation.dart';
 
 /// Platform-correct shortcut labels. This affects presentation only; both
@@ -8,11 +10,11 @@ abstract final class PlatformShortcuts {
       defaultTargetPlatform == TargetPlatform.macOS ||
       defaultTargetPlatform == TargetPlatform.iOS;
 
-  static String get undo => isApple ? '⌘Z' : 'Ctrl Z';
-  static String get redo => isApple ? '⇧⌘Z' : 'Ctrl ⇧ Z';
-  static String get delete => isApple ? '⌫' : 'Del';
-  static String get copy => isApple ? '⌘C' : 'Ctrl C';
-  static String get cut => isApple ? '⌘X' : 'Ctrl X';
-  static String get paste => isApple ? '⌘V' : 'Ctrl V';
+  static String get undo => StudioCommands.label('undo');
+  static String get redo => StudioCommands.label('redo');
+  static String get delete => StudioCommands.label('delete');
+  static String get copy => StudioCommands.label('copy');
+  static String get cut => StudioCommands.label('cut');
+  static String get paste => StudioCommands.label('paste');
   static String get deselect => 'Esc';
 }
