@@ -116,6 +116,12 @@ class _EditorStructureSidebarState
           label: 'Rename section',
           icon: Icons.edit_outlined,
         ),
+        if (section.name != null)
+          const AppMenuItem(
+            value: 'clear-name',
+            label: 'Clear section name',
+            icon: Icons.label_off_outlined,
+          ),
         const AppMenuItem(
           value: 'duplicate',
           label: 'Duplicate section',
@@ -140,6 +146,8 @@ class _EditorStructureSidebarState
     switch (action) {
       case 'rename':
         await renameStructureSection(context, editor, section);
+      case 'clear-name':
+        clearStructureSectionName(editor, section);
       case 'duplicate':
         editor.duplicateSection(section.firstMeasureId);
       case 'merge':

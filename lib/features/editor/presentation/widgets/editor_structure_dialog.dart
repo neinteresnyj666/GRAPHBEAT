@@ -11,6 +11,7 @@ import '../../domain/entities/time_signature.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
 import '../controllers/structure_draft.dart';
+import 'section_name_autocomplete_field.dart';
 
 Future<String?> showEditorStructureDialog(
   BuildContext context,
@@ -33,8 +34,6 @@ Future<({String name, int bars, TimeSignature meter})?> showAddPartDialog({
   builder: (_) =>
       _PartForm(name: '', meter: meter, barsPerSquare: barsPerSquare),
 );
-
-const _presets = ['Intro', 'Verse', 'Chorus', 'Bridge', 'Solo', 'Outro'];
 
 class _StructureDialog extends StatefulWidget {
   const _StructureDialog({
@@ -111,7 +110,7 @@ class _StructureDialogState extends State<_StructureDialog> {
   void _insert(int slot, String name, int bars, TimeSignature meter) {
     setState(() {
       _applyError = null;
-      if (!_presets.contains(name)) _customParts.add(name);
+      if (!sectionNameSuggestions.contains(name)) _customParts.add(name);
       _selected = _draft.add(slot, name, bars, meter);
     });
     _revealSelected();
@@ -129,7 +128,10 @@ class _StructureDialogState extends State<_StructureDialog> {
           ),
         );
     if (!mounted || result == null) return;
-    setState(() => block.name = result.name);
+    setState(() {
+      final String normalized = result.name.trim();
+      block.name = normalized.isEmpty ? null : normalized;
+    });
   }
 
   void _reset() => setState(() {
@@ -387,7 +389,7 @@ class _StructureDialogState extends State<_StructureDialog> {
 
   Widget _palette(StudioPalette palette, {required bool horizontal}) {
     final names = {
-      ..._presets,
+      ...sectionNameSuggestions,
       ..._draft.base.sections.map((section) => section.name).nonNulls,
       ..._customParts,
     };
@@ -980,12 +982,15 @@ class _PartFormState extends State<_PartForm> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextFormField(
+            SectionNameAutocompleteField(
               controller: _name,
               autofocus: true,
-              maxLength: 32,
-              decoration: const InputDecoration(labelText: 'Part name'),
-              validator: (value) => value == null || value.trim().isEmpty
+              decoration: const InputDecoration(
+                labelText: 'Part name',
+                hintText: 'e.g. Verse, Chorus, Bridge',
+              ),
+              validator: (value) =>
+                  !widget.rename && (value == null || value.trim().isEmpty)
                   ? 'Enter a part name'
                   : null,
               onFieldSubmitted: (_) => _submit(),

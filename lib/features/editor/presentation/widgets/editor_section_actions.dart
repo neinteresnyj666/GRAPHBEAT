@@ -4,6 +4,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../domain/entities/pattern.dart';
 import '../controllers/editor_controller.dart';
+import 'section_name_autocomplete_field.dart';
 
 // Shared section actions for the Sheet bar and Sequencer navigator.
 Future<void> renameStructureSection(
@@ -15,9 +16,16 @@ Future<void> renameStructureSection(
     context: context,
     builder: (_) => SectionNameDialog(initialName: section.name ?? ''),
   );
-  if (name != null && name.trim().isNotEmpty) {
+  if (name != null) {
     editor.renameSection(section.firstMeasureId, name.trim());
   }
+}
+
+void clearStructureSectionName(
+  EditorController editor,
+  MeasureSection section,
+) {
+  editor.renameSection(section.firstMeasureId, '');
 }
 
 class SectionNameDialog extends StatefulWidget {
@@ -59,12 +67,11 @@ class _SectionNameDialogState extends State<SectionNameDialog> {
           Text(description),
           const SizedBox(height: 14),
         ],
-        TextField(
+        SectionNameAutocompleteField(
           controller: input,
           autofocus: true,
-          maxLength: 32,
-          onSubmitted: (value) => Navigator.of(context).pop(value),
           decoration: const InputDecoration(labelText: 'Section name'),
+          onFieldSubmitted: (value) => Navigator.of(context).pop(value),
         ),
       ],
     ),

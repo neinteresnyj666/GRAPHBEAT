@@ -80,6 +80,12 @@ class _EditorStructureBarState extends ConsumerState<EditorStructureBar> {
                         editor,
                         pattern.sections[index],
                       ),
+                      onClearName: pattern.sections[index].name == null
+                          ? null
+                          : () => clearStructureSectionName(
+                              editor,
+                              pattern.sections[index],
+                            ),
                       onDuplicate: () => editor.duplicateSection(
                         pattern.sections[index].firstMeasureId,
                       ),
@@ -260,6 +266,7 @@ class _SectionDragTarget extends StatefulWidget {
     required this.palette,
     required this.onNavigate,
     required this.onRename,
+    this.onClearName,
     required this.onDuplicate,
     required this.onDelete,
     required this.onMove,
@@ -270,6 +277,7 @@ class _SectionDragTarget extends StatefulWidget {
   final StudioPalette palette;
   final VoidCallback onNavigate;
   final VoidCallback onRename;
+  final VoidCallback? onClearName;
   final VoidCallback onDuplicate;
   final VoidCallback onDelete;
   final void Function(MeasureSection, bool after) onMove;
@@ -360,12 +368,18 @@ class _SectionDragTargetState extends State<_SectionDragTarget> {
         menu: studioMenuStyle(colors, alignment: AlignmentDirectional.topStart),
         item: studioMenuButtonStyle(colors),
       ),
-      items: const <AppMenuItem<String>>[
+      items: <AppMenuItem<String>>[
         AppMenuItem<String>(
           value: 'rename',
           label: 'Rename section',
           icon: Icons.edit_outlined,
         ),
+        if (widget.section.name != null)
+          const AppMenuItem<String>(
+            value: 'clear-name',
+            label: 'Clear section name',
+            icon: Icons.label_off_outlined,
+          ),
         AppMenuItem<String>(
           value: 'duplicate',
           label: 'Duplicate section',
@@ -383,6 +397,9 @@ class _SectionDragTargetState extends State<_SectionDragTarget> {
     switch (action) {
       case 'rename':
         widget.onRename();
+        break;
+      case 'clear-name':
+        widget.onClearName?.call();
         break;
       case 'duplicate':
         widget.onDuplicate();

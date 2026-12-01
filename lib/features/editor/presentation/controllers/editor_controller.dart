@@ -5675,17 +5675,21 @@ final class EditorController extends Notifier<EditorState> {
         .where((MeasureSection item) => item.firstMeasureId == firstMeasureId)
         .firstOrNull;
     final String normalized = name.trim();
-    if (section == null || normalized.isEmpty || normalized.length > 32) return;
-    if (state.pattern.sections.any(
-      (MeasureSection item) =>
-          item.firstMeasureId != firstMeasureId && item.name == normalized,
-    )) {
+    if (section == null || normalized.length > 32) return;
+    if (normalized.isNotEmpty &&
+        state.pattern.sections.any(
+          (MeasureSection item) =>
+              item.firstMeasureId != firstMeasureId && item.name == normalized,
+        )) {
       return;
     }
     final List<Measure> measures = <Measure>[
       for (var i = 0; i < state.pattern.measureCount; i++)
         if (i >= section.startIndex && i < section.endIndex)
-          state.pattern.measures[i].copyWith(sectionName: normalized)
+          state.pattern.measures[i].copyWith(
+            sectionName: normalized,
+            clearSectionName: normalized.isEmpty,
+          )
         else
           state.pattern.measures[i],
     ];

@@ -54,7 +54,8 @@ final class StructureDraft {
 
   String? get issue {
     for (var index = 1; index < blocks.length; index++) {
-      if (blocks[index - 1].name == blocks[index].name) {
+      final String? name = blocks[index].name;
+      if (name != null && blocks[index - 1].name == name) {
         return 'Adjacent blocks with the same name form one section. '
             'Rename one block or move it.';
       }
