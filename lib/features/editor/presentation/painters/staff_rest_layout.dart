@@ -13,23 +13,13 @@ import 'staff_measure_layout.dart';
 /// their ink must not cover noteheads, stems, beams or another rest.
 abstract final class StaffRestLayout {
   static double preferredY({
-    required int baseDuration,
     required bool defaultUp,
     required bool multipleVoices,
     double staffTop = 88,
     int lane = 0,
   }) {
-    final sign = defaultUp ? -1 : 1;
-    final shift = multipleVoices ? sign * 10.0 : 0.0;
-    return switch (baseDuration) {
-      >= 3840 => staffTop + 30 + shift,
-      >= 1920 => staffTop + 20 + shift,
-      _ =>
-        (multipleVoices
-                ? (defaultUp ? 77.0 : 143.0) + staffTop - 88
-                : staffTop + 20) +
-            sign * lane * 14,
-    };
+    if (!multipleVoices) return staffTop + 20;
+    return defaultUp ? staffTop - 11 - lane * 14 : staffTop + 35 + lane * 14;
   }
 
   static String glyphForDuration(int durationTicks) => switch (durationTicks) {
@@ -42,8 +32,7 @@ abstract final class StaffRestLayout {
     _ => '\uE4E9',
   };
 
-  /// Bounds the ink as it is actually painted: whole and half rests are
-  /// baseline-anchored, while shorter rests use the centered text helper.
+  /// Longer rests have compact ink; shorter rests keep a larger hit target.
   static Rect hitBounds(StaffToken token, Offset origin) {
     if (token.baseDuration >= 1920) return inkBounds(token, origin);
     final TextPainter text = TextPainter(
@@ -228,7 +217,21 @@ abstract final class StaffRestLayout {
       final multipleVoices =
           plan.voices.any((v) => v.tokens.any((t) => !t.isRest)) &&
           plan.voices.map((v) => v.profileVoice).toSet().length > 1;
-      bool isLongRest(StaffToken token) => token.baseDuration >= 1920;
+      final authoredOffset =
+          rests
+              .where((t) => t.restSourceIds.isNotEmpty && t.staffOffset != 0)
+              .firstOrNull
+              ?.staffOffset ??
+          0;
+      final voiceY =
+          preferredY(
+            defaultUp: voice.defaultUp,
+            multipleVoices: multipleVoices,
+            staffTop: staffTop,
+            lane: voice.lane,
+          ) +
+          authoredOffset * 5.0;
+      final sharedY = staffTop + 20;
       final minY = rests
           .map((t) => 5.1 - inkBounds(t, Offset.zero).top)
           .reduce(math.max);
@@ -249,27 +252,8 @@ abstract final class StaffRestLayout {
         var rowOverlap = 0.0, movement = 0.0;
         var previousX = double.negativeInfinity;
         for (final token in rests) {
-          final double targetY =
-              preferredY(
-                baseDuration: token.baseDuration,
-                defaultUp:
-                    token.sharedAcrossProfiles || token.restSourceIds.isNotEmpty
-                    ? false
-                    : voice.defaultUp,
-                multipleVoices:
-                    token.sharedAcrossProfiles || token.restSourceIds.isNotEmpty
-                    ? false
-                    : multipleVoices,
-                staffTop: staffTop,
-                lane:
-                    token.sharedAcrossProfiles || token.restSourceIds.isNotEmpty
-                    ? 0
-                    : voice.lane,
-              ) +
-              (token.restSourceIds.isNotEmpty ? token.staffOffset * 5.0 : 0);
-          final double y = isLongRest(token)
-              ? targetY
-              : (targetY + dy).clamp(minY, maxY);
+          final targetY = token.sharedAcrossProfiles ? sharedY : voiceY;
+          final double y = (targetY + dy).clamp(minY, maxY);
           final xx = x(token.positionTicks);
           Offset? placed;
           var overlapScore = double.infinity, moveScore = double.infinity;

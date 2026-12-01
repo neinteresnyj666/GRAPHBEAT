@@ -844,7 +844,6 @@ class StaffPainter extends CustomPainter {
     int staffOffset = 0,
   }) {
     return StaffRestLayout.preferredY(
-          baseDuration: NoteDuration.base(ticks),
           defaultUp: false,
           multipleVoices: false,
           staffTop: staffTop,
@@ -1804,27 +1803,14 @@ class StaffPainter extends CustomPainter {
                     (String key) =>
                         selectedRestKeys.contains('${m.id}|auto:$key'),
                   );
-            if (t.baseDuration >= 1920) {
-              StaffGlyphs.draw(
-                canvas,
-                glyph,
-                restOrigin,
-                palette.textPrimary,
-                size: 31,
-                glow: restHovered || restSelected,
-              );
-            } else {
-              text(
-                canvas,
-                glyph,
-                restOrigin.dx,
-                restOrigin.dy,
-                size: 31,
-                music: true,
-                glow: restHovered || restSelected,
-                color: palette.textPrimary,
-              );
-            }
+            StaffGlyphs.draw(
+              canvas,
+              glyph,
+              restOrigin,
+              palette.textPrimary,
+              size: 31,
+              glow: restHovered || restSelected,
+            );
             if (t.dotted) {
               canvas.drawCircle(restOrigin + const Offset(11, -1), 1.6, ink);
             }
@@ -2501,15 +2487,7 @@ class StaffPainter extends CustomPainter {
           >= 120 => '\uE4E8',
           _ => '\uE4E9',
         };
-        text(
-          canvas,
-          glyph,
-          preview.center.dx,
-          preview.center.dy,
-          size: 31,
-          music: true,
-          color: previewColor,
-        );
+        StaffGlyphs.draw(canvas, glyph, preview.center, previewColor, size: 31);
       } else {
         StaffGlyphs.head(
           canvas,
