@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../../editor/domain/entities/instrument_mix.dart';
 import '../../editor/domain/entities/instrument_sample.dart';
 import '../../editor/domain/entities/pattern.dart';
+import '../domain/metronome_program.dart';
 
 /// Web Audio is unavailable in the Flutter VM used by widget tests.
 final class WebAudioEngine {
@@ -14,6 +15,7 @@ final class WebAudioEngine {
   static const String projectSampleKeyPrefix = 'project-sample:';
   double? get currentTransportTick => null;
   double? get currentVisualTick => null;
+  ({double tick, double seconds})? get currentAudibleMetronomeFrame => null;
   ({double raw, double corrected})? audibleTicksForInput(
     double performanceTimeMs, {
     int compensationMs = 0,
@@ -35,7 +37,7 @@ final class WebAudioEngine {
   Future<void> play({
     required int startTick,
     required int endTick,
-    int? playbackEndTick,
+    num? playbackEndTick,
     int loopStartTick = 0,
     int? loopEndTick,
     Set<({String measureId, String noteId})>? loopNotes,
@@ -43,6 +45,10 @@ final class WebAudioEngine {
     required bool metronome,
     required bool clickOnly,
     int countInBeatCount = 0,
+    List<int>? standaloneCountInBeats,
+    double? standaloneCountInSecondsPerTick,
+    double? standaloneSessionSeconds,
+    int? standaloneFinishBarTicks,
     int countInBeatTicks = 960,
     int countInBeatsPerBar = 4,
     int countInTempo = 120,
@@ -74,6 +80,11 @@ final class WebAudioEngine {
     required int beatTicks,
     required List<int> accentedBeats,
     int? eventEndTick,
+    double? standaloneQuarterBpm,
+    MetronomeTempoClock? standaloneClock,
+    bool standaloneRetiming = false,
+    bool cancelStandaloneTempoChange = false,
+    List<MetronomeClick>? standaloneClicks,
     required String sampleKey,
     required String accentSampleKey,
     required double volume,
@@ -81,5 +92,10 @@ final class WebAudioEngine {
     double accentGain = 1,
     bool soundAccent = true,
   }) {}
+  bool changeStandaloneTempoNextBar(
+    double bpm,
+    int barTicks,
+    void Function() onApplied,
+  ) => false;
   void setMetronomeVolume(double volume) {}
 }

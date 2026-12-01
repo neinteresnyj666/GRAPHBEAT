@@ -44,6 +44,9 @@ flutter:
     - family: Inter
       fonts:
         - asset: assets/fonts/InterVariable.ttf
+    - family: Playfair Display
+      fonts:
+        - asset: assets/fonts/PlayfairDisplay.ttf
     - family: Bravura
       fonts:
         - asset: assets/fonts/Bravura.otf

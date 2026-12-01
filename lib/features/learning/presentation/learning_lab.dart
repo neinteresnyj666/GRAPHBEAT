@@ -131,7 +131,10 @@ class _LearningLabState extends ConsumerState<LearningLab>
       parent: ProviderScope.containerOf(context, listen: false),
       overrides: [
         standaloneMetronomeProvider.overrideWith(
-          StandaloneMetronomeController.new,
+          () => StandaloneMetronomeController(
+            initialTempo: 120,
+            showWorkout: false,
+          ),
         ),
         rhythmDictationProvider.overrideWith(RhythmDictationController.new),
         editorControllerProvider.overrideWith(EditorController.new),
@@ -178,7 +181,7 @@ class _LearningLabState extends ConsumerState<LearningLab>
       );
       if (widget.lesson.workspace == 'metronome') {
         final metro = _demo!.read(standaloneMetronomeProvider.notifier);
-        if (resume && old['metronomeTempo'] is int) {
+        if (resume && old['metronomeTempo'] is num) {
           metro.setTempo(old['metronomeTempo']);
         }
         _subscriptions.add(

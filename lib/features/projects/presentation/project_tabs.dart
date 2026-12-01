@@ -632,6 +632,7 @@ final class _ProjectTabsHostState extends ConsumerState<ProjectTabsHost> {
       StudioSurface.metronome => StandaloneMetronomeScreen(
         active: active,
         onBack: back,
+        onSettings: _settings,
       ),
       StudioSurface.rhythmTrainer => RhythmDictationScreen(
         active: active,

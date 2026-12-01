@@ -11,6 +11,7 @@ import 'package:web/web.dart' as web;
 import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/note.dart';
 import '../../editor/domain/entities/pattern.dart';
+import '../domain/metronome_program.dart';
 import '../../editor/domain/entities/instrument_mix.dart';
 import '../../editor/domain/entities/instrument_sample.dart';
 import '../domain/drum_samples.dart';
@@ -58,6 +59,15 @@ final class WebAudioEngine {
   bool _loop = true;
   bool _metronomeEnabled = false;
   bool _clickOnly = false;
+  double? _standaloneQuarterBpm;
+  MetronomeTempoClock? _standaloneClock;
+  double _standaloneStartTime = 0;
+  double? _standaloneDeadline;
+  int? _standaloneFinishBarTicks;
+  double _standaloneStructuralEnd = double.infinity;
+  ({double tick, double time, double bpm})? _standaloneTempoChange;
+  void Function()? _onStandaloneTempoChange;
+  List<MetronomeClick>? _standaloneClicks;
   int _metronomeTickStep = _ticksPerQuarter;
   int _metronomeBeatTicks = _ticksPerQuarter;
   int? _metronomeEventEndTick;
@@ -265,6 +275,23 @@ final class WebAudioEngine {
     return _loop ? _visibleTickAt(tick) : tick;
   }
 
+  /// Position at the audio output, sampled once per presentation frame.
+  ({double tick, double seconds})? get currentAudibleMetronomeFrame {
+    final context = _context;
+    if ((!_playing && !_finishedNaturally) || context == null) return null;
+    final now = web.window.performance.now();
+    final audioTime = _readOutputClock(context, nowMs: now).audioTimeAt(now);
+    if (audioTime < _standaloneStartTime) return null;
+    final tick = _transportTickAt(audioTime);
+    final endTime = _stopAtTransportTick.isFinite
+        ? _timeAtTick(_stopAtTransportTick)
+        : double.infinity;
+    return (
+      tick: math.min(tick, _stopAtTransportTick),
+      seconds: math.max(0, math.min(audioTime, endTime) - _standaloneStartTime),
+    );
+  }
+
   /// Map the original event and its compensated time against one observation
   /// of the output clock. The last transport anchor remains available briefly
   /// to callers draining events after a natural finish.
@@ -400,7 +427,7 @@ final class WebAudioEngine {
   Future<void> play({
     required int startTick,
     required int endTick,
-    int? playbackEndTick,
+    num? playbackEndTick,
     int loopStartTick = 0,
     int? loopEndTick,
     Set<({String measureId, String noteId})>? loopNotes,
@@ -408,6 +435,10 @@ final class WebAudioEngine {
     required bool metronome,
     required bool clickOnly,
     int countInBeatCount = 0,
+    List<int>? standaloneCountInBeats,
+    double? standaloneCountInSecondsPerTick,
+    double? standaloneSessionSeconds,
+    int? standaloneFinishBarTicks,
     int countInBeatTicks = _ticksPerQuarter,
     int countInBeatsPerBar = 4,
     int countInTempo = 120,
@@ -431,9 +462,10 @@ final class WebAudioEngine {
     _pendingLoopActivationTick = null;
     _loop = loop;
     _clickOnly = clickOnly;
-    _stopAtTransportTick = loop
+    _stopAtTransportTick = loop && _standaloneClicks == null
         ? double.infinity
-        : (playbackEndTick ?? endTick).toDouble();
+        : playbackEndTick?.toDouble() ??
+              (loop ? double.infinity : endTick.toDouble());
     _metronomeEnabled = metronome;
     final now = _context!.currentTime;
     _anchorTransportTick = startTick.toDouble();
@@ -442,16 +474,40 @@ final class WebAudioEngine {
         math.max(1, countInBeatTicks) *
         60 /
         (math.max(1, countInTempo) * _ticksPerQuarter);
-    final double countInSeconds = safeCountInBeats * countInBeatSeconds;
+    final countInLengths = standaloneCountInBeats;
+    final secondsPerTick = standaloneCountInSecondsPerTick;
+    final double countInSeconds =
+        countInLengths != null && secondsPerTick != null
+        ? (safeCountInBeats ~/ countInBeatsPerBar) *
+              countInLengths.fold(0, (a, b) => a + b) *
+              secondsPerTick
+        : safeCountInBeats * countInBeatSeconds;
     _anchorAudioTime = _loopStartAudioTime(
-      now + countInSeconds,
+      now + countInSeconds + (countInLengths != null ? .028 : 0),
       startTick,
       loopNotes,
       lead: .012,
     );
+    if (_standaloneClicks != null) {
+      _standaloneStartTime = _anchorAudioTime;
+      _standaloneStructuralEnd = _stopAtTransportTick;
+      _standaloneDeadline = standaloneSessionSeconds == null
+          ? null
+          : _anchorAudioTime + standaloneSessionSeconds;
+      _standaloneFinishBarTicks = standaloneFinishBarTicks;
+    }
     _setDrumGain(clickOnly ? 0 : 1, now);
     _setMetronomeGain(metronome ? _metronomeVolume : 0, now);
-    if (safeCountInBeats > 0) {
+    if (safeCountInBeats > 0 &&
+        countInLengths != null &&
+        secondsPerTick != null) {
+      _scheduleStandaloneCountIn(
+        now + .04,
+        safeCountInBeats ~/ countInBeatsPerBar,
+        countInLengths,
+        secondsPerTick,
+      );
+    } else if (safeCountInBeats > 0) {
       _scheduleCountIn(
         startTime: now + .04,
         beatSeconds: countInBeatSeconds,
@@ -469,6 +525,10 @@ final class WebAudioEngine {
   }
 
   void stop() {
+    _standaloneDeadline = null;
+    _standaloneFinishBarTicks = null;
+    _standaloneTempoChange = null;
+    _onStandaloneTempoChange = null;
     _finishedNaturally = false;
     _playing = false;
     _scheduler?.cancel();
@@ -490,6 +550,43 @@ final class WebAudioEngine {
         countInGain.disconnect();
       } catch (_) {
         // The shared audio context may already be closed during disposal.
+      }
+    }
+  }
+
+  void _scheduleStandaloneCountIn(
+    double start,
+    int bars,
+    List<int> lengths,
+    double secondsPerTick,
+  ) {
+    final context = _context!;
+    final gain = context.createGain();
+    gain.gain.value = _metronomeVolume;
+    gain.connect(_masterGain!);
+    _countInGain = gain;
+    var at = start;
+    for (var bar = 0; bar < bars; bar++) {
+      for (var i = 0; i < lengths.length; i++) {
+        final sample = i == 0 ? _metronomeAccentSampleKey : _metronomeSampleKey;
+        final buffer = _buffers[sample];
+        if (buffer != null) {
+          final source = context.createBufferSource();
+          source.buffer = buffer;
+          source.connect(gain);
+          source.start(at);
+          _scheduled.add(
+            _ScheduledSound(
+              key: 'standalone-count-in-$bar-$i',
+              source: source,
+              when: at,
+              endTime: at + buffer.duration,
+              metronome: true,
+              countIn: true,
+            ),
+          );
+        }
+        at += lengths[i] * secondsPerTick;
       }
     }
   }
@@ -790,12 +887,52 @@ final class WebAudioEngine {
   /// scheduler. Standalone metronome settings can change live while playback
   /// continues; a meter-length change preserves the current position within
   /// the bar and applies the new pattern immediately.
+  bool changeStandaloneTempoNextBar(
+    double bpm,
+    int barTicks,
+    void Function() onApplied,
+  ) {
+    final context = _context;
+    if (!_playing ||
+        !_loop ||
+        context == null ||
+        _standaloneQuarterBpm == null ||
+        _onStandaloneTempoChange != null) {
+      return false;
+    }
+    final now = context.currentTime;
+    if (_standaloneTempoChange case final previous?) {
+      if (_readOutputClock(context).audioTimeAt(web.window.performance.now()) <
+          previous.time) {
+        return false;
+      }
+      _anchorTransportTick = previous.tick;
+      _anchorAudioTime = previous.time;
+      _standaloneQuarterBpm = previous.bpm;
+      _standaloneTempoChange = null;
+    }
+    final tick =
+        ((_transportTickAt(now + .02) / barTicks).floor() + 1) *
+        barTicks.toDouble();
+    final time = _timeAtTick(tick);
+    _standaloneTempoChange = (tick: tick, time: time, bpm: bpm);
+    _onStandaloneTempoChange = onApplied;
+    _cancelFutureSounds(time - .000001, metronomeOnly: true);
+    _pump();
+    return true;
+  }
+
   void configureMetronome({
     required DrumPattern pattern,
     required int tickStep,
     required int beatTicks,
     required List<int> accentedBeats,
     int? eventEndTick,
+    double? standaloneQuarterBpm,
+    MetronomeTempoClock? standaloneClock,
+    bool standaloneRetiming = false,
+    bool cancelStandaloneTempoChange = false,
+    List<MetronomeClick>? standaloneClicks,
     required String sampleKey,
     required String accentSampleKey,
     required double volume,
@@ -808,7 +945,25 @@ final class WebAudioEngine {
     final double oldTick = _playing ? _transportTickAt(now) : 0;
     final int oldLength = previousPattern?.totalTicks ?? pattern.totalTicks;
     final bool lengthChanged = oldLength != pattern.totalTicks;
-    final bool tempoChanged = previousPattern?.tempo != pattern.tempo;
+    final bool tempoChanged =
+        standaloneRetiming ||
+        (_standaloneQuarterBpm == null &&
+            previousPattern?.tempo != pattern.tempo) ||
+        (_onStandaloneTempoChange == null
+                ? _standaloneTempoChange?.bpm ?? _standaloneQuarterBpm
+                : _standaloneQuarterBpm) !=
+            standaloneQuarterBpm;
+    final cancelTransition =
+        cancelStandaloneTempoChange && _standaloneTempoChange != null;
+    if (lengthChanged || tempoChanged || cancelTransition) {
+      _standaloneTempoChange = null;
+      _onStandaloneTempoChange = null;
+    }
+    if (_standaloneTempoChange == null) {
+      _standaloneQuarterBpm = standaloneQuarterBpm;
+    }
+    _standaloneClicks = standaloneClicks;
+    _standaloneClock = standaloneClock;
 
     _pattern = pattern;
     _metronomeTickStep = math.max(1, tickStep);
@@ -837,7 +992,7 @@ final class WebAudioEngine {
       _stopAtTransportTick = _loop ? double.infinity : newLength.toDouble();
       _anchorTransportTick = remappedTick;
       _anchorAudioTime = now;
-    } else if (tempoChanged && _playing) {
+    } else if ((tempoChanged || cancelTransition) && _playing) {
       _anchorTransportTick = oldTick;
       _anchorAudioTime = now;
     }
@@ -867,6 +1022,26 @@ final class WebAudioEngine {
     List<_PlaybackEvent> events,
     DrumPattern pattern,
   ) {
+    if (_standaloneClicks case final clicks?) {
+      for (final click in clicks) {
+        events.add(
+          _PlaybackEvent(
+            tick: click.tick,
+            sampleKey:
+                click.sample ??
+                (click.accent
+                    ? _metronomeAccentSampleKey
+                    : _metronomeSampleKey),
+            gain:
+                click.gain *
+                (click.accent ? _metronomeAccentGain : _metronomeNormalGain),
+            metronome: true,
+            pan: click.pan,
+          ),
+        );
+      }
+      return;
+    }
     var offset = 0;
     for (final measure in pattern.measures) {
       for (
@@ -931,6 +1106,14 @@ final class WebAudioEngine {
   void _pump() {
     if (!_playing || _context == null) return;
     final now = _context!.currentTime;
+    if (_standaloneDeadline case final deadline?) {
+      final durationEnd = _transportTickAt(deadline);
+      final bar = _standaloneFinishBarTicks;
+      final cutoff = bar == null
+          ? durationEnd
+          : (durationEnd / bar - 1e-10).ceil() * bar.toDouble();
+      _stopAtTransportTick = math.min(_standaloneStructuralEnd, cutoff);
+    }
     final transportTick = _transportTickAt(now);
     final pendingAt = _pendingLoopActivationTick;
     if (pendingAt != null && transportTick >= pendingAt) {
@@ -944,8 +1127,14 @@ final class WebAudioEngine {
     }
     final visibleTick = _loop ? _visibleTickAt(transportTick) : transportTick;
     onTick(visibleTick);
+    final transition = _standaloneTempoChange;
+    if (transition != null && now >= transition.time) {
+      final applied = _onStandaloneTempoChange;
+      _onStandaloneTempoChange = null;
+      applied?.call();
+    }
 
-    if (!_loop && transportTick >= _stopAtTransportTick) {
+    if (transportTick >= _stopAtTransportTick) {
       _finish();
       return;
     }
@@ -957,6 +1146,13 @@ final class WebAudioEngine {
     });
 
     final horizon = now + _lookAheadMilliseconds / 1000;
+    if (_standaloneClicks != null &&
+        _loopStartTick == 0 &&
+        _loopEndTick == _endTick &&
+        _pendingLoopActivationTick == null) {
+      _scheduleStandaloneWindow(transportTick, now, horizon);
+      return;
+    }
     for (var index = 0; index < _events.length; index++) {
       final event = _events[index];
       if (event.metronome && !_metronomeEnabled) {
@@ -1007,6 +1203,38 @@ final class WebAudioEngine {
           continue;
         }
         _schedule(index, event, occurrenceTick, now);
+      }
+    }
+  }
+
+  void _scheduleStandaloneWindow(
+    double transportTick,
+    double now,
+    double horizon,
+  ) {
+    if (!_metronomeEnabled || _events.isEmpty || _endTick <= 0) return;
+    final windowEnd = math.min(_transportTickAt(horizon), _stopAtTransportTick);
+    final firstCycle = _loop ? transportTick ~/ _endTick : 0;
+    final lastCycle = _loop ? windowEnd ~/ _endTick : 0;
+    for (var cycle = firstCycle; cycle <= lastCycle; cycle++) {
+      final offset = cycle * _endTick;
+      final firstTick = transportTick - offset - .000001;
+      var low = 0;
+      var high = _events.length;
+      while (low < high) {
+        final middle = (low + high) ~/ 2;
+        if (_events[middle].tick < firstTick) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      for (var index = low; index < _events.length; index++) {
+        final event = _events[index];
+        final tick = event.tick + offset;
+        if (tick > windowEnd || tick >= _stopAtTransportTick) break;
+        final time = _timeAtTick(tick);
+        if (time >= now && time <= horizon) _schedule(index, event, tick, now);
       }
     }
   }
@@ -1086,6 +1314,7 @@ final class WebAudioEngine {
   ) {
     // Exact-time onsets can share the same nearest integer tick. Keep their
     // scheduler identities distinct until Web Audio's sample boundary.
+    if (occurrenceTick >= _stopAtTransportTick) return;
     final key = '$index:${occurrenceTick.toStringAsPrecision(15)}';
     if (!_scheduledKeys.add(key)) return;
     if (!event.metronome) {
@@ -1112,7 +1341,21 @@ final class WebAudioEngine {
     final source = _context!.createBufferSource();
     source.buffer = buffer;
     if (event.metronome) {
-      source.connect(master);
+      if (_standaloneClicks != null && event.gain != 1) {
+        final gain = _context!.createGain();
+        gain.gain.value = event.gain;
+        source.connect(gain);
+        if (event.pan == 0) {
+          gain.connect(master);
+        } else {
+          final panner = _context!.createStereoPanner();
+          panner.pan.value = event.pan;
+          gain.connect(panner);
+          panner.connect(master);
+        }
+      } else {
+        source.connect(master);
+      }
     } else {
       final gain = _context!.createGain();
       final InstrumentMixSettings mix =
@@ -1165,13 +1408,24 @@ final class WebAudioEngine {
 
   double _transportTickAt(double audioTime) {
     if (audioTime <= _anchorAudioTime) return _anchorTransportTick;
+    if (_standaloneTempoChange case final change?
+        when audioTime >= change.time) {
+      return change.tick +
+          (audioTime - change.time) * change.bpm * _ticksPerQuarter / 60;
+    }
     final double elapsed = audioTime - _anchorAudioTime;
+    if (_standaloneClock case final clock?) {
+      return clock.tickAt(clock.secondsAt(_anchorTransportTick) + elapsed);
+    }
     final pattern = _pattern;
     if (pattern != null &&
         pattern.tempoRegions.isEmpty &&
         !RhythmicPerformance(pattern).hasFeel) {
       return _anchorTransportTick +
-          elapsed * pattern.tempo * _ticksPerQuarter / 60;
+          elapsed *
+              (_standaloneQuarterBpm ?? pattern.tempo) *
+              _ticksPerQuarter /
+              60;
     }
     var low = _anchorTransportTick;
     var high = low + math.max(1, elapsed * 300 * _ticksPerQuarter / 60);
@@ -1200,6 +1454,19 @@ final class WebAudioEngine {
   double _secondsBetweenTicks(double start, double end) {
     final DrumPattern? pattern = _pattern;
     if (pattern == null || end <= start) return 0;
+    if (_standaloneClock case final clock?) {
+      return clock.secondsAt(end) - clock.secondsAt(start);
+    }
+    if (_standaloneQuarterBpm case final bpm?) {
+      final change = _standaloneTempoChange;
+      if (change == null || end <= change.tick) {
+        return (end - start) * 60 / (bpm * _ticksPerQuarter);
+      }
+      final before = math.max(0.0, change.tick - start);
+      return 60 /
+          _ticksPerQuarter *
+          (before / bpm + (end - start - before) / change.bpm);
+    }
     var cursor = start;
     var seconds = 0.0;
     if (cursor < 0) {
@@ -1357,6 +1624,7 @@ final class _PlaybackEvent {
     this.accented = false,
     this.chokeTick,
     this.metronome = false,
+    this.pan = 0,
   });
 
   final double tick;
@@ -1369,6 +1637,7 @@ final class _PlaybackEvent {
   final bool accented;
   final double? chokeTick;
   final bool metronome;
+  final double pan;
 
   _PlaybackEvent copyWith({String? sampleKey}) => _PlaybackEvent(
     tick: tick,
@@ -1381,6 +1650,7 @@ final class _PlaybackEvent {
     accented: accented,
     chokeTick: chokeTick,
     metronome: metronome,
+    pan: pan,
   );
 }
 
