@@ -67,6 +67,42 @@ void main() {
     expect(StaffVoicing.drumsCymbals.voiceOf(DrumKit.kick), 1);
     expect(StaffVoicing.linear.voiceOf(DrumKit.kick), 0);
   });
+  test('equal silent tails share one rest in split percussion voicings', () {
+    final Measure bar = Measure(
+      id: 'shared-rest-tail',
+      timeSignature: TimeSignature.fourFour,
+      notes: <DrumNote>[hit('hat', 0, 'hi-hat'), hit('kick', 0, 'kick')],
+    );
+
+    for (final StaffVoicing mode in <StaffVoicing>[
+      StaffVoicing.handsFeet,
+      StaffVoicing.drumsCymbals,
+    ]) {
+      final NotationPlan plan = StaffRhythm.plan(bar, mode);
+      final List<(int, int)> restsBySpan = <(int, int)>[];
+      for (final voice in plan.voices) {
+        for (final StaffToken token in voice.tokens) {
+          if (token.isRest && !token.isSpacer && !token.isMeasureRest) {
+            restsBySpan.add((token.tick, token.duration));
+          }
+        }
+      }
+      final shared = plan.voices
+          .expand((voice) => voice.tokens)
+          .where((token) => token.sharedAcrossProfiles)
+          .toList();
+
+      expect(shared, isNotEmpty, reason: mode.label);
+      for (final StaffToken rest in shared) {
+        expect(rest.automaticRestKeys, hasLength(2));
+        expect(
+          restsBySpan.where((span) => span == (rest.tick, rest.duration)),
+          hasLength(1),
+          reason: '${mode.label} should not engrave the same rest twice',
+        );
+      }
+    }
+  });
   test('engraved note ends follow the currently displayed voicing', () {
     final bar = Measure(
       id: 'voicing-duration',
@@ -152,7 +188,14 @@ void main() {
       for (final grid in GridSubdivision.values) {
         final notes = <DrumNote>[];
         for (var tick = 0; tick < meter.measureTicks; tick += grid.tickStep) {
-          notes.add(hit('$tick', tick, tick % 2 == 0 ? 'snare' : 'hi-hat'));
+          notes.add(
+            DrumNote(
+              id: '$tick',
+              instrumentId: tick % 2 == 0 ? 'snare' : 'hi-hat',
+              tick: tick,
+              durationTicks: (meter.measureTicks - tick).clamp(1, 40),
+            ),
+          );
         }
         notes.add(hit('foot', 0, 'pedal-hi-hat'));
         final bar = Measure(id: 'm', timeSignature: meter, notes: notes);

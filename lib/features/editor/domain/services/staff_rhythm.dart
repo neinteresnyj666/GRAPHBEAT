@@ -23,6 +23,9 @@ class StaffToken {
     this.isMeasureRest = false,
     this.isSpacer = false,
     this.restSourceIds = const {},
+    this.staffOffset = 0,
+    this.sharedAcrossProfiles = false,
+    this.automaticRestKeys = const {},
   });
   final int tick;
   final int duration;
@@ -40,6 +43,11 @@ class StaffToken {
 
   /// Explicitly entered rests are authored values, not inferred silent padding.
   final Set<String> restSourceIds;
+  final int staffOffset;
+  final bool sharedAcrossProfiles;
+
+  /// Profile-scoped suppression keys represented by one common rest glyph.
+  final Set<String> automaticRestKeys;
   MusicalPosition get position =>
       exactPosition ?? MusicalPosition.fromTicks(tick);
   MusicalPosition get length =>
@@ -178,13 +186,19 @@ abstract final class StaffRhythm {
       _buildPlan(_expandedRolls(bar, sources), mode),
       sources,
     );
-    if (bar.notes.isNotEmpty) return result;
+    final NotationPlan withSuppressedRests = _coalesceCommonRests(
+      _suppressAutomaticRests(
+        _alignRestSpelling(_suppressAutomaticRests(result, bar.notation)),
+        bar.notation,
+      ),
+    );
+    if (bar.notes.isNotEmpty) return withSuppressedRests;
     // A bar without attacks is a blank writing surface. Keep exact silent
     // coverage for consumers, but print only rests the user actually entered.
     return NotationPlan(
-      meter: result.meter,
+      meter: withSuppressedRests.meter,
       voices: List.unmodifiable([
-        for (final voice in result.voices)
+        for (final voice in withSuppressedRests.voices)
           NotationVoice(
             index: voice.index,
             profileVoice: voice.profileVoice,
@@ -217,6 +231,318 @@ abstract final class StaffRhythm {
       ]),
     );
   });
+
+  static NotationPlan _suppressAutomaticRests(
+    NotationPlan plan,
+    NotationSettings settings,
+  ) {
+    if (settings.suppressedAutoRestKeys.isEmpty) return plan;
+    final Set<String> suppressed = settings.suppressedAutoRestKeys.toSet();
+    return NotationPlan(
+      meter: plan.meter,
+      voices: List.unmodifiable([
+        for (final NotationVoice voice in plan.voices)
+          NotationVoice(
+            index: voice.index,
+            profileVoice: voice.profileVoice,
+            lane: voice.lane,
+            engravingLevel: voice.engravingLevel,
+            resolvedDirections: voice.resolvedDirections,
+            beams: voice.beams,
+            tuplets: voice.tuplets,
+            tokens: List.unmodifiable([
+              for (final StaffToken token in voice.tokens)
+                if (token.isRest &&
+                    !token.isSpacer &&
+                    !token.isMeasureRest &&
+                    token.restSourceIds.isEmpty &&
+                    suppressed.contains(
+                      NotationSettings.autoRestKey(
+                        voice.profileVoice,
+                        token.position,
+                        token.length,
+                      ),
+                    ))
+                  StaffToken(
+                    token.tick,
+                    token.duration,
+                    const <DrumNote>[],
+                    exactPosition: token.position,
+                    exactDuration: token.length,
+                    tupletId: token.tupletId,
+                    tupletBaseDuration: token.tupletBaseDuration,
+                    isSpacer: true,
+                  )
+                else
+                  token,
+            ]),
+          ),
+      ]),
+      accents: plan.accents,
+      hairpins: plan.hairpins,
+    );
+  }
+
+  /// Align inferred silence to the rest boundaries of the other profiles.
+  /// An authored value remains intact: only automatic padding is respelled.
+  /// This lets a half rest share a quarter + eighth of common silence without
+  /// hiding its remaining independent eighth alongside a sounding voice.
+  static NotationPlan _alignRestSpelling(NotationPlan plan) {
+    if (plan.voices.map((v) => v.profileVoice).toSet().length < 2) return plan;
+    return NotationPlan(
+      meter: plan.meter,
+      accents: plan.accents,
+      hairpins: plan.hairpins,
+      voices: List.unmodifiable([
+        for (final voice in plan.voices)
+          () {
+            final boundaries = <MusicalPosition>{
+              for (final other in plan.voices)
+                if (other.profileVoice != voice.profileVoice)
+                  for (final token in other.tokens)
+                    if (token.isRest &&
+                        !token.isSpacer &&
+                        !token.isMeasureRest) ...[
+                      token.position,
+                      token.position + token.length,
+                    ],
+            }.toList()..sort();
+            final tokens = <StaffToken>[];
+            final beams = <StaffBeamLink>[];
+            final directions = <bool>[];
+            for (var i = 0; i < voice.tokens.length; i++) {
+              final token = voice.tokens[i];
+              final end = token.position + token.length;
+              final cuts =
+                  token.isRest &&
+                      !token.isSpacer &&
+                      !token.isMeasureRest &&
+                      token.restSourceIds.isEmpty
+                  ? boundaries.where(
+                      (p) =>
+                          p.compareTo(token.position) > 0 &&
+                          p.compareTo(end) < 0,
+                    )
+                  : const <MusicalPosition>[];
+              var start = token.position;
+              if (cuts.isEmpty) {
+                tokens.add(token);
+                beams.add(voice.beams[i]);
+                if (voice.resolvedDirections != null) {
+                  directions.add(voice.resolvedDirections![i]);
+                }
+                continue;
+              }
+              for (final finish in [...cuts, end]) {
+                final parts = _spell(
+                  start,
+                  finish,
+                  const [],
+                  plan.meter,
+                  voice.tuplets,
+                );
+                tokens.addAll(parts);
+                beams.addAll(
+                  parts.map(
+                    (_) => const StaffBeamLink(forward: 0, backward: 0),
+                  ),
+                );
+                if (voice.resolvedDirections != null) {
+                  directions.addAll(
+                    parts.map((_) => voice.resolvedDirections![i]),
+                  );
+                }
+                start = finish;
+              }
+            }
+            return NotationVoice(
+              index: voice.index,
+              profileVoice: voice.profileVoice,
+              lane: voice.lane,
+              engravingLevel: voice.engravingLevel,
+              tokens: List.unmodifiable(tokens),
+              beams: List.unmodifiable(beams),
+              tuplets: voice.tuplets,
+              resolvedDirections: voice.resolvedDirections == null
+                  ? null
+                  : List.unmodifiable(directions),
+            );
+          }(),
+      ]),
+    );
+  }
+
+  /// Draws the same silent interval once when both opposing score profiles
+  /// contain an identical rest and no note sounds anywhere during that span.
+  /// The single symbol keeps every authored source and automatic suppression
+  /// key so removing it remains lossless in every voicing.
+  static NotationPlan _coalesceCommonRests(NotationPlan plan) {
+    final removals = List<Set<int>>.generate(
+      plan.voices.length,
+      (_) => <int>{},
+    );
+    final replacements = <(int, int), StaffToken>{};
+
+    for (var voiceIndex = 0; voiceIndex < plan.voices.length; voiceIndex++) {
+      final NotationVoice voice = plan.voices[voiceIndex];
+      for (var tokenIndex = 0; tokenIndex < voice.tokens.length; tokenIndex++) {
+        final StaffToken token = voice.tokens[tokenIndex];
+        if (!token.isRest || token.isSpacer || token.isMeasureRest) continue;
+        final MusicalPosition end = token.position + token.length;
+        final matches = <(int, int)>[];
+        for (
+          var otherVoiceIndex = 0;
+          otherVoiceIndex < plan.voices.length;
+          otherVoiceIndex++
+        ) {
+          final NotationVoice otherVoice = plan.voices[otherVoiceIndex];
+          if (otherVoice.profileVoice == voice.profileVoice) continue;
+          for (
+            var otherTokenIndex = 0;
+            otherTokenIndex < otherVoice.tokens.length;
+            otherTokenIndex++
+          ) {
+            final StaffToken other = otherVoice.tokens[otherTokenIndex];
+            if (other.isRest &&
+                !other.isSpacer &&
+                !other.isMeasureRest &&
+                other.position == token.position &&
+                other.length == token.length &&
+                other.baseDuration == token.baseDuration &&
+                other.dotted == token.dotted &&
+                other.triplet == token.triplet) {
+              matches.add((otherVoiceIndex, otherTokenIndex));
+            }
+          }
+        }
+        if (matches.isEmpty) continue;
+
+        final bool noteSoundsDuringSpan = plan.voices.any(
+          (NotationVoice otherVoice) => otherVoice.tokens.any((StaffToken t) {
+            if (t.notes.isEmpty) return false;
+            final MusicalPosition noteEnd = t.position + t.length;
+            return t.position.compareTo(end) < 0 &&
+                noteEnd.compareTo(token.position) > 0;
+          }),
+        );
+        if (noteSoundsDuringSpan) continue;
+
+        final entries = <(int voiceIndex, int tokenIndex)>[
+          (voiceIndex, tokenIndex),
+          ...matches,
+        ];
+        final Map<int, (int voiceIndex, int tokenIndex)> firstPerProfile =
+            <int, (int voiceIndex, int tokenIndex)>{};
+        for (final (int otherVoiceIndex, int otherTokenIndex) in entries) {
+          final int profile = plan.voices[otherVoiceIndex].profileVoice;
+          firstPerProfile.putIfAbsent(
+            profile,
+            () => (otherVoiceIndex, otherTokenIndex),
+          );
+        }
+        if (firstPerProfile.length < 2) continue;
+        final selectedEntries = firstPerProfile.values.toList()
+          ..sort((a, b) {
+            final int profileOrder = plan.voices[a.$1].profileVoice.compareTo(
+              plan.voices[b.$1].profileVoice,
+            );
+            return profileOrder != 0 ? profileOrder : a.$1.compareTo(b.$1);
+          });
+        final (int keepVoice, int keepToken) = selectedEntries.first;
+        // This pair has already been processed from its earlier profile.
+        if (removals[voiceIndex].contains(tokenIndex)) continue;
+
+        final sources = <String>{};
+        final automaticKeys = <String>{};
+        for (final (int sourceVoice, int sourceToken) in selectedEntries) {
+          final StaffToken source =
+              plan.voices[sourceVoice].tokens[sourceToken];
+          sources.addAll(source.restSourceIds);
+          automaticKeys.addAll(source.automaticRestKeys);
+          if (source.restSourceIds.isEmpty) {
+            automaticKeys.add(
+              NotationSettings.autoRestKey(
+                plan.voices[sourceVoice].profileVoice,
+                source.position,
+                source.length,
+              ),
+            );
+          }
+          if (sourceVoice != keepVoice || sourceToken != keepToken) {
+            removals[sourceVoice].add(sourceToken);
+          }
+        }
+        replacements[(keepVoice, keepToken)] = StaffToken(
+          token.tick,
+          token.duration,
+          const <DrumNote>[],
+          exactPosition: token.position,
+          exactDuration: token.length,
+          tupletId: token.tupletId,
+          tupletBaseDuration: token.tupletBaseDuration,
+          isContinuation: token.isContinuation,
+          tieToNext: token.tieToNext,
+          restSourceIds: Set<String>.unmodifiable(sources),
+          staffOffset: token.staffOffset,
+          sharedAcrossProfiles: true,
+          automaticRestKeys: Set<String>.unmodifiable(automaticKeys),
+        );
+      }
+    }
+    if (replacements.isEmpty) return plan;
+
+    return NotationPlan(
+      meter: plan.meter,
+      accents: plan.accents,
+      hairpins: plan.hairpins,
+      voices: List<NotationVoice>.unmodifiable([
+        for (var voiceIndex = 0; voiceIndex < plan.voices.length; voiceIndex++)
+          () {
+            final NotationVoice voice = plan.voices[voiceIndex];
+            final List<int> retainedIndices = <int>[
+              for (var i = 0; i < voice.tokens.length; i++) i,
+            ];
+            final List<StaffToken> tokens = <StaffToken>[
+              for (final int i in retainedIndices)
+                if (removals[voiceIndex].contains(i))
+                  StaffToken(
+                    voice.tokens[i].tick,
+                    voice.tokens[i].duration,
+                    const [],
+                    exactPosition: voice.tokens[i].position,
+                    exactDuration: voice.tokens[i].length,
+                    isSpacer: true,
+                  )
+                else
+                  replacements[(voiceIndex, i)] ?? voice.tokens[i],
+            ];
+            return NotationVoice(
+              index: voice.index,
+              profileVoice: voice.profileVoice,
+              lane: voice.lane,
+              engravingLevel: voice.engravingLevel,
+              tokens: List<StaffToken>.unmodifiable(tokens),
+              tuplets: List<NotationTuplet>.unmodifiable(
+                voice.tuplets.where(
+                  (NotationTuplet group) => tokens.any(
+                    (StaffToken token) => token.tupletId == group.id,
+                  ),
+                ),
+              ),
+              beams: List<StaffBeamLink>.unmodifiable([
+                for (final int i in retainedIndices) voice.beams[i],
+              ]),
+              resolvedDirections: voice.resolvedDirections == null
+                  ? null
+                  : List<bool>.unmodifiable([
+                      for (final int i in retainedIndices)
+                        voice.resolvedDirections![i],
+                    ]),
+            );
+          }(),
+      ]),
+    );
+  }
 
   /// Projection only: virtual columns keep their source ID for selection/loops.
   /// Playback, persistence and editing continue to consume the original note.
@@ -595,8 +921,20 @@ abstract final class StaffRhythm {
             ? onsets[i + 1]
             : MusicalPosition.fromTicks(bar.lengthTicks);
         // An entered rest is musical intent, not an inferred gap to fill.
-        for (final rest in rests) {
+        for (final rest in bar.rests) {
           final restStart = MusicalPosition.fromTicks(rest.tick);
+          // A common attack must not acquire different automatic lengths just
+          // because the next authored rest belongs to one of its profiles.
+          // Unrelated voices and explicit note/roll values remain independent.
+          if (!rests.contains(rest) &&
+              !bar.notes.any(
+                (n) =>
+                    n.musicalPosition == onset &&
+                    mode.voiceOf(DrumKit.requireById(n.instrumentId)) ==
+                        mode.voiceOf(DrumKit.requireById(rest.instrumentId)),
+              )) {
+            continue;
+          }
           if (restStart.compareTo(onset) > 0) next = _min(next, restStart);
         }
         var inferredEnd = _inferredEnd(onset, next, meter, tuplets);
@@ -755,6 +1093,22 @@ abstract final class StaffRhythm {
               tuplets,
               sustained: event.sustained,
               restSourceIds: event.restSourceIds,
+              restStaffOffset:
+                  rests
+                      .where((rest) => event.restSourceIds.contains(rest.id))
+                      .map(
+                        (rest) =>
+                            bar
+                                .notation
+                                .enteredRestStaffOffsets[NotationSettings.enteredRestKey(
+                              rest.instrumentId,
+                              rest.tick,
+                              rest.durationTicks,
+                            )] ??
+                            0,
+                      )
+                      .firstOrNull ??
+                  0,
             ),
           );
           cursor = event.end;
@@ -1265,6 +1619,7 @@ abstract final class StaffRhythm {
     List<NotationTuplet> groups, {
     bool sustained = false,
     Set<String> restSourceIds = const {},
+    int restStaffOffset = 0,
   }) {
     if (restSourceIds.isNotEmpty) {
       final group = _groupAt(start, groups);
@@ -1290,6 +1645,7 @@ abstract final class StaffRhythm {
             tupletId: group?.id,
             tupletBaseDuration: group == null ? null : written.wholeTicks,
             restSourceIds: Set.unmodifiable(restSourceIds),
+            staffOffset: restStaffOffset,
           ),
         ];
       }
@@ -1311,6 +1667,7 @@ abstract final class StaffRhythm {
                 exactPosition: p,
                 exactDuration: value,
                 restSourceIds: restSourceIds,
+                staffOffset: restStaffOffset,
               ),
             );
             p = p + value;
@@ -1348,6 +1705,7 @@ abstract final class StaffRhythm {
           exactPosition: p,
           exactDuration: value,
           restSourceIds: restSourceIds,
+          staffOffset: restStaffOffset,
           tupletId: g?.id,
           tupletBaseDuration: writtenBase,
           isContinuation: notes.isNotEmpty && !isFirst,

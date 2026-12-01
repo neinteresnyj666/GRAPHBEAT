@@ -36,6 +36,18 @@ part 'editor_history.dart';
 final NotifierProvider<EditorController, EditorState> editorControllerProvider =
     NotifierProvider<EditorController, EditorState>(EditorController.new);
 
+/// A score-only keyboard move destination. Positions are absolute within the
+/// project so a selected group can cross barlines without losing exact time.
+final class ScoreNoteMoveTarget {
+  const ScoreNoteMoveTarget({
+    required this.instrumentId,
+    required this.position,
+  });
+
+  final String instrumentId;
+  final MusicalPosition position;
+}
+
 /// Owns every editor mutation. The musical layer has no knowledge of widgets,
 /// scrolling, zoom, or pointer coordinates.
 final class EditorController extends Notifier<EditorState> {
@@ -59,6 +71,258 @@ final class EditorController extends Notifier<EditorState> {
   DrumPattern? _noteMoveInitialPattern;
   bool _noteMoveCopyMode = false;
   bool _noteMoveHasMoved = false;
+
+  /// Builds an ephemeral render pattern for an in-progress score keyboard
+  /// move. It never mutates editor state or enters history/playback.
+  DrumPattern previewScoreNoteMove(
+    DrumPattern source,
+    Map<NoteSelection, ScoreNoteMoveTarget> targets,
+  ) {
+    if (targets.isEmpty) return source;
+    final Map<String, ScoreNoteMoveTarget> targetsByNoteId =
+        <String, ScoreNoteMoveTarget>{
+          for (final MapEntry<NoteSelection, ScoreNoteMoveTarget> entry
+              in targets.entries)
+            entry.key.noteId: entry.value,
+        };
+    final List<int> starts = _measureStartTicks(source);
+    final List<List<DrumNote>> notesByMeasure = <List<DrumNote>>[
+      for (var index = 0; index < source.measures.length; index++) <DrumNote>[],
+    ];
+    final Set<int> touchedMeasures = <int>{};
+    for (var index = 0; index < source.measures.length; index++) {
+      for (final DrumNote note in source.measures[index].notes) {
+        final ScoreNoteMoveTarget? target = targetsByNoteId[note.id];
+        if (target == null) {
+          notesByMeasure[index].add(note);
+          continue;
+        }
+        final int destinationIndex = _measureIndexAtAbsolutePosition(
+          source,
+          starts,
+          target.position,
+        );
+        if (destinationIndex < 0) {
+          notesByMeasure[index].add(note);
+          continue;
+        }
+        final MusicalPosition localPosition =
+            target.position -
+            MusicalPosition.fromTicks(starts[destinationIndex]);
+        final DrumInstrument instrument = DrumKit.requireById(
+          target.instrumentId,
+        );
+        notesByMeasure[destinationIndex].add(
+          note.copyWith(
+            instrumentId: target.instrumentId,
+            articulation: instrument.supportsArticulation(note.articulation)
+                ? note.articulation
+                : NoteArticulation.normal,
+            tick: localPosition.approximateTicks.round(),
+            exactPosition: localPosition,
+          ),
+        );
+        touchedMeasures
+          ..add(index)
+          ..add(destinationIndex);
+      }
+    }
+    return source.copyWith(
+      measures: <Measure>[
+        for (var index = 0; index < source.measures.length; index++)
+          source.measures[index].copyWith(
+            notes: notesByMeasure[index],
+            allowTransientNoteOverlaps:
+                source.measures[index].allowTransientNoteOverlaps ||
+                touchedMeasures.contains(index),
+          ),
+      ],
+    );
+  }
+
+  /// Applies the final keyboard move as one history entry. Same-instrument
+  /// collisions are resolved only here; untouched notes and rests are retained.
+  void commitScoreNoteMove(Map<NoteSelection, ScoreNoteMoveTarget> targets) {
+    if (targets.isEmpty) return;
+    final DrumPattern source = state.pattern;
+    final List<int> starts = _measureStartTicks(source);
+    final Map<String, ScoreNoteMoveTarget> targetsByNoteId =
+        <String, ScoreNoteMoveTarget>{};
+    final Map<String, DrumNote> sourceNotes = <String, DrumNote>{};
+    for (final Measure measure in source.measures) {
+      for (final DrumNote note in measure.notes) {
+        sourceNotes[note.id] = note;
+      }
+    }
+    for (final MapEntry<NoteSelection, ScoreNoteMoveTarget> entry
+        in targets.entries) {
+      final DrumNote? note = sourceNotes[entry.key.noteId];
+      if (note != null &&
+          source.indexOfMeasure(entry.key.measureId) >= 0 &&
+          DrumKit.byId(entry.value.instrumentId) != null) {
+        targetsByNoteId[note.id] = entry.value;
+      }
+    }
+    if (targetsByNoteId.isEmpty) return;
+
+    final List<_ScoreMoveCandidate> candidates = <_ScoreMoveCandidate>[];
+    for (final MapEntry<String, ScoreNoteMoveTarget> entry
+        in targetsByNoteId.entries) {
+      final DrumNote note = sourceNotes[entry.key]!;
+      final int destinationIndex = _measureIndexAtAbsolutePosition(
+        source,
+        starts,
+        entry.value.position,
+      );
+      if (destinationIndex < 0) continue;
+      final Measure destination = source.measures[destinationIndex];
+      final MusicalPosition localPosition =
+          entry.value.position -
+          MusicalPosition.fromTicks(starts[destinationIndex]);
+      final DrumInstrument instrument = DrumKit.requireById(
+        entry.value.instrumentId,
+      );
+      final DrumNote moved = note.copyWith(
+        instrumentId: entry.value.instrumentId,
+        articulation: instrument.supportsArticulation(note.articulation)
+            ? note.articulation
+            : NoteArticulation.normal,
+        tick: localPosition.approximateTicks.round(),
+        exactPosition: localPosition,
+      );
+      if (moved.musicalEnd.compareTo(
+            MusicalPosition.fromTicks(destination.lengthTicks),
+          ) >
+          0) {
+        continue;
+      }
+      candidates.add(
+        _ScoreMoveCandidate(
+          note: moved,
+          measureId: destination.id,
+          originalNoteId: note.id,
+        ),
+      );
+    }
+
+    final Set<String> candidateOriginIds = <String>{
+      for (final _ScoreMoveCandidate candidate in candidates)
+        candidate.originalNoteId,
+    };
+    final Map<String, List<DrumNote>> stationaryByMeasure =
+        <String, List<DrumNote>>{
+          for (final Measure measure in source.measures)
+            measure.id: <DrumNote>[
+              for (final DrumNote note in measure.notes)
+                if (!candidateOriginIds.contains(note.id)) note,
+            ],
+        };
+
+    final Set<String> acceptedIds = <String>{};
+    final Map<String, Set<String>> occupied = <String, Set<String>>{
+      for (final Measure measure in source.measures)
+        measure.id: <String>{
+          for (final DrumNote note in stationaryByMeasure[measure.id]!)
+            _scoreMovePositionKey(note.instrumentId, note.musicalPosition),
+        },
+    };
+    for (final _ScoreMoveCandidate candidate in candidates) {
+      final Set<String> measurePositions = occupied[candidate.measureId]!;
+      final String key = _scoreMovePositionKey(
+        candidate.note.instrumentId,
+        candidate.note.musicalPosition,
+      );
+      if (!measurePositions.add(key)) continue;
+      acceptedIds.add(candidate.originalNoteId);
+    }
+
+    final Map<String, List<DrumNote>> finalNotes = <String, List<DrumNote>>{
+      for (final Measure measure in source.measures)
+        measure.id: <DrumNote>[...stationaryByMeasure[measure.id]!],
+    };
+    for (final _ScoreMoveCandidate candidate in candidates) {
+      if (acceptedIds.contains(candidate.originalNoteId)) {
+        finalNotes[candidate.measureId]!.add(candidate.note);
+      }
+    }
+    final List<Measure> measures = <Measure>[
+      for (final Measure measure in source.measures)
+        measure.copyWith(notes: finalNotes[measure.id]),
+    ];
+    final bool changed = source.measures.any((Measure measure) {
+      final List<DrumNote> updated = finalNotes[measure.id]!;
+      if (updated.length != measure.notes.length) return true;
+      for (final DrumNote note in updated) {
+        final DrumNote? before = sourceNotes[note.id];
+        if (before == null ||
+            before.instrumentId != note.instrumentId ||
+            before.musicalPosition != note.musicalPosition) {
+          return true;
+        }
+      }
+      return false;
+    });
+    if (!changed) return;
+
+    final Set<NoteSelection> survivingSelection = <NoteSelection>{
+      for (final _ScoreMoveCandidate candidate in candidates)
+        if (acceptedIds.contains(candidate.originalNoteId))
+          NoteSelection(
+            measureId: candidate.measureId,
+            noteId: candidate.note.id,
+          ),
+    };
+    final List<String> kitIds = <String>[...source.kitInstrumentIds];
+    for (final _ScoreMoveCandidate candidate in candidates) {
+      if (acceptedIds.contains(candidate.originalNoteId) &&
+          !kitIds.contains(candidate.note.instrumentId)) {
+        kitIds.add(candidate.note.instrumentId);
+      }
+    }
+    final NoteSelection? primary = survivingSelection.firstOrNull;
+    _commit(
+      source.copyWith(
+        measures: measures,
+        kitInstrumentIds: kitIds,
+        modifiedAt: _now,
+      ),
+      selectedMeasureId: primary?.measureId ?? state.selectedMeasureId,
+      selection: primary,
+      selectedNotes: survivingSelection,
+    );
+  }
+
+  static List<int> _measureStartTicks(DrumPattern pattern) {
+    final List<int> starts = <int>[];
+    var cursor = 0;
+    for (final Measure measure in pattern.measures) {
+      starts.add(cursor);
+      cursor += measure.lengthTicks;
+    }
+    return starts;
+  }
+
+  static int _measureIndexAtAbsolutePosition(
+    DrumPattern pattern,
+    List<int> starts,
+    MusicalPosition position,
+  ) {
+    for (var index = 0; index < pattern.measures.length; index++) {
+      final MusicalPosition start = MusicalPosition.fromTicks(starts[index]);
+      final MusicalPosition end = MusicalPosition.fromTicks(
+        starts[index] + pattern.measures[index].lengthTicks,
+      );
+      if (position.compareTo(start) >= 0 && position.compareTo(end) < 0) {
+        return index;
+      }
+    }
+    return -1;
+  }
+
+  static String _scoreMovePositionKey(
+    String instrumentId,
+    MusicalPosition position,
+  ) => '$instrumentId@${position.numerator}/${position.denominator}';
 
   void beginNoteMoveGesture({bool copyMode = false}) {
     _beginGroupedEditGesture();
@@ -879,6 +1143,7 @@ final class EditorController extends Notifier<EditorState> {
     required DrumInstrument voiceAnchor,
     required int tick,
     required int durationTicks,
+    int staffOffset = 0,
   }) {
     final Measure? measure = state.pattern.measureById(measureId);
     if (measure == null || durationTicks <= 0) return false;
@@ -939,10 +1204,28 @@ final class EditorController extends Notifier<EditorState> {
       tick: start,
       durationTicks: duration,
     );
+    final Map<String, int> restOffsets = Map<String, int>.of(
+      measure.notation.enteredRestStaffOffsets,
+    );
+    final String restKey = NotationSettings.enteredRestKey(
+      rest.instrumentId,
+      rest.tick,
+      rest.durationTicks,
+    );
+    if (staffOffset == 0) {
+      restOffsets.remove(restKey);
+    } else {
+      restOffsets[restKey] = staffOffset.clamp(-12, 12).toInt();
+    }
     final List<Measure> measures = <Measure>[
       for (final Measure item in state.pattern.measures)
         if (item.id == measureId)
-          item.copyWith(rests: <StaffRest>[...item.rests, rest])
+          item.copyWith(
+            rests: <StaffRest>[...item.rests, rest],
+            notation: item.notation.copyWith(
+              enteredRestStaffOffsets: restOffsets,
+            ),
+          )
         else
           item,
     ];
@@ -976,6 +1259,20 @@ final class EditorController extends Notifier<EditorState> {
         .map((rest) => rest.id)
         .toSet();
     if (targets.isEmpty) return false;
+    final Map<String, int> restOffsets = Map<String, int>.of(
+      measure.notation.enteredRestStaffOffsets,
+    );
+    for (final StaffRest rest in measure.rests.where(
+      (rest) => targets.contains(rest.id),
+    )) {
+      restOffsets.remove(
+        NotationSettings.enteredRestKey(
+          rest.instrumentId,
+          rest.tick,
+          rest.durationTicks,
+        ),
+      );
+    }
     final List<Measure> measures = <Measure>[
       for (final Measure item in state.pattern.measures)
         if (item.id == measureId)
@@ -983,6 +1280,9 @@ final class EditorController extends Notifier<EditorState> {
             rests: item.rests
                 .where((StaffRest rest) => !targets.contains(rest.id))
                 .toList(growable: false),
+            notation: item.notation.copyWith(
+              enteredRestStaffOffsets: restOffsets,
+            ),
           )
         else
           item,
@@ -990,6 +1290,82 @@ final class EditorController extends Notifier<EditorState> {
     _commit(
       state.pattern.copyWith(measures: measures, modifiedAt: _now),
       selectedMeasureId: measureId,
+      clearSelection: true,
+    );
+    return true;
+  }
+
+  bool suppressAutomaticScoreRest({
+    required String measureId,
+    required String suppressionKey,
+  }) => removeScoreRestTargets(
+    automaticKeysByMeasure: <String, Set<String>>{
+      measureId: <String>{suppressionKey},
+    },
+  );
+
+  /// Removes a mixed set of entered and generated rests as one undoable edit.
+  /// Generated rests are suppressed by their profile-scoped notation keys.
+  bool removeScoreRestTargets({
+    Map<String, Set<String>> enteredRestIdsByMeasure = const {},
+    Map<String, Set<String>> automaticKeysByMeasure = const {},
+  }) {
+    final List<Measure> measures = <Measure>[];
+    var changed = false;
+    String? selectedMeasureId;
+    for (final Measure measure in state.pattern.measures) {
+      final Set<String> restIds =
+          enteredRestIdsByMeasure[measure.id] ?? const <String>{};
+      final Set<String> requestedAutoKeys =
+          automaticKeysByMeasure[measure.id] ?? const <String>{};
+      final List<StaffRest> removedRests = measure.rests
+          .where((StaffRest rest) => restIds.contains(rest.id))
+          .toList(growable: false);
+      final Set<String> validRemovedIds = removedRests
+          .map((StaffRest rest) => rest.id)
+          .toSet();
+      final Set<String> autoKeys = measure.notes.isEmpty
+          ? <String>{}
+          : requestedAutoKeys.difference(
+              measure.notation.suppressedAutoRestKeys.toSet(),
+            );
+      if (removedRests.isEmpty && autoKeys.isEmpty) {
+        measures.add(measure);
+        continue;
+      }
+      changed = true;
+      selectedMeasureId ??= measure.id;
+      final Map<String, int> offsets = Map<String, int>.of(
+        measure.notation.enteredRestStaffOffsets,
+      );
+      for (final StaffRest rest in removedRests) {
+        offsets.remove(
+          NotationSettings.enteredRestKey(
+            rest.instrumentId,
+            rest.tick,
+            rest.durationTicks,
+          ),
+        );
+      }
+      measures.add(
+        measure.copyWith(
+          rests: measure.rests
+              .where((StaffRest rest) => !validRemovedIds.contains(rest.id))
+              .toList(growable: false),
+          notation: measure.notation.copyWith(
+            enteredRestStaffOffsets: offsets,
+            suppressedAutoRestKeys: <String>[
+              ...measure.notation.suppressedAutoRestKeys,
+              ...autoKeys,
+            ],
+          ),
+        ),
+      );
+    }
+    if (!changed) return false;
+    _commit(
+      state.pattern.copyWith(measures: measures, modifiedAt: _now),
+      selectedMeasureId: selectedMeasureId ?? state.selectedMeasureId,
       clearSelection: true,
     );
     return true;
@@ -7231,4 +7607,16 @@ final class _NoteMoveOrigin {
   final DrumNote note;
   final MusicalPosition absolutePosition;
   final DrumNote dragNote;
+}
+
+final class _ScoreMoveCandidate {
+  const _ScoreMoveCandidate({
+    required this.note,
+    required this.measureId,
+    required this.originalNoteId,
+  });
+
+  final DrumNote note;
+  final String measureId;
+  final String originalNoteId;
 }

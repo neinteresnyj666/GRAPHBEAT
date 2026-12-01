@@ -249,13 +249,24 @@ abstract final class StaffRestLayout {
         var rowOverlap = 0.0, movement = 0.0;
         var previousX = double.negativeInfinity;
         for (final token in rests) {
-          final double targetY = preferredY(
-            baseDuration: token.baseDuration,
-            defaultUp: voice.defaultUp,
-            multipleVoices: multipleVoices,
-            staffTop: staffTop,
-            lane: voice.lane,
-          );
+          final double targetY =
+              preferredY(
+                baseDuration: token.baseDuration,
+                defaultUp:
+                    token.sharedAcrossProfiles || token.restSourceIds.isNotEmpty
+                    ? false
+                    : voice.defaultUp,
+                multipleVoices:
+                    token.sharedAcrossProfiles || token.restSourceIds.isNotEmpty
+                    ? false
+                    : multipleVoices,
+                staffTop: staffTop,
+                lane:
+                    token.sharedAcrossProfiles || token.restSourceIds.isNotEmpty
+                    ? 0
+                    : voice.lane,
+              ) +
+              (token.restSourceIds.isNotEmpty ? token.staffOffset * 5.0 : 0);
           final double y = isLongRest(token)
               ? targetY
               : (targetY + dy).clamp(minY, maxY);

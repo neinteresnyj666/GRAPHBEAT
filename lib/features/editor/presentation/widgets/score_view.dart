@@ -1,6 +1,7 @@
 import '../../../../core/utilities/studio_commands.dart';
 import '../../domain/services/tuplet_grid.dart';
 import '../../domain/entities/musical_position.dart';
+import '../../domain/entities/notation_settings.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -25,6 +26,7 @@ import '../controllers/editor_state.dart';
 import '../../domain/services/staff_rhythm.dart';
 import '../painters/staff_painter.dart';
 import '../painters/staff_glyphs.dart';
+import '../painters/staff_measure_layout.dart';
 import 'staff_playhead.dart';
 import 'sticking_pattern_menu.dart';
 
@@ -51,7 +53,8 @@ class ScoreView extends ConsumerStatefulWidget {
   ConsumerState<ScoreView> createState() => _ScoreViewState();
 }
 
-class _ScoreViewState extends ConsumerState<ScoreView> {
+class _ScoreViewState extends ConsumerState<ScoreView>
+    with WidgetsBindingObserver {
   static const List<String> _staffInstrumentOrder = <String>[
     'crash',
     'china',
@@ -88,8 +91,14 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   Timer? _gridModeNoticeTimer;
   Offset? _selectionStart;
   Offset? _selectionCurrent;
+  Map<String, StaffRestHit> _selectedScoreRestTargets =
+      <String, StaffRestHit>{};
   bool _instrumentCycleModifierHeld = false;
   bool _staffPreviewActive = false;
+  NoteSelection? _previewNavigationSelection;
+  EditorController? _previewNavigationController;
+  Map<NoteSelection, ScoreNoteMoveTarget>? _keyboardMoveTargets;
+  EditorController? _keyboardMoveController;
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'score-staff');
   StaffPainter? _currentPainter;
   (DrumPattern, int)? _focusedScoreKey;
@@ -108,6 +117,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     GestureBinding.instance.pointerRouter.addGlobalRoute(
       _handleGlobalPointerEvent,
     );
@@ -115,6 +125,8 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
 
   @override
   void dispose() {
+    _finishKeyboardMove(repaint: false);
+    WidgetsBinding.instance.removeObserver(this);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(
       _handleGlobalPointerEvent,
     );
@@ -128,16 +140,28 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
   @override
   void didUpdateWidget(covariant ScoreView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if ((oldWidget.active && !widget.active) ||
+        oldWidget.focusedMeasureId != widget.focusedMeasureId) {
+      _finishKeyboardMove(repaint: false);
+    }
     if ((!widget.active && oldWidget.active) ||
         widget.focusedMeasureId != oldWidget.focusedMeasureId) {
       _staffPreviewActive = false;
       _editPreview = null;
+      _selectedScoreRestTargets = <String, StaffRestHit>{};
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _finishKeyboardMove();
+      _instrumentCycleModifierHeld = false;
     }
   }
 
   void _handleGlobalPointerEvent(PointerEvent event) {
     if (event is! PointerDownEvent ||
-        !_staffPreviewActive ||
         !widget.active ||
         widget.focusedMeasureId == null) {
       return;
@@ -150,11 +174,377 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     }
     final Offset localPosition = renderObject.globalToLocal(event.position);
     if (!(Offset.zero & renderObject.size).contains(localPosition)) {
-      setState(() {
-        _staffPreviewActive = false;
-        _editPreview = null;
-      });
+      if (_keyboardMoveTargets != null) _finishKeyboardMove();
+      if (_staffPreviewActive || _selectedScoreRestTargets.isNotEmpty) {
+        setState(() {
+          _staffPreviewActive = false;
+          _editPreview = null;
+          _selectedScoreRestTargets = <String, StaffRestHit>{};
+        });
+      }
     }
+  }
+
+  void _finishKeyboardMove({bool repaint = true}) {
+    final Map<NoteSelection, ScoreNoteMoveTarget>? targets =
+        _keyboardMoveTargets;
+    _keyboardMoveTargets = null;
+    final EditorController? controller = _keyboardMoveController;
+    _keyboardMoveController = null;
+    if (targets != null) controller?.commitScoreNoteMove(targets);
+    _clearPreviewNavigationSelection();
+    if (mounted && repaint) setState(() {});
+  }
+
+  void _clearPreviewNavigationSelection() {
+    final NoteSelection? previewSelection = _previewNavigationSelection;
+    _previewNavigationSelection = null;
+    final EditorController? controller = _previewNavigationController;
+    _previewNavigationController = null;
+    if (previewSelection == null || controller == null) return;
+    controller.clearSelection();
+  }
+
+  void _removeSelectedScoreRestTargets() {
+    if (_selectedScoreRestTargets.isEmpty) return;
+    final Map<String, Set<String>> enteredIds = <String, Set<String>>{};
+    final Map<String, Set<String>> automaticKeys = <String, Set<String>>{};
+    for (final StaffRestHit hit in _selectedScoreRestTargets.values) {
+      if (hit.restId.startsWith('auto:')) {
+        (automaticKeys[hit.measureId] ??= <String>{}).addAll(
+          hit.allAutomaticKeys,
+        );
+      } else {
+        (enteredIds[hit.measureId] ??= <String>{}).add(hit.restId);
+        (automaticKeys[hit.measureId] ??= <String>{}).addAll(
+          hit.allAutomaticKeys,
+        );
+      }
+    }
+    ref
+        .read(editorControllerProvider.notifier)
+        .removeScoreRestTargets(
+          enteredRestIdsByMeasure: enteredIds,
+          automaticKeysByMeasure: automaticKeys,
+        );
+    setState(() => _selectedScoreRestTargets.clear());
+  }
+
+  void _syncPreviewNavigationSelection(StaffNotePreview? nextPreview) {
+    final NoteSelection? current = _previewNavigationSelection;
+    final EditorState state = ref.read(editorControllerProvider);
+    final NoteSelection? singleSelected = state.selectedNotes.length == 1
+        ? state.selectedNotes.single
+        : state.selection;
+    final bool sameNote =
+        singleSelected != null &&
+        nextPreview?.measureId == singleSelected.measureId &&
+        nextPreview?.existingNoteId == singleSelected.noteId;
+    if (sameNote) return;
+
+    if (current != null) {
+      _clearPreviewNavigationSelection();
+    } else if (state.selectedNotes.length == 1 &&
+        state.selectionOrigin == null) {
+      // A single score-note selection tracks the preview cursor. Multi-note
+      // range selections stay intact while the cursor is navigated separately.
+      ref.read(editorControllerProvider.notifier).clearSelection();
+    }
+  }
+
+  bool _activateStaffPreviewAt(
+    Offset position,
+    StaffPainter painter,
+    EditorState state,
+  ) {
+    final String? staffMeasureId = painter.measureAtStaff(position);
+    final StaffRestHit? restHit = staffMeasureId == null
+        ? null
+        : painter.restAt(position);
+    if (staffMeasureId == null ||
+        staffMeasureId != widget.focusedMeasureId ||
+        staffMeasureId != state.selectedMeasureId ||
+        painter.timeSignatureMeasureAt(position) != null ||
+        (restHit == null && painter.noteAt(position) != null)) {
+      return false;
+    }
+    final StaffNotePreview? preview = restHit == null
+        ? painter.previewAt(
+            position,
+            selectedMeasureId: staffMeasureId,
+            visibleInstruments: DrumKit.all,
+            durationTicks: state.placementDurationTicks,
+            isRest: state.placementIsRest,
+            snapToNearestInstrument: true,
+          )
+        : _previewForRestHit(restHit);
+    if (preview == null) return false;
+    _syncPreviewNavigationSelection(preview);
+    setState(() {
+      _staffPreviewActive = true;
+      _editPreview = preview;
+    });
+    ref.read(editorControllerProvider.notifier).clearGridInsertionCursor();
+    return true;
+  }
+
+  void _selectPreviewNote(StaffNotePreview preview, EditorState state) {
+    final String? noteId = preview.existingNoteId;
+    if (preview.isRest || noteId == null) {
+      _syncPreviewNavigationSelection(preview);
+      return;
+    }
+    final Measure? measure = state.pattern.measureById(preview.measureId);
+    if (measure?.noteById(noteId) == null) {
+      _syncPreviewNavigationSelection(preview);
+      return;
+    }
+    final NoteSelection target = NoteSelection(
+      measureId: preview.measureId,
+      noteId: noteId,
+    );
+    _syncPreviewNavigationSelection(preview);
+    final EditorController controller = ref.read(
+      editorControllerProvider.notifier,
+    );
+    controller.selectNote(measureId: target.measureId, noteId: target.noteId);
+    _previewNavigationSelection = target;
+    _previewNavigationController = controller;
+  }
+
+  Map<NoteSelection, ScoreNoteMoveTarget> _selectedScoreMoveTargets(
+    EditorState state,
+  ) {
+    final Set<NoteSelection> selected = <NoteSelection>{
+      ...state.selectedNotes,
+      if (state.selectedNotes.isEmpty && state.selection != null)
+        state.selection!,
+    };
+    final List<int> starts = <int>[];
+    var cursor = 0;
+    for (final Measure measure in state.pattern.measures) {
+      starts.add(cursor);
+      cursor += measure.lengthTicks;
+    }
+    final Map<NoteSelection, ScoreNoteMoveTarget> result =
+        <NoteSelection, ScoreNoteMoveTarget>{};
+    for (final NoteSelection ref in selected) {
+      final int index = state.pattern.indexOfMeasure(ref.measureId);
+      if (index < 0) continue;
+      final DrumNote? note = state.pattern.measures[index].noteById(ref.noteId);
+      if (note == null) continue;
+      result[ref] = ScoreNoteMoveTarget(
+        instrumentId: note.instrumentId,
+        position:
+            MusicalPosition.fromTicks(starts[index]) + note.musicalPosition,
+      );
+    }
+    return result;
+  }
+
+  MusicalPosition _scoreMoveStep(
+    EditorState state,
+    Map<NoteSelection, ScoreNoteMoveTarget> targets,
+  ) {
+    if (targets.isEmpty) return MusicalPosition.fromTicks(60);
+    final ScoreNoteMoveTarget target = targets.values.first;
+    final List<int> starts = <int>[];
+    var cursor = 0;
+    for (final Measure measure in state.pattern.measures) {
+      starts.add(cursor);
+      cursor += measure.lengthTicks;
+    }
+    for (var index = 0; index < state.pattern.measures.length; index++) {
+      final int start = starts[index];
+      final Measure measure = state.pattern.measures[index];
+      if (target.position.compareTo(MusicalPosition.fromTicks(start)) >= 0 &&
+          target.position.compareTo(
+                MusicalPosition.fromTicks(start + measure.lengthTicks),
+              ) <
+              0) {
+        final MusicalPosition local =
+            target.position - MusicalPosition.fromTicks(start);
+        final TupletHint? group = TupletGrid.groupAt(
+          measure,
+          target.instrumentId,
+          local,
+        );
+        return group?.step ?? MusicalPosition.fromTicks(60);
+      }
+    }
+    return MusicalPosition.fromTicks(60);
+  }
+
+  bool _keyboardMoveFits(
+    EditorState state,
+    Map<NoteSelection, ScoreNoteMoveTarget> targets,
+  ) {
+    final List<int> starts = <int>[];
+    var cursor = 0;
+    for (final Measure measure in state.pattern.measures) {
+      starts.add(cursor);
+      cursor += measure.lengthTicks;
+    }
+    for (final MapEntry<NoteSelection, ScoreNoteMoveTarget> entry
+        in targets.entries) {
+      final int sourceIndex = state.pattern.indexOfMeasure(entry.key.measureId);
+      if (sourceIndex < 0) return false;
+      final DrumNote? source = state.pattern.measures[sourceIndex].noteById(
+        entry.key.noteId,
+      );
+      if (source == null) return false;
+      int destinationIndex = -1;
+      for (var index = 0; index < state.pattern.measures.length; index++) {
+        final int start = starts[index];
+        final int end = start + state.pattern.measures[index].lengthTicks;
+        if (entry.value.position.compareTo(MusicalPosition.fromTicks(start)) >=
+                0 &&
+            entry.value.position.compareTo(MusicalPosition.fromTicks(end)) <
+                0) {
+          destinationIndex = index;
+          break;
+        }
+      }
+      if (destinationIndex < 0) return false;
+      final MusicalPosition local =
+          entry.value.position -
+          MusicalPosition.fromTicks(starts[destinationIndex]);
+      if ((local + source.musicalDuration).compareTo(
+            MusicalPosition.fromTicks(
+              state.pattern.measures[destinationIndex].lengthTicks,
+            ),
+          ) >
+          0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  String? _instrumentForVerticalMove(
+    String instrumentId,
+    int direction, {
+    required bool withinCategory,
+  }) {
+    if (withinCategory) {
+      final List<String> variants = _variantsForInstrument(instrumentId);
+      if (variants.length < 2) return null;
+      final String currentVariant = instrumentId == 'closed-hi-hat'
+          ? 'hi-hat'
+          : instrumentId;
+      final int currentIndex = variants.indexOf(currentVariant);
+      if (currentIndex < 0) return null;
+      return variants[(currentIndex + direction + variants.length) %
+          variants.length];
+    }
+    final int currentIndex = _staffInstrumentOrder.indexOf(
+      _staffPositionInstrument(instrumentId),
+    );
+    final int nextIndex = currentIndex - direction;
+    if (currentIndex < 0 ||
+        nextIndex < 0 ||
+        nextIndex >= _staffInstrumentOrder.length) {
+      return null;
+    }
+    return _staffInstrumentOrder[nextIndex];
+  }
+
+  void _moveSelectedByKeyboard(
+    LogicalKeyboardKey key, {
+    required bool withinCategory,
+  }) {
+    final EditorState state = ref.read(editorControllerProvider);
+    final Map<NoteSelection, ScoreNoteMoveTarget> current;
+    if (_keyboardMoveTargets == null) {
+      _keyboardMoveController = ref.read(editorControllerProvider.notifier);
+      _keyboardMoveTargets = _selectedScoreMoveTargets(state);
+    }
+    current = _keyboardMoveTargets!;
+    if (current.isEmpty) return;
+    final Map<NoteSelection, ScoreNoteMoveTarget> next =
+        Map<NoteSelection, ScoreNoteMoveTarget>.of(current);
+    if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      final MusicalPosition step = _scoreMoveStep(state, current);
+      final MusicalPosition delta = key == LogicalKeyboardKey.arrowRight
+          ? step
+          : MusicalPosition.fromTicks(0) - step;
+      for (final MapEntry<NoteSelection, ScoreNoteMoveTarget> entry
+          in current.entries) {
+        next[entry.key] = ScoreNoteMoveTarget(
+          instrumentId: entry.value.instrumentId,
+          position: entry.value.position + delta,
+        );
+      }
+    } else if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown) {
+      final int direction = key == LogicalKeyboardKey.arrowUp ? 1 : -1;
+      for (final MapEntry<NoteSelection, ScoreNoteMoveTarget> entry
+          in current.entries) {
+        final String? instrument = _instrumentForVerticalMove(
+          entry.value.instrumentId,
+          direction,
+          withinCategory: withinCategory,
+        );
+        if (instrument == null) return;
+        next[entry.key] = ScoreNoteMoveTarget(
+          instrumentId: instrument,
+          position: entry.value.position,
+        );
+      }
+    } else {
+      return;
+    }
+    if (!_keyboardMoveFits(state, next)) return;
+    _keyboardMoveTargets = next;
+    setState(() {});
+  }
+
+  void _resizeSelectedByKeyboard(LogicalKeyboardKey key) {
+    final int currentDuration = ref
+        .read(editorControllerProvider.notifier)
+        .selectedWrittenDuration;
+    final int base = NoteDuration.base(currentDuration);
+    final int currentIndex = _durationChoices.indexOf(base);
+    if (currentIndex < 0) return;
+    final int direction = key == LogicalKeyboardKey.arrowLeft ? 1 : -1;
+    final int nextIndex = (currentIndex + direction).clamp(
+      0,
+      _durationChoices.length - 1,
+    );
+    if (nextIndex == currentIndex) return;
+    final int duration = NoteDuration.isDotted(currentDuration)
+        ? _durationChoices[nextIndex] * 3 ~/ 2
+        : _durationChoices[nextIndex];
+    ref.read(editorControllerProvider.notifier).setPlacementDuration(duration);
+  }
+
+  Set<NoteSelection> _keyboardPreviewSelection(EditorState state) {
+    final Map<NoteSelection, ScoreNoteMoveTarget>? targets =
+        _keyboardMoveTargets;
+    if (targets == null) return state.selectedNotes;
+    final List<int> starts = <int>[];
+    var cursor = 0;
+    for (final Measure measure in state.pattern.measures) {
+      starts.add(cursor);
+      cursor += measure.lengthTicks;
+    }
+    final Set<NoteSelection> result = <NoteSelection>{};
+    for (final NoteSelection ref in targets.keys) {
+      for (var index = 0; index < state.pattern.measures.length; index++) {
+        final Measure measure = state.pattern.measures[index];
+        final MusicalPosition start = MusicalPosition.fromTicks(starts[index]);
+        final MusicalPosition end = MusicalPosition.fromTicks(
+          starts[index] + measure.lengthTicks,
+        );
+        final MusicalPosition position = targets[ref]!.position;
+        if (position.compareTo(start) >= 0 && position.compareTo(end) < 0) {
+          result.add(NoteSelection(measureId: measure.id, noteId: ref.noteId));
+          break;
+        }
+      }
+    }
+    return result;
   }
 
   void _resumeScoreInput({bool resnap = false}) {
@@ -208,6 +598,17 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       _instrumentCycleModifierHeld = false;
       return KeyEventResult.handled;
     }
+    if (event is KeyUpEvent &&
+        (event.logicalKey == LogicalKeyboardKey.controlLeft ||
+            event.logicalKey == LogicalKeyboardKey.controlRight) &&
+        !HardwareKeyboard.instance.isControlPressed) {
+      _finishKeyboardMove();
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.keyE) {
+      _instrumentCycleModifierHeld = true;
+      return KeyEventResult.handled;
+    }
     if (event is KeyDownEvent &&
         widget.focusedMeasureId != null &&
         event.logicalKey == StudioCommands.keys['rest']! &&
@@ -219,17 +620,92 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       return KeyEventResult.handled;
     }
 
-    final String? measureId = widget.focusedMeasureId;
-    final StaffNotePreview? preview = _editPreview;
-    if (event is! KeyDownEvent || measureId == null || preview == null) {
+    if (event is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
 
+    final HardwareKeyboard keyboard = HardwareKeyboard.instance;
+    if (event.logicalKey == StudioCommands.keys['removePreview']! &&
+        !keyboard.isControlPressed &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed &&
+        _selectedScoreRestTargets.isNotEmpty) {
+      _removeSelectedScoreRestTargets();
+      return KeyEventResult.handled;
+    }
+    final bool isArrow =
+        event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+        event.logicalKey == LogicalKeyboardKey.arrowRight ||
+        event.logicalKey == LogicalKeyboardKey.arrowUp ||
+        event.logicalKey == LogicalKeyboardKey.arrowDown;
     final EditorState state = ref.read(editorControllerProvider);
+    if (keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed &&
+        isArrow) {
+      if (keyboard.isShiftPressed &&
+          (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+              event.logicalKey == LogicalKeyboardKey.arrowRight)) {
+        _resizeSelectedByKeyboard(event.logicalKey);
+      } else {
+        _moveSelectedByKeyboard(event.logicalKey, withinCategory: false);
+      }
+      return KeyEventResult.handled;
+    }
+
+    final String? measureId = widget.focusedMeasureId;
+    StaffNotePreview? preview = _editPreview;
+    final bool plainArrow =
+        isArrow &&
+        !keyboard.isControlPressed &&
+        !keyboard.isMetaPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed;
+    if (preview == null && plainArrow && measureId != null) {
+      final Set<NoteSelection> selected = <NoteSelection>{
+        ...state.selectedNotes,
+        if (state.selectedNotes.isEmpty && state.selection != null)
+          state.selection!,
+      };
+      if (selected.length == 1) {
+        final NoteSelection selection = selected.single;
+        final Measure? selectedMeasure = state.pattern.measureById(
+          selection.measureId,
+        );
+        final DrumNote? selectedNote = selectedMeasure?.noteById(
+          selection.noteId,
+        );
+        final StaffPainter? painter = _currentPainter;
+        if (selectedNote != null &&
+            painter != null &&
+            selection.measureId == measureId) {
+          preview = _previewForExistingNote(
+            painter,
+            state,
+            selection.measureId,
+            selectedNote,
+          );
+          if (preview != null) {
+            _staffPreviewActive = true;
+            _editPreview = preview;
+          }
+        }
+      }
+    }
+    if (measureId == null || preview == null) {
+      return isArrow && !keyboard.isControlPressed
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
+
     final int measureIndex = state.pattern.indexOfMeasure(measureId);
     if (measureIndex < 0) return KeyEventResult.ignored;
     final measure = state.pattern.measures[measureIndex];
+    final StaffNotePreview currentPreview = preview;
     var tick = preview.tick;
+    var previewPosition =
+        preview.exactPosition ?? MusicalPosition.fromTicks(preview.tick);
     var instrumentId = preview.instrument.id;
 
     final bool shiftOnly =
@@ -294,19 +770,11 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       return KeyEventResult.handled;
     }
 
-    if (HardwareKeyboard.instance.isControlPressed ||
-        HardwareKeyboard.instance.isMetaPressed ||
-        HardwareKeyboard.instance.isAltPressed ||
-        HardwareKeyboard.instance.isShiftPressed) {
+    if (keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed) {
       return KeyEventResult.ignored;
-    }
-
-    if (event.logicalKey == LogicalKeyboardKey.keyE &&
-        !HardwareKeyboard.instance.isControlPressed &&
-        !HardwareKeyboard.instance.isAltPressed &&
-        !HardwareKeyboard.instance.isMetaPressed) {
-      _instrumentCycleModifierHeld = true;
-      return KeyEventResult.handled;
     }
 
     if (!HardwareKeyboard.instance.isControlPressed &&
@@ -324,6 +792,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
             voiceAnchor: preview.instrument,
             tick: tick,
             durationTicks: state.placementDurationTicks,
+            staffOffset: preview.restStaffOffset,
           );
         } else {
           _auditionInstrument(preview.instrument);
@@ -335,6 +804,9 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
             exactPosition: tick == preview.tick ? preview.exactPosition : null,
           );
         }
+      } else if (_selectedScoreRestTargets.isNotEmpty) {
+        _removeSelectedScoreRestTargets();
+        return KeyEventResult.handled;
       } else {
         final int duration = state.placementDurationTicks;
         final localGroup = TupletGrid.groupAt(
@@ -349,22 +821,37 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
               ).approximateTicks.round()
             : ((tick + duration ~/ 2) ~/ duration) * duration;
         final StaffRest? hoveredRest = measure.rests
-            .where((StaffRest rest) => rest.id == preview.existingNoteId)
+            .where((StaffRest rest) => rest.id == currentPreview.existingNoteId)
             .firstOrNull;
-        final bool removedRest = editor.removeScoreRestAt(
-          measureId: measureId,
-          voiceAnchor: hoveredRest == null
-              ? preview.instrument
-              : DrumKit.requireById(hoveredRest.instrumentId),
-          tick: hoveredRest?.tick ?? snappedTick,
-          durationTicks: hoveredRest?.durationTicks ?? duration,
-        );
-        if (!removedRest && !state.placementIsRest) {
+        final bool removedRest = currentPreview.isRestTarget
+            ? editor.removeScoreRestTargets(
+                enteredRestIdsByMeasure:
+                    currentPreview.existingNoteId == null ||
+                        currentPreview.existingNoteId!.startsWith('auto:')
+                    ? const <String, Set<String>>{}
+                    : <String, Set<String>>{
+                        measureId: <String>{currentPreview.existingNoteId!},
+                      },
+                automaticKeysByMeasure: <String, Set<String>>{
+                  if (currentPreview.allAutomaticRestKeys.isNotEmpty)
+                    measureId: currentPreview.allAutomaticRestKeys,
+                },
+              )
+            : editor.removeScoreRestAt(
+                measureId: measureId,
+                voiceAnchor: hoveredRest == null
+                    ? currentPreview.instrument
+                    : DrumKit.requireById(hoveredRest.instrumentId),
+                tick: hoveredRest?.tick ?? snappedTick,
+                durationTicks: hoveredRest?.durationTicks ?? duration,
+              );
+        if (!removedRest && !state.placementIsRest && !currentPreview.isRest) {
           final DrumNote? targetNote = measure.noteAt(
-            preview.instrument.id,
+            currentPreview.instrument.id,
             snappedTick,
           );
-          final String? noteId = preview.existingNoteId ?? targetNote?.id;
+          final String? noteId =
+              currentPreview.existingNoteId ?? targetNote?.id;
           if (noteId != null) {
             editor.removeNote(measureId: measureId, noteId: noteId);
           }
@@ -375,7 +862,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
           painter,
           ref.read(editorControllerProvider),
           measureId,
-          preview.instrument.id,
+          currentPreview.instrument.id,
           tick,
         );
       });
@@ -384,17 +871,87 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
 
     switch (event.logicalKey) {
       case LogicalKeyboardKey.arrowLeft:
-        tick -= state.placementDurationTicks;
-        break;
       case LogicalKeyboardKey.arrowRight:
-        tick += state.placementDurationTicks;
+        final int direction = event.logicalKey == LogicalKeyboardKey.arrowRight
+            ? 1
+            : -1;
+        final int targetMaxTick =
+            ((measure.lengthTicks - 1) ~/ state.placementDurationTicks) *
+            state.placementDurationTicks;
+        final int nextTick = (tick + direction * state.placementDurationTicks)
+            .clamp(0, targetMaxTick)
+            .toInt();
+        if (!state.placementIsRest && nextTick != tick) {
+          final MusicalPosition target = MusicalPosition.fromTicks(nextTick);
+          final List<DrumNote> crossed =
+              measure.notes.where((DrumNote note) {
+                if (_staffPositionInstrument(note.instrumentId) !=
+                    _staffPositionInstrument(instrumentId)) {
+                  return false;
+                }
+                final int from = note.musicalPosition.compareTo(
+                  previewPosition,
+                );
+                final int to = note.musicalPosition.compareTo(target);
+                return direction > 0
+                    ? from > 0 && to <= 0
+                    : from < 0 && to >= 0;
+              }).toList()..sort(
+                (a, b) => direction > 0
+                    ? a.musicalPosition.compareTo(b.musicalPosition)
+                    : b.musicalPosition.compareTo(a.musicalPosition),
+              );
+          if (crossed.isNotEmpty) {
+            final StaffPainter? painter = _currentPainter;
+            if (painter == null) return KeyEventResult.ignored;
+            final StaffNotePreview? nextPreview = _previewForExistingNote(
+              painter,
+              state,
+              measureId,
+              crossed.first,
+            );
+            if (nextPreview != null) {
+              _selectPreviewNote(nextPreview, state);
+              setState(() {
+                _staffPreviewActive = true;
+                _editPreview = nextPreview;
+              });
+              return KeyEventResult.handled;
+            }
+          }
+        }
+        tick = nextTick;
+        previewPosition = MusicalPosition.fromTicks(tick);
         break;
       case LogicalKeyboardKey.arrowUp:
       case LogicalKeyboardKey.arrowDown:
-        if (state.placementIsRest) return KeyEventResult.handled;
         final direction = event.logicalKey == LogicalKeyboardKey.arrowUp
             ? 1
             : -1;
+        if (state.placementIsRest) {
+          final int nextOffset = (preview.restStaffOffset - direction)
+              .clamp(-12, 12)
+              .toInt();
+          final StaffPainter? painter = _currentPainter;
+          if (painter == null) return KeyEventResult.ignored;
+          final StaffNotePreview nextPreview = preview.copyWith(
+            restStaffOffset: nextOffset,
+            center: Offset(
+              preview.center.dx,
+              painter.restPreviewY(
+                measure,
+                preview.instrument,
+                state.placementDurationTicks,
+                staffOffset: nextOffset,
+              ),
+            ),
+          );
+          setState(() {
+            _staffPreviewActive = true;
+            _editPreview = nextPreview;
+          });
+          return KeyEventResult.handled;
+        }
         if (_instrumentCycleModifierHeld) {
           final List<String> variants = _variantsForInstrument(instrumentId);
           if (variants.length < 2) {
@@ -421,14 +978,18 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         }
         final StaffPainter? painter = _currentPainter;
         if (painter == null) return KeyEventResult.ignored;
+        final StaffNotePreview? nextPreview = _previewForPosition(
+          painter,
+          state,
+          measureId,
+          instrumentId,
+          tick,
+        );
+        if (nextPreview == null) return KeyEventResult.handled;
+        _selectPreviewNote(nextPreview, state);
         setState(() {
-          _editPreview = _previewForPosition(
-            painter,
-            state,
-            measureId,
-            instrumentId,
-            tick,
-          );
+          _staffPreviewActive = true;
+          _editPreview = nextPreview;
         });
         _announceInstrument(instrumentId);
         _auditionInstrument(DrumKit.requireById(instrumentId));
@@ -443,14 +1004,34 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     tick = tick.clamp(0, maxTick);
     final StaffPainter? painter = _currentPainter;
     if (painter == null) return KeyEventResult.ignored;
+    final StaffNotePreview? targetPreview = _previewForPosition(
+      painter,
+      state,
+      measureId,
+      instrumentId,
+      tick,
+    );
+    final StaffNotePreview? nextPreview = targetPreview == null
+        ? null
+        : state.placementIsRest
+        ? targetPreview.copyWith(
+            restStaffOffset: preview.restStaffOffset,
+            center: Offset(
+              targetPreview.center.dx,
+              painter.restPreviewY(
+                measure,
+                targetPreview.instrument,
+                state.placementDurationTicks,
+                staffOffset: preview.restStaffOffset,
+              ),
+            ),
+          )
+        : targetPreview;
+    if (nextPreview == null) return KeyEventResult.handled;
+    _selectPreviewNote(nextPreview, state);
     setState(() {
-      _editPreview = _previewForPosition(
-        painter,
-        state,
-        measureId,
-        instrumentId,
-        tick,
-      );
+      _staffPreviewActive = true;
+      _editPreview = nextPreview;
     });
     return KeyEventResult.handled;
   }
@@ -488,12 +1069,32 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
         event.scrollDelta.dy == 0 ||
         widget.focusedMeasureId == null ||
         widget.focusedMeasureId !=
-            ref.read(editorControllerProvider).selectedMeasureId ||
-        _editPreview == null) {
+            ref.read(editorControllerProvider).selectedMeasureId) {
       return;
     }
     final HardwareKeyboard keyboard = HardwareKeyboard.instance;
     final int direction = event.scrollDelta.dy < 0 ? 1 : -1;
+    final EditorState state = ref.read(editorControllerProvider);
+    final bool controlOnly =
+        keyboard.isControlPressed &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed;
+    final bool hasSelectedScoreNotes =
+        state.selectedNotes.isNotEmpty || state.selection != null;
+    if (controlOnly && hasSelectedScoreNotes) {
+      GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+        if (!mounted) return;
+        _moveSelectedByKeyboard(
+          direction > 0
+              ? LogicalKeyboardKey.arrowUp
+              : LogicalKeyboardKey.arrowDown,
+          withinCategory: false,
+        );
+      });
+      return;
+    }
+    if (_editPreview == null) return;
     final bool shiftOnly =
         keyboard.isShiftPressed &&
         !keyboard.isControlPressed &&
@@ -594,8 +1195,9 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     EditorState state,
     String measureId,
     String instrumentId,
-    int tick,
-  ) {
+    int tick, {
+    int restStaffOffset = 0,
+  }) {
     final int measureIndex = state.pattern.indexOfMeasure(measureId);
     if (measureIndex < 0) return null;
     final measure = state.pattern.measures[measureIndex];
@@ -619,6 +1221,19 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
               voice &&
           rest.tick == safeTick;
     }).firstOrNull;
+    final int existingRestOffset = existingRest == null
+        ? 0
+        : measure
+                  .notation
+                  .enteredRestStaffOffsets[NotationSettings.enteredRestKey(
+                existingRest.instrumentId,
+                existingRest.tick,
+                existingRest.durationTicks,
+              )] ??
+              0;
+    final int effectiveRestOffset = existingRest == null
+        ? restStaffOffset
+        : existingRestOffset;
     return StaffNotePreview(
       measureId: measureId,
       instrument: instrument,
@@ -630,6 +1245,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                 measure,
                 instrument,
                 state.placementDurationTicks,
+                staffOffset: effectiveRestOffset,
               )
             : painter.staffTop + StaffRhythm.position(instrumentId) * 5.0,
       ),
@@ -640,6 +1256,50 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
               : measure.noteAt(instrumentId, safeTick)?.id),
       isRest: state.placementIsRest || existingRest != null,
       isRestTarget: existingRest != null,
+      restStaffOffset: effectiveRestOffset,
+    );
+  }
+
+  StaffNotePreview _previewForRestHit(StaffRestHit hit) => StaffNotePreview(
+    measureId: hit.measureId,
+    instrument: DrumKit.requireById(hit.instrumentId),
+    tick: hit.tick,
+    center: hit.glyphOrigin,
+    existingNoteId: hit.restId,
+    isRest: true,
+    isRestTarget: true,
+    exactPosition: hit.exactPosition,
+    restStaffOffset: hit.staffOffset,
+    automaticRestKey: hit.automaticKey,
+    automaticRestKeys: hit.allAutomaticKeys,
+  );
+
+  StaffNotePreview? _previewForExistingNote(
+    StaffPainter painter,
+    EditorState state,
+    String measureId,
+    DrumNote note,
+  ) {
+    final int displayIndex = painter.pattern.indexOfMeasure(measureId);
+    final int sourceIndex = state.pattern.indexOfMeasure(measureId);
+    if (displayIndex < 0 || sourceIndex < 0) return null;
+    final DrumInstrument? instrument = DrumKit.byId(note.instrumentId);
+    if (instrument == null) return null;
+    double left = 60;
+    for (var index = 0; index < displayIndex; index++) {
+      left += painter.barWidth(index);
+    }
+    final StaffMeasureLayout geometry = painter.measureLayout(displayIndex);
+    return StaffNotePreview(
+      measureId: measureId,
+      instrument: instrument,
+      tick: note.tick,
+      exactPosition: note.musicalPosition,
+      center: Offset(
+        left + geometry.x(note.musicalPosition.approximateTicks),
+        painter.staffTop + StaffRhythm.position(note.instrumentId) * 5,
+      ),
+      existingNoteId: note.id,
     );
   }
 
@@ -821,7 +1481,13 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       editorControllerProvider.select((editor) => editor.placementIsRest),
       (previous, next) => _resumeScoreInput(),
     );
-    final DrumPattern fullScorePattern = state.scorePattern;
+    final Map<NoteSelection, ScoreNoteMoveTarget>? keyboardTargets =
+        _keyboardMoveTargets;
+    final DrumPattern fullScorePattern = keyboardTargets == null
+        ? state.scorePattern
+        : ref
+              .read(editorControllerProvider.notifier)
+              .previewScoreNoteMove(state.scorePattern, keyboardTargets);
     final int focusedMeasureIndex = widget.focusedMeasureId == null
         ? -1
         : state.pattern.indexOfMeasure(widget.focusedMeasureId!);
@@ -847,7 +1513,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
           );
     final previewMapper = StaffPainter(
       pattern: displayPattern,
-      tieContext: state.scorePattern,
+      tieContext: displayPattern,
       palette: context.studio,
       zoom: displayZoom,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
@@ -858,33 +1524,38 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
     );
     final StaffNotePreview? storedEditPreview = _editPreview;
     final StaffNotePreview? activePreview =
-        !_staffPreviewActive ||
+        keyboardTargets != null ||
+            !_staffPreviewActive ||
             widget.focusedMeasureId != state.selectedMeasureId ||
             storedEditPreview == null
         ? null
+        : storedEditPreview.allAutomaticRestKeys.isNotEmpty
+        ? storedEditPreview
         : _previewForPosition(
             previewMapper,
             state,
             storedEditPreview.measureId,
             storedEditPreview.instrument.id,
             storedEditPreview.tick,
+            restStaffOffset: storedEditPreview.restStaffOffset,
           );
     final Rect? selectionRect = _activeSelectionRect(previewMapper, state);
     final bool gridObjectSelection =
         state.selectionOrigin == SelectionOrigin.gridNotes;
     final Set<NoteSelection> previewSelectedNotes = <NoteSelection>{
-      if (!gridObjectSelection) ...state.selectedNotes,
+      if (!gridObjectSelection) ..._keyboardPreviewSelection(state),
       if (_selectionStart != null && selectionRect != null)
         ...previewMapper.notesInRect(selectionRect),
     };
     final painter = StaffPainter(
       pattern: displayPattern,
-      tieContext: state.scorePattern,
+      tieContext: displayPattern,
       palette: context.studio,
       selection: gridObjectSelection ? null : state.selection,
       selectedNotes: previewSelectedNotes,
       selectionRect: selectionRect,
       selectionRange: state.selectionRange,
+      selectedRestKeys: _selectedScoreRestTargets.keys.toSet(),
       zoom: displayZoom,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       voicing: state.voicing,
@@ -913,6 +1584,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
       onKeyEvent: _handleScoreKeyEvent,
       onFocusChange: (hasFocus) {
         if (!hasFocus) {
+          _finishKeyboardMove();
           _instrumentCycleModifierHeld = false;
           _staffPreviewActive = false;
           _editPreview = null;
@@ -935,6 +1607,16 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                   scrollDirection: Axis.horizontal,
                   child: Listener(
                     onPointerSignal: _onScorePointerSignal,
+                    onPointerDown: (event) {
+                      if (event.kind == PointerDeviceKind.mouse &&
+                          event.buttons & kSecondaryMouseButton != 0) {
+                        _activateStaffPreviewAt(
+                          event.localPosition,
+                          painter,
+                          state,
+                        );
+                      }
+                    },
                     child: MouseRegion(
                       onHover: (event) {
                         final restHit =
@@ -950,13 +1632,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                         final preview = !_staffPreviewActive
                             ? null
                             : restHit != null
-                            ? _previewForPosition(
-                                painter,
-                                state,
-                                restHit.measureId,
-                                restHit.instrumentId,
-                                restHit.tick,
-                              )
+                            ? _previewForRestHit(restHit)
                             : widget.focusedMeasureId == state.selectedMeasureId
                             ? painter.previewAt(
                                 event.localPosition,
@@ -969,6 +1645,9 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                         if (measureId != _hoveredTimeSignatureMeasureId ||
                             restHit?.restId != _hoveredRestId ||
                             (_staffPreviewActive && preview != _editPreview)) {
+                          if (_staffPreviewActive && preview != _editPreview) {
+                            _syncPreviewNavigationSelection(preview);
+                          }
                           setState(() {
                             _hoveredTimeSignatureMeasureId = measureId;
                             _hoveredRestId = restHit?.restId;
@@ -1043,6 +1722,8 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                         onPanEnd: (_) {
                           final Offset? start = _selectionStart;
                           final Offset? current = _selectionCurrent;
+                          Map<String, StaffRestHit> selectedRests =
+                              <String, StaffRestHit>{};
                           if (start != null && current != null) {
                             final double rangeLeft = math.min(
                               start.dx,
@@ -1072,6 +1753,11 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                             );
                             final Set<NoteSelection> selectedNotes = painter
                                 .notesInRect(selectionRect);
+                            selectedRests = {
+                              for (final StaffRestHit hit
+                                  in painter.restsInRect(selectionRect))
+                                hit.selectionKey: hit,
+                            };
                             ref
                                 .read(editorControllerProvider.notifier)
                                 .selectNoteRange(
@@ -1082,15 +1768,24 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           setState(() {
                             _selectionStart = null;
                             _selectionCurrent = null;
+                            _selectedScoreRestTargets = selectedRests;
                           });
                         },
                         onPanCancel: () {
                           setState(() {
                             _selectionStart = null;
                             _selectionCurrent = null;
+                            _selectedScoreRestTargets.clear();
                           });
                         },
                         onSecondaryTapUp: (details) {
+                          if (_activateStaffPreviewAt(
+                            details.localPosition,
+                            painter,
+                            state,
+                          )) {
+                            return;
+                          }
                           final bool insideSelection = _isInsideSelection(
                             details.localPosition,
                             painter,
@@ -1117,20 +1812,16 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               details.localPosition,
                             );
                             final StaffNotePreview? preview = restHit != null
-                                ? _previewForPosition(
-                                    painter,
-                                    state,
-                                    restHit.measureId,
-                                    restHit.instrumentId,
-                                    restHit.tick,
-                                  )
+                                ? _previewForRestHit(restHit)
                                 : painter.previewAt(
                                     details.localPosition,
                                     selectedMeasureId: staffMeasureId!,
                                     visibleInstruments: DrumKit.all,
                                     durationTicks: state.placementDurationTicks,
                                     isRest: state.placementIsRest,
+                                    snapToNearestInstrument: true,
                                   );
+                            _syncPreviewNavigationSelection(preview);
                             setState(() {
                               _staffPreviewActive = preview != null;
                               _editPreview = preview;
@@ -1238,12 +1929,23 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                           );
                           final String? timeSignatureMeasureId = painter
                               .timeSignatureMeasureAt(details.localPosition);
-                          final StaffRestHit? clickedRest = widget.stickingMode
-                              ? null
-                              : painter.restAt(details.localPosition);
                           final NoteSelection? clickedNote = painter.noteAt(
                             details.localPosition,
                           );
+                          final StaffRestHit? clickedRest =
+                              widget.stickingMode || clickedNote != null
+                              ? null
+                              : painter.restAt(details.localPosition);
+                          if (clickedRest != null) {
+                            setState(() {
+                              _selectedScoreRestTargets =
+                                  <String, StaffRestHit>{
+                                    clickedRest.selectionKey: clickedRest,
+                                  };
+                            });
+                          } else if (_selectedScoreRestTargets.isNotEmpty) {
+                            setState(() => _selectedScoreRestTargets.clear());
+                          }
                           final bool inFocusedStaff =
                               staffMeasureId != null &&
                               staffMeasureId == widget.focusedMeasureId &&
@@ -1253,13 +1955,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               !_staffPreviewActive || !inFocusedStaff
                               ? null
                               : clickedRest != null
-                              ? _previewForPosition(
-                                  painter,
-                                  state,
-                                  clickedRest.measureId,
-                                  clickedRest.instrumentId,
-                                  clickedRest.tick,
-                                )
+                              ? _previewForRestHit(clickedRest)
                               : painter.previewAt(
                                   details.localPosition,
                                   selectedMeasureId: staffMeasureId,
@@ -1267,6 +1963,13 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                                   durationTicks: state.placementDurationTicks,
                                   isRest: state.placementIsRest,
                                 );
+                          if (clickedNote != null) {
+                            _previewNavigationSelection = null;
+                            _previewNavigationController = null;
+                          } else if (_staffPreviewActive &&
+                              previewAtClick != _editPreview) {
+                            _syncPreviewNavigationSelection(previewAtClick);
+                          }
                           if (!inFocusedStaff ||
                               _editPreview != previewAtClick) {
                             setState(() {
@@ -1330,13 +2033,7 @@ class _ScoreViewState extends ConsumerState<ScoreView> {
                               restHit.measureId == widget.focusedMeasureId) {
                             setState(() {
                               _hoveredRestId = restHit.restId;
-                              _editPreview = _previewForPosition(
-                                painter,
-                                state,
-                                restHit.measureId,
-                                restHit.instrumentId,
-                                restHit.tick,
-                              );
+                              _editPreview = _previewForRestHit(restHit);
                             });
                             return;
                           }

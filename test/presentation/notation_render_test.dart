@@ -15,6 +15,7 @@ import 'package:ostinato/features/playback/domain/pattern_audio.dart';
 
 import '../fixtures/notation_examples.dart';
 import '../domain/entered_rests_test.dart' show restFixture;
+import '../domain/common_rest_spans_test.dart' show commonRestFixture;
 
 Future<ui.Image> raster(
   DrumPattern p,
@@ -125,6 +126,25 @@ void main() {
     },
   );
   if (const bool.fromEnvironment('NOTATION_REVIEW')) {
+    test('write common-rest regression artifacts in every voicing', () async {
+      final dir = Directory('build/notation-review')
+        ..createSync(recursive: true);
+      final pattern = restFixture().copyWith(
+        measures: [commonRestFixture()],
+        kitInstrumentIds: ['high-tom', 'low-tom', 'pedal-hi-hat'],
+      );
+      for (final mode in StaffVoicing.values) {
+        final image = await raster(pattern, mode);
+        File('${dir.path}/common-rest-${mode.name}.png').writeAsBytesSync(
+          (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
+              .asUint8List(),
+        );
+        image.dispose();
+        File('${dir.path}/common-rest-${mode.name}.pdf').writeAsBytesSync(
+          await buildScorePdf(pattern: pattern, voicing: mode),
+        );
+      }
+    });
     test('write representative review artifacts', () async {
       final dir = Directory('build/notation-review')
         ..createSync(recursive: true);

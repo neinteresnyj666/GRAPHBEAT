@@ -19,6 +19,7 @@ import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/note.dart';
 import '../../domain/entities/note_duration.dart';
+import '../../domain/entities/notation_settings.dart';
 import '../../domain/entities/time_signature.dart';
 import '../../domain/entities/tempo_region.dart';
 import '../../domain/services/staff_rhythm.dart';
@@ -36,6 +37,9 @@ final class StaffNotePreview {
     this.isRest = false,
     this.isRestTarget = false,
     this.exactPosition,
+    this.restStaffOffset = 0,
+    this.automaticRestKey,
+    this.automaticRestKeys = const <String>{},
   });
 
   final String measureId;
@@ -49,6 +53,28 @@ final class StaffNotePreview {
   /// Rest placement over a note still needs a visible ghost preview.
   final bool isRestTarget;
   final MusicalPosition? exactPosition;
+  final int restStaffOffset;
+  final String? automaticRestKey;
+  final Set<String> automaticRestKeys;
+  Set<String> get allAutomaticRestKeys => <String>{
+    ...automaticRestKeys,
+    ?automaticRestKey,
+  };
+
+  StaffNotePreview copyWith({Offset? center, int? restStaffOffset}) =>
+      StaffNotePreview(
+        measureId: measureId,
+        instrument: instrument,
+        tick: tick,
+        center: center ?? this.center,
+        existingNoteId: existingNoteId,
+        isRest: isRest,
+        isRestTarget: isRestTarget,
+        exactPosition: exactPosition,
+        restStaffOffset: restStaffOffset ?? this.restStaffOffset,
+        automaticRestKey: automaticRestKey,
+        automaticRestKeys: automaticRestKeys,
+      );
 
   @override
   bool operator ==(Object other) =>
@@ -58,7 +84,10 @@ final class StaffNotePreview {
       other.tick == tick &&
       other.existingNoteId == existingNoteId &&
       other.isRest == isRest &&
-      other.isRestTarget == isRestTarget;
+      other.isRestTarget == isRestTarget &&
+      other.restStaffOffset == restStaffOffset &&
+      other.automaticRestKey == automaticRestKey &&
+      setEquals(other.automaticRestKeys, automaticRestKeys);
 
   @override
   int get hashCode => Object.hash(
@@ -68,6 +97,9 @@ final class StaffNotePreview {
     existingNoteId,
     isRest,
     isRestTarget,
+    restStaffOffset,
+    automaticRestKey,
+    Object.hashAll(automaticRestKeys),
   );
 }
 
@@ -78,6 +110,11 @@ final class StaffRestHit {
     required this.instrumentId,
     required this.tick,
     required this.glyphOrigin,
+    required this.durationTicks,
+    this.exactPosition,
+    this.staffOffset = 0,
+    this.automaticKey,
+    this.automaticKeys = const <String>{},
   });
 
   final String measureId;
@@ -85,6 +122,18 @@ final class StaffRestHit {
   final String instrumentId;
   final int tick;
   final Offset glyphOrigin;
+  final int durationTicks;
+  final MusicalPosition? exactPosition;
+  final int staffOffset;
+  final String? automaticKey;
+  final Set<String> automaticKeys;
+  Set<String> get allAutomaticKeys => <String>{...automaticKeys, ?automaticKey};
+
+  String get selectionKey {
+    if (!restId.startsWith('auto:')) return '$measureId|$restId';
+    final keys = allAutomaticKeys.toList()..sort();
+    return '$measureId|auto:${keys.isEmpty ? restId.substring(5) : keys.join('|')}';
+  }
 }
 
 class StaffPainter extends CustomPainter {
@@ -96,6 +145,7 @@ class StaffPainter extends CustomPainter {
     this.selectedNotes = const <NoteSelection>{},
     this.selectionRect,
     this.selectionRange,
+    this.selectedRestKeys = const <String>{},
     this.zoom = 1,
     this.devicePixelRatio = 1,
     this.insertionCursorTick,
@@ -126,6 +176,7 @@ class StaffPainter extends CustomPainter {
   final Set<NoteSelection> selectedNotes;
   final Rect? selectionRect;
   final TimelineRangeSelection? selectionRange;
+  final Set<String> selectedRestKeys;
   final double zoom;
   final double devicePixelRatio;
   final int? insertionCursorTick;
@@ -549,11 +600,11 @@ class StaffPainter extends CustomPainter {
     point = point / scale;
     var left = 60.0;
     NoteSelection? nearest;
-    var nearestDistance = 12.0;
+    var nearestDistance = 1.0;
     for (var i = 0; i < pattern.measureCount; i++) {
       final m = pattern.measures[i];
       final w = barWidth(i);
-      if (point.dx < left - 12 || point.dx > left + w + 12) {
+      if (point.dx < left - 16 || point.dx > left + w + 16) {
         left += w;
         continue;
       }
@@ -568,9 +619,15 @@ class StaffPainter extends CustomPainter {
               StaffRhythm.position(n.instrumentId) * 5.0 +
               head.verticalOffset,
         );
-        final distance = (point - center).distance;
-        if (distance < nearestDistance) {
-          nearestDistance = distance;
+        // Use the visible notehead's practical hit region in both axes. A
+        // round 12 px radius was smaller than some drum glyphs and made clicks
+        // near their edge feel intermittent, especially when rests overlap.
+        final Offset delta = point - center;
+        final double normalizedDistance = math.sqrt(
+          math.pow(delta.dx / 16, 2) + math.pow(delta.dy / 13, 2),
+        );
+        if (normalizedDistance < nearestDistance) {
+          nearestDistance = normalizedDistance;
           nearest = NoteSelection(measureId: m.id, noteId: n.id);
         }
       }
@@ -599,10 +656,7 @@ class StaffPainter extends CustomPainter {
 
       for (final voice in plan.voices) {
         for (final StaffToken token in voice.tokens) {
-          if (!token.isRest ||
-              token.isSpacer ||
-              token.isMeasureRest ||
-              token.restSourceIds.isEmpty) {
+          if (!token.isRest || token.isSpacer || token.isMeasureRest) {
             continue;
           }
           final Offset? origin = positions[token];
@@ -615,20 +669,65 @@ class StaffPainter extends CustomPainter {
           }
           final double tokenTick = token.positionTicks;
           final StaffRest? sourceRest = measure.rests.where((StaffRest rest) {
-            final DrumInstrument? instrument = DrumKit.byId(rest.instrumentId);
             return token.restSourceIds.contains(rest.id) &&
-                instrument != null &&
-                voicing.voiceOf(instrument) == voice.profileVoice &&
                 tokenTick >= rest.tick - .001 &&
                 tokenTick < rest.tick + rest.durationTicks - .001;
           }).firstOrNull;
-          if (sourceRest == null) continue;
+          if (token.restSourceIds.isNotEmpty) {
+            if (sourceRest == null) continue;
+            final String offsetKey = NotationSettings.enteredRestKey(
+              sourceRest.instrumentId,
+              sourceRest.tick,
+              sourceRest.durationTicks,
+            );
+            return StaffRestHit(
+              measureId: measure.id,
+              restId: sourceRest.id,
+              instrumentId: sourceRest.instrumentId,
+              tick: sourceRest.tick,
+              durationTicks: sourceRest.durationTicks,
+              exactPosition: MusicalPosition.fromTicks(sourceRest.tick),
+              staffOffset:
+                  measure.notation.enteredRestStaffOffsets[offsetKey] ?? 0,
+              glyphOrigin: origin * scale,
+              automaticKeys: token.automaticRestKeys,
+            );
+          }
+          final List<DrumNote> voiceNotes = measure.notes
+              .where(
+                (DrumNote note) =>
+                    voicing.voiceOf(DrumKit.requireById(note.instrumentId)) ==
+                    voice.profileVoice,
+              )
+              .toList();
+          if (voiceNotes.isEmpty) continue;
+          voiceNotes.sort(
+            (a, b) => (a.musicalPosition - token.position).approximateTicks
+                .abs()
+                .compareTo(
+                  (b.musicalPosition - token.position).approximateTicks.abs(),
+                ),
+          );
+          final Set<String> automaticKeys = token.automaticRestKeys.isEmpty
+              ? <String>{
+                  NotationSettings.autoRestKey(
+                    voice.profileVoice,
+                    token.position,
+                    token.length,
+                  ),
+                }
+              : token.automaticRestKeys;
+          final String automaticKey = automaticKeys.first;
           return StaffRestHit(
             measureId: measure.id,
-            restId: sourceRest.id,
-            instrumentId: sourceRest.instrumentId,
-            tick: sourceRest.tick,
+            restId: 'auto:$automaticKey',
+            instrumentId: voiceNotes.first.instrumentId,
+            tick: token.position.approximateTicks.round(),
+            durationTicks: token.length.approximateTicks.round(),
+            exactPosition: token.position,
             glyphOrigin: origin * scale,
+            automaticKey: automaticKey,
+            automaticKeys: automaticKeys,
           );
         }
       }
@@ -637,20 +736,120 @@ class StaffPainter extends CustomPainter {
     return null;
   }
 
-  double restPreviewY(Measure measure, DrumInstrument instrument, int ticks) {
-    final profiles = {
-      voicing.voiceOf(instrument),
-      for (final note in measure.notes)
-        voicing.voiceOf(DrumKit.requireById(note.instrumentId)),
-      for (final rest in measure.rests)
-        voicing.voiceOf(DrumKit.requireById(rest.instrumentId)),
-    };
-    return StaffRestLayout.preferredY(
-      baseDuration: NoteDuration.base(ticks),
-      defaultUp: voicing.voiceOf(instrument) == 0,
-      multipleVoices: measure.notes.isNotEmpty && profiles.length > 1,
-      staffTop: staffTop,
+  /// Returns every authored or inferred rest symbol whose visible ink meets
+  /// the score marquee. Combined glyphs retain all authored source IDs.
+  List<StaffRestHit> restsInRect(Rect screenRect) {
+    final Rect rect = Rect.fromLTRB(
+      screenRect.left / scale,
+      screenRect.top / scale,
+      screenRect.right / scale,
+      screenRect.bottom / scale,
     );
+    final Map<String, StaffRestHit> hits = <String, StaffRestHit>{};
+    var left = 60.0;
+    for (var index = 0; index < pattern.measureCount; index++) {
+      final Measure measure = pattern.measures[index];
+      final NotationPlan plan = _notationPlanFor(index, measure);
+      final StaffMeasureLayout geometry = measureLayout(index);
+      final double start = left + geometry.startInset;
+      final double usable = geometry.usable;
+      double x(num tick) => start + tick / measure.lengthTicks * usable;
+      final Map<StaffToken, Offset> positions = _restLayouts.putIfAbsent(
+        index,
+        () => StaffRestLayout.positions(plan, x, staffTop: staffTop),
+      );
+      for (final voice in plan.voices) {
+        for (final StaffToken token in voice.tokens) {
+          if (!token.isRest || token.isSpacer || token.isMeasureRest) continue;
+          final Offset? origin = positions[token];
+          if (origin == null ||
+              !StaffRestLayout.hitBounds(token, origin).overlaps(rect)) {
+            continue;
+          }
+          if (token.restSourceIds.isNotEmpty) {
+            for (final StaffRest rest in measure.rests) {
+              if (!token.restSourceIds.contains(rest.id)) continue;
+              final String offsetKey = NotationSettings.enteredRestKey(
+                rest.instrumentId,
+                rest.tick,
+                rest.durationTicks,
+              );
+              final hit = StaffRestHit(
+                measureId: measure.id,
+                restId: rest.id,
+                instrumentId: rest.instrumentId,
+                tick: rest.tick,
+                durationTicks: rest.durationTicks,
+                exactPosition: MusicalPosition.fromTicks(rest.tick),
+                staffOffset:
+                    measure.notation.enteredRestStaffOffsets[offsetKey] ?? 0,
+                glyphOrigin: origin * scale,
+                automaticKeys: token.automaticRestKeys,
+              );
+              hits[hit.selectionKey] = hit;
+            }
+          }
+          if (token.restSourceIds.isNotEmpty &&
+              token.automaticRestKeys.isEmpty) {
+            continue;
+          }
+          final List<DrumNote> voiceNotes = measure.notes
+              .where(
+                (DrumNote note) =>
+                    voicing.voiceOf(DrumKit.requireById(note.instrumentId)) ==
+                    voice.profileVoice,
+              )
+              .toList();
+          if (voiceNotes.isEmpty) continue;
+          voiceNotes.sort(
+            (a, b) => (a.musicalPosition - token.position).approximateTicks
+                .abs()
+                .compareTo(
+                  (b.musicalPosition - token.position).approximateTicks.abs(),
+                ),
+          );
+          final Set<String> automaticKeys = token.automaticRestKeys.isEmpty
+              ? <String>{
+                  NotationSettings.autoRestKey(
+                    voice.profileVoice,
+                    token.position,
+                    token.length,
+                  ),
+                }
+              : token.automaticRestKeys;
+          final String automaticKey = automaticKeys.first;
+          final hit = StaffRestHit(
+            measureId: measure.id,
+            restId: 'auto:$automaticKey',
+            instrumentId: voiceNotes.first.instrumentId,
+            tick: token.position.approximateTicks.round(),
+            durationTicks: token.length.approximateTicks.round(),
+            exactPosition: token.position,
+            glyphOrigin: origin * scale,
+            automaticKey: automaticKey,
+            automaticKeys: automaticKeys,
+          );
+          hits[hit.selectionKey] = hit;
+        }
+      }
+      left += barWidth(index);
+    }
+    return hits.values.toList(growable: false);
+  }
+
+  double restPreviewY(
+    Measure measure,
+    DrumInstrument instrument,
+    int ticks, {
+    int staffOffset = 0,
+  }) {
+    return StaffRestLayout.preferredY(
+          baseDuration: NoteDuration.base(ticks),
+          defaultUp: false,
+          multipleVoices: false,
+          staffTop: staffTop,
+        ) +
+        staffOffset * 5.0;
   }
 
   /// Maps a score hover to the nearest drum pitch and selected note value.
@@ -661,6 +860,7 @@ class StaffPainter extends CustomPainter {
     required List<DrumInstrument> visibleInstruments,
     required int durationTicks,
     bool isRest = false,
+    bool snapToNearestInstrument = false,
   }) {
     if (!NoteDuration.isSupported(durationTicks)) {
       return null;
@@ -732,7 +932,10 @@ class StaffPainter extends CustomPainter {
         instrument = candidate;
       }
     }
-    if (instrument == null || pitchDistance > 2.6) return null;
+    if (instrument == null ||
+        (!snapToNearestInstrument && pitchDistance > 2.6)) {
+      return null;
+    }
     DrumInstrument selectedInstrument = instrument;
 
     final double rawTick = ((point.dx - start) / usable) * measure.lengthTicks;
@@ -1585,6 +1788,22 @@ class StaffPainter extends CustomPainter {
             final bool restHovered =
                 hoveredRestId != null &&
                 t.restSourceIds.contains(hoveredRestId);
+            final bool restSelected = t.restSourceIds.isNotEmpty
+                ? t.restSourceIds.any(
+                        (String id) => selectedRestKeys.contains('${m.id}|$id'),
+                      ) ||
+                      t.automaticRestKeys.any(
+                        (String key) =>
+                            selectedRestKeys.contains('${m.id}|auto:$key'),
+                      )
+                : t.automaticRestKeys.isEmpty
+                ? selectedRestKeys.contains(
+                    '${m.id}|auto:${NotationSettings.autoRestKey(notationVoice.profileVoice, t.position, t.length)}',
+                  )
+                : t.automaticRestKeys.any(
+                    (String key) =>
+                        selectedRestKeys.contains('${m.id}|auto:$key'),
+                  );
             if (t.baseDuration >= 1920) {
               StaffGlyphs.draw(
                 canvas,
@@ -1592,7 +1811,7 @@ class StaffPainter extends CustomPainter {
                 restOrigin,
                 palette.textPrimary,
                 size: 31,
-                glow: restHovered,
+                glow: restHovered || restSelected,
               );
             } else {
               text(
@@ -1602,7 +1821,7 @@ class StaffPainter extends CustomPainter {
                 restOrigin.dy,
                 size: 31,
                 music: true,
-                glow: restHovered,
+                glow: restHovered || restSelected,
                 color: palette.textPrimary,
               );
             }
@@ -2389,6 +2608,7 @@ class StaffPainter extends CustomPainter {
       !setEquals(selectedNotes, old.selectedNotes) ||
       selectionRect != old.selectionRect ||
       selectionRange != old.selectionRange ||
+      !setEquals(selectedRestKeys, old.selectedRestKeys) ||
       zoom != old.zoom ||
       devicePixelRatio != old.devicePixelRatio ||
       palette != old.palette ||

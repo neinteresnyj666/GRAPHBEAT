@@ -11,7 +11,6 @@ import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
 import 'package:ostinato/features/editor/domain/services/staff_rhythm.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
-import 'package:ostinato/features/editor/presentation/painters/staff_rest_layout.dart';
 import 'package:ostinato/features/projects/data/pattern_codec.dart';
 
 DrumPattern restFixture({
@@ -234,25 +233,10 @@ void main() {
       ).measures.single;
       final sameVoice = entered(bar, StaffVoicing.handsFeet).single;
       expect(sameVoice.restSourceIds, {'hat', 'snare'});
-      final plan = StaffRhythm.plan(bar, StaffVoicing.drumsCymbals);
-      final separate = entered(bar, StaffVoicing.drumsCymbals);
-      expect(separate.length, 2);
-      final positions = StaffRestLayout.positions(
-        plan,
-        (tick) => 100 + tick * .1,
-      );
-      // No attacks: authored rests share the central writing row, regardless
-      // of the source instrument profile. Collision layout separates their ink.
-      expect(positions[separate[0]]!.dy, positions[separate[1]]!.dy);
-      expect(
-        StaffRestLayout.inkBounds(
-          separate[0],
-          positions[separate[0]]!,
-        ).overlaps(
-          StaffRestLayout.inkBounds(separate[1], positions[separate[1]]!),
-        ),
-        isFalse,
-      );
+      final shared = entered(bar, StaffVoicing.drumsCymbals);
+      expect(shared.length, 1);
+      expect(shared.single.restSourceIds, {'hat', 'snare'});
+      expect(shared.single.sharedAcrossProfiles, isTrue);
     },
   );
   test('toolbar converts selected values even when rest input is already active; Undo and save retain them', () {

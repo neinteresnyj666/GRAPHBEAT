@@ -15,6 +15,7 @@ final class Measure {
     String? teacherNote,
     List<DrumNote> notes = const <DrumNote>[],
     List<StaffRest> rests = const <StaffRest>[],
+    this.allowTransientNoteOverlaps = false,
   }) : notation = notation.copyWith(),
        sectionName = _normalizeSectionName(sectionName),
        teacherNote = _normalizeTeacherNote(teacherNote),
@@ -32,6 +33,10 @@ final class Measure {
   final String? teacherNote;
   final List<DrumNote> notes;
   final List<StaffRest> rests;
+
+  /// Rendering-only escape hatch for an in-progress keyboard move preview.
+  /// Never serialize or commit a measure with this enabled.
+  final bool allowTransientNoteOverlaps;
 
   int get lengthTicks => timeSignature.measureTicks;
 
@@ -113,7 +118,7 @@ final class Measure {
       final String position =
           '${note.instrumentId}@${note.musicalPosition.numerator}/'
           '${note.musicalPosition.denominator}';
-      if (!positions.add(position)) {
+      if (!positions.add(position) && !allowTransientNoteOverlaps) {
         throw ArgumentError('Duplicate note at $position in measure $id.');
       }
     }
@@ -167,6 +172,7 @@ final class Measure {
     bool clearTeacherNote = false,
     List<DrumNote>? notes,
     List<StaffRest>? rests,
+    bool? allowTransientNoteOverlaps,
   }) {
     final List<DrumNote> nextNotes = notes ?? this.notes;
     return Measure(
@@ -177,6 +183,8 @@ final class Measure {
       teacherNote: clearTeacherNote ? null : teacherNote ?? this.teacherNote,
       notes: nextNotes,
       rests: rests ?? this.rests,
+      allowTransientNoteOverlaps:
+          allowTransientNoteOverlaps ?? this.allowTransientNoteOverlaps,
     );
   }
 

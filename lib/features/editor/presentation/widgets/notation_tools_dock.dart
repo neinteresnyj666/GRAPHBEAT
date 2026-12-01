@@ -243,7 +243,10 @@ class NotationToolsDock extends StatelessWidget {
                   enabled: hasSelection,
                   palette: p,
                   selectedGlow: true,
-                  child: _AccentGlyph(color: p.textPrimary),
+                  child: NotationToolGlyph(
+                    NotationToolIcon.accent,
+                    color: p.textPrimary,
+                  ),
                   onTap: () => onArticulation(NoteArticulation.accent),
                 ),
                 _ToolButton(
@@ -253,7 +256,10 @@ class NotationToolsDock extends StatelessWidget {
                   palette: p,
                   selectedGlow: true,
                   onTap: onStrongAccent,
-                  child: _MarcatoGlyph(color: p.textPrimary),
+                  child: NotationToolGlyph(
+                    NotationToolIcon.marcato,
+                    color: p.textPrimary,
+                  ),
                 ),
                 _ToolButton(
                   label: 'Crescendo',
@@ -261,7 +267,10 @@ class NotationToolsDock extends StatelessWidget {
                   enabled: multi || crescendoSelected,
                   palette: p,
                   selectedGlow: true,
-                  child: _HairpinGlyph(color: p.textPrimary, crescendo: true),
+                  child: NotationToolGlyph(
+                    NotationToolIcon.crescendo,
+                    color: p.textPrimary,
+                  ),
                   onTap: () => onDynamic(true),
                 ),
                 _ToolButton(
@@ -270,7 +279,10 @@ class NotationToolsDock extends StatelessWidget {
                   enabled: multi || diminuendoSelected,
                   palette: p,
                   selectedGlow: true,
-                  child: _HairpinGlyph(color: p.textPrimary, crescendo: false),
+                  child: NotationToolGlyph(
+                    NotationToolIcon.diminuendo,
+                    color: p.textPrimary,
+                  ),
                   onTap: () => onDynamic(false),
                 ),
               ],
@@ -284,9 +296,9 @@ class NotationToolsDock extends StatelessWidget {
                   enabled: hasSelection,
                   palette: p,
                   selectedGlow: true,
-                  child: Text(
-                    '(•)',
-                    style: TextStyle(fontSize: 14, color: p.textPrimary),
+                  child: NotationToolGlyph(
+                    NotationToolIcon.ghost,
+                    color: p.textPrimary,
                   ),
                   onTap: () => onArticulation(NoteArticulation.ghost),
                 ),
@@ -296,7 +308,10 @@ class NotationToolsDock extends StatelessWidget {
                   enabled: hasSelection && graceEnabled,
                   palette: p,
                   selectedGlow: true,
-                  child: _GraceGlyph(color: p.textPrimary),
+                  child: NotationToolGlyph(
+                    NotationToolIcon.flam,
+                    color: p.textPrimary,
+                  ),
                   onTap: () => onGrace(true),
                 ),
                 _ToolButton(
@@ -305,7 +320,10 @@ class NotationToolsDock extends StatelessWidget {
                   enabled: hasSelection && graceEnabled && onDrag != null,
                   palette: p,
                   selectedGlow: true,
-                  child: _GraceGlyph(color: p.textPrimary, drag: true),
+                  child: NotationToolGlyph(
+                    NotationToolIcon.drag,
+                    color: p.textPrimary,
+                  ),
                   onTap: () => onDrag?.call(),
                 ),
                 _ToolButton(
@@ -314,7 +332,10 @@ class NotationToolsDock extends StatelessWidget {
                   enabled: rollEnabled,
                   palette: p,
                   selectedGlow: true,
-                  child: _BuzzRollGlyph(color: p.textPrimary),
+                  child: NotationToolGlyph(
+                    NotationToolIcon.buzz,
+                    color: p.textPrimary,
+                  ),
                   onTap: () => onRoll(
                     rollSpec?.kind == RollKind.buzz
                         ? null
@@ -352,7 +373,9 @@ class NotationToolsDock extends StatelessWidget {
                     selected: rollSpec != null,
                     enabled: rollEnabled,
                     palette: p,
-                    child: _RollGlyph(
+                    child: NotationToolGlyph(
+                      NotationToolIcon.roll,
+                      color: p.textPrimary,
                       slashes: rollSpec?.notationSlashCount ?? 1,
                     ),
                     onTap: () {
@@ -395,10 +418,11 @@ class NotationToolsDock extends StatelessWidget {
                         selectedStemDirection == direction,
                     enabled: hasSelection && stemControlsEnabled,
                     palette: p,
-                    child: _StemDirectionGlyph(
-                      color: p.textPrimary,
-                      direction: direction,
-                    ),
+                    child: NotationToolGlyph(switch (direction) {
+                      StemDirection.automatic => NotationToolIcon.autoStem,
+                      StemDirection.up => NotationToolIcon.stemUp,
+                      StemDirection.down => NotationToolIcon.stemDown,
+                    }, color: p.textPrimary),
                     onTap: () => onStemDirection(direction),
                   ),
               ],
@@ -441,9 +465,8 @@ class NotationToolsDock extends StatelessWidget {
                     selected: false,
                     enabled: hasSelection,
                     palette: p,
-                    child: Icon(
-                      Icons.auto_awesome_rounded,
-                      size: 18,
+                    child: NotationToolGlyph(
+                      NotationToolIcon.autoBeam,
                       color: p.textPrimary,
                     ),
                     onTap: () => onBeam(BeamDirective.automatic),
@@ -454,9 +477,8 @@ class NotationToolsDock extends StatelessWidget {
                   selected: false,
                   enabled: multi,
                   palette: p,
-                  child: Icon(
-                    Icons.link_rounded,
-                    size: 18,
+                  child: NotationToolGlyph(
+                    NotationToolIcon.beam,
                     color: p.textPrimary,
                   ),
                   onTap: () => onBeam(BeamDirective.connect),
@@ -466,9 +488,8 @@ class NotationToolsDock extends StatelessWidget {
                   selected: false,
                   enabled: multi,
                   palette: p,
-                  child: Icon(
-                    Icons.link_off_rounded,
-                    size: 18,
+                  child: NotationToolGlyph(
+                    NotationToolIcon.breakBeam,
                     color: p.textPrimary,
                   ),
                   onTap: () => onBeam(BeamDirective.breakBeam),
@@ -478,7 +499,10 @@ class NotationToolsDock extends StatelessWidget {
                   selected: false,
                   enabled: multi,
                   palette: p,
-                  child: BreakSecondaryBeamGlyph(color: p.textPrimary),
+                  child: NotationToolGlyph(
+                    NotationToolIcon.breakSecondary,
+                    color: p.textPrimary,
+                  ),
                   onTap: () => onBeam(BeamDirective.breakSecondary),
                 ),
               ],
@@ -607,88 +631,6 @@ class _ToolButtonState extends State<_ToolButton> {
   );
 }
 
-class _GraceGlyph extends StatelessWidget {
-  const _GraceGlyph({required this.color, this.drag = false});
-  final Color color;
-  final bool drag;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 21,
-    height: 20,
-    child: CustomPaint(painter: _GracePainter(color, drag)),
-  );
-}
-
-class _StemDirectionGlyph extends StatelessWidget {
-  const _StemDirectionGlyph({required this.color, required this.direction});
-  final Color color;
-  final StemDirection direction;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 20,
-    height: 20,
-    child: CustomPaint(painter: _StemDirectionPainter(color, direction)),
-  );
-}
-
-class _StemDirectionPainter extends CustomPainter {
-  const _StemDirectionPainter(this.color, this.direction);
-  final Color color;
-  final StemDirection direction;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint ink = Paint()
-      ..color = color
-      ..strokeWidth = 1.35
-      ..strokeCap = StrokeCap.square;
-    StaffGlyphs.drawCentered(
-      canvas,
-      String.fromCharCode(0xE0A4),
-      const Offset(4.5, 14),
-      color,
-      size: 25,
-    );
-    canvas.drawLine(const Offset(8, 14), const Offset(8, 4), ink);
-    if (direction == StemDirection.automatic) {
-      final text = TextPainter(
-        text: TextSpan(
-          text: 'A',
-          style: TextStyle(
-            color: color,
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      text.paint(
-        canvas,
-        Offset(size.width - text.width - 1, (size.height - text.height) / 2),
-      );
-      return;
-    }
-    final bool up = direction == StemDirection.up;
-    final double x = 16;
-    final double endpoint = up ? 4 : 17;
-    _drawArrow(canvas, Offset(x, endpoint), up: up, paint: ink);
-  }
-
-  void _drawArrow(
-    Canvas canvas,
-    Offset tip, {
-    required bool up,
-    required Paint paint,
-  }) {
-    final double direction = up ? 1 : -1;
-    canvas.drawLine(tip, tip.translate(-3, direction * 3), paint);
-    canvas.drawLine(tip, tip.translate(3, direction * 3), paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _StemDirectionPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.direction != direction;
-}
-
 class _RestPainter extends CustomPainter {
   const _RestPainter(this.color, this.ticks);
   final Color color;
@@ -716,239 +658,4 @@ class _RestPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RestPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.ticks != ticks;
-}
-
-class _GracePainter extends CustomPainter {
-  const _GracePainter(this.color, this.drag);
-  final Color color;
-  final bool drag;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint ink = Paint()
-      ..color = color
-      ..strokeWidth = 1.8
-      ..strokeCap = StrokeCap.butt;
-    if (drag) {
-      const List<double> noteCenters = <double>[4.5, 14.5];
-      const double stemOffset = 2.8;
-      for (final x in noteCenters) {
-        StaffGlyphs.drawCentered(
-          canvas,
-          String.fromCharCode(0xE0A4),
-          Offset(x, 15.5),
-          color,
-          size: 17,
-        );
-        canvas.drawLine(
-          Offset(x + stemOffset, 15),
-          Offset(x + stemOffset, 3),
-          ink,
-        );
-      }
-      for (final y in [3.5, 6.5]) {
-        canvas.drawLine(
-          Offset(noteCenters.first + stemOffset, y),
-          Offset(noteCenters.last + stemOffset, y),
-          ink,
-        );
-      }
-      return;
-    }
-    // Match the score's small, flagged flam grace note, including its slash.
-    StaffGlyphs.drawCentered(
-      canvas,
-      String.fromCharCode(0xE0A4),
-      const Offset(5, 16),
-      color,
-      size: 20,
-    );
-    canvas.drawLine(const Offset(8, 15), const Offset(8, 3), ink);
-    canvas.drawLine(const Offset(5, 11), const Offset(11, 5), ink);
-    StaffGlyphs.flag(canvas, const Offset(8, 3), 1, true, color, size: 20);
-  }
-
-  @override
-  bool shouldRepaint(covariant _GracePainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.drag != drag;
-}
-
-class _RollGlyph extends StatelessWidget {
-  const _RollGlyph({this.slashes = 2});
-  final int slashes;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Image.asset(
-        'assets/icons/roll.png',
-        width: 18,
-        height: 30,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.none,
-        isAntiAlias: false,
-      ),
-      Text('$slashes', style: const TextStyle(fontSize: 9)),
-    ],
-  );
-}
-
-class _BuzzRollGlyph extends StatelessWidget {
-  const _BuzzRollGlyph({required this.color});
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 28,
-    height: 28,
-    child: CustomPaint(painter: _BuzzRollGlyphPainter(color)),
-  );
-}
-
-class _BuzzRollGlyphPainter extends CustomPainter {
-  const _BuzzRollGlyphPainter(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 32, size.height / 32);
-    const double glyphSize = 32;
-    ScoreDurationGlyphPainter(
-      color: color,
-      flags: 0,
-    ).paint(canvas, const Size(32, 32));
-    StaffGlyphs.drawCentered(
-      canvas,
-      String.fromCharCode(0xE22A),
-      const Offset(
-        14 + StaffGlyphs.buzzRollCenteringOffset * glyphSize / 40,
-        8,
-      ),
-      color,
-      size: 17,
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _BuzzRollGlyphPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-class _AccentGlyph extends StatelessWidget {
-  const _AccentGlyph({required this.color});
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 22,
-    height: 22,
-    child: CustomPaint(painter: _AccentGlyphPainter(color)),
-  );
-}
-
-class _AccentGlyphPainter extends CustomPainter {
-  const _AccentGlyphPainter(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint ink = Paint()
-      ..color = color
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.square
-      ..style = PaintingStyle.stroke;
-    // Mirrored from the previous chevron and centered in the button cell.
-    canvas.drawPath(
-      Path()
-        ..moveTo(15.5, 5.5)
-        ..lineTo(6.5, 11)
-        ..lineTo(15.5, 16.5),
-      ink,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _AccentGlyphPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-class _MarcatoGlyph extends StatelessWidget {
-  const _MarcatoGlyph({required this.color});
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 22,
-    height: 22,
-    child: CustomPaint(painter: _MarcatoGlyphPainter(color)),
-  );
-}
-
-class _MarcatoGlyphPainter extends CustomPainter {
-  const _MarcatoGlyphPainter(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint ink = Paint()
-      ..color = color
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.square
-      ..style = PaintingStyle.stroke;
-    canvas.drawPath(
-      Path()
-        ..moveTo(6, 15.5)
-        ..lineTo(11, 6.5)
-        ..lineTo(16, 15.5),
-      ink,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _MarcatoGlyphPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-class _HairpinGlyph extends StatelessWidget {
-  const _HairpinGlyph({required this.color, required this.crescendo});
-  final Color color;
-  final bool crescendo;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 21,
-    height: 18,
-    child: CustomPaint(painter: _HairpinPainter(color, crescendo)),
-  );
-}
-
-class _HairpinPainter extends CustomPainter {
-  const _HairpinPainter(this.color, this.crescendo);
-  final Color color;
-  final bool crescendo;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint ink = Paint()
-      ..color = color
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-    final double fullGap = size.height / 2 - 2;
-    final double startGap = crescendo ? 0 : fullGap;
-    final double endGap = crescendo ? fullGap : 0;
-    canvas.drawLine(
-      Offset(1, size.height / 2 - startGap),
-      Offset(size.width - 1, size.height / 2 - endGap),
-      ink,
-    );
-    canvas.drawLine(
-      Offset(1, size.height / 2 + startGap),
-      Offset(size.width - 1, size.height / 2 + endGap),
-      ink,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _HairpinPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.crescendo != crescendo;
 }

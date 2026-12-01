@@ -12,6 +12,8 @@ final class NotationSettings {
     this.tuplets = const [],
     this.inputGrids = const [],
     this.tripletFeel,
+    this.suppressedAutoRestKeys = const [],
+    this.enteredRestStaffOffsets = const {},
   });
   final List<int> beatGroups;
   final bool detectTuplets;
@@ -22,6 +24,24 @@ final class NotationSettings {
 
   /// Null inherits the preceding bar; none explicitly restores straight time.
   final TripletFeel? tripletFeel;
+
+  /// Explicitly hidden, automatically-spelled rests in a score voice.
+  final List<String> suppressedAutoRestKeys;
+
+  /// Vertical staff-step offsets for entered rests, keyed by their musical
+  /// voice and span so they survive project export/import and database saves.
+  final Map<String, int> enteredRestStaffOffsets;
+
+  static String autoRestKey(
+    int voice,
+    MusicalPosition position,
+    MusicalPosition duration,
+  ) =>
+      '$voice:${position.numerator}/${position.denominator}:'
+      '${duration.numerator}/${duration.denominator}';
+
+  static String enteredRestKey(String instrumentId, int tick, int duration) =>
+      '$instrumentId:$tick:$duration';
   void validate(TimeSignature meter) {
     if (beatGroups.isNotEmpty &&
         (beatGroups.any((n) => n <= 0) ||
@@ -97,12 +117,20 @@ final class NotationSettings {
     List<TupletHint>? inputGrids,
     TripletFeel? tripletFeel,
     bool clearTripletFeel = false,
+    List<String>? suppressedAutoRestKeys,
+    Map<String, int>? enteredRestStaffOffsets,
   }) => NotationSettings(
     beatGroups: List.unmodifiable(beatGroups ?? this.beatGroups),
     detectTuplets: detectTuplets ?? this.detectTuplets,
     tuplets: List.unmodifiable(tuplets ?? this.tuplets),
     inputGrids: List.unmodifiable(inputGrids ?? this.inputGrids),
     tripletFeel: clearTripletFeel ? null : tripletFeel ?? this.tripletFeel,
+    suppressedAutoRestKeys: List.unmodifiable(
+      suppressedAutoRestKeys ?? this.suppressedAutoRestKeys,
+    ),
+    enteredRestStaffOffsets: Map.unmodifiable(
+      enteredRestStaffOffsets ?? this.enteredRestStaffOffsets,
+    ),
   );
   Map<String, Object> toJson() => {
     'beatGroups': beatGroups,
@@ -111,6 +139,10 @@ final class NotationSettings {
     if (inputGrids.isNotEmpty)
       'inputGrids': [for (final g in inputGrids) g.toJson()],
     if (tripletFeel != null) 'tripletFeel': tripletFeel!.name,
+    if (suppressedAutoRestKeys.isNotEmpty)
+      'suppressedAutoRestKeys': suppressedAutoRestKeys,
+    if (enteredRestStaffOffsets.isNotEmpty)
+      'enteredRestStaffOffsets': enteredRestStaffOffsets,
   };
   factory NotationSettings.fromJson(Object? value) {
     if (value == null) return const NotationSettings();
@@ -132,6 +164,14 @@ final class NotationSettings {
       tuplets: List.unmodifiable([
         for (final t in value['tuplets'] as List? ?? []) TupletHint.fromJson(t),
       ]),
+      suppressedAutoRestKeys: List<String>.unmodifiable(
+        (value['suppressedAutoRestKeys'] as List? ?? []).cast<String>(),
+      ),
+      enteredRestStaffOffsets: Map<String, int>.unmodifiable(
+        (value['enteredRestStaffOffsets'] as Map? ?? {}).map(
+          (key, value) => MapEntry(key as String, value as int),
+        ),
+      ),
     );
   }
 }
