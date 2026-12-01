@@ -25,6 +25,9 @@ import '../data/pattern_codec.dart';
 import '../data/project_templates.dart';
 import 'project_tab_scope.dart';
 import 'score_pdf_export.dart';
+import 'video_export.dart';
+import 'video_export_bridge.dart';
+import '../../playback/presentation/playback_controller.dart';
 
 final projectDatabaseProvider = Provider<ProjectDatabase>((ref) {
   final db = ProjectDatabase();
@@ -1214,6 +1217,18 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
             ),
           );
         }
+      case 'video':
+        await ref.read(playbackProvider.notifier).stop();
+        if (!mounted) return;
+        final video = await showDialog<VideoFile>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) =>
+              VideoExportDialog(state: ref.read(editorControllerProvider)),
+        );
+        if (video != null && mounted) {
+          await export(video.bytes, video.extension, video.mime);
+        }
       case 'wav':
         final bank = await DrumSampleBank.load(
           keys: DrumSamples.keysForPattern(pattern),
@@ -1355,6 +1370,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                     'Create practice assignment (.osttask)',
                   ),
                   ('wav', 'Export WAV'),
+                  ('video', 'Export video'),
                   ('png', 'Export score PNG'),
                   ('pdf', 'Export score PDF'),
                 ],
@@ -1368,6 +1384,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                         'assignment-import',
                         'assignment-export',
                         'wav',
+                        'video',
                         'png',
                         'pdf',
                       ].contains(item.$1),

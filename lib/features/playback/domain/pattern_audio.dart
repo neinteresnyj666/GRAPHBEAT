@@ -60,19 +60,124 @@ abstract final class PatternAudio {
     return job.result;
   }
 
+  /// Finite, sample-accurate video loop. The opening grace pickup occurs once;
+  /// subsequent pickups precede their cycle, rather than delaying every repeat.
+  static Future<({Uint8List wav, double leadSeconds, double cycleSeconds})>
+  renderVideoLoop(
+    DrumPattern pattern, {
+    required double startTick,
+    required double endTick,
+    required int repetitions,
+    required Map<String, Float32List> bank,
+    bool Function()? cancelled,
+    Set<({String measureId, String noteId})>? members,
+  }) async {
+    if (startTick < 0 ||
+        endTick > pattern.totalTicks ||
+        endTick <= startTick ||
+        repetitions < 1 ||
+        repetitions > 32) {
+      throw ArgumentError('Invalid video loop.');
+    }
+    final job = _prepareRender(
+      pattern,
+      click: false,
+      bank: bank,
+      window: (start: startTick, end: endTick, repeats: repetitions),
+      members: members,
+    );
+    for (var block = 0; block < job.blockCount; block++) {
+      if (cancelled?.call() == true) throw StateError('Export cancelled.');
+      job.renderBlock(block);
+      await Future<void>.delayed(Duration.zero);
+    }
+    return (
+      wav: job.result,
+      leadSeconds: job.leadSeconds,
+      cycleSeconds: job.cycleSeconds,
+    );
+  }
+
   static _PcmRender _prepareRender(
     DrumPattern pattern, {
     required bool click,
     required Map<String, Float32List> bank,
+    ({double start, double end, int repeats})? window,
+    Set<({String measureId, String noteId})>? members,
   }) {
     final int graceLeadInTicks = _leadingGraceTicks(pattern);
     final int leadingSamples = sampleForPatternTick(pattern, graceLeadInTicks);
-    final int length =
+    var length =
         leadingSamples + sampleForPatternTick(pattern, pattern.totalTicks);
+    final performance = RhythmicPerformance(pattern);
+    final startSeconds = window == null
+        ? 0.0
+        : performance.secondsAt(pattern, window.start);
+    final cycleSeconds = window == null
+        ? 0.0
+        : performance.secondsAt(pattern, window.end) - startSeconds;
+    var pickupSeconds = 0.0;
+    if (window != null) {
+      var offset = 0;
+      for (final m in pattern.measures) {
+        for (final n in m.notes) {
+          if (members != null &&
+              !members.contains((measureId: m.id, noteId: n.id))) {
+            continue;
+          }
+          final tick = offset + n.musicalPosition.approximateTicks;
+          if (tick < window.start || tick >= window.end) continue;
+          for (final h in n.graceGroup?.hits ?? const <GraceHit>[]) {
+            final at = tick + n.graceGroup!.offsetForHit(h);
+            final seconds = at < 0
+                ? -secondsForPreRollTicks(pattern, -at)
+                : performance.secondsAt(pattern, at);
+            pickupSeconds = math.max(pickupSeconds, startSeconds - seconds);
+          }
+        }
+        offset += m.lengthTicks;
+      }
+      length = ((pickupSeconds + cycleSeconds * window.repeats) * sampleRate)
+          .round();
+    }
     if (length > sampleRate * 600) {
       throw StateError('Playback/export is limited to 10 minutes.');
     }
     final job = _PcmRender(length);
+    job.leadSeconds = pickupSeconds;
+    job.cycleSeconds = cycleSeconds;
+    void add(int at, int count, double Function(int) sample) {
+      if (window == null) {
+        job.add(at, count, sample);
+        return;
+      }
+      final relativeSeconds = (at - leadingSamples) / sampleRate - startSeconds;
+      if (relativeSeconds >= cycleSeconds) return;
+      for (var repeat = 0; repeat < window.repeats; repeat++) {
+        final start =
+            ((pickupSeconds + relativeSeconds + repeat * cycleSeconds) *
+                    sampleRate)
+                .round();
+        final boundary =
+            ((pickupSeconds + (repeat + 1) * cycleSeconds) * sampleRate)
+                .round();
+        if (start < 0) continue;
+        job.add(start, math.max(0, math.min(count, boundary - start)), sample);
+      }
+    }
+
+    double mixGain(String instrumentId, NoteArticulation articulation) {
+      if (window == null) return 1;
+      final mix = pattern.mixForInstrument(instrumentId);
+      if (mix.muted ||
+          (pattern.instrumentMix.values.any((m) => m.solo && !m.muted) &&
+              !mix.solo)) {
+        return 0;
+      }
+      return mix.gain *
+          (articulation == NoteArticulation.accent ? mix.accentGain : 1);
+    }
+
     final closedHatTicks = <double>[];
     var scanOffset = 0;
     for (final measure in pattern.measures) {
@@ -101,10 +206,21 @@ abstract final class PatternAudio {
     var offset = 0;
     for (final m in pattern.measures) {
       for (final n in m.notes) {
+        if (members != null &&
+            !members.contains((measureId: m.id, noteId: n.id))) {
+          continue;
+        }
+        final absoluteTick = offset + n.musicalPosition.approximateTicks;
+        if (window != null &&
+            (absoluteTick < window.start || absoluteTick >= window.end)) {
+          continue;
+        }
         if (RhythmicPerformance(pattern).isContinuation(m.id, n.id)) continue;
         final instrument = DrumKit.requireById(n.instrumentId);
         for (final GraceHit grace in n.graceGroup?.hits ?? const <GraceHit>[]) {
-          final Float32List? graceSample = bank[DrumSamples.keyForGrace(grace)];
+          final Float32List? graceSample =
+              (window == null ? null : bank['project:${grace.instrumentId}']) ??
+              bank[DrumSamples.keyForGrace(grace)];
           if (graceSample == null) continue;
           final int graceStart = _shiftedPatternSample(
             pattern,
@@ -113,14 +229,19 @@ abstract final class PatternAudio {
                 n.graceGroup!.offsetForHit(grace),
             graceLeadInTicks,
           );
-          final double graceGain = n.graceGroup!.playbackGainFor(n.velocity);
-          job.add(
+          final double graceGain =
+              n.graceGroup!.playbackGainFor(n.velocity) *
+              mixGain(grace.instrumentId, grace.articulation);
+          add(
             graceStart,
             graceSample.length,
             (index) => graceSample[index] * graceGain,
           );
         }
-        final recording = bank[DrumSamples.keyFor(n)];
+        final recording =
+            (window == null ? null : bank['project:${n.instrumentId}']) ??
+            bank[DrumSamples.keyFor(n)];
+        final gain = mixGain(n.instrumentId, n.articulation);
         final List<double> rollOffsets =
             n.roll?.strokeOffsets(n.musicalDuration) ?? const <double>[0];
         var duration = switch (instrument.family) {
@@ -177,11 +298,11 @@ abstract final class PatternAudio {
             graceLeadInTicks,
           );
           if (recording != null) {
-            job.add(start, math.min(count, recording.length), (i) {
+            add(start, math.min(count, recording.length), (i) {
               final fade = count < recording.length
                   ? math.min(1.0, (count - i) / 100)
                   : 1.0;
-              return recording[i] * velocity / 127 * .38 * fade;
+              return recording[i] * velocity / 127 * .38 * fade * gain;
             });
             continue;
           }
@@ -190,7 +311,7 @@ abstract final class PatternAudio {
               instrument.midiNote +
               (n.roll?.sourcePair != null ? 0 : strokeOffset.round());
           double previousNoise = 0;
-          job.add(start, count, (i) {
+          add(start, count, (i) {
             final t = i / sampleRate;
             noiseState = (1664525 * noiseState + 1013904223) & 0x7fffffff;
             final noise = noiseState / 0x3fffffff - 1;
@@ -226,7 +347,7 @@ abstract final class PatternAudio {
                     .4,
             };
             final fade = math.min(1.0, (count - i) / 100);
-            return sound * velocity / 127 * .38 * fade;
+            return sound * velocity / 127 * .38 * fade * gain;
           });
         }
       }
@@ -340,6 +461,7 @@ final class _PcmRender {
 
   static const int _blockSize = 16384;
   final int length;
+  double leadSeconds = 0, cycleSeconds = 0;
   final ByteData _output;
   final List<List<({int start, int end, double Function(int) sample})>> _blocks;
   final Float64List _scratch = Float64List(_blockSize);
