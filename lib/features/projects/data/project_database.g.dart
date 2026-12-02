@@ -1617,6 +1617,27 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _importedVoiceMeta = const VerificationMeta(
+    'importedVoice',
+  );
+  @override
+  late final GeneratedColumn<int> importedVoice = GeneratedColumn<int>(
+    'imported_voice',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _importedStaffPositionMeta =
+      const VerificationMeta('importedStaffPosition');
+  @override
+  late final GeneratedColumn<int> importedStaffPosition = GeneratedColumn<int>(
+    'imported_staff_position',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _linearStemDirectionMeta =
       const VerificationMeta('linearStemDirection');
   @override
@@ -1699,6 +1720,8 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
     articulationBaseVelocity,
     articulationBaseArticulation,
     stemDirection,
+    importedVoice,
+    importedStaffPosition,
     linearStemDirection,
     tieToNext,
     teacherComment,
@@ -1860,6 +1883,24 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         ),
       );
     }
+    if (data.containsKey('imported_voice')) {
+      context.handle(
+        _importedVoiceMeta,
+        importedVoice.isAcceptableOrUnknown(
+          data['imported_voice']!,
+          _importedVoiceMeta,
+        ),
+      );
+    }
+    if (data.containsKey('imported_staff_position')) {
+      context.handle(
+        _importedStaffPositionMeta,
+        importedStaffPosition.isAcceptableOrUnknown(
+          data['imported_staff_position']!,
+          _importedStaffPositionMeta,
+        ),
+      );
+    }
     if (data.containsKey('linear_stem_direction')) {
       context.handle(
         _linearStemDirectionMeta,
@@ -1980,6 +2021,14 @@ class $HitsTable extends Hits with TableInfo<$HitsTable, Hit> {
         DriftSqlType.string,
         data['${effectivePrefix}stem_direction'],
       ),
+      importedVoice: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}imported_voice'],
+      ),
+      importedStaffPosition: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}imported_staff_position'],
+      ),
       linearStemDirection: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}linear_stem_direction'],
@@ -2028,6 +2077,8 @@ class Hit extends DataClass implements Insertable<Hit> {
   final int? articulationBaseVelocity;
   final String? articulationBaseArticulation;
   final String? stemDirection;
+  final int? importedVoice;
+  final int? importedStaffPosition;
   final String? linearStemDirection;
   final bool tieToNext;
   final String? teacherComment;
@@ -2052,6 +2103,8 @@ class Hit extends DataClass implements Insertable<Hit> {
     this.articulationBaseVelocity,
     this.articulationBaseArticulation,
     this.stemDirection,
+    this.importedVoice,
+    this.importedStaffPosition,
     this.linearStemDirection,
     required this.tieToNext,
     this.teacherComment,
@@ -2100,6 +2153,12 @@ class Hit extends DataClass implements Insertable<Hit> {
     }
     if (!nullToAbsent || stemDirection != null) {
       map['stem_direction'] = Variable<String>(stemDirection);
+    }
+    if (!nullToAbsent || importedVoice != null) {
+      map['imported_voice'] = Variable<int>(importedVoice);
+    }
+    if (!nullToAbsent || importedStaffPosition != null) {
+      map['imported_staff_position'] = Variable<int>(importedStaffPosition);
     }
     if (!nullToAbsent || linearStemDirection != null) {
       map['linear_stem_direction'] = Variable<String>(linearStemDirection);
@@ -2154,6 +2213,12 @@ class Hit extends DataClass implements Insertable<Hit> {
       stemDirection: stemDirection == null && nullToAbsent
           ? const Value.absent()
           : Value(stemDirection),
+      importedVoice: importedVoice == null && nullToAbsent
+          ? const Value.absent()
+          : Value(importedVoice),
+      importedStaffPosition: importedStaffPosition == null && nullToAbsent
+          ? const Value.absent()
+          : Value(importedStaffPosition),
       linearStemDirection: linearStemDirection == null && nullToAbsent
           ? const Value.absent()
           : Value(linearStemDirection),
@@ -2198,6 +2263,10 @@ class Hit extends DataClass implements Insertable<Hit> {
         json['articulationBaseArticulation'],
       ),
       stemDirection: serializer.fromJson<String?>(json['stemDirection']),
+      importedVoice: serializer.fromJson<int?>(json['importedVoice']),
+      importedStaffPosition: serializer.fromJson<int?>(
+        json['importedStaffPosition'],
+      ),
       linearStemDirection: serializer.fromJson<String?>(
         json['linearStemDirection'],
       ),
@@ -2233,6 +2302,8 @@ class Hit extends DataClass implements Insertable<Hit> {
         articulationBaseArticulation,
       ),
       'stemDirection': serializer.toJson<String?>(stemDirection),
+      'importedVoice': serializer.toJson<int?>(importedVoice),
+      'importedStaffPosition': serializer.toJson<int?>(importedStaffPosition),
       'linearStemDirection': serializer.toJson<String?>(linearStemDirection),
       'tieToNext': serializer.toJson<bool>(tieToNext),
       'teacherComment': serializer.toJson<String?>(teacherComment),
@@ -2260,6 +2331,8 @@ class Hit extends DataClass implements Insertable<Hit> {
     Value<int?> articulationBaseVelocity = const Value.absent(),
     Value<String?> articulationBaseArticulation = const Value.absent(),
     Value<String?> stemDirection = const Value.absent(),
+    Value<int?> importedVoice = const Value.absent(),
+    Value<int?> importedStaffPosition = const Value.absent(),
     Value<String?> linearStemDirection = const Value.absent(),
     bool? tieToNext,
     Value<String?> teacherComment = const Value.absent(),
@@ -2294,6 +2367,12 @@ class Hit extends DataClass implements Insertable<Hit> {
     stemDirection: stemDirection.present
         ? stemDirection.value
         : this.stemDirection,
+    importedVoice: importedVoice.present
+        ? importedVoice.value
+        : this.importedVoice,
+    importedStaffPosition: importedStaffPosition.present
+        ? importedStaffPosition.value
+        : this.importedStaffPosition,
     linearStemDirection: linearStemDirection.present
         ? linearStemDirection.value
         : this.linearStemDirection,
@@ -2344,6 +2423,12 @@ class Hit extends DataClass implements Insertable<Hit> {
       stemDirection: data.stemDirection.present
           ? data.stemDirection.value
           : this.stemDirection,
+      importedVoice: data.importedVoice.present
+          ? data.importedVoice.value
+          : this.importedVoice,
+      importedStaffPosition: data.importedStaffPosition.present
+          ? data.importedStaffPosition.value
+          : this.importedStaffPosition,
       linearStemDirection: data.linearStemDirection.present
           ? data.linearStemDirection.value
           : this.linearStemDirection,
@@ -2381,6 +2466,8 @@ class Hit extends DataClass implements Insertable<Hit> {
             'articulationBaseArticulation: $articulationBaseArticulation, ',
           )
           ..write('stemDirection: $stemDirection, ')
+          ..write('importedVoice: $importedVoice, ')
+          ..write('importedStaffPosition: $importedStaffPosition, ')
           ..write('linearStemDirection: $linearStemDirection, ')
           ..write('tieToNext: $tieToNext, ')
           ..write('teacherComment: $teacherComment, ')
@@ -2410,6 +2497,8 @@ class Hit extends DataClass implements Insertable<Hit> {
     articulationBaseVelocity,
     articulationBaseArticulation,
     stemDirection,
+    importedVoice,
+    importedStaffPosition,
     linearStemDirection,
     tieToNext,
     teacherComment,
@@ -2439,6 +2528,8 @@ class Hit extends DataClass implements Insertable<Hit> {
           other.articulationBaseArticulation ==
               this.articulationBaseArticulation &&
           other.stemDirection == this.stemDirection &&
+          other.importedVoice == this.importedVoice &&
+          other.importedStaffPosition == this.importedStaffPosition &&
           other.linearStemDirection == this.linearStemDirection &&
           other.tieToNext == this.tieToNext &&
           other.teacherComment == this.teacherComment &&
@@ -2465,6 +2556,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
   final Value<int?> articulationBaseVelocity;
   final Value<String?> articulationBaseArticulation;
   final Value<String?> stemDirection;
+  final Value<int?> importedVoice;
+  final Value<int?> importedStaffPosition;
   final Value<String?> linearStemDirection;
   final Value<bool> tieToNext;
   final Value<String?> teacherComment;
@@ -2490,6 +2583,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.articulationBaseVelocity = const Value.absent(),
     this.articulationBaseArticulation = const Value.absent(),
     this.stemDirection = const Value.absent(),
+    this.importedVoice = const Value.absent(),
+    this.importedStaffPosition = const Value.absent(),
     this.linearStemDirection = const Value.absent(),
     this.tieToNext = const Value.absent(),
     this.teacherComment = const Value.absent(),
@@ -2516,6 +2611,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     this.articulationBaseVelocity = const Value.absent(),
     this.articulationBaseArticulation = const Value.absent(),
     this.stemDirection = const Value.absent(),
+    this.importedVoice = const Value.absent(),
+    this.importedStaffPosition = const Value.absent(),
     this.linearStemDirection = const Value.absent(),
     this.tieToNext = const Value.absent(),
     this.teacherComment = const Value.absent(),
@@ -2548,6 +2645,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Expression<int>? articulationBaseVelocity,
     Expression<String>? articulationBaseArticulation,
     Expression<String>? stemDirection,
+    Expression<int>? importedVoice,
+    Expression<int>? importedStaffPosition,
     Expression<String>? linearStemDirection,
     Expression<bool>? tieToNext,
     Expression<String>? teacherComment,
@@ -2577,6 +2676,9 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       if (articulationBaseArticulation != null)
         'articulation_base_articulation': articulationBaseArticulation,
       if (stemDirection != null) 'stem_direction': stemDirection,
+      if (importedVoice != null) 'imported_voice': importedVoice,
+      if (importedStaffPosition != null)
+        'imported_staff_position': importedStaffPosition,
       if (linearStemDirection != null)
         'linear_stem_direction': linearStemDirection,
       if (tieToNext != null) 'tie_to_next': tieToNext,
@@ -2607,6 +2709,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     Value<int?>? articulationBaseVelocity,
     Value<String?>? articulationBaseArticulation,
     Value<String?>? stemDirection,
+    Value<int?>? importedVoice,
+    Value<int?>? importedStaffPosition,
     Value<String?>? linearStemDirection,
     Value<bool>? tieToNext,
     Value<String?>? teacherComment,
@@ -2635,6 +2739,9 @@ class HitsCompanion extends UpdateCompanion<Hit> {
       articulationBaseArticulation:
           articulationBaseArticulation ?? this.articulationBaseArticulation,
       stemDirection: stemDirection ?? this.stemDirection,
+      importedVoice: importedVoice ?? this.importedVoice,
+      importedStaffPosition:
+          importedStaffPosition ?? this.importedStaffPosition,
       linearStemDirection: linearStemDirection ?? this.linearStemDirection,
       tieToNext: tieToNext ?? this.tieToNext,
       teacherComment: teacherComment ?? this.teacherComment,
@@ -2705,6 +2812,14 @@ class HitsCompanion extends UpdateCompanion<Hit> {
     if (stemDirection.present) {
       map['stem_direction'] = Variable<String>(stemDirection.value);
     }
+    if (importedVoice.present) {
+      map['imported_voice'] = Variable<int>(importedVoice.value);
+    }
+    if (importedStaffPosition.present) {
+      map['imported_staff_position'] = Variable<int>(
+        importedStaffPosition.value,
+      );
+    }
     if (linearStemDirection.present) {
       map['linear_stem_direction'] = Variable<String>(
         linearStemDirection.value,
@@ -2751,6 +2866,8 @@ class HitsCompanion extends UpdateCompanion<Hit> {
             'articulationBaseArticulation: $articulationBaseArticulation, ',
           )
           ..write('stemDirection: $stemDirection, ')
+          ..write('importedVoice: $importedVoice, ')
+          ..write('importedStaffPosition: $importedStaffPosition, ')
           ..write('linearStemDirection: $linearStemDirection, ')
           ..write('tieToNext: $tieToNext, ')
           ..write('teacherComment: $teacherComment, ')
@@ -6232,6 +6349,8 @@ typedef $$HitsTableCreateCompanionBuilder = HitsCompanion Function({
   Value<int?> articulationBaseVelocity,
   Value<String?> articulationBaseArticulation,
   Value<String?> stemDirection,
+  Value<int?> importedVoice,
+  Value<int?> importedStaffPosition,
   Value<String?> linearStemDirection,
   Value<bool> tieToNext,
   Value<String?> teacherComment,
@@ -6258,6 +6377,8 @@ typedef $$HitsTableUpdateCompanionBuilder = HitsCompanion Function({
   Value<int?> articulationBaseVelocity,
   Value<String?> articulationBaseArticulation,
   Value<String?> stemDirection,
+  Value<int?> importedVoice,
+  Value<int?> importedStaffPosition,
   Value<String?> linearStemDirection,
   Value<bool> tieToNext,
   Value<String?> teacherComment,
@@ -6379,6 +6500,16 @@ class $$HitsTableFilterComposer
 
   ColumnFilters<String> get stemDirection => $composableBuilder(
     column: $table.stemDirection,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get importedVoice => $composableBuilder(
+    column: $table.importedVoice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get importedStaffPosition => $composableBuilder(
+    column: $table.importedStaffPosition,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6526,6 +6657,16 @@ class $$HitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get importedVoice => $composableBuilder(
+    column: $table.importedVoice,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get importedStaffPosition => $composableBuilder(
+    column: $table.importedStaffPosition,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get linearStemDirection => $composableBuilder(
     column: $table.linearStemDirection,
     builder: (column) => ColumnOrderings(column),
@@ -6656,6 +6797,16 @@ class $$HitsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get importedVoice => $composableBuilder(
+    column: $table.importedVoice,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get importedStaffPosition => $composableBuilder(
+    column: $table.importedStaffPosition,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get linearStemDirection => $composableBuilder(
     column: $table.linearStemDirection,
     builder: (column) => column,
@@ -6748,6 +6899,8 @@ class $$HitsTableTableManager
                 Value<String?> articulationBaseArticulation =
                     const Value.absent(),
                 Value<String?> stemDirection = const Value.absent(),
+                Value<int?> importedVoice = const Value.absent(),
+                Value<int?> importedStaffPosition = const Value.absent(),
                 Value<String?> linearStemDirection = const Value.absent(),
                 Value<bool> tieToNext = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
@@ -6773,6 +6926,8 @@ class $$HitsTableTableManager
                 articulationBaseVelocity: articulationBaseVelocity,
                 articulationBaseArticulation: articulationBaseArticulation,
                 stemDirection: stemDirection,
+                importedVoice: importedVoice,
+                importedStaffPosition: importedStaffPosition,
                 linearStemDirection: linearStemDirection,
                 tieToNext: tieToNext,
                 teacherComment: teacherComment,
@@ -6801,6 +6956,8 @@ class $$HitsTableTableManager
                 Value<String?> articulationBaseArticulation =
                     const Value.absent(),
                 Value<String?> stemDirection = const Value.absent(),
+                Value<int?> importedVoice = const Value.absent(),
+                Value<int?> importedStaffPosition = const Value.absent(),
                 Value<String?> linearStemDirection = const Value.absent(),
                 Value<bool> tieToNext = const Value.absent(),
                 Value<String?> teacherComment = const Value.absent(),
@@ -6826,6 +6983,8 @@ class $$HitsTableTableManager
                 articulationBaseVelocity: articulationBaseVelocity,
                 articulationBaseArticulation: articulationBaseArticulation,
                 stemDirection: stemDirection,
+                importedVoice: importedVoice,
+                importedStaffPosition: importedStaffPosition,
                 linearStemDirection: linearStemDirection,
                 tieToNext: tieToNext,
                 teacherComment: teacherComment,

@@ -195,7 +195,9 @@ abstract final class PatternAudio {
             note.technique != DrumTechnique.halfOpen &&
             note.technique != DrumTechnique.open) {
           closedHatTicks.add(
-            scanOffset + note.musicalPosition.approximateTicks,
+            scanOffset +
+                note.musicalPosition.approximateTicks +
+                measure.playbackDelayFor(note),
           );
         }
       }
@@ -230,7 +232,7 @@ abstract final class PatternAudio {
             graceLeadInTicks,
           );
           final double graceGain =
-              n.graceGroup!.playbackGainFor(n.velocity) *
+              n.graceGroup!.playbackGainFor(n.velocity, hit: grace) *
               mixGain(grace.instrumentId, grace.articulation);
           add(
             graceStart,
@@ -291,7 +293,10 @@ abstract final class PatternAudio {
           final velocity =
               n.roll?.velocityForStroke(strokeIndex, n.velocity) ?? n.velocity;
           final double strokeTick =
-              offset + n.musicalPosition.approximateTicks + strokeOffset;
+              offset +
+              n.musicalPosition.approximateTicks +
+              m.playbackDelayFor(n) +
+              strokeOffset;
           final int start = _shiftedPatternSample(
             pattern,
             strokeTick,

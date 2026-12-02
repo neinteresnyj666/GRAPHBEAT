@@ -40,6 +40,22 @@ final class Measure {
 
   int get lengthTicks => timeSignature.measureTicks;
 
+  static final _principalDelays = Expando<Map<(int, MusicalPosition), int>>();
+
+  /// GP on-beat grace consumes time from the front of the authored chord.
+  int playbackDelayFor(DrumNote note) {
+    final voice = note.importedVoice;
+    if (voice == null) return 0;
+    final delays = _principalDelays[this] ??= {
+      for (final hit in notes)
+        if (hit.importedVoice != null &&
+            (hit.graceGroup?.principalDelayTicks ?? 0) > 0)
+          (hit.importedVoice!, hit.musicalPosition):
+              hit.graceGroup!.principalDelayTicks,
+    };
+    return delays[(voice, note.musicalPosition)] ?? 0;
+  }
+
   void _validate() {
     notation.validate(timeSignature);
     final Set<String> positions = <String>{};
@@ -93,7 +109,7 @@ final class Measure {
         );
       }
       final DrumInstrument instrument = DrumKit.requireById(note.instrumentId);
-      if (!instrument.supportsArticulation(note.articulation) ||
+      if (!note.canDisplayArticulation(instrument) ||
           !instrument.supportsTechnique(note.technique)) {
         throw ArgumentError(
           'Note ${note.id} uses an articulation or technique unsupported by '

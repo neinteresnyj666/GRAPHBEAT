@@ -21,6 +21,7 @@ import '../../playback/data/drum_sample_bank.dart';
 import '../data/project_database.dart';
 import '../data/project_repository.dart';
 import '../data/practice_assignment.dart';
+import '../data/guitar_pro_import.dart';
 import '../data/pattern_codec.dart';
 import '../data/project_templates.dart';
 import 'project_tab_scope.dart';
@@ -295,6 +296,129 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
         confirmLabel: 'Discard changes',
         destructive: true,
       );
+
+  Future<void> _openGuitarPro(XFile file) async {
+    if (await file.length() > maxGuitarProBytes) {
+      throw const FormatException('Guitar Pro file exceeds 20 MB.');
+    }
+    final score = await loadGuitarPro(await file.readAsBytes(), file.name);
+    if (!mounted) return;
+    if (score.trackNames.isEmpty) {
+      throw const FormatException(
+        'No drum or percussion tracks in this Guitar Pro file.',
+      );
+    }
+    final names = score.trackNames;
+    final selected = <int>{0};
+    final List<int>? tracks = names.length == 1
+        ? const [0]
+        : await showDialog<List<int>>(
+            context: context,
+            builder: (context) => StatefulBuilder(
+              builder: (context, update) => AlertDialog(
+                title: const Text('Import Guitar Pro drums'),
+                content: SizedBox(
+                  width: 440,
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final (index, name) in names.indexed)
+                        CheckboxListTile(
+                          title: Text(name),
+                          subtitle: Text('Percussion track ${index + 1}'),
+                          value: selected.contains(index),
+                          onChanged: (checked) => update(() {
+                            if (checked == true) {
+                              selected.add(index);
+                            } else {
+                              selected.remove(index);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: selected.isEmpty
+                        ? null
+                        : () =>
+                              Navigator.pop(context, selected.toList()..sort()),
+                    child: const Text('Review import'),
+                  ),
+                ],
+              ),
+            ),
+          );
+    if (!mounted || tracks == null) return;
+    final results = <DrumPattern>[];
+    final warnings = <String>[];
+    for (final track in tracks) {
+      try {
+        final imported = score.convertTrack(track);
+        results.add(imported.pattern);
+        if (imported.warnings.isNotEmpty) {
+          if (tracks.length > 1) warnings.add('${names[track]}:');
+          warnings.addAll(imported.warnings);
+        }
+      } on FormatException catch (error) {
+        warnings.add('${names[track]}: ${error.message}');
+      }
+    }
+    if (results.isEmpty) {
+      throw FormatException(
+        warnings.isEmpty
+            ? 'No drum tracks could be imported.'
+            : warnings.join('\n'),
+      );
+    }
+    if (warnings.isNotEmpty) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Review Guitar Pro import'),
+          content: SizedBox(
+            width: 500,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'GraphBeat will open an editable copy using its drum notation and kit.',
+                  ),
+                  const SizedBox(height: 12),
+                  for (final warning in warnings)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(warning),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Open drum tracks'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || accepted != true) return;
+    }
+    for (final result in results) {
+      openImportedProject(result);
+    }
+  }
 
   void openImportedProject(DrumPattern pattern) {
     final tabs = ProjectTabsScope.maybeOf(context);
@@ -1113,7 +1237,7 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
                   TextButton.icon(
                     onPressed: () => Navigator.pop(context, '__import__'),
                     icon: const Icon(Icons.file_open_outlined, size: 17),
-                    label: const Text('Import .ost'),
+                    label: const Text('Import project or Guitar Pro'),
                   ),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
@@ -1299,16 +1423,19 @@ class _ProjectActionsState extends ConsumerState<ProjectActions> {
       case 'import':
         if (!await allowSwitch()) return;
         final file = await openFile(
-          acceptedTypeGroups: [
-            const XTypeGroup(
-              label: 'Ostinato project',
-              extensions: ['ost', 'json'],
-              mimeTypes: ['application/json'],
-              uniformTypeIdentifiers: ['public.json'],
+          acceptedTypeGroups: const [
+            XTypeGroup(
+              label: 'GraphBeat project or Guitar Pro',
+              extensions: ['ost', 'json', ...guitarProExtensions],
             ),
           ],
         );
-        if (file == null) return;
+        if (file == null || !mounted) return;
+        final extension = file.name.split('.').last.toLowerCase();
+        if (guitarProExtensions.contains(extension)) {
+          await _openGuitarPro(file);
+          return;
+        }
         if (await file.length() > PatternCodec.maxProjectFileBytes) {
           throw const FormatException('Project file is too large.');
         }

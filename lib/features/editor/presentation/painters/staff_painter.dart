@@ -255,8 +255,8 @@ class StaffPainter extends CustomPainter {
   }) {
     final ordered = [...notes]
       ..sort((a, b) {
-        final int positionOrder = StaffRhythm.position(a.instrumentId)
-            .compareTo(StaffRhythm.position(b.instrumentId));
+        final int positionOrder = StaffRhythm.notePosition(a)
+            .compareTo(StaffRhythm.notePosition(b));
         if (positionOrder != 0) return positionOrder;
         return DrumKit.all
             .indexWhere((instrument) => instrument.id == a.instrumentId)
@@ -271,8 +271,8 @@ class StaffPainter extends CustomPainter {
     for (var index = 1; index <= ordered.length; index++) {
       final bool clusterEnded =
           index == ordered.length ||
-          StaffRhythm.position(ordered[index].instrumentId) -
-                  StaffRhythm.position(ordered[index - 1].instrumentId) >
+          StaffRhythm.notePosition(ordered[index]) -
+                  StaffRhythm.notePosition(ordered[index - 1]) >
               1;
       if (!clusterEnded) continue;
 
@@ -290,7 +290,7 @@ class StaffPainter extends CustomPainter {
                 .where(
                   (note) =>
                       note.id != crossHeads.single.id &&
-                      (StaffRhythm.position(note.instrumentId) -
+                      (StaffRhythm.notePosition(note) -
                                   StaffRhythm.position(
                                     crossHeads.single.instrumentId,
                                   ))
@@ -483,7 +483,7 @@ class StaffPainter extends CustomPainter {
                     voice.directions[j],
                   ),
               staffTop +
-                  StaffRhythm.position(note.instrumentId) * 5.0 +
+                  StaffRhythm.notePosition(note) * 5.0 +
                   _cowbellHeadOffsetY(DrumKit.requireById(note.instrumentId)),
             );
             first.putIfAbsent(note.id, () => point);
@@ -584,7 +584,7 @@ class StaffPainter extends CustomPainter {
                     measureLayout(i).x(head.position.approximateTicks) +
                     head.offset,
                 staffTop +
-                    StaffRhythm.position(head.note.instrumentId) * 5.0 +
+                    StaffRhythm.notePosition(head.note) * 5.0 +
                     head.verticalOffset,
               ) *
               scale;
@@ -615,9 +615,7 @@ class StaffPainter extends CustomPainter {
           left +
               measureLayout(i).x(head.position.approximateTicks) +
               headXOffset,
-          staffTop +
-              StaffRhythm.position(n.instrumentId) * 5.0 +
-              head.verticalOffset,
+          staffTop + StaffRhythm.notePosition(n) * 5.0 + head.verticalOffset,
         );
         // Use the visible notehead's practical hit region in both axes. A
         // round 12 px radius was smaller than some drum glyphs and made clicks
@@ -974,7 +972,7 @@ class StaffPainter extends CustomPainter {
     DrumNote? existingAtPosition;
     for (final DrumNote note in measure.notes) {
       if (note.tick == tick &&
-          StaffRhythm.position(note.instrumentId) == staffPosition) {
+          StaffRhythm.notePosition(note) == staffPosition) {
         existingAtPosition = note;
         selectedInstrument = DrumKit.requireById(note.instrumentId);
         break;
@@ -1096,7 +1094,7 @@ class StaffPainter extends CustomPainter {
             measureLayout(index).x(head.position.approximateTicks) +
             head.offset,
         staffTop +
-            StaffRhythm.position(head.note.instrumentId) * 5.0 +
+            StaffRhythm.notePosition(head.note) * 5.0 +
             head.verticalOffset,
       );
       final distance = (local - center).distance;
@@ -1264,9 +1262,7 @@ class StaffPainter extends CustomPainter {
           left +
               measureLayout(i).x(head.position.approximateTicks) +
               headOffset,
-          staffTop +
-              StaffRhythm.position(n.instrumentId) * 5.0 +
-              head.verticalOffset,
+          staffTop + StaffRhythm.notePosition(n) * 5.0 + head.verticalOffset,
         );
         if (rect.contains(center)) {
           found.add(NoteSelection(measureId: m.id, noteId: n.id));
@@ -1299,7 +1295,7 @@ class StaffPainter extends CustomPainter {
                   headOffset) *
               scale,
           (staffTop +
-                  StaffRhythm.position(note.instrumentId) * 5.0 +
+                  StaffRhythm.notePosition(note) * 5.0 +
                   head.verticalOffset) *
               scale,
         );
@@ -1769,10 +1765,12 @@ class StaffPainter extends CustomPainter {
           final t = tokens[ti];
           if (t.isSpacer) continue;
           final up = stemDirections[ti];
-          final stemEnd =
-              (up ? 47.0 : 169.0) +
-              paddingFor(pattern) +
-              (up ? -1 : 1) * notationVoice.engravingLevel * 18;
+          final stemEnd = StaffOrnamentLayout.stemEnd(
+            notationVoice,
+            ti,
+            staffTop,
+            up: up,
+          );
           // Staff note anchors can land between raster pixels after the
           // painter's 1.2x scale. Snap the complete rhythmic column once so
           // noteheads, stems and beams stay aligned at high zoom as well.
@@ -1818,12 +1816,11 @@ class StaffPainter extends CustomPainter {
             final headOffsets = _headOffsets(t.notes, stemsUp: up);
             for (final n in t.notes) {
               final instrument = DrumKit.requireById(n.instrumentId);
-              final articulation =
-                  instrument.supportsArticulation(n.articulation)
+              final articulation = n.canDisplayArticulation(instrument)
                   ? n.articulation
                   : NoteArticulation.normal;
               final yy = _snapStaffCoordinate(
-                top + StaffRhythm.position(n.instrumentId) * 5,
+                top + StaffRhythm.notePosition(n) * 5,
               );
               final headX = _snapStaffCoordinate(
                 xx +
@@ -2051,8 +2048,7 @@ class StaffPainter extends CustomPainter {
             if (t.baseDuration >= 3840) {
               final rolled = t.notes.where((n) => n.roll != null).firstOrNull;
               if (rolled?.roll case final RollSpec roll) {
-                final yy =
-                    staffTop + StaffRhythm.position(rolled!.instrumentId) * 5;
+                final yy = staffTop + StaffRhythm.notePosition(rolled!) * 5;
                 if (roll.kind == RollKind.buzz) {
                   StaffGlyphs.drawCentered(
                     canvas,
@@ -2108,7 +2104,7 @@ class StaffPainter extends CustomPainter {
             {
               final double stemStart = _snapStaffCoordinate(
                 top +
-                    StaffRhythm.position(anchor.instrumentId) * 5 +
+                    StaffRhythm.notePosition(anchor) * 5 +
                     _cowbellHeadOffsetY(anchorInstrument) +
                     StaffGlyphs.stemAttachmentOffset(
                       anchorInstrument,
@@ -2163,9 +2159,7 @@ class StaffPainter extends CustomPainter {
               for (final note in t.notes) {
                 if (!next.sourceIds.contains(note.id)) continue;
                 final y =
-                    top +
-                    StaffRhythm.position(note.instrumentId) * 5 +
-                    (up ? 7 : -7);
+                    top + StaffRhythm.notePosition(note) * 5 + (up ? 7 : -7);
                 final endX = x(next.positionTicks) - 5;
                 final path = Path()
                   ..moveTo(xx + 5, y)
@@ -2267,13 +2261,13 @@ class StaffPainter extends CustomPainter {
             } else {
               final headOffsets = _headOffsets(t.notes, stemsUp: up);
               for (final note in t.notes) {
-                final int position = StaffRhythm.position(note.instrumentId);
+                final int position = StaffRhythm.notePosition(note);
                 final double y = top + position * 5 - (position.isEven ? 5 : 0);
                 final DrumInstrument instrument = DrumKit.requireById(
                   note.instrumentId,
                 );
                 final NoteArticulation articulation =
-                    instrument.supportsArticulation(note.articulation)
+                    note.canDisplayArticulation(instrument)
                     ? note.articulation
                     : NoteArticulation.normal;
                 final double dotOffset = articulation == NoteArticulation.ghost

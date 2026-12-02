@@ -116,7 +116,11 @@ final class WebAudioEngine {
           continue;
         }
         if (_closesHiHat(note)) {
-          closeHatTicks.add(offset + note.musicalPosition.approximateTicks);
+          closeHatTicks.add(
+            offset +
+                note.musicalPosition.approximateTicks +
+                measure.playbackDelayFor(note),
+          );
         }
       }
       offset += measure.lengthTicks;
@@ -130,6 +134,7 @@ final class WebAudioEngine {
           continue;
         }
         final double tick = offset + note.musicalPosition.approximateTicks;
+        final principalDelay = measure.playbackDelayFor(note);
         final defaultSampleKey = DrumSamples.keyFor(note);
         final String sampleKey =
             pattern.instrumentSamples.containsKey(note.instrumentId)
@@ -166,7 +171,7 @@ final class WebAudioEngine {
                   sampleKey: graceSampleKey,
                   defaultSampleKey: graceDefaultKey,
                   instrumentId: grace.instrumentId,
-                  gain: graceGroup.playbackGainFor(note.velocity),
+                  gain: graceGroup.playbackGainFor(note.velocity, hit: grace),
                   accented: grace.articulation == NoteArticulation.accent,
                   chokeTick: grace.technique == DrumTechnique.choked
                       ? tick + graceGroup.offsetForHit(grace) + 120
@@ -181,11 +186,13 @@ final class WebAudioEngine {
               note.roll?.strokeOffsets(note.musicalDuration) ??
               const <double>[0];
           for (final (strokeIndex, strokeOffset) in strokeOffsets.indexed) {
-            final double strokeTick = tick + strokeOffset;
+            final double strokeTick = tick + principalDelay + strokeOffset;
             events.add(
               _PlaybackEvent(
                 tick: strokeTick,
-                anchorTick: graceGroup == null ? null : tick,
+                anchorTick: graceGroup == null && principalDelay == 0
+                    ? null
+                    : tick,
                 note: (measureId: measure.id, noteId: note.id),
                 sampleKey: sampleKey,
                 defaultSampleKey: defaultSampleKey,
@@ -211,11 +218,13 @@ final class WebAudioEngine {
                 note.roll?.strokeOffsets(note.musicalDuration) ??
                 const <double>[0];
             for (final (strokeIndex, strokeOffset) in strokeOffsets.indexed) {
-              final double strokeTick = tick + strokeOffset;
+              final double strokeTick = tick + principalDelay + strokeOffset;
               events.add(
                 _PlaybackEvent(
                   tick: strokeTick,
-                  anchorTick: graceGroup == null ? null : tick,
+                  anchorTick: graceGroup == null && principalDelay == 0
+                      ? null
+                      : tick,
                   note: (measureId: measure.id, noteId: note.id),
                   sampleKey: fallback,
                   defaultSampleKey: fallback,

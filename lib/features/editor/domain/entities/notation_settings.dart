@@ -14,6 +14,8 @@ final class NotationSettings {
     this.tripletFeel,
     this.suppressedAutoRestKeys = const [],
     this.enteredRestStaffOffsets = const {},
+    this.importedRestVoices = const {},
+    this.importedBeatText = const {},
   });
   final List<int> beatGroups;
   final bool detectTuplets;
@@ -31,6 +33,8 @@ final class NotationSettings {
   /// Vertical staff-step offsets for entered rests, keyed by their musical
   /// voice and span so they survive project export/import and database saves.
   final Map<String, int> enteredRestStaffOffsets;
+  final Map<String, int> importedRestVoices;
+  final Map<String, String> importedBeatText;
 
   static String autoRestKey(
     int voice,
@@ -119,8 +123,16 @@ final class NotationSettings {
     bool clearTripletFeel = false,
     List<String>? suppressedAutoRestKeys,
     Map<String, int>? enteredRestStaffOffsets,
+    Map<String, int>? importedRestVoices,
+    Map<String, String>? importedBeatText,
   }) => NotationSettings(
     beatGroups: List.unmodifiable(beatGroups ?? this.beatGroups),
+    importedRestVoices: Map.unmodifiable(
+      importedRestVoices ?? this.importedRestVoices,
+    ),
+    importedBeatText: Map.unmodifiable(
+      importedBeatText ?? this.importedBeatText,
+    ),
     detectTuplets: detectTuplets ?? this.detectTuplets,
     tuplets: List.unmodifiable(tuplets ?? this.tuplets),
     inputGrids: List.unmodifiable(inputGrids ?? this.inputGrids),
@@ -134,6 +146,8 @@ final class NotationSettings {
   );
   Map<String, Object> toJson() => {
     'beatGroups': beatGroups,
+    if (importedRestVoices.isNotEmpty) 'importedRestVoices': importedRestVoices,
+    if (importedBeatText.isNotEmpty) 'importedBeatText': importedBeatText,
     'detectTuplets': detectTuplets,
     'tuplets': [for (final t in tuplets) t.toJson()],
     if (inputGrids.isNotEmpty)
@@ -155,6 +169,12 @@ final class NotationSettings {
           : TripletFeel.values.byName(value['tripletFeel'] as String),
       beatGroups: List<int>.unmodifiable(
         (value['beatGroups'] as List? ?? []).cast<int>(),
+      ),
+      importedRestVoices: Map<String, int>.unmodifiable(
+        (value['importedRestVoices'] as Map? ?? {}).cast<String, int>(),
+      ),
+      importedBeatText: Map<String, String>.unmodifiable(
+        (value['importedBeatText'] as Map? ?? {}).cast<String, String>(),
       ),
       detectTuplets: value['detectTuplets'] as bool? ?? true,
       inputGrids: List.unmodifiable([

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/triplet_feel.dart';
 import 'staff_glyphs.dart';
+import 'staff_measure_layout.dart';
 
 /// Screen and PDF consume the same header primitives, outside the notation body.
 sealed class HeaderPrimitive {
@@ -79,6 +80,9 @@ final class StaffHeaderLayout {
     return rows * 26.0 +
         (pattern.measures.any((m) => m.notation.tripletFeel != null) ? 66 : 0) +
         (pattern.measures.any((m) => m.sectionName != null) ? 18 : 0) +
+        (pattern.measures.any((m) => m.notation.importedBeatText.isNotEmpty)
+            ? 16
+            : 0) +
         8;
   }
 
@@ -104,6 +108,9 @@ final class StaffHeaderLayout {
     final sectionY =
         feelY +
         (pattern.measures.any((m) => m.notation.tripletFeel != null) ? 66 : 0);
+    final beatTextY =
+        sectionY +
+        (pattern.measures.any((m) => m.sectionName != null) ? 18 : 0);
     var left = 60.0;
     absolute = 0;
     for (var i = 0; i < pattern.measureCount; i++) {
@@ -189,6 +196,12 @@ final class StaffHeaderLayout {
             Rect.fromLTWH(left + 10, sectionY, available, 16),
           ),
         );
+      }
+      for (final entry in bar.notation.importedBeatText.entries) {
+        final tick = int.tryParse(entry.key);
+        if (tick == null || tick < 0 || tick >= bar.lengthTicks) continue;
+        final x = left + StaffMeasureLayout(bar, width).x(tick.toDouble());
+        primitives.add(HeaderText(entry.value, Offset(x, beatTextY + 2), 9));
       }
       left += width;
       absolute += bar.lengthTicks;

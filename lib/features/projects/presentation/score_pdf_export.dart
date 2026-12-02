@@ -273,8 +273,8 @@ class _ScoreSvgPainter {
   }) {
     final ordered = [...notes]
       ..sort((a, b) {
-        final int positionOrder = StaffRhythm.position(a.instrumentId)
-            .compareTo(StaffRhythm.position(b.instrumentId));
+        final int positionOrder = StaffRhythm.notePosition(a)
+            .compareTo(StaffRhythm.notePosition(b));
         if (positionOrder != 0) return positionOrder;
         return DrumKit.all
             .indexWhere((instrument) => instrument.id == a.instrumentId)
@@ -289,8 +289,8 @@ class _ScoreSvgPainter {
     for (var index = 1; index <= ordered.length; index++) {
       final bool clusterEnded =
           index == ordered.length ||
-          StaffRhythm.position(ordered[index].instrumentId) -
-                  StaffRhythm.position(ordered[index - 1].instrumentId) >
+          StaffRhythm.notePosition(ordered[index]) -
+                  StaffRhythm.notePosition(ordered[index - 1]) >
               1;
       if (!clusterEnded) continue;
       final cluster = ordered.sublist(clusterStart, index);
@@ -306,7 +306,7 @@ class _ScoreSvgPainter {
                 .where(
                   (note) =>
                       note.id != crossHeads.single.id &&
-                      (StaffRhythm.position(note.instrumentId) -
+                      (StaffRhythm.notePosition(note) -
                                   StaffRhythm.position(
                                     crossHeads.single.instrumentId,
                                   ))
@@ -424,11 +424,7 @@ class _ScoreSvgPainter {
       final token = tokens[index];
       if (token.isSpacer) continue;
       final up = directions[index];
-      final double stemEnd =
-          (up ? 47 : 169) +
-          _top -
-          StaffPainter.staffLinesTop +
-          (up ? -1 : 1) * lane.engravingLevel * 18;
+      final stemEnd = StaffOrnamentLayout.stemEnd(lane, index, _top, up: up);
       final double xx = x(token.positionTicks) + lane.engravingOffset;
       if (token.isRest) {
         _rest(
@@ -445,7 +441,7 @@ class _ScoreSvgPainter {
         final headOffsets = _headOffsets(token.notes, stemsUp: up);
         for (final note in token.notes) {
           final instrument = DrumKit.requireById(note.instrumentId);
-          final int position = StaffRhythm.position(note.instrumentId);
+          final int position = StaffRhythm.notePosition(note);
           final double yy =
               _top + position * 5 + _cowbellHeadOffsetY(instrument);
           final double headX =
@@ -472,8 +468,7 @@ class _ScoreSvgPainter {
             _drawInterText(sticking.label, headX, 12, 12, fill: '#3A3A3A');
           }
           final bool articulationAtAttack = note.tick == token.tick;
-          final articulation =
-              instrument.supportsArticulation(note.articulation)
+          final articulation = note.canDisplayArticulation(instrument)
               ? note.articulation
               : NoteArticulation.normal;
           if (articulationAtAttack &&
@@ -631,7 +626,7 @@ class _ScoreSvgPainter {
         if (token.baseDuration >= 3840) {
           final rolled = token.notes.where((n) => n.roll != null).firstOrNull;
           if (rolled?.roll case final RollSpec roll) {
-            final yy = _top + StaffRhythm.position(rolled!.instrumentId) * 5;
+            final yy = _top + StaffRhythm.notePosition(rolled!) * 5;
             if (roll.kind == RollKind.buzz) {
               _drawGlyph(
                 'bravura',
@@ -673,7 +668,7 @@ class _ScoreSvgPainter {
                 );
         final double stemStart =
             _top +
-            StaffRhythm.position(anchor.instrumentId) * 5 +
+            StaffRhythm.notePosition(anchor) * 5 +
             _cowbellHeadOffsetY(anchorInstrument) +
             StaffGlyphs.stemAttachmentOffset(
               anchorInstrument,
@@ -717,10 +712,7 @@ class _ScoreSvgPainter {
         if (token.tieToNext && next != null) {
           for (final note in token.notes) {
             if (!next.sourceIds.contains(note.id)) continue;
-            final y =
-                _top +
-                StaffRhythm.position(note.instrumentId) * 5 +
-                (up ? 7 : -7);
+            final y = _top + StaffRhythm.notePosition(note) * 5 + (up ? 7 : -7);
             final endX = x(next.positionTicks) - 5;
             _body.write(
               '<path d="M${_n(_x(xx + 5))} ${_n(_y(y))} Q${_n(_x((xx + endX) / 2))} ${_n(_y(y + (up ? 9 : -9)))} ${_n(_x(endX))} ${_n(_y(y))}" fill="none" stroke="$_ink" stroke-width="${_n(_x(1.1))}"/>',
@@ -786,7 +778,7 @@ class _ScoreSvgPainter {
         } else {
           final headOffsets = _headOffsets(token.notes, stemsUp: up);
           for (final note in token.notes) {
-            final int position = StaffRhythm.position(note.instrumentId);
+            final int position = StaffRhythm.notePosition(note);
             final DrumInstrument instrument = DrumKit.requireById(
               note.instrumentId,
             );
@@ -796,7 +788,7 @@ class _ScoreSvgPainter {
                 (position.isEven ? 5 : 0) +
                 _cowbellHeadOffsetY(instrument);
             final NoteArticulation articulation =
-                instrument.supportsArticulation(note.articulation)
+                note.canDisplayArticulation(instrument)
                 ? note.articulation
                 : NoteArticulation.normal;
             final double dotOffset = articulation == NoteArticulation.ghost

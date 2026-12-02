@@ -7,3 +7,11 @@ License: mediabunny-LICENSE.txt, distributed alongside the executable bundle.
 Vendored from dist/bundles/mediabunny.min.mjs; only the filename extension changed
 to .js so ordinary static hosts serve the JavaScript module with the right MIME.
 The application's export path uses no CDN or remote service.
+
+## alphaTab 1.9.0
+
+Unmodified alphaTab core module from the pinned npm package
+"@coderline/alphatab@1.9.0", used by the local Guitar Pro import worker.
+License: MPL-2.0 (alphatab-LICENSE.txt).
+Source: https://github.com/CoderLine/alphaTab/tree/v1.9.0
+Package: https://www.npmjs.com/package/@coderline/alphatab/v/1.9.0

@@ -1297,7 +1297,7 @@ class _ScoreViewState extends ConsumerState<ScoreView>
       exactPosition: note.musicalPosition,
       center: Offset(
         left + geometry.x(note.musicalPosition.approximateTicks),
-        painter.staffTop + StaffRhythm.position(note.instrumentId) * 5,
+        painter.staffTop + StaffRhythm.notePosition(note) * 5,
       ),
       existingNoteId: note.id,
     );

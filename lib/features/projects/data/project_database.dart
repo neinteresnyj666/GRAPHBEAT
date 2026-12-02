@@ -88,6 +88,8 @@ class Hits extends Table {
   IntColumn get articulationBaseVelocity => integer().nullable()();
   TextColumn get articulationBaseArticulation => text().nullable()();
   TextColumn get stemDirection => text().nullable()();
+  IntColumn get importedVoice => integer().nullable()();
+  IntColumn get importedStaffPosition => integer().nullable()();
   TextColumn get linearStemDirection => text().nullable()();
   BoolColumn get tieToNext => boolean().withDefault(const Constant(false))();
   TextColumn get teacherComment => text().nullable()();
@@ -266,7 +268,7 @@ class ProjectDatabase extends _$ProjectDatabase {
       );
 
   @override
-  int get schemaVersion => 31;
+  int get schemaVersion => 33;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -333,6 +335,12 @@ class ProjectDatabase extends _$ProjectDatabase {
       if (from < 29 &&
           !await _hasColumn('hits', 'articulation_base_articulation')) {
         await m.addColumn(hits, hits.articulationBaseArticulation);
+      }
+      if (from < 33 && !await _hasColumn('hits', 'imported_voice')) {
+        await m.addColumn(hits, hits.importedVoice);
+      }
+      if (from < 32 && !await _hasColumn('hits', 'imported_staff_position')) {
+        await m.addColumn(hits, hits.importedStaffPosition);
       }
       if (from < 31 && !await _hasColumn('hits', 'tie_to_next')) {
         await m.addColumn(hits, hits.tieToNext);
@@ -560,6 +568,11 @@ class ProjectDatabase extends _$ProjectDatabase {
                             if (note.stemDirection != StemDirection.automatic)
                               'stemDirection': note.stemDirection.name,
                             if (note.tieToNext) 'tieToNext': true,
+                            if (note.importedVoice != null)
+                              'importedVoice': note.importedVoice,
+                            if (note.importedStaffPosition != null)
+                              'importedStaffPosition':
+                                  note.importedStaffPosition,
                             if (note.linearStemDirection != null)
                               'linearStemDirection':
                                   note.linearStemDirection!.name,
@@ -644,6 +657,8 @@ class ProjectDatabase extends _$ProjectDatabase {
               ),
               linearStemDirection: Value(n.linearStemDirection?.name),
               tieToNext: Value(n.tieToNext),
+              importedStaffPosition: Value(n.importedStaffPosition),
+              importedVoice: Value(n.importedVoice),
               teacherComment: Value(n.teacherComment),
             ),
         ]),
@@ -749,6 +764,8 @@ class ProjectDatabase extends _$ProjectDatabase {
                     ? StemDirection.automatic
                     : StemDirection.values.byName(n.stemDirection!),
                 tieToNext: n.tieToNext,
+                importedStaffPosition: n.importedStaffPosition,
+                importedVoice: n.importedVoice,
                 linearStemDirection: n.linearStemDirection == null
                     ? null
                     : StemDirection.values.byName(n.linearStemDirection!),
@@ -900,6 +917,8 @@ class ProjectDatabase extends _$ProjectDatabase {
                       )
                     : StemDirection.automatic,
                 tieToNext: rawNote['tieToNext'] == true,
+                importedStaffPosition: rawNote['importedStaffPosition'] as int?,
+                importedVoice: rawNote['importedVoice'] as int?,
                 linearStemDirection: rawNote['linearStemDirection'] is String
                     ? StemDirection.values.byName(
                         rawNote['linearStemDirection'] as String,
@@ -994,6 +1013,9 @@ Map<String, Object>? _encodeExactTimeMap(DrumNote note) {
 Object _encodeGraceGroup(GraceGroup group) => <String, Object>{
   'kind': group.kind.name,
   if (group.gainScale != null) 'gainScale': group.gainScale!,
+  if (group.useHitVelocity) 'useHitVelocity': true,
+  if (group.principalDelayTicks != 0)
+    'principalDelayTicks': group.principalDelayTicks,
   if (group.pair != null) 'pair': GracePairCodec.encode(group.pair!),
   'hits': <Object>[
     for (final GraceHit hit in group.hits)
@@ -1085,6 +1107,8 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
   return GraceGroup(
     kind: kind,
     gainScale: (raw['gainScale'] as num?)?.toDouble(),
+    useHitVelocity: raw['useHitVelocity'] == true,
+    principalDelayTicks: raw['principalDelayTicks'] as int? ?? 0,
     hits: hits,
     pair: GracePairCodec.decode(raw['pair']),
   );

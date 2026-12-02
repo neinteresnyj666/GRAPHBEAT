@@ -350,6 +350,26 @@ abstract final class DrumKit {
     glyph: NoteheadGlyph.circleCross,
     supportsGhost: false,
   );
+  static const secondCrash = DrumInstrument(
+    id: 'crash-2',
+    name: 'Crash 2',
+    shortName: 'C2',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 57,
+    glyph: NoteheadGlyph.cross,
+    supportsGhost: false,
+  );
+  static const secondRide = DrumInstrument(
+    id: 'ride-2',
+    name: 'Ride 2',
+    shortName: 'R2',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 59,
+    glyph: NoteheadGlyph.cross,
+    supportsGhost: false,
+  );
   static const List<DrumInstrument> all = <DrumInstrument>[
     halfOpenHiHat,
     sideStick,
@@ -368,7 +388,9 @@ abstract final class DrumKit {
     midTom,
     lowTom,
     crash,
+    secondCrash,
     ride,
+    secondRide,
     rideBell,
     china,
     splash,
@@ -397,7 +419,9 @@ abstract final class DrumKit {
     'mid-tom': midTom,
     'low-tom': lowTom,
     'crash': crash,
+    'crash-2': secondCrash,
     'ride': ride,
+    'ride-2': secondRide,
     'ride-bell': rideBell,
     'china': china,
     'splash': splash,

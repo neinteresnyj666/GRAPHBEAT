@@ -63,8 +63,8 @@ abstract final class StaffGlyphs {
         .toList();
     final candidates = centeredHeads.isEmpty ? notes : centeredHeads;
     return candidates.reduce((a, b) {
-      final int aPosition = StaffRhythm.position(a.instrumentId);
-      final int bPosition = StaffRhythm.position(b.instrumentId);
+      final int aPosition = StaffRhythm.notePosition(a);
+      final int bPosition = StaffRhythm.notePosition(b);
       return (stemsUp ? bPosition > aPosition : bPosition < aPosition) ? b : a;
     });
   }

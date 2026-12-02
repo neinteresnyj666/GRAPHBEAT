@@ -1,6 +1,7 @@
 import '../../domain/entities/note.dart';
 import '../../domain/services/staff_rhythm.dart';
 
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'staff_glyphs.dart';
@@ -49,5 +50,55 @@ abstract final class StaffOrnamentLayout {
           ),
         ],
     ];
+  }
+
+  static final _sourceStemRows = Expando<List<double>>();
+
+  /// Imported voices place each stem relative to its heads. Connected beats
+  /// share one horizontal rail, including all secondary beam levels.
+  static double stemEnd(
+    NotationVoice voice,
+    int index,
+    double staffTop, {
+    required bool up,
+  }) {
+    final token = voice.tokens[index];
+    if (!token.notes.any((note) => note.importedVoice != null)) {
+      return staffTop +
+          (up ? -41 : 81) +
+          (up ? -1 : 1) * voice.engravingLevel * 18;
+    }
+    final positions = _sourceStemRows[voice] ??= _importedStemPositions(voice);
+    return staffTop + positions[index];
+  }
+
+  static List<double> _importedStemPositions(NotationVoice voice) {
+    final positions = List<double>.filled(voice.tokens.length, 0);
+    final directions = voice.directions;
+    for (var first = 0; first < positions.length;) {
+      final up = directions[first];
+      var last = first;
+      while (last + 1 < positions.length &&
+          voice.beams[last].forward > 0 &&
+          directions[last + 1] == up) {
+        last++;
+      }
+      var end = up ? double.infinity : double.negativeInfinity;
+      for (var i = first; i <= last; i++) {
+        final token = voice.tokens[i];
+        final length = 34.0 + math.max(0, token.beams - 2) * 6;
+        for (final note in token.notes) {
+          final head = StaffRhythm.notePosition(note) * 5.0;
+          end = up
+              ? math.min(end, head - length)
+              : math.max(end, head + length);
+        }
+      }
+      for (var i = first; i <= last; i++) {
+        positions[i] = end.isFinite ? end : 0;
+      }
+      first = last + 1;
+    }
+    return positions;
   }
 }

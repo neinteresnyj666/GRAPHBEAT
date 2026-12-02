@@ -8,6 +8,7 @@ import '../../domain/entities/note.dart';
 import '../../domain/services/staff_rhythm.dart';
 import 'staff_glyphs.dart';
 import 'staff_measure_layout.dart';
+import 'staff_ornament_layout.dart';
 
 /// Shared screen/PDF placement. Rests in independent voices are valid, but
 /// their ink must not cover noteheads, stems, beams or another rest.
@@ -94,18 +95,19 @@ abstract final class StaffRestLayout {
         final token = voice.tokens[i];
         if (token.isRest) continue;
         final xx = x(token.positionTicks) + voice.engravingOffset,
-            rail =
-                (directions[i] ? 47.0 : 169.0) +
-                staffTop -
-                88 +
-                (directions[i] ? -1 : 1) * voice.engravingLevel * 18;
+            rail = StaffOrnamentLayout.stemEnd(
+              voice,
+              i,
+              staffTop,
+              up: directions[i],
+            );
         for (final note in token.notes) {
-          final yy = staffTop + StaffRhythm.position(note.instrumentId) * 5;
+          final yy = staffTop + StaffRhythm.notePosition(note) * 5;
           final clustered = token.notes.any(
             (other) =>
                 other.id != note.id &&
-                (StaffRhythm.position(other.instrumentId) -
-                            StaffRhythm.position(note.instrumentId))
+                (StaffRhythm.notePosition(other) -
+                            StaffRhythm.notePosition(note))
                         .abs() <=
                     1,
           );
@@ -230,6 +232,13 @@ abstract final class StaffRestLayout {
             staffTop: staffTop,
             lane: voice.lane,
           ) +
+          (multipleVoices &&
+                  !voice.defaultUp &&
+                  voice.tokens.any(
+                    (t) => t.notes.any((n) => n.instrumentId == 'kick'),
+                  )
+              ? StaffRhythm.position('kick') * 5.0 - 35
+              : 0) +
           authoredOffset * 5.0;
       final sharedY = staffTop + 20;
       final minY = rests

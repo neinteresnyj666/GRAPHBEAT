@@ -33,7 +33,7 @@ abstract final class PatternCodec {
     bool pretty = true,
   }) => (pretty ? const JsonEncoder.withIndent('  ') : const JsonEncoder())
       .convert({
-        'version': 26,
+        'version': 28,
         'ppq': 960,
         'name': p.name,
         'tempo': p.tempo,
@@ -95,6 +95,10 @@ abstract final class PatternCodec {
                     if (n.stemDirection != StemDirection.automatic)
                       'stemDirection': n.stemDirection.name,
                     if (n.tieToNext) 'tieToNext': true,
+                    if (n.importedVoice != null)
+                      'importedVoice': n.importedVoice,
+                    if (n.importedStaffPosition != null)
+                      'importedStaffPosition': n.importedStaffPosition,
                     if (n.linearStemDirection != null)
                       'linearStemDirection': n.linearStemDirection!.name,
                     if (n.dynamicMark != DynamicMark.none)
@@ -152,6 +156,10 @@ abstract final class PatternCodec {
                           if (note.stemDirection != StemDirection.automatic)
                             'stemDirection': note.stemDirection.name,
                           if (note.tieToNext) 'tieToNext': true,
+                          if (note.importedVoice != null)
+                            'importedVoice': note.importedVoice,
+                          if (note.importedStaffPosition != null)
+                            'importedStaffPosition': note.importedStaffPosition,
                           if (note.linearStemDirection != null)
                             'linearStemDirection':
                                 note.linearStemDirection!.name,
@@ -226,7 +234,9 @@ abstract final class PatternCodec {
               version != 23 &&
               version != 24 &&
               version != 25 &&
-              version != 26) ||
+              version != 26 &&
+              version != 27 &&
+              version != 28) ||
           p['ppq'] != 960) {
         throw const FormatException('Unsupported project version or PPQ.');
       }
@@ -401,6 +411,10 @@ abstract final class PatternCodec {
                   ? StemDirection.values.byName(n['stemDirection'] as String)
                   : StemDirection.automatic,
               tieToNext: fileVersion >= 22 && n['tieToNext'] == true,
+              importedStaffPosition: _importedStaffPosition(
+                n['importedStaffPosition'],
+              ),
+              importedVoice: _importedVoice(n['importedVoice']),
               linearStemDirection:
                   fileVersion >= 21 && n['linearStemDirection'] is String
                   ? StemDirection.values.byName(
@@ -724,6 +738,10 @@ abstract final class PatternCodec {
               ? StemDirection.values.byName(item['stemDirection'] as String)
               : StemDirection.automatic,
           tieToNext: fileVersion >= 22 && item['tieToNext'] == true,
+          importedStaffPosition: _importedStaffPosition(
+            item['importedStaffPosition'],
+          ),
+          importedVoice: _importedVoice(item['importedVoice']),
           linearStemDirection:
               fileVersion >= 21 && item['linearStemDirection'] is String
               ? StemDirection.values.byName(
@@ -769,6 +787,18 @@ abstract final class PatternCodec {
     return validated.notes;
   }
 
+  static int? _importedVoice(Object? value) {
+    if (value == null) return null;
+    if (value is int && value >= 0 && value <= 3) return value;
+    throw const FormatException('Invalid imported notation voice.');
+  }
+
+  static int? _importedStaffPosition(Object? value) {
+    if (value == null) return null;
+    if (value is int && value >= -12 && value <= 20) return value;
+    throw const FormatException('Invalid imported staff position.');
+  }
+
   static bool _sameMusicalNotes(List<DrumNote> a, List<DrumNote> b) {
     if (a.length != b.length) return false;
     String key(DrumNote note) =>
@@ -792,6 +822,9 @@ abstract final class PatternCodec {
     return <String, Object>{
       'kind': group.kind.name,
       if (group.gainScale != null) 'gainScale': group.gainScale!,
+      if (group.useHitVelocity) 'useHitVelocity': true,
+      if (group.principalDelayTicks != 0)
+        'principalDelayTicks': group.principalDelayTicks,
       if (group.pair != null)
         'pair': GracePairCodec.encode(group.pair!, includeIds: false),
       'hits': <Object>[
@@ -950,6 +983,8 @@ abstract final class PatternCodec {
       return GraceGroup(
         kind: kind,
         gainScale: (raw['gainScale'] as num?)?.toDouble(),
+        useHitVelocity: raw['useHitVelocity'] == true,
+        principalDelayTicks: raw['principalDelayTicks'] as int? ?? 0,
         hits: hits,
         pair: GracePairCodec.decode(raw['pair'], preserveIds: false),
       );

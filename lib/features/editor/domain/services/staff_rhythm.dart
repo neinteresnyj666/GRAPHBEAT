@@ -174,6 +174,9 @@ abstract final class StaffRhythm {
       (BigInt.from(value.numerator) * BigInt.from(unit.denominator)) %
           (BigInt.from(value.denominator) * BigInt.from(unit.numerator)) ==
       BigInt.zero;
+  static bool _hasSourceVoices(Measure bar) =>
+      bar.notes.any((note) => note.importedVoice != null) ||
+      bar.notation.importedRestVoices.isNotEmpty;
   static MusicalPosition _min(MusicalPosition a, MusicalPosition b) =>
       a.compareTo(b) < 0 ? a : b;
 
@@ -186,6 +189,9 @@ abstract final class StaffRhythm {
       _buildPlan(_expandedRolls(bar, sources), mode),
       sources,
     );
+    if (mode == StaffVoicing.linear && _hasSourceVoices(bar)) {
+      return _suppressAutomaticRests(result, bar.notation);
+    }
     final NotationPlan withSuppressedRests = _coalesceCommonRests(
       _suppressAutomaticRests(
         _alignRestSpelling(_suppressAutomaticRests(result, bar.notation)),
@@ -733,7 +739,8 @@ abstract final class StaffRhythm {
   }) {
     // Explicit local regions own only their instruments. Separate incompatible
     // scopes before voice allocation; legacy 3:2 analysis stays unchanged.
-    if (partition && _requiresIndependentLanes(bar, mode)) {
+    final sourceVoices = mode == StaffVoicing.linear && _hasSourceVoices(bar);
+    if (!sourceVoices && partition && _requiresIndependentLanes(bar, mode)) {
       final noteBuckets = <String, List<DrumNote>>{};
       final restBuckets = <String, List<StaffRest>>{};
       final instrumentBuckets = <String, Set<String>>{};
@@ -866,26 +873,27 @@ abstract final class StaffRhythm {
     }
     final meter = NotationMeter(bar.timeSignature, bar.notation);
     final voices = <NotationVoice>[];
-    for (var profile = 0; profile < mode.voiceCount; profile++) {
-      final notes =
-          bar.notes
-              .where(
-                (n) =>
-                    mode.voiceOf(DrumKit.requireById(n.instrumentId)) ==
-                    profile,
-              )
-              .toList()
-            ..sort((a, b) {
-              final time = a.musicalPosition.compareTo(b.musicalPosition);
-              if (time != 0) return time;
-              final instrument = a.instrumentId.compareTo(b.instrumentId);
-              return instrument != 0 ? instrument : a.id.compareTo(b.id);
-            });
-      final rests = bar.rests
-          .where(
-            (r) => mode.voiceOf(DrumKit.requireById(r.instrumentId)) == profile,
-          )
-          .toList();
+    int noteVoice(DrumNote note) => sourceVoices
+        ? note.importedVoice ?? 0
+        : mode.voiceOf(DrumKit.requireById(note.instrumentId));
+    int restVoice(StaffRest rest) => sourceVoices
+        ? bar.notation.importedRestVoices[NotationSettings.enteredRestKey(
+                rest.instrumentId,
+                rest.tick,
+                rest.durationTicks,
+              )] ??
+              0
+        : mode.voiceOf(DrumKit.requireById(rest.instrumentId));
+    final profiles = sourceVoices ? 4 : mode.voiceCount;
+    for (var profile = 0; profile < profiles; profile++) {
+      final notes = bar.notes.where((n) => noteVoice(n) == profile).toList()
+        ..sort((a, b) {
+          final time = a.musicalPosition.compareTo(b.musicalPosition);
+          if (time != 0) return time;
+          final instrument = a.instrumentId.compareTo(b.instrumentId);
+          return instrument != 0 ? instrument : a.id.compareTo(b.id);
+        });
+      final rests = bar.rests.where((r) => restVoice(r) == profile).toList();
       final emptyHints = bar.notation.tuplets
           .where(
             (g) =>
@@ -930,8 +938,7 @@ abstract final class StaffRhythm {
               !bar.notes.any(
                 (n) =>
                     n.musicalPosition == onset &&
-                    mode.voiceOf(DrumKit.requireById(n.instrumentId)) ==
-                        mode.voiceOf(DrumKit.requireById(rest.instrumentId)),
+                    noteVoice(n) == restVoice(rest),
               )) {
             continue;
           }
@@ -1168,14 +1175,24 @@ abstract final class StaffRhythm {
             compact.any(
               (t) => t.notes.any((n) => n.linearStemDirection != null),
             );
-        final baseline = manualLinear
-            ? stemDirections(compact, links, defaultUp: profile == 0)
+        final splitImported =
+            mode != StaffVoicing.linear &&
+            notes.any((note) => note.importedVoice != null);
+        final baseline = manualLinear || splitImported
+            ? stemDirections(
+                compact,
+                links,
+                defaultUp: profile == 0,
+                useImportedDirections: !splitImported,
+              )
             : null;
         final directions = baseline == null
             ? null
             : <bool>[
                 for (var i = 0; i < compact.length; i++)
-                  _linearDirection(compact[i], baseline[i], profile == 0),
+                  manualLinear
+                      ? _linearDirection(compact[i], baseline[i], profile == 0)
+                      : baseline[i],
               ];
         // Only manual Linear engraving partitions existing beams. Musical
         // tokens, spelling, rests, ties and the other voicings stay unchanged.
@@ -1621,7 +1638,16 @@ abstract final class StaffRhythm {
     Set<String> restSourceIds = const {},
     int restStaffOffset = 0,
   }) {
-    if (restSourceIds.isNotEmpty) {
+    final sourceValue =
+        notes.isNotEmpty &&
+        sustained &&
+        notes.every(
+          (note) =>
+              note.importedVoice != null &&
+              note.musicalPosition == start &&
+              note.musicalEnd == end,
+        );
+    if (restSourceIds.isNotEmpty || sourceValue) {
       final group = _groupAt(start, groups);
       final length = end - start;
       final written = group == null
@@ -1639,7 +1665,7 @@ abstract final class StaffRhythm {
           StaffToken(
             start.approximateTicks.round(),
             length.approximateTicks.round(),
-            const [],
+            notes,
             exactPosition: start,
             exactDuration: length,
             tupletId: group?.id,
@@ -1800,6 +1826,7 @@ abstract final class StaffRhythm {
     List<StaffToken> tokens,
     List<StaffBeamLink> links, {
     required bool defaultUp,
+    bool useImportedDirections = true,
   }) {
     final result = List<bool>.filled(tokens.length, defaultUp);
     var start = 0;
@@ -1811,6 +1838,7 @@ abstract final class StaffRhythm {
       final requested = <bool>{};
       for (var i = start; i <= end; i++) {
         final overrides = tokens[i].notes
+            .where((n) => useImportedDirections || n.importedVoice == null)
             .map((n) => n.stemDirection)
             .where((d) => d != StemDirection.automatic)
             .toSet();
@@ -1941,18 +1969,22 @@ abstract final class StaffRhythm {
   }
 
   // Half-space offsets from the top (F5) staff line. Cymbals sit above drums.
+  static int notePosition(DrumNote note) => position(note.instrumentId);
+
   static int position(String id) =>
       switch (id == 'pedal-hi-hat' ? id : DrumKit.familyId(id)) {
         'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' => -1,
         'crash' || 'splash' || 'china' => -4,
+        'crash-2' => -2,
         'stack' => -3,
         'ride' || 'ride-bell' => 0,
+        'ride-2' => 1,
         'cowbell' => -1,
         'high-tom' => 1,
         'mid-tom' => 2,
         'snare' => 3,
         'low-tom' => 5,
-        'kick' => 7,
+        'kick' => 8,
         'pedal-hi-hat' => 9,
         _ => 3,
       };

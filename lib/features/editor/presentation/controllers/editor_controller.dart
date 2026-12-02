@@ -115,7 +115,7 @@ final class EditorController extends Notifier<EditorState> {
         notesByMeasure[destinationIndex].add(
           note.copyWith(
             instrumentId: target.instrumentId,
-            articulation: instrument.supportsArticulation(note.articulation)
+            articulation: note.canDisplayArticulation(instrument)
                 ? note.articulation
                 : NoteArticulation.normal,
             tick: localPosition.approximateTicks.round(),
@@ -184,7 +184,7 @@ final class EditorController extends Notifier<EditorState> {
       );
       final DrumNote moved = note.copyWith(
         instrumentId: entry.value.instrumentId,
-        articulation: instrument.supportsArticulation(note.articulation)
+        articulation: note.canDisplayArticulation(instrument)
             ? note.articulation
             : NoteArticulation.normal,
         tick: localPosition.approximateTicks.round(),
@@ -4257,6 +4257,8 @@ final class EditorController extends Notifier<EditorState> {
             graceGroup: GraceGroup(
               kind: group.kind,
               gainScale: group.gainScale,
+              useHitVelocity: group.useHitVelocity,
+              principalDelayTicks: group.principalDelayTicks,
               pair: group.pair,
               hits: [
                 for (final h in group.hits)
@@ -4288,6 +4290,8 @@ final class EditorController extends Notifier<EditorState> {
           graceGroup: GraceGroup(
             kind: group.kind,
             gainScale: group.gainScale,
+            useHitVelocity: group.useHitVelocity,
+            principalDelayTicks: group.principalDelayTicks,
             hits: updated,
             pair: group.pair,
           ),
@@ -7332,6 +7336,8 @@ GraceGroup? _cloneGraceGroup(GraceGroup? group) {
   return GraceGroup(
     kind: group.kind,
     gainScale: group.gainScale,
+    useHitVelocity: group.useHitVelocity,
+    principalDelayTicks: group.principalDelayTicks,
     pair: group.pair == null
         ? null
         : GracePair(

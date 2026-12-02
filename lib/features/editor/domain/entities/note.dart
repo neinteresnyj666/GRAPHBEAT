@@ -102,7 +102,12 @@ final class GraceGroup {
     required List<GraceHit> hits,
     this.pair,
     this.gainScale,
+    this.useHitVelocity = false,
+    this.principalDelayTicks = 0,
   }) : hits = List<GraceHit>.unmodifiable(hits) {
+    if (principalDelayTicks < 0 || principalDelayTicks > 3840) {
+      throw ArgumentError('Invalid grace principal delay.');
+    }
     if (gainScale != null &&
         (!gainScale!.isFinite || gainScale! < 0 || gainScale! > 2)) {
       throw ArgumentError('Invalid grace gain scale.');
@@ -135,8 +140,11 @@ final class GraceGroup {
 
   /// Optional educational dynamics; null retains the editor's existing sound.
   final double? gainScale;
-  int offsetForHit(GraceHit hit) => -hit.delayTicksBefore;
-  double playbackGainFor(int principalVelocity) {
+  final bool useHitVelocity;
+  final int principalDelayTicks;
+  int offsetForHit(GraceHit hit) => principalDelayTicks - hit.delayTicksBefore;
+  double playbackGainFor(int principalVelocity, {GraceHit? hit}) {
+    if (useHitVelocity && hit != null) return hit.velocity / 127 * .38;
     final double principalGain = principalVelocity / 127 * .38;
     return principalGain *
         (gainScale ?? (kind == GraceGroupKind.flam ? 1.4 : 1));
@@ -353,6 +361,8 @@ final class DrumNote {
     this.articulationBaseArticulation,
     this.articulationBaseVelocity,
     this.teacherComment,
+    this.importedStaffPosition,
+    this.importedVoice,
     this.exactPosition,
     this.exactDuration,
     this.durationIsExplicit = false,
@@ -401,6 +411,14 @@ final class DrumNote {
   /// Velocity before an accent/ghost modifier, so toggling it off is lossless.
   final int? articulationBaseVelocity;
   final String? teacherComment;
+
+  /// Authored drum-head step relative to the top staff line of an import.
+  final int? importedStaffPosition;
+  final int? importedVoice;
+
+  bool canDisplayArticulation(DrumInstrument instrument) =>
+      instrument.supportsArticulation(articulation) ||
+      (importedVoice != null && articulation == NoteArticulation.ghost);
 
   /// Lossless PPQ-tick position for rhythmic values between integer ticks.
   /// [tick] remains the nearest-tick compatibility projection while existing
@@ -457,6 +475,8 @@ final class DrumNote {
     bool clearArticulationBaseVelocity = false,
     bool clearArticulationBase = false,
     String? teacherComment,
+    int? importedStaffPosition,
+    int? importedVoice,
     bool clearTeacherComment = false,
     MusicalPosition? exactPosition,
     MusicalPosition? exactDuration,
@@ -502,6 +522,12 @@ final class DrumNote {
       articulationBaseVelocity: clearArticulationBaseVelocity
           ? null
           : articulationBaseVelocity ?? this.articulationBaseVelocity,
+      importedStaffPosition:
+          importedStaffPosition ??
+          (nextInstrument == this.instrumentId
+              ? this.importedStaffPosition
+              : null),
+      importedVoice: importedVoice ?? this.importedVoice,
       teacherComment: clearTeacherComment
           ? null
           : teacherComment ?? this.teacherComment,

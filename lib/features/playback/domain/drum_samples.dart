@@ -19,10 +19,12 @@ abstract final class DrumSamples {
     'mid-tom': 'mid_tom.wav',
     'low-tom': 'low_tom.wav',
     'crash': 'crash.wav',
+    'crash-2': 'crash.wav',
     'ride': 'ride.wav',
     'ride-bell': 'ride_bell.wav',
     'china': 'china.wav',
     'cowbell': 'cowbell.wav',
+    'ride-2': 'ride.wav',
     'splash': 'splash.wav',
     'stack': 'stack.wav',
     // Temporary, replaceable takes for supported drum techniques.
