@@ -118,8 +118,8 @@ final class EditorState {
   late final List<String> visibleInstrumentIds = List.unmodifiable([
     for (final id in _instrumentFamilies)
       if (expandedInstrumentFamilies.contains(id) &&
-          DrumKit.variants.containsKey(id))
-        ...DrumKit.variants[id]!
+          DrumKit.expandedRows(id).isNotEmpty)
+        ...DrumKit.expandedRows(id)
       else
         id,
   ]);
@@ -129,7 +129,7 @@ final class EditorState {
   String rowIdFor(DrumNote note) {
     final family = DrumKit.familyId(note.instrumentId);
     return expandedInstrumentFamilies.contains(family)
-        ? DrumKit.variantId(note.instrumentId, note.technique)
+        ? DrumKit.expandedRowId(note.instrumentId, note.technique)
         : family;
   }
 

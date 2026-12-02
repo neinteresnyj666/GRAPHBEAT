@@ -19,6 +19,7 @@ import 'package:ostinato/features/editor/domain/entities/instrument.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern.dart';
 import 'package:ostinato/features/editor/domain/entities/grid_subdivision.dart';
+import 'package:ostinato/features/editor/domain/services/staff_rhythm.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
 import 'package:ostinato/features/editor/presentation/layout/notation_geometry.dart';
@@ -35,6 +36,80 @@ DrumPattern part(List<DrumNote> notes) {
 }
 
 void main() {
+  test(
+    'Crash and Kick expand into playable variants with shared compact geometry',
+    () {
+      final box = ProviderContainer.test();
+      addTearDown(box.dispose);
+      final source = part([
+        const DrumNote(
+          id: 'old-kick',
+          instrumentId: 'kick',
+          tick: 0,
+          durationTicks: 240,
+        ),
+        const DrumNote(
+          id: 'high-crash',
+          instrumentId: 'crash-choked',
+          tick: 480,
+          durationTicks: 240,
+        ),
+        const DrumNote(
+          id: 'medium-crash',
+          instrumentId: 'crash-2',
+          tick: 960,
+          durationTicks: 240,
+          technique: DrumTechnique.choked,
+        ),
+      ]);
+      final editor = box.read(editorControllerProvider.notifier)
+        ..openPattern(source);
+      EditorState state() => box.read(editorControllerProvider);
+      NotationGeometry geometry() => NotationGeometry(
+        measures: source.measures,
+        instruments: state().visibleInstruments,
+        grid: GridSubdivision.sixteenth,
+        zoom: 1,
+        isCompact: false,
+      );
+      var layout = geometry();
+      final bar = layout.measures.single;
+      final x = bar.centerXForTick(240);
+      expect(
+        layout.cellAt(Offset(x, layout.rowCenter(0)))?.instrument.id,
+        'kick-f',
+      );
+      editor.toggleInstrumentFamily('kick');
+      editor.toggleInstrumentFamily('crash');
+      layout = geometry();
+      expect(state().visibleInstrumentIds, [
+        'kick',
+        'kick-f',
+        'crash',
+        'crash-2',
+      ]);
+      expect(layout.rowRect(1).height, lessThan(layout.rowRect(0).height));
+      expect(layout.rowRect(3).height, lessThan(layout.rowRect(2).height));
+      expect(
+        layout.cellAt(Offset(x, layout.rowCenter(0)))?.instrument.id,
+        'kick',
+      );
+      expect(
+        layout.cellAt(Offset(x, layout.rowCenter(1)))?.instrument.id,
+        'kick-f',
+      );
+      expect(source.measures.single.notes.map(layout.rowForNote), [0, 2, 3]);
+      expect(source.measures.single.notes.map(state().rowIdFor), [
+        'kick',
+        'crash',
+        'crash-2',
+      ]);
+      expect(StaffRhythm.position('kick'), 8);
+      expect(StaffRhythm.position('kick-f'), 7);
+      expect(StaffRhythm.position('very-low-tom'), 6);
+    },
+  );
+
   test(
     'Stack has only normal and accent, with no choke or family expansion',
     () {

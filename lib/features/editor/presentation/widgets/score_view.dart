@@ -69,6 +69,8 @@ class _ScoreViewState extends ConsumerState<ScoreView>
     'snare',
     'mid-tom',
     'low-tom',
+    'very-low-tom',
+    'kick-f',
     'kick',
     'pedal-hi-hat',
   ];
@@ -975,8 +977,9 @@ class _ScoreViewState extends ConsumerState<ScoreView>
           ? 'hi-hat'
           : instrumentId;
       var currentIndex = variants.indexOf(currentVariant);
-      if (currentIndex < 0)
+      if (currentIndex < 0) {
         currentIndex = variants.indexOf(DrumKit.familyId(instrumentId));
+      }
       if (currentIndex < 0) return null;
       return variants[(currentIndex + direction + variants.length) %
           variants.length];
@@ -1562,7 +1565,7 @@ class _ScoreViewState extends ConsumerState<ScoreView>
   List<String> _variantsForInstrument(String instrumentId) {
     final DrumInstrument? instrument = DrumKit.byId(instrumentId);
     if (instrument?.family == InstrumentFamily.tom) {
-      return const <String>['high-tom', 'mid-tom', 'low-tom'];
+      return const <String>['high-tom', 'mid-tom', 'low-tom', 'very-low-tom'];
     }
     final String family = DrumKit.familyId(instrumentId);
     if (instrument?.family == InstrumentFamily.cymbal) {
@@ -1580,11 +1583,12 @@ class _ScoreViewState extends ConsumerState<ScoreView>
     if (family == 'snare') {
       return const ['snare', 'snare-rimshot', 'snare-side-stick'];
     }
-    return DrumKit.variants[family] ?? <String>[family];
+    final rows = DrumKit.expandedRows(family);
+    return rows.isEmpty ? <String>[family] : rows;
   }
 
   String _staffPositionInstrument(String instrumentId) =>
-      instrumentId == 'pedal-hi-hat'
+      const {'pedal-hi-hat', 'crash-2', 'kick-f'}.contains(instrumentId)
       ? instrumentId
       : DrumKit.familyId(instrumentId);
 

@@ -202,9 +202,28 @@ abstract final class DrumKit {
     shortName: 'BD',
     family: InstrumentFamily.bassDrum,
     voice: DrumVoice.foot,
+    midiNote: 35,
+    glyph: NoteheadGlyph.solid,
+    supportsGhost: false,
+  );
+  static const kickF = DrumInstrument(
+    id: 'kick-f',
+    name: 'Kick (Fa)',
+    shortName: 'BD-F',
+    family: InstrumentFamily.bassDrum,
+    voice: DrumVoice.foot,
     midiNote: 36,
     glyph: NoteheadGlyph.solid,
     supportsGhost: false,
+  );
+  static const veryLowTom = DrumInstrument(
+    id: 'very-low-tom',
+    name: 'Very Low Tom',
+    shortName: 'VLT',
+    family: InstrumentFamily.tom,
+    voice: DrumVoice.hand,
+    midiNote: 43,
+    glyph: NoteheadGlyph.solid,
   );
 
   static const DrumInstrument crash = DrumInstrument(
@@ -395,12 +414,14 @@ abstract final class DrumKit {
     hiHat,
     snare,
     kick,
+    kickF,
     closedHiHat,
     openHiHat,
     pedalHiHat,
     highTom,
     midTom,
     lowTom,
+    veryLowTom,
     crash,
     secondCrash,
     ride,
@@ -427,12 +448,14 @@ abstract final class DrumKit {
     'hi-hat': hiHat,
     'snare': snare,
     'kick': kick,
+    'kick-f': kickF,
     'closed-hi-hat': closedHiHat,
     'open-hi-hat': openHiHat,
     'pedal-hi-hat': pedalHiHat,
     'high-tom': highTom,
     'mid-tom': midTom,
     'low-tom': lowTom,
+    'very-low-tom': veryLowTom,
     'crash': crash,
     'crash-2': secondCrash,
     'ride': ride,
@@ -456,10 +479,34 @@ abstract final class DrumKit {
 
   static String familyId(String id) {
     if (id == 'closed-hi-hat') return 'hi-hat';
+    if (id == 'kick-f') return 'kick';
+    if (id == 'crash-2') return 'crash';
     for (final entry in variants.entries) {
       if (entry.key == id || entry.value.contains(id)) return entry.key;
     }
     return id;
+  }
+
+  static List<String> expandedRows(String id) => switch (id) {
+    'crash' => const ['crash', 'crash-2'],
+    'kick' => const ['kick', 'kick-f'],
+    _ => variants[id] ?? const [],
+  };
+
+  static String familyName(String id) =>
+      id == 'crash' ? 'Crash' : requireById(id).name;
+
+  static String baseHitId(String id) => switch (id) {
+    'crash-choked' => 'crash',
+    'ride-choked' => 'ride',
+    'china-choked' => 'china',
+    'splash-choked' => 'splash',
+    _ => id,
+  };
+
+  static String expandedRowId(String id, DrumTechnique technique) {
+    final canonical = variantId(id, technique);
+    return familyId(canonical) == 'crash' ? baseHitId(canonical) : canonical;
   }
 
   static DrumTechnique defaultTechnique(String id) => switch (id) {
@@ -478,6 +525,14 @@ abstract final class DrumKit {
   };
 
   static String variantId(String id, DrumTechnique technique) =>
+      switch ((id, technique)) {
+        ('kick-f', DrumTechnique.standard) => id,
+        ('crash-2' || 'ride-bell' || 'ride-edge', DrumTechnique.choked) => id,
+        ('crash-2', DrumTechnique.standard) => id,
+        _ => _techniqueVariant(id, technique),
+      };
+
+  static String _techniqueVariant(String id, DrumTechnique technique) =>
       switch ((familyId(id), technique)) {
         ('hi-hat', DrumTechnique.standard) => 'hi-hat',
         ('hi-hat', DrumTechnique.halfOpen) => 'half-open-hi-hat',
@@ -502,6 +557,7 @@ abstract final class DrumKit {
     familyId(id),
     if (familyId(id) == 'hi-hat') 'closed-hi-hat',
     ...?variants[familyId(id)],
+    ...expandedRows(familyId(id)),
   };
 
   /// Безопасный lookup известного инструмента; неизвестный ID возвращает null.

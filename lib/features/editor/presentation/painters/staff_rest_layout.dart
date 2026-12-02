@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import '../../domain/entities/note.dart';
+import '../../domain/entities/instrument.dart';
 import '../../domain/services/staff_rhythm.dart';
 import 'staff_glyphs.dart';
 import 'staff_measure_layout.dart';
@@ -225,6 +226,10 @@ abstract final class StaffRestLayout {
               .firstOrNull
               ?.staffOffset ??
           0;
+      final kick = voice.tokens
+          .expand((token) => token.notes)
+          .where((note) => DrumKit.familyId(note.instrumentId) == 'kick')
+          .firstOrNull;
       final voiceY =
           preferredY(
             defaultUp: voice.defaultUp,
@@ -232,12 +237,8 @@ abstract final class StaffRestLayout {
             staffTop: staffTop,
             lane: voice.lane,
           ) +
-          (multipleVoices &&
-                  !voice.defaultUp &&
-                  voice.tokens.any(
-                    (t) => t.notes.any((n) => n.instrumentId == 'kick'),
-                  )
-              ? StaffRhythm.position('kick') * 5.0 - 35
+          (multipleVoices && !voice.defaultUp && kick != null
+              ? StaffRhythm.notePosition(kick) * 5.0 - 35
               : 0) +
           authoredOffset * 5.0;
       final sharedY = staffTop + 20;

@@ -31,7 +31,7 @@ const _instrumentGroups = <_InstrumentGroup>[
   _InstrumentGroup('Snare', ['snare'], direct: true),
   _InstrumentGroup('Kick', ['kick'], direct: true),
   _InstrumentGroup('Hi-Hat', ['hi-hat'], direct: true),
-  _InstrumentGroup('Toms', ['high-tom', 'mid-tom', 'low-tom']),
+  _InstrumentGroup('Toms', ['high-tom', 'mid-tom', 'low-tom', 'very-low-tom']),
   _InstrumentGroup('Cymbals', ['crash', 'ride', 'china', 'splash', 'stack']),
   _InstrumentGroup('Perc', ['cowbell']),
 ];
@@ -118,7 +118,7 @@ MenuItemButton _instrumentMenuItem(
   leadingIcon: checkedInstrumentIds.contains(instrument.id)
       ? const Icon(Icons.check_rounded, size: 16)
       : const SizedBox(width: 16),
-  child: Text(instrument.name),
+  child: Text(DrumKit.familyName(instrument.id)),
 );
 
 List<Widget> _instrumentReplacementMenuChildren({
@@ -606,6 +606,8 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
     final bool emphasized = _hovered || widget.highlighted;
     final family = DrumKit.familyId(widget.instrument.id);
     final label = switch (widget.instrument.id) {
+      'crash' when !widget.expanded => 'Crash',
+      'kick' when widget.expanded => 'Kick (Mi)',
       'hi-hat' when widget.expanded => 'Closed',
       'closed-hi-hat' => 'Closed',
       'half-open-hi-hat' => 'Half-open',
@@ -620,18 +622,21 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
       'high-tom' => 'Tom-H',
       'mid-tom' => 'Tom-M',
       'low-tom' => 'Tom-L',
+      'very-low-tom' => 'Tom-VL',
       'pedal-hi-hat' => 'Pedal-HH',
       _ => widget.instrument.name,
     };
     final text = Text(
       label,
-      semanticsLabel: widget.instrument.name,
+      semanticsLabel: label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
         fontSize: family != widget.instrument.id
             ? 12
             : widget.compact
+            ? 12
+            : widget.expanded && const {'crash', 'kick'}.contains(family)
             ? 12
             : widget.instrument.id == 'pedal-hi-hat'
             ? 18
@@ -661,11 +666,11 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
             child: Row(
               children: [
                 if (widget.onToggleExpanded != null)
-                  SizedBox(
-                    width: 22,
+                  Expanded(
+                    flex: 3,
                     child: Tooltip(
                       message:
-                          '${widget.expanded ? 'Collapse' : 'Expand'} ${DrumKit.requireById(family).name}',
+                          '${widget.expanded ? 'Collapse' : 'Expand'} ${DrumKit.familyName(family)}',
                       child: InkWell(
                         key: ValueKey(
                           'instrument-expand-${widget.instrument.id}',
@@ -689,7 +694,7 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
                                     : Icons.keyboard_arrow_right_rounded,
                                 size: 16,
                                 semanticLabel:
-                                    '${widget.expanded ? 'Collapse' : 'Expand'} ${DrumKit.requireById(family).name}',
+                                    '${widget.expanded ? 'Collapse' : 'Expand'} ${DrumKit.familyName(family)}',
                                 color: Color.lerp(
                                   widget.palette.textSecondary,
                                   widget.palette.textPrimary,
@@ -718,6 +723,7 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
                     family != widget.instrument.id)
                   const SizedBox(width: 6),
                 Expanded(
+                  flex: 7,
                   child: InkWell(
                     key: ValueKey('instrument-actions-${widget.instrument.id}'),
                     onTap: widget.onPressed,
@@ -1236,16 +1242,19 @@ class InstrumentRail extends ConsumerWidget {
                 instrumentIds: state.visibleInstrumentIds,
               ),
             ),
-            for (final instrument in geometry.instruments)
+            for (final (row, instrument) in geometry.instruments.indexed)
               SizedBox(
-                height: geometry.rowHeight,
+                height: geometry.rowRect(row).height,
                 child: GridDragHandle(
                   group: 'instrument',
                   id: instrument.id,
                   label: instrument.name,
                   onMove: controller.moveInstrument,
                   child: _InstrumentMenuAnchor(
-                    buttonVerticalInset: 7,
+                    buttonVerticalInset: math.min(
+                      7,
+                      geometry.rowRect(row).height * .14,
+                    ),
                     preferBelow: true,
                     deleteMenuChildrenBuilder:
                         (onHover, onGroupHover, openAboveGroup, groupKey) => [
@@ -1338,7 +1347,7 @@ class InstrumentRail extends ConsumerWidget {
                           highlighted: highlightedInstrumentId == instrument.id,
                           onPressed: onPressed,
                           onToggleExpanded:
-                              DrumKit.variants.containsKey(instrument.id)
+                              DrumKit.expandedRows(instrument.id).isNotEmpty
                               ? () {
                                   closeMenu();
                                   controller.toggleInstrumentFamily(

@@ -425,7 +425,7 @@ final class EditorController extends Notifier<EditorState> {
 
   void toggleInstrumentFamily(String id) {
     final family = DrumKit.familyId(id);
-    if (!DrumKit.variants.containsKey(family)) return;
+    if (DrumKit.expandedRows(family).isEmpty) return;
     final expanded = {...state.expandedInstrumentFamilies};
     if (!expanded.add(family)) expanded.remove(family);
     state = state.copyWith(expandedInstrumentFamilies: expanded);
@@ -592,7 +592,11 @@ final class EditorController extends Notifier<EditorState> {
         notes.add(
           DrumNote(
             id: IdFactory.next('note'),
-            instrumentId: instrumentId,
+            instrumentId:
+                instrumentId == 'kick' &&
+                    !state.expandedInstrumentFamilies.contains('kick')
+                ? 'kick-f'
+                : instrumentId,
             tick: tick,
             durationTicks: state.grid.tickStep.clamp(
               1,
@@ -3356,6 +3360,13 @@ final class EditorController extends Notifier<EditorState> {
     });
     if (!changed) return;
 
+    DrumTechnique targetTechnique(DrumNote note) =>
+        technique == DrumTechnique.standard &&
+            note.technique == DrumTechnique.choked &&
+            const {'ride-bell', 'ride-edge'}.contains(note.instrumentId)
+        ? DrumKit.defaultTechnique(note.instrumentId)
+        : technique;
+
     // A family conversion must never overwrite another physical attack.
     for (final measure in state.pattern.measures) {
       final cells = <String>{};
@@ -3364,7 +3375,7 @@ final class EditorController extends Notifier<EditorState> {
             selectedByMeasure[measure.id]?.contains(note.id) == true &&
             DrumKit.requireById(note.instrumentId).supportsTechnique(technique);
         final targetId = chosen
-            ? DrumKit.variantId(note.instrumentId, technique)
+            ? DrumKit.variantId(note.instrumentId, targetTechnique(note))
             : note.instrumentId;
         if (!cells.add('$targetId|${note.musicalPosition}')) return;
       }
@@ -3386,10 +3397,13 @@ final class EditorController extends Notifier<EditorState> {
               note
             else
               note.copyWith(
-                technique: technique,
+                technique: targetTechnique(note),
                 articulation:
                     DrumKit.requireById(
-                      DrumKit.variantId(note.instrumentId, technique),
+                      DrumKit.variantId(
+                        note.instrumentId,
+                        targetTechnique(note),
+                      ),
                     ).supportsArticulation(note.articulation)
                     ? note.articulation
                     : NoteArticulation.normal,

@@ -375,9 +375,10 @@ class _ScoreSvgPainter {
     DrumTechnique technique, {
     double size = 40,
   }) {
-    final lines = StaffGlyphs.cymbalHeadLines(instrument.id);
+    final id = DrumKit.baseHitId(instrument.id);
+    final lines = StaffGlyphs.cymbalHeadLines(id);
     if (lines.isNotEmpty) {
-      final weight = instrument.id == 'splash' ? .036 : .075;
+      final weight = id == 'splash' ? .036 : .075;
       for (final (from, to) in lines) {
         _line(
           center.dx + from.dx * size,

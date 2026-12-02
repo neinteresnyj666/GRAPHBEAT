@@ -15,9 +15,11 @@ abstract final class DrumSamples {
     'snare-accent': 'snare_accent.wav',
     'snare-ghost': 'snare_ghost.wav',
     'kick': 'kick.wav',
+    'kick-f': 'kick_f_temp.wav',
     'high-tom': 'high_tom.wav',
     'mid-tom': 'mid_tom.wav',
     'low-tom': 'low_tom.wav',
+    'very-low-tom': 'very_low_tom_temp.wav',
     'crash': 'crash.wav',
     'crash-2': 'crash.wav',
     'ride': 'ride.wav',
@@ -71,6 +73,7 @@ abstract final class DrumSamples {
     NoteArticulation articulation,
     DrumTechnique technique,
   ) {
+    if (instrumentId == 'kick-f') return 'kick-f';
     if (technique == DrumTechnique.standard) {
       technique = DrumKit.defaultTechnique(instrumentId);
     }

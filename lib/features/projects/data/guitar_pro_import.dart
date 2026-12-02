@@ -551,7 +551,7 @@ List<StickingHand> _stickingMarks(String text) {
 }
 
 bool _acceptsSticking(DrumNote note, StickingHand mark) => switch (mark) {
-  StickingHand.kick => note.instrumentId == 'kick',
+  StickingHand.kick => DrumKit.familyId(note.instrumentId) == 'kick',
   StickingHand.foot => note.instrumentId == 'pedal-hi-hat',
   StickingHand.right || StickingHand.left =>
     DrumKit.requireById(note.instrumentId).voice == DrumVoice.hand,
@@ -571,10 +571,12 @@ String? _instrumentId(Map<String, dynamic> hit) {
   }
   return switch (midi) {
     29 || 94 => 'ride-choked',
-    35 || 36 => 'kick',
+    35 => 'kick',
+    36 => 'kick-f',
     31 || 33 || 37 => 'snare-side-stick',
     34 || 38 || 40 => 'snare',
-    41 || 43 || 45 => 'low-tom',
+    41 || 45 => 'low-tom',
+    43 => 'very-low-tom',
     47 => 'mid-tom',
     48 || 50 => 'high-tom',
     42 => 'hi-hat',

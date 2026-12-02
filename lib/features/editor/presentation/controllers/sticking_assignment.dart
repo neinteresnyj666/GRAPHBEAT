@@ -54,7 +54,7 @@ final class StickingAssignment {
   }
 
   static StickingHand? pedalMark(String instrumentId) => switch (instrumentId) {
-    'kick' => StickingHand.kick,
+    'kick' || 'kick-f' => StickingHand.kick,
     'pedal-hi-hat' => StickingHand.foot,
     _ => null,
   };

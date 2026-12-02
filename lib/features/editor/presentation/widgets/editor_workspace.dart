@@ -72,7 +72,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   late int _measureCount;
   bool _canScrollMeasures = false;
   bool _canScrollInstruments = false;
-  double _instrumentRowHeight = NotationMetrics.rowHeight;
   int? _verticalScrollTargetRow;
   String? _hoveredPreviewInstrumentId;
   final _gridZoom = ViewportZoom(maxFactor: 4);
@@ -146,10 +145,10 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
 
   double _fittedRowHeightScale({
     required double viewportHeight,
-    required int rowCount,
+    required List<String> rows,
     required bool compact,
   }) {
-    if (rowCount == 0) return _rowHeightScale.factor;
+    if (rows.isEmpty) return _rowHeightScale.factor;
     final double baseRowHeight = compact
         ? NotationMetrics.compactRowHeight
         : NotationMetrics.rowHeight;
@@ -159,7 +158,11 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           NotationMetrics.measureHeaderHeight -
           NotationMetrics.beatLabelHeight,
     );
-    final fitScale = availableRowsHeight / (rowCount * baseRowHeight);
+    final weight = rows.fold<double>(
+      0,
+      (sum, id) => sum + NotationGeometry.rowWeight(id),
+    );
+    final fitScale = availableRowsHeight / (weight * baseRowHeight);
     return _rowHeightScale.resolve(
       fitScale: fitScale,
       baseScale: math.max(1, fitScale),
@@ -255,19 +258,33 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     if (!_vertical.hasClients || delta == 0) return;
     final ScrollPosition position = _vertical.position;
     final double end = position.maxScrollExtent;
-    final int lastStop = (end / _instrumentRowHeight).ceil();
+    final geometry = _geometry;
+    if (geometry == null || end <= 0) return;
+    final stops = [
+      for (var row = 0; row < geometry.instruments.length; row++)
+        if (geometry.rowBoundary(row) - geometry.gridTop < end)
+          geometry.rowBoundary(row) - geometry.gridTop,
+      end,
+    ];
+    final int lastStop = stops.length - 1;
     final int currentRow =
         _verticalScrollTargetRow ??
         (_vertical.offset >= end - .01
             ? lastStop
-            : (_vertical.offset / _instrumentRowHeight).round());
+            : List<int>.generate(stops.length, (i) => i).reduce(
+                (a, b) =>
+                    (_vertical.offset - stops[a]).abs() <=
+                        (_vertical.offset - stops[b]).abs()
+                    ? a
+                    : b,
+              ));
     final int nextRow = (currentRow + delta.sign.toInt()).clamp(0, lastStop);
     if (nextRow == currentRow) return;
     _verticalScrollTargetRow = nextRow;
     unawaited(
       _vertical
           .animateTo(
-            math.min(nextRow * _instrumentRowHeight, end),
+            stops[nextRow],
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOutCubic,
           )
@@ -424,7 +441,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         final double geometryZoom = _geometryZoom(canvasViewport);
         final double rowHeightScale = _fittedRowHeightScale(
           viewportHeight: viewportHeight,
-          rowCount: widget.state.visibleInstrumentIds.length,
+          rows: widget.state.visibleInstrumentIds,
           compact: compact,
         );
         final geometryKey = (
@@ -466,7 +483,6 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           geometry.contentHeight,
         );
         _canScrollInstruments = geometry.contentHeight > viewportHeight + .01;
-        _instrumentRowHeight = geometry.rowHeight;
 
         return Padding(
           padding: margin,

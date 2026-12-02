@@ -120,9 +120,7 @@ abstract final class StaffGlyphs {
     if (code == 0xE0A7 || code == 0xE0A8 || code == 0xE0A9) {
       return (stemsUp ? -1 : 1) * size * .10;
     }
-    if (instrument.id == 'china' ||
-        instrument.id == 'crash' ||
-        instrument.id == 'splash') {
+    if (DrumKit.baseHitId(instrument.id) == 'china') {
       return (stemsUp ? -1 : 1) * size * .10;
     }
     return switch (instrument.noteheadFor(technique)) {
@@ -290,13 +288,14 @@ abstract final class StaffGlyphs {
       (Offset(-.12, -.12), Offset(.12, .12)),
       (Offset(.12, -.12), Offset(-.12, .12)),
     ];
+    final id = DrumKit.baseHitId(instrument.id);
     final lines = useStaffHead
-        ? cymbalHeadLines(instrument.id)
-        : instrument.id == 'crash'
+        ? cymbalHeadLines(id)
+        : id == 'crash'
         ? gridCrash
         : const <(Offset, Offset)>[];
     if (lines.isNotEmpty) {
-      final weight = instrument.id == 'splash' ? .036 : .075;
+      final weight = id == 'splash' ? .036 : .075;
       if (glow) {
         final Paint glowPaint = Paint()
           ..color = color.withValues(alpha: .45)
@@ -318,7 +317,7 @@ abstract final class StaffGlyphs {
       draw(
         canvas,
         String.fromCharCode(
-          !useStaffHead && instrument.id == 'splash'
+          !useStaffHead && id == 'splash'
               ? 0xE0F8
               : headCode(instrument, baseDuration, technique),
         ),
@@ -329,7 +328,7 @@ abstract final class StaffGlyphs {
         glowStrength: glow ? 4 : 1,
       );
     }
-    if (!useStaffHead && instrument.id == 'splash') {
+    if (!useStaffHead && id == 'splash') {
       canvas.drawLine(
         center.translate(-size * .1925, 0),
         center.translate(size * .1925, 0),
@@ -338,7 +337,7 @@ abstract final class StaffGlyphs {
           ..strokeWidth = size * .035,
       );
     }
-    if (useStaffHead && instrument.id == 'ride-edge') {
+    if (useStaffHead && id == 'ride-edge') {
       final edgePaint = Paint()
         ..color = color
         ..strokeWidth = size * .025;
@@ -371,12 +370,13 @@ abstract final class StaffGlyphs {
     double size = 40,
   }) {
     final int code = headCode(instrument, baseDuration, technique);
+    final id = DrumKit.baseHitId(instrument.id);
     // The China glyph extends beyond its glyph advance on both sides.
     if (code == 0xE0F9) return size * .266;
-    if (instrument.id == 'crash' || instrument.id == 'splash') {
+    if (id == 'crash' || id == 'splash') {
       return size * .20;
     }
-    if (instrument.id == 'crash-2') return size * .16;
+    if (id == 'crash-2') return size * .16;
     return _noteheadHalfWidths.putIfAbsent(code, () {
       final text = TextPainter(
         text: TextSpan(
@@ -401,6 +401,7 @@ abstract final class StaffGlyphs {
     int baseDuration,
     DrumTechnique technique,
   ) {
+    final id = DrumKit.baseHitId(instrument.id);
     final bool openHiHat =
         instrument.isHiHat &&
         (instrument.id == 'open-hi-hat' || technique == DrumTechnique.open);
@@ -412,12 +413,14 @@ abstract final class StaffGlyphs {
             technique == DrumTechnique.halfOpen)) {
       return 0xE0F7;
     }
-    if (technique == DrumTechnique.rimshot || technique == DrumTechnique.bell) {
+    if (technique == DrumTechnique.rimshot ||
+        technique == DrumTechnique.bell ||
+        id == 'ride-bell') {
       return 0xE0D9;
     }
-    if (instrument.id == 'crash' || instrument.id == 'crash-2') return 0xE0A9;
-    if (instrument.id == 'china') return 0xE0F9;
-    if (instrument.id == 'splash') return 0xE0A9;
+    if (id == 'crash' || id == 'crash-2') return 0xE0A9;
+    if (id == 'china') return 0xE0F9;
+    if (id == 'splash') return 0xE0A9;
     final whole = baseDuration >= 3840;
     final half = baseDuration >= 1920;
     return switch (instrument.noteheadFor(technique)) {

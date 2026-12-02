@@ -2067,7 +2067,9 @@ abstract final class StaffRhythm {
   static int notePosition(DrumNote note) => position(note.instrumentId);
 
   static int position(String id) =>
-      switch (id == 'pedal-hi-hat' ? id : DrumKit.familyId(id)) {
+      switch (const {'pedal-hi-hat', 'crash-2', 'kick-f'}.contains(id)
+      ? id
+      : DrumKit.familyId(id)) {
         'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' => -1,
         'china' => -4,
         'crash' || 'splash' => -2,
@@ -2080,6 +2082,8 @@ abstract final class StaffRhythm {
         'mid-tom' => 4,
         'snare' => 3,
         'low-tom' => 5,
+        'very-low-tom' => 6,
+        'kick-f' => 7,
         'kick' => 8,
         'pedal-hi-hat' => 9,
         _ => 3,

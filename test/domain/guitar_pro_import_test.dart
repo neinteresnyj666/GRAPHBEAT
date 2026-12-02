@@ -64,7 +64,7 @@ void main() {
                       beat(37),
                       beat(53),
                       beat(42),
-                      beat(36),
+                      beat(35),
                     ],
                   ],
                 },
@@ -77,7 +77,7 @@ void main() {
       final result = data.convertTrack(0);
       final bar = result.pattern.measures.single;
       expect(bar.notes.map((note) => note.instrumentId), [
-        'kick',
+        'kick-f',
         'half-open-hi-hat',
         'snare-side-stick',
         'ride-bell',
@@ -88,11 +88,11 @@ void main() {
       expect(bar.notes[1].musicalDuration, MusicalPosition(960, 7));
       expect(bar.notation.tuplets.single.actualCount, 7);
       expect(bar.notes.first.importedStaffPosition, isNull);
-      expect(StaffRhythm.notePosition(bar.notes.first), 8);
+      expect(StaffRhythm.notePosition(bar.notes.first), 7);
       expect(bar.notation.tripletFeel, isNull);
       expect(result.warnings.single, contains('Fractional rest'));
       final reloaded = PatternCodec.decode(PatternCodec.encode(result.pattern));
-      expect(StaffRhythm.notePosition(reloaded.measures.single.notes.first), 8);
+      expect(StaffRhythm.notePosition(reloaded.measures.single.notes.first), 7);
       expect(
         reloaded.measures.single.notation.tuplets.single.memberIds.length,
         6,
@@ -101,7 +101,7 @@ void main() {
       addTearDown(db.close);
       await db.save(result.pattern);
       final local = await db.load(result.pattern.id);
-      expect(StaffRhythm.notePosition(local.measures.single.notes.first), 8);
+      expect(StaffRhythm.notePosition(local.measures.single.notes.first), 7);
     },
   );
   for (final onBeat in [false, true]) {
@@ -153,7 +153,7 @@ void main() {
                   'voices': [
                     [
                       beat([
-                        hit(36),
+                        hit(35),
                         hit(42, ghost: true),
                         {
                           ...hit(38),
@@ -169,13 +169,13 @@ void main() {
                         playback: onBeat ? 480 : 430,
                       ),
                       beat(
-                        [hit(36), hit(38), hit(51)],
+                        [hit(35), hit(38), hit(51)],
                         playback: onBeat ? 530 : 480,
                         display: 480,
                         text: 'VOICE 1',
                       ),
-                      beat([hit(36)], value: 2, playback: 960),
-                      beat([hit(36)], value: 4, playback: 2880),
+                      beat([hit(35)], value: 2, playback: 960),
+                      beat([hit(35)], value: 4, playback: 2880),
                     ],
                   ],
                 },
@@ -189,7 +189,7 @@ void main() {
                       beat([hit(38)], text: 'DROP 2'),
                       beat([hit(38)], text: 'LR'),
                       beat([hit(38)]),
-                      beat([hit(36)], text: 'K'),
+                      beat([hit(35)], text: 'K'),
                       beat([hit(44)], text: 'H'),
                       beat([hit(38), hit(51)], text: 'R'),
                       beat([hit(38)], text: 'Let ring'),

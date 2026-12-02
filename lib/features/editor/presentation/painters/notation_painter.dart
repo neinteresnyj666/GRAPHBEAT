@@ -345,10 +345,7 @@ class NotationNotesPainter extends CustomPainter {
         final double x = layout.centerXForTick(
           note.musicalPosition.approximateTicks,
         );
-        final double y =
-            geometry.gridTop +
-            row * geometry.rowHeight +
-            geometry.rowHeight / 2;
+        final double y = geometry.rowCenter(row);
         GridHitPainter.paint(
           canvas: canvas,
           center: Offset(x, y),
@@ -397,10 +394,7 @@ class NotationNotesPainter extends CustomPainter {
             layout.centerXForTick(note.tick - grace.delayTicksBefore),
             x - graceDiameter * .8 - index * graceDiameter,
           );
-          final double graceY =
-              geometry.gridTop +
-              graceRow * geometry.rowHeight +
-              geometry.rowHeight / 2;
+          final double graceY = geometry.rowCenter(graceRow);
           GridHitPainter.paint(
             canvas: canvas,
             center: Offset(graceX, graceY),

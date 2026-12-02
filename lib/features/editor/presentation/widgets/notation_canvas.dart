@@ -99,10 +99,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     final points = geometry.pointsForRow(bar, instrument);
     final tick = points[step.clamp(0, points.length - 1)].approximateTicks;
     return geometry.cellAt(
-      Offset(
-        bar.centerXForTick(tick),
-        geometry.gridTop + (instrument + .5) * geometry.rowHeight,
-      ),
+      Offset(bar.centerXForTick(tick), geometry.rowCenter(instrument)),
     );
   }
 
@@ -306,10 +303,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
             if (rect.contains(
               Offset(
                 layout.centerXForTick(note.musicalPosition.approximateTicks),
-                widget.geometry.gridTop +
-                    widget.geometry.rowForNote(note)! *
-                        widget.geometry.rowHeight +
-                    widget.geometry.rowHeight / 2,
+                widget.geometry.rowCenter(widget.geometry.rowForNote(note)!),
               ),
             ))
               NoteSelection(measureId: layout.measure.id, noteId: note.id),
@@ -537,10 +531,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     for (final n in cell.measure.notes.where(
       (n) => n.roll != null && widget.geometry.rowForNote(n) == cell.rowIndex,
     )) {
-      final y =
-          widget.geometry.gridTop +
-          cell.rowIndex * widget.geometry.rowHeight +
-          widget.geometry.rowHeight / 2;
+      final y = widget.geometry.rowCenter(cell.rowIndex);
       for (final offset in n.roll!.strokePositions(n.musicalDuration).skip(1)) {
         final x = layout.centerXForTick(
           (n.musicalPosition + offset).approximateTicks,
@@ -597,10 +588,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       // constrain the vertical distance too: a row-wide target made empty-space
       // marquee starts feel as if they were stealing the gesture.
       final double markerRadius = NotationMetrics.gridMarkerDiameter * .5;
-      final double noteY =
-          widget.geometry.gridTop +
-          cell.rowIndex * widget.geometry.rowHeight +
-          widget.geometry.rowHeight / 2;
+      final double noteY = widget.geometry.rowCenter(cell.rowIndex);
       final double verticalDistance = (position.dy - noteY).abs();
       final double hitRadius = requireMarkerShape
           ? markerRadius * markerHitScale
@@ -649,9 +637,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
               layout.centerXForTick(principal.tick - hit.delayTicksBefore),
               principalX - diameter * .8 - index * diameter,
             ),
-            widget.geometry.gridTop +
-                row * widget.geometry.rowHeight +
-                widget.geometry.rowHeight / 2,
+            widget.geometry.rowCenter(row),
           );
           final Offset delta = position - center;
           final bool withinTarget = requireMarkerShape

@@ -68,7 +68,7 @@ final class NotationCell {
                   (familyRow
                       ? DrumKit.familyId(n.instrumentId) ==
                             DrumKit.familyId(instrument.id)
-                      : DrumKit.variantId(n.instrumentId, n.technique) ==
+                      : DrumKit.expandedRowId(n.instrumentId, n.technique) ==
                             instrument.id),
             )
             .firstOrNull
@@ -321,14 +321,24 @@ final class NotationGeometry {
   };
 
   int? rowForNote(DrumNote note) =>
-      rowIndexById[DrumKit.variantId(note.instrumentId, note.technique)] ??
+      rowIndexById[DrumKit.expandedRowId(note.instrumentId, note.technique)] ??
       rowIndexById[note.instrumentId];
 
   double get gridTop => measureHeaderHeight + beatLabelHeight;
 
-  double get contentHeight => gridTop + instruments.length * rowHeight;
+  static double rowWeight(String id) => id == DrumKit.familyId(id) ? 1 : .72;
 
-  double rowBoundary(int row) => gridTop + row * rowHeight;
+  late final List<double> _rowBoundaries = (() {
+    var y = gridTop;
+    return [
+      y,
+      for (final instrument in instruments)
+        y += rowWeight(instrument.id) * rowHeight,
+    ];
+  })();
+  double get contentHeight => _rowBoundaries.last;
+  double rowBoundary(int row) => _rowBoundaries[row];
+  double rowCenter(int row) => (rowBoundary(row) + rowBoundary(row + 1)) / 2;
 
   double get contentWidth {
     final MeasureLayout last = measures.last;
@@ -435,7 +445,7 @@ final class NotationGeometry {
     if (position.dy < gridTop || position.dy >= contentHeight) return null;
     final MeasureLayout? measure = measureAtX(position.dx);
     if (measure == null) return null;
-    final int rowIndex = ((position.dy - gridTop) / rowHeight).floor();
+    final int rowIndex = _rowBoundaries.indexWhere((y) => y > position.dy) - 1;
     if (rowIndex < 0 || rowIndex >= instruments.length) return null;
     final points = pointsForRow(measure, rowIndex);
     var cellIndex = 0;
@@ -476,16 +486,20 @@ final class NotationGeometry {
           .firstOrNull;
       if (variant != null) entryInstrument = DrumKit.requireById(variant);
     }
+    final familyRow = !instruments.any(
+      (other) =>
+          other.id != instruments[rowIndex].id &&
+          DrumKit.familyId(other.id) ==
+              DrumKit.familyId(instruments[rowIndex].id),
+    );
+    if (familyRow && entryInstrument.id == 'kick') {
+      entryInstrument = DrumKit.kickF;
+    }
     return NotationCell(
       measure: measure.measure,
       measureIndex: measure.index,
       instrument: entryInstrument,
-      familyRow: !instruments.any(
-        (other) =>
-            other.id != instruments[rowIndex].id &&
-            DrumKit.familyId(other.id) ==
-                DrumKit.familyId(instruments[rowIndex].id),
-      ),
+      familyRow: familyRow,
       rowIndex: rowIndex,
       tick: tick,
       exactPosition: exact,
@@ -496,9 +510,9 @@ final class NotationGeometry {
   Rect rowRect(int rowIndex) {
     return Rect.fromLTWH(
       0,
-      gridTop + rowIndex * rowHeight,
+      rowBoundary(rowIndex),
       contentWidth,
-      rowHeight,
+      rowBoundary(rowIndex + 1) - rowBoundary(rowIndex),
     );
   }
 
@@ -557,12 +571,7 @@ final class NotationGeometry {
     final right = i == points.length - 1
         ? bar.right
         : (bar.centerXForTick(points[i + 1].approximateTicks) + x) / 2;
-    return Rect.fromLTRB(
-      left,
-      gridTop + row * rowHeight,
-      right,
-      gridTop + (row + 1) * rowHeight,
-    );
+    return Rect.fromLTRB(left, rowBoundary(row), right, rowBoundary(row + 1));
   }
 
   Rect noteRectFor({
