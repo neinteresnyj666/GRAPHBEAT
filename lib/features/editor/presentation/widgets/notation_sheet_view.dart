@@ -17,6 +17,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/grid_subdivision.dart';
 import '../../domain/entities/pattern.dart';
+import '../../domain/entities/staff_voicing.dart';
 import '../../domain/entities/tempo_region.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_state.dart';
@@ -78,8 +79,11 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
   double _continuousPitch = 0;
   double _continuousTopInset = 0;
   int _pageColumns = 1;
-  int _pageSystemsPerPage = 1;
   double _pagePitch = 0;
+  final _paperPages = <(int, int)>[];
+  final _paperRows =
+      <({int page, double y, double height, double bodyTop, double header})>[];
+  (StaffVoicing, bool)? _paperLayoutKey;
   ({int columns, double pitch})? _pageViewport;
   final _hoveredMeasure = ValueNotifier<String?>(null);
   (DrumPattern, bool, double, double)? _layoutKey;
@@ -95,8 +99,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
   final _selectionSystems = <String, ({GlobalKey key, StaffPainter painter})>{};
   final Map<String, GlobalKey> _systemScrollKeys = <String, GlobalKey>{};
   final Map<String, GlobalKey> _measureScrollKeys = <String, GlobalKey>{};
-  double _paperSystemPitch = 0;
-  double _paperTopInset = 0;
+  double _paperScale = 1;
   NoteSelection? _rulerDragNote;
   ({int row, int boundary})? _rulerDragBoundary;
 
@@ -277,15 +280,15 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
       );
       if (index < 0) return;
       if (widget.paginated && _pageScroll.hasClients && _pagePitch > 0) {
-        final int pageIndex = index ~/ _pageSystemsPerPage;
-        final int row = pageIndex ~/ _pageColumns;
+        if (index >= _paperRows.length) return;
+        final system = _paperRows[index];
+        final int row = system.page ~/ _pageColumns;
         final ScrollPosition position = _pageScroll.position;
         final double target =
             SheetPageLayout.viewportInset +
             row * _pagePitch +
-            _paperTopInset +
-            (index % _pageSystemsPerPage) * _paperSystemPitch -
-            (position.viewportDimension - _paperSystemPitch) / 2;
+            (SheetPageLayout.topMargin + system.y) * _paperScale -
+            (position.viewportDimension - system.height * _paperScale) / 2;
         _pageScroll.animateTo(
           target.clamp(position.minScrollExtent, position.maxScrollExtent),
           duration: const Duration(milliseconds: 220),
@@ -362,6 +365,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             zoom: engravingZoom,
           );
           _systems = _layoutSystems(widget.pattern, metrics, engravingWidth);
+          _paperLayoutKey = null;
           _tempoMarks = _displayTempoMarks(widget.pattern);
           _fragments.clear();
           final systemIds = _systems
@@ -412,7 +416,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                 fit: StackFit.expand,
                 children: <Widget>[
                   widget.paginated
-                      ? _buildPages(editorState, rawStaffHeight)
+                      ? _buildPages(editorState)
                       : ListView.builder(
                           key: PageStorageKey<String>(
                             'notation-sheet-${widget.pattern.id}',
@@ -464,11 +468,60 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     );
   }
 
-  Widget _buildPages(
-    EditorState editorState,
-    double staffHeight,
-  ) => LayoutBuilder(
+  void _packPaper(StudioPalette palette, StaffVoicing voicing) {
+    final key = (voicing, widget.editingPageLayout);
+    if (_paperLayoutKey == key) return;
+    _paperLayoutKey = key;
+    _paperRows.clear();
+    _paperPages.clear();
+    var first = 0;
+    var y = 0.0;
+    const available =
+        SheetPageLayout.height -
+        SheetPageLayout.topMargin -
+        SheetPageLayout.footerSpace;
+    for (final (index, system) in _systems.indexed) {
+      final fragment = _fragmentFor(system, widget.pattern, _tempoMarks);
+      final painter = StaffPainter(
+        pattern: fragment,
+        palette: palette,
+        voicing: voicing,
+        showHeaderAnnotations: false,
+        sheetBarWidths: _paperBarWidths(system),
+      );
+      final body = painter.paperBodyBounds(editing: widget.editingPageLayout);
+      final labels = StaffHeaderLayout(
+        fragment,
+        painter.barWidth,
+        showTempoAtStart:
+            system.startTick == 0 || _tempoMarks.containsKey(system.startTick),
+        continuesSection: system.continuesSection,
+      );
+      final header = labels.primitives.isEmpty
+          ? 0.0
+          : labels.height * StaffPainter.scale;
+      final height =
+          (header + body.bottom - body.top) * SheetPageLayout.systemScale;
+      if (y > 0 && y + height > available) {
+        _paperPages.add((first, index));
+        first = index;
+        y = 0;
+      }
+      _paperRows.add((
+        page: _paperPages.length,
+        y: y,
+        height: height,
+        bodyTop: body.top,
+        header: header,
+      ));
+      y += height + SheetPageLayout.systemGap;
+    }
+    if (_paperRows.isNotEmpty) _paperPages.add((first, _paperRows.length));
+  }
+
+  Widget _buildPages(EditorState editorState) => LayoutBuilder(
     builder: (context, constraints) {
+      _packPaper(context.studio, editorState.voicing);
       final viewportWidth = constraints.maxWidth;
       const inset = SheetPageLayout.viewportInset;
       const gap = SheetPageLayout.pageGap;
@@ -477,21 +530,15 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
       final scale = fit * widget.pageZoom;
       final paperWidth = SheetPageLayout.width * scale;
       final paperHeight = SheetPageLayout.height * scale;
-      final perPage = SheetPageLayout.systemsPerPage(staffHeight);
-      final pages = (_systems.length / perPage).ceil();
+      final pages = _paperPages.length;
       final columns = math.max(
         1,
         math.min(pages, SheetPageLayout.pagesPerRow(viewportWidth, paperWidth)),
       );
       final pitch = paperHeight + gap;
       _pageColumns = columns;
-      _pageSystemsPerPage = perPage;
       _pagePitch = pitch;
-      _paperSystemPitch =
-          (staffHeight * SheetPageLayout.systemScale +
-              SheetPageLayout.systemGap) *
-          scale;
-      _paperTopInset = SheetPageLayout.topMargin * scale;
+      _paperScale = scale;
       _anchorPageScroll(columns, pitch);
       final documentWidth = math.max(viewportWidth, paperWidth + 2 * inset);
       final list = SizedBox(
@@ -515,9 +562,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                       context,
                       page: row * columns + column,
                       pages: pages,
-                      perPage: perPage,
                       scale: scale,
-                      staffHeight: staffHeight,
                       editorState: editorState,
                     ),
               ],
@@ -559,17 +604,14 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     BuildContext context, {
     required int page,
     required int pages,
-    required int perPage,
     required double scale,
-    required double staffHeight,
     required EditorState editorState,
   }) {
     final palette = context.studio;
     final left = SheetPageLayout.sideMargin * scale;
     final contentWidth =
         (SheetPageLayout.width - SheetPageLayout.sideMargin * 2) * scale;
-    final first = page * perPage;
-    final end = math.min(first + perPage, _systems.length);
+    final (first, end) = _paperPages[page];
     return Container(
       key: ValueKey('sheet-page-$page'),
       width: SheetPageLayout.width * scale,
@@ -600,7 +642,6 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
                     context,
                     index,
                     palette,
-                    staffHeight,
                     editorState,
                     contentWidth,
                     scale,
@@ -628,7 +669,6 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     BuildContext context,
     int index,
     StudioPalette palette,
-    double staffHeight,
     EditorState editorState,
     double contentWidth,
     double scale,
@@ -649,7 +689,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             context,
             system,
             palette,
-            staffHeight,
+            _paperRows[index].height / SheetPageLayout.systemScale,
             editorState,
             contentWidth,
             paperScale: SheetPageLayout.systemScale * scale,
@@ -837,12 +877,16 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
       showTempoAtStart: showTempoAtStart,
       continuesSection: system.continuesSection,
     );
+    final paperRow = pageRowIndex == null ? null : _paperRows[pageRowIndex];
     final headerHeight =
+        paperRow?.header ??
         StaffHeaderLayout.heightFor(widget.pattern) * StaffPainter.scale;
     final scoreBody = SizedBox(
       key: key,
       width: math.max(painterWidth, 1),
-      height: staffHeight - headerHeight,
+      height: paperRow == null
+          ? staffHeight - headerHeight
+          : StaffPainter.heightFor(fragment) * StaffPainter.scale,
       child: MouseRegion(
         onHover: (event) =>
             _hoveredMeasure.value = painter.measureAtStaff(event.localPosition),
@@ -1009,7 +1053,22 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
               painter: StaffHeaderPainter(header, palette.textPrimary),
             ),
           ),
-          scoreBody,
+          if (paperRow == null)
+            scoreBody
+          else
+            SizedBox(
+              height: staffHeight - headerHeight,
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topLeft,
+                  maxHeight: double.infinity,
+                  child: Transform.translate(
+                    offset: Offset(0, -paperRow.bodyTop),
+                    child: scoreBody,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1066,6 +1125,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
         message: 'Drag a note marker to adjust its score position · Drag a measure handle to resize · Shift aligns',
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
           onTap: () {},
           onHorizontalDragStart: (details) {
             final point = details.localPosition;
@@ -1124,10 +1184,16 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             );
           },
           onHorizontalDragEnd: (_) {
+            if (_rulerDragBoundary != null) {
+              setState(() => _paperLayoutKey = null);
+            }
             _rulerDragNote = null;
             _rulerDragBoundary = null;
           },
           onHorizontalDragCancel: () {
+            if (_rulerDragBoundary != null) {
+              setState(() => _paperLayoutKey = null);
+            }
             _rulerDragNote = null;
             _rulerDragBoundary = null;
           },

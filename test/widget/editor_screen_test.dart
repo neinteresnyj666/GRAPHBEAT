@@ -48,14 +48,25 @@ Offset measurePoint(WidgetTester tester, int measureIndex) {
 }
 
 Future<void> selectSheetLayout(WidgetTester tester, String option) async {
-  await tester.tap(
-    find.text('SHEET'),
-    buttons: kSecondaryButton,
-    kind: PointerDeviceKind.mouse,
+  final sheet = find.byType(NotationSheetView);
+  if (tester.widget<NotationSheetView>(sheet).paginated ==
+      (option == 'Pages')) {
+    return;
+  }
+  await tester.tap(find.text('SHEET'));
+  await tester.pumpAndSettle();
+}
+
+Offset paperBarline(WidgetTester tester, int row) {
+  final canvas = staffPainters.at(row);
+  final painter = tester.widget<CustomPaint>(canvas).painter! as StaffPainter;
+  final box = tester.renderObject<RenderBox>(canvas);
+  return box.localToGlobal(
+    Offset(
+      (60 + painter.barWidth(0) - 8) * StaffPainter.scale,
+      27.5 * StaffPainter.scale,
+    ),
   );
-  await tester.pumpAndSettle();
-  await tester.tap(find.widgetWithText(CheckedPopupMenuItem<bool>, option));
-  await tester.pumpAndSettle();
 }
 
 Future<void> openMeasureMenu(WidgetTester tester, int measureIndex) async {
@@ -73,11 +84,10 @@ Future<void> addMeasureFromMenu(WidgetTester tester, int measureIndex) async {
   await tester.pumpAndSettle();
 }
 
-Finder get staff => find
-    .byWidgetPredicate(
-      (widget) => widget is CustomPaint && widget.painter is StaffPainter,
-    )
-    .first;
+Finder get staffPainters => find.byWidgetPredicate(
+  (widget) => widget is CustomPaint && widget.painter is StaffPainter,
+);
+Finder get staff => staffPainters.first;
 
 Offset noteCell(WidgetTester tester, {int row = 0, int tick = 0}) {
   final canvas = find.byType(NotationCanvas);
@@ -887,23 +897,20 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1/4'), findsOneWidget);
+    expect(find.text('1/2'), findsOneWidget);
     // Pages are virtualized: offscreen paper rows are created only while
     // scrolling to them, so the viewport should expose the current page only.
     expect(find.byKey(const ValueKey('sheet-page-1')), findsNothing);
     await tester.drag(firstPage, const Offset(0, -1100));
     await tester.pumpAndSettle();
-    expect(find.text('2/4'), findsOneWidget);
-    await tester.drag(find.byType(ListView).first, const Offset(0, -1100));
-    await tester.pumpAndSettle();
-    expect(find.text('3/4'), findsOneWidget);
+    expect(find.text('2/2'), findsOneWidget);
     expect(container.read(editorControllerProvider).zoomPercent, 100);
 
     await selectSheetLayout(tester, 'Continuous');
     expect(firstPage, findsNothing);
     await selectSheetLayout(tester, 'Pages');
     expect(find.byType(NotationSheetView), findsOneWidget);
-    expect(find.text('3/4'), findsOneWidget);
+    expect(find.text('2/2'), findsOneWidget);
   });
 
   testWidgets('Pages fills rows and resizes one barline or a whole column', (
@@ -972,10 +979,9 @@ void main() {
     expect(width(4), closeTo(fullWidth / 4, .01));
     expect(measurePoint(tester, 4).dy, greaterThan(measurePoint(tester, 0).dy));
 
-    Finder handle(int row) => find.byKey(ValueKey('sheet-barline-$row-1'));
     Future<void> resize(int row, double dx) async {
       final drag = await tester.startGesture(
-        tester.getCenter(handle(row)),
+        paperBarline(tester, row),
         kind: PointerDeviceKind.mouse,
       );
       await drag.moveBy(Offset(dx / 2, 0));
@@ -986,23 +992,6 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final initialPainter =
-        tester.widget<CustomPaint>(staff.first).painter! as StaffPainter;
-    final initialStaffBox = tester.renderObject<RenderBox>(staff.first);
-    expect(
-      tester.getCenter(handle(0)).dx,
-      closeTo(
-        initialStaffBox
-            .localToGlobal(
-              Offset(
-                (60 + initialPainter.barWidth(0) - 8) * StaffPainter.scale,
-                0,
-              ),
-            )
-            .dx,
-        .75,
-      ),
-    );
     await resize(0, 65);
     expect(width(0), greaterThan(fullWidth / 4 + 30));
     expect(width(0) + width(1), closeTo(fullWidth / 2, .01));
@@ -1015,14 +1004,16 @@ void main() {
     expect(width(0), closeTo(width(4), .01));
     expect(width(8), closeTo(width(4), .01));
     expect(
-      tester.getCenter(handle(0)).dx,
-      closeTo(tester.getCenter(handle(2)).dx, .01),
+      paperBarline(tester, 0).dx,
+      closeTo(paperBarline(tester, 2).dx, .01),
     );
     final savedWidth = width(0);
     await selectSheetLayout(tester, 'Continuous');
     await selectSheetLayout(tester, 'Pages');
     expect(width(0), closeTo(savedWidth, .01));
 
+    await tester.tap(find.byTooltip('Edit page layout'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Reset row 1'));
     await tester.pumpAndSettle();
     expect(width(0), closeTo(fullWidth / 4, .01));
@@ -1062,8 +1053,8 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.byTooltip('Edit page layout'));
           await tester.pumpAndSettle();
-          await tester.drag(
-            find.byKey(const ValueKey('sheet-barline-0-1')),
+          await tester.dragFrom(
+            paperBarline(tester, 0),
             const Offset(70, 0),
             kind: PointerDeviceKind.mouse,
           );

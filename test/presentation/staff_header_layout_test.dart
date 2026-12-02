@@ -93,6 +93,43 @@ DrumPattern headerExample(TripletFeel feel) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('saved Guitar Pro text does not repeat the section title', () async {
+    final base = headerExample(TripletFeel.none);
+    final first = base.measures.first.copyWith(
+      sectionName: 'DROP 1',
+      notation: const NotationSettings(
+        importedBeatText: {
+          '0': 'Drop  1',
+          '480': 'drop 1 · Let ring',
+          '960': 'DROP 1',
+        },
+      ),
+    );
+    final pattern = base.copyWith(measures: [first]);
+    final saved = PatternCodec.decode(PatternCodec.encode(pattern));
+    final layout = StaffHeaderLayout(saved, (_) => 360);
+    expect(layout.primitives.whereType<HeaderText>().map((item) => item.text), [
+      'DROP 1',
+      'Let ring',
+    ]);
+    final svg = await buildScoreSvg(
+      pattern: saved,
+      voicing: StaffVoicing.linear,
+    );
+    final clean = saved.copyWith(
+      measures: [
+        first.copyWith(
+          notation: const NotationSettings(
+            importedBeatText: {'480': 'Let ring'},
+          ),
+        ),
+      ],
+    );
+    expect(
+      svg,
+      await buildScoreSvg(pattern: clean, voicing: StaffVoicing.linear),
+    );
+  });
   setUpAll(() async {
     for (final name in ['Bravura', 'Inter']) {
       await (FontLoader(name)..addFont(

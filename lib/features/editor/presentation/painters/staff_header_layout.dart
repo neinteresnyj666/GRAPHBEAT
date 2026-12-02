@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../domain/entities/measure.dart';
 import '../../domain/entities/pattern.dart';
 import '../../domain/entities/triplet_feel.dart';
 import 'staff_glyphs.dart';
@@ -80,10 +81,29 @@ final class StaffHeaderLayout {
     return rows * 26.0 +
         (pattern.measures.any((m) => m.notation.tripletFeel != null) ? 66 : 0) +
         (pattern.measures.any((m) => m.sectionName != null) ? 18 : 0) +
-        (pattern.measures.any((m) => m.notation.importedBeatText.isNotEmpty)
-            ? 16
-            : 0) +
+        (pattern.measures.any((m) => _beatLabels(m).isNotEmpty) ? 16 : 0) +
         8;
+  }
+
+  static Iterable<(int, String)> _beatLabels(Measure bar) sync* {
+    String normalize(String label) =>
+        label.trim().replaceAll(RegExp(r'\s+'), ' ').toUpperCase();
+    final title = normalize(bar.sectionName ?? '');
+    for (final entry in bar.notation.importedBeatText.entries) {
+      final tick = int.tryParse(entry.key);
+      if (tick == null || tick < 0 || tick >= bar.lengthTicks) continue;
+      final label = entry.value;
+      if (title.isEmpty) {
+        yield (tick, label);
+        continue;
+      }
+      if (normalize(label) == title) continue;
+      // Older imports may have joined distinct labels from simultaneous voices.
+      final remaining = label
+          .split(' · ')
+          .where((part) => normalize(part) != title);
+      yield (tick, remaining.join(' · '));
+    }
   }
 
   double get height => heightFor(pattern);
@@ -197,11 +217,9 @@ final class StaffHeaderLayout {
           ),
         );
       }
-      for (final entry in bar.notation.importedBeatText.entries) {
-        final tick = int.tryParse(entry.key);
-        if (tick == null || tick < 0 || tick >= bar.lengthTicks) continue;
+      for (final (tick, label) in _beatLabels(bar)) {
         final x = left + StaffMeasureLayout(bar, width).x(tick.toDouble());
-        primitives.add(HeaderText(entry.value, Offset(x, beatTextY + 2), 9));
+        primitives.add(HeaderText(label, Offset(x, beatTextY + 2), 9));
       }
       left += width;
       absolute += bar.lengthTicks;

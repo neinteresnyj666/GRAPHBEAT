@@ -246,6 +246,68 @@ class StaffPainter extends CustomPainter {
   double get renderedHeight => heightFor(pattern);
   double get staffTop => staffLinesTop + paddingFor(pattern);
 
+  /// Vertical score content in the painter's scaled coordinate system.
+  /// Pages can remove the editor's generous interaction margins.
+  ({double top, double bottom}) paperBodyBounds({bool editing = false}) {
+    var upper = staffTop - 34;
+    var lower = staffTop + 62;
+    if (editing) upper = 0;
+    for (final (index, bar) in pattern.measures.indexed) {
+      final plan = _notationPlanFor(index, bar);
+      if (plan.accents.isNotEmpty) upper = math.min(upper, staffTop - 59);
+      if (plan.hairpins.isNotEmpty) lower = math.max(lower, staffTop + 134);
+      for (final note in bar.notes) {
+        final y = staffTop + StaffRhythm.notePosition(note) * 5;
+        upper = math.min(upper, y - 28);
+        lower = math.max(lower, y + 34);
+        if (note.sticking != null || note.graceGroup != null) {
+          upper = math.min(upper, 0);
+        }
+        for (final grace in note.graceGroup?.hits ?? const <GraceHit>[]) {
+          lower = math.max(
+            lower,
+            staffTop + StaffRhythm.position(grace.instrumentId) * 5 + 34,
+          );
+        }
+      }
+      for (final voice in plan.voices) {
+        final directions = voice.directions;
+        for (final (i, token) in voice.tokens.indexed) {
+          if (token.isRest || token.baseDuration >= 3840) continue;
+          final rail = StaffOrnamentLayout.stemEnd(
+            voice,
+            i,
+            staffTop,
+            up: directions[i],
+          );
+          upper = math.min(upper, rail - 12);
+          lower = math.max(lower, rail + 18);
+        }
+      }
+      for (final bracket in TupletBracketLayout.positions(
+        plan,
+        staffTop: staffTop,
+      ).values) {
+        if (!bracket.visible) continue;
+        upper = math.min(upper, bracket.y - 17);
+        lower = math.max(lower, bracket.y + 23);
+      }
+      final geometry = measureLayout(index);
+      final rests = StaffRestLayout.positions(
+        plan,
+        (tick) =>
+            geometry.startInset + tick / bar.lengthTicks * geometry.usable,
+        staffTop: staffTop,
+      );
+      for (final entry in rests.entries) {
+        final ink = StaffRestLayout.inkBounds(entry.key, entry.value);
+        upper = math.min(upper, ink.top - 3);
+        lower = math.max(lower, ink.bottom + 3);
+      }
+    }
+    return (top: math.max(0, upper) * scale, bottom: lower * scale);
+  }
+
   NotationPlan _notationPlanFor(int index, Measure measure) => _notationPlans
       .putIfAbsent(index, () => StaffRhythm.plan(measure, voicing));
 

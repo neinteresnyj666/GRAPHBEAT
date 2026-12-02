@@ -9,6 +9,7 @@ import 'package:ostinato/features/editor/domain/entities/measure.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern.dart';
 import 'package:ostinato/features/editor/domain/entities/notation_settings.dart';
 import 'package:ostinato/features/editor/domain/entities/staff_voicing.dart';
+import 'package:ostinato/features/editor/domain/entities/tempo_region.dart';
 import 'package:ostinato/features/editor/domain/entities/triplet_feel.dart';
 import 'package:ostinato/features/editor/domain/services/rhythmic_performance.dart';
 import 'package:ostinato/features/editor/domain/services/staff_rhythm.dart';
@@ -194,6 +195,33 @@ void main() {
     expect(c.makeSelectedTriplets(), isNotNull);
     expect(box.read(editorControllerProvider).pattern, same(before));
   });
+  test(
+    'score time and audio time agree across tempo boundaries inside swing',
+    () {
+      final p = straight.copyWith(
+        tempo: 120,
+        tempoRegions: const [
+          TempoRegion(startTick: 240, endTick: 3840, bpm: 60),
+        ],
+        measures: [
+          straight.measures.single.copyWith(
+            notation: const NotationSettings(
+              tripletFeel: TripletFeel.triplet8th,
+            ),
+          ),
+        ],
+      );
+      final timing = RhythmicPerformance(p);
+      expect(timing.secondsAt(p, 240), closeTo(1 / 6, 1e-8));
+      expect(timing.secondsAt(p, 480), closeTo(1 / 2, 1e-8));
+      for (final tick in [-40, 0, 120, 239, 240, 241, 480, 960, 3840, 4000]) {
+        expect(
+          timing.tickAtSeconds(timing.secondsAt(p, tick)),
+          closeTo(tick, 1e-8),
+        );
+      }
+    },
+  );
   test('all six feels have exact ratios, inverse and unchanged notation', () {
     for (final feel in TripletFeel.values) {
       final p = straight.copyWith(

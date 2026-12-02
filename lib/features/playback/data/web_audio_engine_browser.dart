@@ -1162,8 +1162,24 @@ final class WebAudioEngine {
       _scheduleStandaloneWindow(transportTick, now, horizon);
       return;
     }
-    for (var index = 0; index < _events.length; index++) {
+    final horizonTick = _transportTickAt(horizon);
+    // Include a narrow boundary margin, then validate against Web Audio time.
+    const boundaryMargin = 1e-5;
+    var first = 0;
+    if (!_loop && now >= _anchorAudioTime) {
+      var high = _events.length;
+      while (first < high) {
+        final middle = (first + high) ~/ 2;
+        if (_events[middle].tick < transportTick - boundaryMargin) {
+          first = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+    }
+    for (var index = first; index < _events.length; index++) {
       final event = _events[index];
+      if (!_loop && event.tick > horizonTick + boundaryMargin) break;
       if (event.metronome && !_metronomeEnabled) {
         continue;
       }
@@ -1177,6 +1193,7 @@ final class WebAudioEngine {
           index,
           event,
           transportTick: transportTick,
+          horizonTick: horizonTick,
           now: now,
           horizon: horizon,
           startTick: _loopStartTick,
@@ -1193,6 +1210,7 @@ final class WebAudioEngine {
             index,
             event,
             transportTick: transportTick,
+            horizonTick: horizonTick,
             now: now,
             horizon: horizon,
             startTick: _pendingLoopStartTick!,
@@ -1206,9 +1224,10 @@ final class WebAudioEngine {
       } else {
         if ((event.anchorTick ?? event.tick) < _startTick) continue;
         final occurrenceTick = event.tick;
-        if (_timeAtTick(occurrenceTick) < now ||
+        final when = _timeAtTick(occurrenceTick);
+        if (when < now ||
             occurrenceTick >= _stopAtTransportTick ||
-            _timeAtTick(occurrenceTick) > horizon) {
+            when > horizon) {
           continue;
         }
         _schedule(index, event, occurrenceTick, now);
@@ -1252,6 +1271,7 @@ final class WebAudioEngine {
     int index,
     _PlaybackEvent event, {
     required double transportTick,
+    required double horizonTick,
     required double now,
     required double horizon,
     required int startTick,
@@ -1271,7 +1291,10 @@ final class WebAudioEngine {
       return;
     }
 
-    if (!pendingRegion && anchorTick >= firstPassStartTick) {
+    if (!pendingRegion &&
+        anchorTick >= firstPassStartTick &&
+        (now < _anchorAudioTime || event.tick >= transportTick - 1e-5) &&
+        event.tick <= horizonTick + 1e-5) {
       final initialTick = event.tick;
       final initialAnchorTick = anchorTick;
       if ((cutoffTick == null || initialAnchorTick < cutoffTick) &&
@@ -1288,6 +1311,7 @@ final class WebAudioEngine {
       ((transportTick - firstLoopAnchorTick) / period).floor(),
     );
     var occurrenceTick = firstLoopTick + iteration * period;
+    if (occurrenceTick > horizonTick + 1e-5) return;
     while (_timeAtTick(occurrenceTick) < now) {
       iteration++;
       occurrenceTick += period;
@@ -1427,6 +1451,12 @@ final class WebAudioEngine {
       return clock.tickAt(clock.secondsAt(_anchorTransportTick) + elapsed);
     }
     final pattern = _pattern;
+    if (pattern != null && !_loop && _standaloneQuarterBpm == null) {
+      final timing = RhythmicPerformance(pattern);
+      return timing.tickAtSeconds(
+        timing.secondsAt(pattern, _anchorTransportTick) + elapsed,
+      );
+    }
     if (pattern != null &&
         pattern.tempoRegions.isEmpty &&
         !RhythmicPerformance(pattern).hasFeel) {
@@ -1476,6 +1506,10 @@ final class WebAudioEngine {
           _ticksPerQuarter *
           (before / bpm + (end - start - before) / change.bpm);
     }
+    final timing = RhythmicPerformance(pattern);
+    if (!_loop && _pendingLoopActivationTick == null) {
+      return timing.secondsAt(pattern, end) - timing.secondsAt(pattern, start);
+    }
     var cursor = start;
     var seconds = 0.0;
     if (cursor < 0) {
@@ -1498,10 +1532,8 @@ final class WebAudioEngine {
         if (pendingAt != null && pendingAt > cursor) {
           next = math.min(next, pendingAt);
         }
-        final double? change = _nextTempoBoundaryAfter(cursor);
-        if (change != null) next = math.min(next, change);
-        final double span = next - cursor;
-        seconds += _secondsForPatternSpan(pattern, cursor, span);
+        seconds +=
+            timing.secondsAt(pattern, next) - timing.secondsAt(pattern, cursor);
         cursor = next;
       } else {
         final double period = (loop.endTick - loop.startTick).toDouble();
@@ -1510,35 +1542,18 @@ final class WebAudioEngine {
         final double visible = loop.startTick + phase;
         final double untilWrap = period - phase;
         final double untilRegionEnd = loop.endTick - visible;
-        final double? nextMark = _nextTempoBoundaryAfter(visible);
         double span = math.min(
           end - cursor,
           math.min(untilWrap, untilRegionEnd),
         );
-        if (nextMark != null && nextMark > visible) {
-          span = math.min(span, nextMark - visible);
-        }
         if (span <= 1e-7) span = math.min(end - cursor, 1e-5);
-        seconds += _secondsForPatternSpan(pattern, visible, span);
+        seconds +=
+            timing.secondsAt(pattern, visible + span) -
+            timing.secondsAt(pattern, visible);
         cursor += span;
       }
     }
     return seconds;
-  }
-
-  double _secondsForPatternSpan(
-    DrumPattern pattern,
-    double startTick,
-    double span,
-  ) {
-    final performance = RhythmicPerformance(pattern);
-    if (!performance.hasFeel) {
-      return span *
-          60 /
-          (pattern.tempoAtTick(startTick.floor()) * _ticksPerQuarter);
-    }
-    return performance.secondsAt(pattern, startTick + span) -
-        performance.secondsAt(pattern, startTick);
   }
 
   _TempoLoopRegion? _tempoLoopRegionAt(double transportTick) {
@@ -1560,20 +1575,6 @@ final class WebAudioEngine {
       );
     }
     return null;
-  }
-
-  double? _nextTempoBoundaryAfter(double tick) {
-    final DrumPattern? pattern = _pattern;
-    if (pattern == null) return null;
-    double? next;
-    for (final region in pattern.tempoRegions) {
-      for (final int boundary in <int>[region.startTick, region.endTick]) {
-        if (boundary > tick && (next == null || boundary < next)) {
-          next = boundary.toDouble();
-        }
-      }
-    }
-    return next;
   }
 
   void _finish() {

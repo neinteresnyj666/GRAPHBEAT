@@ -185,6 +185,8 @@ Measure _convertBar(
   final restVoices = <String, int>{};
   final beatText = <String, String>{};
   for (final (voiceIndex, voice) in voices.indexed) {
+    final annotations =
+        <({MusicalPosition at, String text, int start, int end})>[];
     final beats = voice.cast<Map<String, dynamic>>();
     final anchor =
         beats
@@ -240,23 +242,13 @@ Measure _convertBar(
       if (dots > 1 || base < 60 || base > 3840) {
         warn('Written value respelled by GraphBeat');
       }
-      if (beat['text'] case final String text when text.trim().isNotEmpty) {
-        final key = at.approximateTicks.round().toString();
-        final clean = text.trim().replaceAll(RegExp(r'\s+'), ' ');
-        final old = beatText[key];
-        if (old == null || old != clean) {
-          beatText[key] = String.fromCharCodes(
-            (old == null ? clean : '$old · $clean').runes.take(120),
-          );
-        }
-      }
       final beatHits = _hits(beat);
       final imported = <DrumNote>[];
       for (final hit in beatHits) {
         final instrumentId = _instrumentId(hit);
         if (instrumentId == null) {
           warn(
-            'Unsupported drum element ${hit['element'] ?? hit['code']} skipped',
+            'Unsupported drum element ${hit['element'] ?? hit['midi'] ?? hit['code'] ?? 'without an instrument code'} skipped',
           );
           continue;
         }
@@ -377,6 +369,15 @@ Measure _convertBar(
         }
         pendingGrace = [];
       }
+      annotations.add((
+        at: at,
+        text: (beat['text'] as String? ?? '').trim().replaceAll(
+          RegExp(r'\s+'),
+          ' ',
+        ),
+        start: hits.length,
+        end: hits.length + imported.length,
+      ));
       hits.addAll(imported);
       if (beat['rest'] == true) {
         if (at.isWholeTick && duration.isWholeTick) {
@@ -441,6 +442,55 @@ Measure _convertBar(
       }
       at += duration;
     }
+    for (final (index, annotation) in annotations.indexed) {
+      final label = annotation.text;
+      if (label.isEmpty) continue;
+      final sticking = _stickingMarks(label);
+      if (sticking.isNotEmpty &&
+          index + sticking.length <= annotations.length) {
+        final targets = <(int, StickingHand)>[];
+        for (final (offset, mark) in sticking.indexed) {
+          final beat = annotations[index + offset];
+          if (offset > 0 && beat.text.isNotEmpty) break;
+          final candidates = [
+            for (var i = beat.start; i < beat.end; i++)
+              if (hits[i].sticking == null && _acceptsSticking(hits[i], mark))
+                i,
+          ];
+          if (candidates.length != 1) break;
+          targets.add((candidates.single, mark));
+        }
+        if (targets.length == sticking.length) {
+          for (final (i, mark) in targets) {
+            hits[i] = hits[i].copyWith(sticking: mark);
+          }
+          continue;
+        }
+      }
+      if (sticking.isEmpty &&
+          annotation.at == MusicalPosition.fromTicks(0) &&
+          annotation.start != annotation.end) {
+        if (section == null) {
+          final name = StringBuffer();
+          for (final rune in label.runes) {
+            final character = String.fromCharCode(rune);
+            if (name.length + character.length > 32) break;
+            name.write(character);
+          }
+          section = name.toString();
+          if (section != label) warn('Section name shortened to fit');
+          continue;
+        }
+        if (section == label) continue;
+      }
+      final key = annotation.at.approximateTicks.round().toString();
+      final old = beatText[key];
+      if (old != label) {
+        beatText[key] = String.fromCharCodes(
+          (old == null ? label : '$old · $label').runes.take(120),
+        );
+      }
+    }
     if (groupStart != null) {
       warn('Incomplete tuplet transferred as exact events');
     }
@@ -471,20 +521,6 @@ Measure _convertBar(
       safeRests.add(rest);
     }
   }
-  if (section == null && beatText.isNotEmpty) {
-    final firstTick = beatText.keys
-        .map(int.parse)
-        .reduce((a, b) => a < b ? a : b);
-    final label = beatText['$firstTick']!;
-    final name = StringBuffer();
-    for (final rune in label.runes) {
-      final character = String.fromCharCode(rune);
-      if (name.length + character.length > 32) break;
-      name.write(character);
-    }
-    section = name.toString();
-    if (section != label) warn('Section name shortened to fit');
-  }
   return Measure(
     id: IdFactory.next('gp-bar'),
     timeSignature: meter,
@@ -500,12 +536,33 @@ Measure _convertBar(
   );
 }
 
+List<StickingHand> _stickingMarks(String text) {
+  final compact = text.toUpperCase().replaceAll(RegExp(r'[\s,/-]'), '');
+  if (!RegExp(r'^[RLKHF]{1,32}$').hasMatch(compact)) return const [];
+  return [
+    for (final letter in compact.split(''))
+      switch (letter) {
+        'R' => StickingHand.right,
+        'L' => StickingHand.left,
+        'K' => StickingHand.kick,
+        _ => StickingHand.foot,
+      },
+  ];
+}
+
+bool _acceptsSticking(DrumNote note, StickingHand mark) => switch (mark) {
+  StickingHand.kick => note.instrumentId == 'kick',
+  StickingHand.foot => note.instrumentId == 'pedal-hi-hat',
+  StickingHand.right || StickingHand.left =>
+    DrumKit.requireById(note.instrumentId).voice == DrumVoice.hand,
+};
+
 List<Map<String, dynamic>> _hits(Map<String, dynamic> beat) =>
     (beat['hits'] as List).cast<Map<String, dynamic>>();
 
 String? _instrumentId(Map<String, dynamic> hit) {
   final element = (hit['element'] as String?)?.toLowerCase() ?? '';
-  final midi = (hit['midi'] ?? hit['code']) as int;
+  final midi = hit['midi'] ?? hit['code'];
   if (element.contains('hi-hat') && element.contains('half')) {
     return 'half-open-hi-hat';
   }

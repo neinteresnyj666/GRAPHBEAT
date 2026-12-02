@@ -1,5 +1,22 @@
 import { importer } from './vendor/alphatab-1.9.0.core.min.mjs';
 
+function percussionCode(note, resolved) {
+  if (Number.isInteger(note.percussionArticulation) &&
+      note.percussionArticulation >= 0) return note.percussionArticulation;
+  const chain = new Set();
+  let current = note;
+  while (current && !resolved.has(current) && !chain.has(current)) {
+    if (Number.isInteger(current.percussionArticulation) &&
+        current.percussionArticulation >= 0) break;
+    chain.add(current);
+    current = current.tieOrigin;
+  }
+  const code = current && resolved.has(current) ? resolved.get(current) :
+    current && !chain.has(current) ? current.percussionArticulation : null;
+  for (const member of chain) resolved.set(member, code);
+  return code;
+}
+
 export function readGuitarPro(bytes) {
   const magic = new TextDecoder().decode(bytes.subarray(0, 40));
   const zip = bytes[0] === 80 && bytes[1] === 75 && bytes[2] === 3 && bytes[3] === 4;
@@ -25,6 +42,7 @@ export function readGuitarPro(bytes) {
     for (const staff of track.staves) {
       if (!staff.isPercussion) continue;
       if (tracks.length >= 32) throw new Error('Too many percussion tracks.');
+      const resolved = new WeakMap();
       tracks.push({
         name: track.name,
         bars: score.masterBars.map((master, index) => {
@@ -48,9 +66,10 @@ export function readGuitarPro(bytes) {
                   rest: b.isRest,
                   hits: b.notes.map(n => {
                     if (++noteCount > 300000) throw new Error('Guitar Pro score has too many notes.');
-                    const a = track.percussionArticulations[n.percussionArticulation];
+                    const code = percussionCode(n, resolved);
+                    const a = track.percussionArticulations[code];
                     return {
-                      code: n.percussionArticulation, midi: a?.outputMidiNumber ?? null,
+                      code, midi: a?.outputMidiNumber ?? null,
                       element: a?.elementType ?? null, line: a?.staffLine ?? null,
                       ghost: n.isGhost, accent: n.accentuated, dynamic: n.dynamics,
                       continuation: n.isTieDestination, tie: n.isTieOrigin,

@@ -152,7 +152,16 @@ void main() {
                   'section': 'DROP 1',
                   'voices': [
                     [
-                      beat([hit(36), hit(42, ghost: true)]),
+                      beat([
+                        hit(36),
+                        hit(42, ghost: true),
+                        {
+                          ...hit(38),
+                          'midi': null,
+                          'code': null,
+                          'continuation': true,
+                        },
+                      ]),
                       beat(
                         [hit(38)],
                         value: 32,
@@ -176,7 +185,15 @@ void main() {
                   'tempo': [],
                   'feel': 0,
                   'voices': [
-                    [beat([], text: 'DROP 2')],
+                    [
+                      beat([hit(38)], text: 'DROP 2'),
+                      beat([hit(38)], text: 'LR'),
+                      beat([hit(38)]),
+                      beat([hit(36)], text: 'K'),
+                      beat([hit(44)], text: 'H'),
+                      beat([hit(38), hit(51)], text: 'R'),
+                      beat([hit(38)], text: 'Let ring'),
+                    ],
                   ],
                 },
                 {'top': 4, 'bottom': 4, 'tempo': [], 'feel': 0, 'voices': []},
@@ -186,7 +203,9 @@ void main() {
         }),
         'test.gp',
       );
-      final original = score.convertTrack(0).pattern;
+      final result = score.convertTrack(0);
+      expect(result.warnings.single, contains('without an instrument code'));
+      final original = result.pattern;
       final restored = PatternCodec.decode(PatternCodec.encode(original));
       final bar = restored.measures.first;
       expect(restored.measures.map((m) => m.sectionName), [
@@ -196,6 +215,19 @@ void main() {
       ]);
       expect(bar.sectionName, 'DROP 1');
       expect(bar.notation.importedBeatText['480'], 'VOICE 1');
+      final next = restored.measures[1];
+      expect(next.notation.importedBeatText, {'2400': 'R', '2880': 'Let ring'});
+      expect(
+        next.notes
+            .where((note) => note.sticking != null)
+            .map((note) => (note.tick, note.sticking)),
+        [
+          (480, StickingHand.left),
+          (960, StickingHand.right),
+          (1440, StickingHand.kick),
+          (1920, StickingHand.foot),
+        ],
+      );
       expect(
         bar.notes.singleWhere((n) => n.instrumentId == 'hi-hat').articulation,
         NoteArticulation.ghost,

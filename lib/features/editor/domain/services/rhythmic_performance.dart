@@ -68,7 +68,23 @@ final class RhythmicPerformance {
         }
       }
     }
+    _tempo.add((tick: 0, seconds: 0, bpm: pattern.tempoAtTick(0)));
+    for (final region in pattern.tempoRegions) {
+      if (region.startTick == 0) continue;
+      final previous = _tempo.last;
+      final tick = region.startTick.toDouble();
+      _tempo.add((
+        tick: tick,
+        seconds:
+            previous.seconds +
+            (performedTick(tick) - performedTick(previous.tick)) *
+                60 /
+                (previous.bpm * 960),
+        bpm: region.bpm,
+      ));
+    }
   }
+  final _tempo = <({double tick, double seconds, int bpm})>[];
   final bars =
       <
         ({
@@ -89,24 +105,34 @@ final class RhythmicPerformance {
   double performedTick(num tick) => _map(tick.toDouble(), false);
   double scoreTick(num tick) => _map(tick.toDouble(), true);
   double secondsAt(DrumPattern pattern, num tick) {
-    final target = tick.toDouble();
-    var cursor = 0.0, seconds = 0.0;
-    var bpm = pattern.tempoAtTick(0);
-    for (final region in pattern.tempoRegions) {
-      if (region.startTick <= cursor) {
-        bpm = region.bpm;
-        continue;
+    final segment = _tempo[_tempoSegment((entry) => entry.tick <= tick)];
+    return segment.seconds +
+        (performedTick(tick) - performedTick(segment.tick)) *
+            60 /
+            (segment.bpm * 960);
+  }
+
+  double tickAtSeconds(double seconds) {
+    final segment = _tempo[_tempoSegment((entry) => entry.seconds <= seconds)];
+    return scoreTick(
+      performedTick(segment.tick) +
+          (seconds - segment.seconds) * segment.bpm * 960 / 60,
+    );
+  }
+
+  int _tempoSegment(
+    bool Function(({double tick, double seconds, int bpm})) startsBefore,
+  ) {
+    var low = 1, high = _tempo.length;
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      if (startsBefore(_tempo[middle])) {
+        low = middle + 1;
+      } else {
+        high = middle;
       }
-      if (region.startTick >= target) break;
-      seconds +=
-          (performedTick(region.startTick) - performedTick(cursor)) *
-          60 /
-          (bpm * 960);
-      cursor = region.startTick.toDouble();
-      bpm = region.bpm;
     }
-    return seconds +
-        (performedTick(target) - performedTick(cursor)) * 60 / (bpm * 960);
+    return low - 1;
   }
 
   double _map(double tick, bool inverse) {

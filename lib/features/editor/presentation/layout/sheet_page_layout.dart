@@ -9,8 +9,8 @@ abstract final class SheetPageLayout {
   static const sideMargin = 40.0;
   static const topMargin = 40.0;
   static const footerSpace = 48.0;
-  static const systemScale = .32;
-  static const systemGap = 9.0;
+  static const systemScale = .41;
+  static const systemGap = 10.0;
   static const viewportInset = 16.0;
   static const pageGap = 20.0;
   static const minZoomPercent = 25;
@@ -24,15 +24,6 @@ abstract final class SheetPageLayout {
   static double get engravingWidth => (width - sideMargin * 2) / systemScale;
   static double get measureAreaWidth =>
       engravingWidth / StaffPainter.scale - 72;
-
-  static int systemsPerPage(double staffHeight) {
-    final staff = staffHeight * systemScale;
-    return math.max(
-      1,
-      ((height - topMargin - footerSpace + systemGap) / (staff + systemGap))
-          .floor(),
-    );
-  }
 
   static int pagesPerRow(double viewportWidth, double displayedPageWidth) =>
       math.max(
