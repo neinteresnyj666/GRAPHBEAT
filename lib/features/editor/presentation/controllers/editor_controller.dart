@@ -455,80 +455,148 @@ final class EditorController extends Notifier<EditorState> {
     );
   }
 
-  bool canReplaceInstrument(String source, String target) =>
-      source != target &&
-      DrumKit.byId(target) != null &&
-      state.visibleInstrumentIds.contains(source) &&
-      !state.visibleInstrumentIds.contains(target) &&
-      !state.pattern.measures.any(
-        (bar) => bar.notes.any((note) => note.instrumentId == target),
-      ) &&
-      !state.pattern.variations.any(
-        (PatternVariation variation) => variation.notesByMeasureId.values.any(
-          (List<DrumNote> notes) =>
-              notes.any((DrumNote note) => note.instrumentId == target),
-        ),
-      );
+  bool canReplaceInstrument(String source, String target) {
+    final targetInstrument = DrumKit.byId(target);
+    if (targetInstrument == null) return false;
+    final sourceGroup = DrumKit.rowGroupId(source);
+    final sourceIsVisible = state.visibleInstrumentIds.any(
+      (id) => DrumKit.rowGroupId(id) == sourceGroup,
+    );
+    if (!sourceIsVisible) return false;
+
+    // Summary rows pass their summary ID (for example `kick-summary`) to the
+    // replacement menu, while menu choices use the concrete instrument ID.
+    // Compare by row family in that case so a parent cannot be replaced by
+    // itself; compare exact IDs for ordinary and expanded rows.
+    final isSummary = DrumKit.summaries.containsKey(source);
+    if (source == target ||
+        (isSummary && sourceGroup == DrumKit.rowGroupId(target))) {
+      return false;
+    }
+
+    // A replacement may not create a duplicate row/instrument already used by
+    // the kit, the current arrangement, or a saved variation.
+    if (state.visibleInstrumentIds.any(
+          (id) => DrumKit.rowGroupId(id) == DrumKit.rowGroupId(target),
+        ) &&
+        DrumKit.rowGroupId(target) != sourceGroup) {
+      return false;
+    }
+    if (state.pattern.kitInstrumentIds.contains(target) ||
+        state.pattern.measures.any(
+          (bar) => bar.notes.any((note) => note.instrumentId == target),
+        ) ||
+        state.pattern.variations.any(
+          (variation) => variation.notesByMeasureId.values.any(
+            (notes) => notes.any((note) => note.instrumentId == target),
+          ),
+        )) {
+      return false;
+    }
+    return true;
+  }
 
   void replaceInstrument(String source, String target) {
     if (!canReplaceInstrument(source, target)) return;
     final instrument = DrumKit.requireById(target);
+    final bool replaceSourceGroup = DrumKit.summaries.containsKey(source);
+    final sourceGroup = DrumKit.rowGroupId(source);
+    final targetGroup = DrumKit.rowGroupId(target);
+    bool isSourceId(String id) => replaceSourceGroup
+        ? DrumKit.rowGroupId(id) == sourceGroup
+        : id == source;
+
+    List<DrumNote> replaceNotes(List<DrumNote> notes) {
+      final occupiedTargetPositions = <MusicalPosition>[
+        for (final note in notes)
+          if (note.instrumentId == target && !isSourceId(note.instrumentId))
+            note.musicalPosition,
+      ];
+      final result = <DrumNote>[];
+      for (final note in notes) {
+        if (!isSourceId(note.instrumentId)) {
+          result.add(note);
+          continue;
+        }
+        final position = note.musicalPosition;
+        if (occupiedTargetPositions.any(
+          (existing) => existing.compareTo(position) == 0,
+        )) {
+          continue;
+        }
+        occupiedTargetPositions.add(position);
+        final technique = instrument.supportsTechnique(note.technique)
+            ? note.technique
+            : instrument.defaultTechnique;
+        result.add(
+          note.copyWith(
+            instrumentId: target,
+            technique: technique,
+            articulation:
+                instrument.supportedArticulations.contains(note.articulation)
+                ? note.articulation
+                : NoteArticulation.normal,
+          ),
+        );
+      }
+      return result;
+    }
+
     final bars = [
       for (final bar in state.pattern.measures)
-        bar.copyWith(
-          notes: [
-            for (final note in bar.notes)
-              if (note.instrumentId != source)
-                note
-              else
-                note.copyWith(
-                  instrumentId: target,
-                  articulation:
-                      instrument.supportedArticulations.contains(
-                        note.articulation,
-                      )
-                      ? note.articulation
-                      : NoteArticulation.normal,
-                ),
-          ],
-        ),
+        bar.copyWith(notes: replaceNotes(bar.notes)),
     ];
-    final int sourceKitIndex = state.pattern.kitInstrumentIds.indexOf(source);
-    final List<String> kitInstrumentIds = <String>[
-      ...state.pattern.kitInstrumentIds.where(
-        (String id) => id != source && id != target,
-      ),
-    ];
-    kitInstrumentIds.insert(
-      sourceKitIndex < 0
-          ? kitInstrumentIds.length
-          : sourceKitIndex.clamp(0, kitInstrumentIds.length),
-      target,
+    final sourceKitIndex = state.pattern.kitInstrumentIds.indexWhere(
+      isSourceId,
     );
+    final List<String> kitInstrumentIds = <String>[
+      ...state.pattern.kitInstrumentIds.where((id) => !isSourceId(id)),
+    ];
+    if (!kitInstrumentIds.contains(target)) {
+      kitInstrumentIds.insert(
+        sourceKitIndex < 0
+            ? kitInstrumentIds.length
+            : sourceKitIndex.clamp(0, kitInstrumentIds.length),
+        target,
+      );
+    }
     final List<PatternVariation> variations = <PatternVariation>[
       for (final PatternVariation variation in state.pattern.variations)
         variation.copyWith(
           notesByMeasureId: <String, List<DrumNote>>{
             for (final MapEntry<String, List<DrumNote>> entry
                 in variation.notesByMeasureId.entries)
-              entry.key: <DrumNote>[
-                for (final DrumNote note in entry.value)
-                  if (note.instrumentId != source)
-                    note
-                  else
-                    note.copyWith(
-                      instrumentId: target,
-                      articulation:
-                          instrument.supportedArticulations.contains(
-                            note.articulation,
-                          )
-                          ? note.articulation
-                          : NoteArticulation.normal,
-                    ),
-              ],
+              entry.key: replaceNotes(entry.value),
           },
         ),
     ];
+    final nextGroups = DrumKit.families([
+      ...kitInstrumentIds,
+      for (final bar in bars)
+        for (final note in bar.notes) note.instrumentId,
+      for (final variation in variations)
+        for (final notes in variation.notesByMeasureId.values)
+          for (final note in notes) note.instrumentId,
+    ]).map(DrumKit.rowGroupId).toSet();
+    String visibleIdForGroup(String group) =>
+        group == 'toms' ? 'high-tom' : group;
+    final visibleInstrumentIds = <String>[];
+    for (final id in state.visibleInstrumentIds) {
+      final oldGroup = DrumKit.rowGroupId(id);
+      final nextGroup = replaceSourceGroup && oldGroup == sourceGroup
+          ? targetGroup
+          : oldGroup;
+      final visibleId = visibleIdForGroup(nextGroup);
+      if (nextGroups.contains(nextGroup) &&
+          !visibleInstrumentIds.contains(visibleId)) {
+        visibleInstrumentIds.add(visibleId);
+      }
+    }
+    final targetVisibleId = visibleIdForGroup(targetGroup);
+    if (nextGroups.contains(targetGroup) &&
+        !visibleInstrumentIds.contains(targetVisibleId)) {
+      visibleInstrumentIds.add(targetVisibleId);
+    }
     _commit(
       state.pattern.copyWith(
         measures: bars,
@@ -538,10 +606,7 @@ final class EditorController extends Notifier<EditorState> {
       ),
       selectedMeasureId: state.selectedMeasureId,
       selection: state.selection,
-      visibleInstrumentIds: <String>[
-        for (final String id in state.visibleInstrumentIds)
-          id == source ? target : id,
-      ],
+      visibleInstrumentIds: visibleInstrumentIds,
     );
   }
 

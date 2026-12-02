@@ -38,6 +38,7 @@ const _instrumentGroups = <_InstrumentGroup>[
 
 const double _instrumentMenuItemHeight = studioMenuItemHeight;
 const double _instrumentMenuVerticalPadding = 12;
+const Duration _instrumentMenuCloseDelay = Duration(milliseconds: 450);
 const double _instrumentMainMenuHeight =
     6 * _instrumentMenuItemHeight + _instrumentMenuVerticalPadding;
 const Color _addInstrumentAccent = studioMenuAccent;
@@ -526,7 +527,7 @@ class _InstrumentMenuAnchorState extends State<_InstrumentMenuAnchor> {
   void _onMenuHover(bool hovering) {
     _closeTimer?.cancel();
     if (!hovering) {
-      _closeTimer = Timer(const Duration(milliseconds: 250), () {
+      _closeTimer = Timer(_instrumentMenuCloseDelay, () {
         final controller = _controller;
         if (mounted && controller?.isOpen == true) controller!.close();
       });
@@ -1319,6 +1320,9 @@ class InstrumentRail extends ConsumerWidget {
                   final rowCommandId = isSummary
                       ? instrument.id
                       : actionInstrumentId;
+                  final replacementSourceId = isSummary
+                      ? instrument.id
+                      : actionInstrumentId;
                   final canExpand =
                       isSummary ||
                       (!summaryShown &&
@@ -1365,12 +1369,12 @@ class InstrumentRail extends ConsumerWidget {
                                 menuChildren:
                                     _instrumentReplacementMenuChildren(
                                       palette: palette,
-                                      sourceInstrumentId: actionInstrumentId,
+                                      sourceInstrumentId: replacementSourceId,
                                       canReplace:
                                           controller.canReplaceInstrument,
                                       onSelected: (targetId) =>
                                           controller.replaceInstrument(
-                                            actionInstrumentId,
+                                            replacementSourceId,
                                             targetId,
                                           ),
                                       onHover: onHover,
