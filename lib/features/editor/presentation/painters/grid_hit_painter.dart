@@ -221,6 +221,7 @@ abstract final class GridHitPainter {
     'open-hi-hat' ||
     'half-open-hi-hat' ||
     'pedal-hi-hat' ||
+    'hi-hat-splash' ||
     'ride' ||
     'ride-bell' ||
     'cowbell' ||
@@ -258,7 +259,8 @@ abstract final class GridHitPainter {
           'closed-hi-hat' ||
           'open-hi-hat' ||
           'half-open-hi-hat' ||
-          'pedal-hi-hat':
+          'pedal-hi-hat' ||
+          'hi-hat-splash':
         final bool halfOpen =
             id == 'half-open-hi-hat' || technique == DrumTechnique.halfOpen;
         if (halfOpen) {
@@ -273,6 +275,7 @@ abstract final class GridHitPainter {
         canvas.drawLine(const Offset(-6, -6), const Offset(6, 6), ink);
         canvas.drawLine(const Offset(6, -6), const Offset(-6, 6), ink);
         if (id == 'open-hi-hat' ||
+            id == 'hi-hat-splash' ||
             articulation == NoteArticulation.open ||
             articulation == NoteArticulation.footSplash) {
           canvas.drawCircle(Offset.zero, 9, ink);

@@ -48,7 +48,8 @@ final class DrumInstrument {
       DrumTechnique.sideStick,
       DrumTechnique.rimshot,
     ],
-    if (family == InstrumentFamily.hiHat) ...<DrumTechnique>[
+    if (family == InstrumentFamily.hiHat &&
+        id != 'hi-hat-splash') ...<DrumTechnique>[
       DrumTechnique.halfOpen,
       DrumTechnique.open,
       DrumTechnique.pedal,
@@ -153,6 +154,17 @@ abstract final class DrumKit {
     midiNote: 44,
     glyph: NoteheadGlyph.cross,
     supportsAccent: false,
+    supportsGhost: false,
+  );
+
+  static const DrumInstrument hiHatSplash = DrumInstrument(
+    id: 'hi-hat-splash',
+    name: 'Hi-Hat Splash',
+    shortName: 'HHS',
+    family: InstrumentFamily.hiHat,
+    voice: DrumVoice.foot,
+    midiNote: 44,
+    glyph: NoteheadGlyph.circleCross,
     supportsGhost: false,
   );
 
@@ -353,6 +365,16 @@ abstract final class DrumKit {
     glyph: NoteheadGlyph.cross,
     supportsGhost: false,
   );
+  static const rideEdgeChoke = DrumInstrument(
+    id: 'ride-edge-choked',
+    name: 'Ride Edge Choke',
+    shortName: 'REC',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 93,
+    glyph: NoteheadGlyph.cross,
+    supportsGhost: false,
+  );
   static const crashChoke = DrumInstrument(
     id: 'crash-choked',
     name: 'Crash Choke',
@@ -361,6 +383,16 @@ abstract final class DrumKit {
     voice: DrumVoice.hand,
     midiNote: 49,
     glyph: NoteheadGlyph.circleCross,
+    supportsGhost: false,
+  );
+  static const secondCrashChoke = DrumInstrument(
+    id: 'crash-2-choked',
+    name: 'Crash Medium Choke',
+    shortName: 'C2C',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 57,
+    glyph: NoteheadGlyph.cross,
     supportsGhost: false,
   );
   static const splashChoke = DrumInstrument(
@@ -459,7 +491,9 @@ abstract final class DrumKit {
     sideStick,
     rimshot,
     rideChoke,
+    rideEdgeChoke,
     crashChoke,
+    secondCrashChoke,
     splashChoke,
     chinaChoke,
     hiHat,
@@ -469,6 +503,7 @@ abstract final class DrumKit {
     closedHiHat,
     openHiHat,
     pedalHiHat,
+    hiHatSplash,
     highTom,
     midTom,
     lowTom,
@@ -498,7 +533,9 @@ abstract final class DrumKit {
     'snare-side-stick': sideStick,
     'snare-rimshot': rimshot,
     'ride-choked': rideChoke,
+    'ride-edge-choked': rideEdgeChoke,
     'crash-choked': crashChoke,
+    'crash-2-choked': secondCrashChoke,
     'splash-choked': splashChoke,
     'china-choked': chinaChoke,
     'hi-hat': hiHat,
@@ -508,6 +545,7 @@ abstract final class DrumKit {
     'closed-hi-hat': closedHiHat,
     'open-hi-hat': openHiHat,
     'pedal-hi-hat': pedalHiHat,
+    'hi-hat-splash': hiHatSplash,
     'high-tom': highTom,
     'mid-tom': midTom,
     'low-tom': lowTom,
@@ -525,10 +563,22 @@ abstract final class DrumKit {
   };
 
   static const variants = <String, List<String>>{
-    'hi-hat': ['hi-hat', 'half-open-hi-hat', 'open-hi-hat', 'pedal-hi-hat'],
-    'ride': ['ride', 'ride-bell', 'ride-edge', 'ride-choked'],
+    'hi-hat': [
+      'hi-hat',
+      'half-open-hi-hat',
+      'open-hi-hat',
+      'pedal-hi-hat',
+      'hi-hat-splash',
+    ],
+    'ride': [
+      'ride',
+      'ride-bell',
+      'ride-edge',
+      'ride-choked',
+      'ride-edge-choked',
+    ],
     'snare': ['snare', 'snare-side-stick', 'snare-rimshot'],
-    'crash': ['crash', 'crash-choked'],
+    'crash': ['crash', 'crash-2', 'crash-choked', 'crash-2-choked'],
     'splash': ['splash', 'splash-choked'],
     'china': ['china', 'china-choked'],
   };
@@ -606,7 +656,9 @@ abstract final class DrumKit {
 
   static String baseHitId(String id) => switch (id) {
     'crash-choked' => 'crash',
+    'crash-2-choked' => 'crash-2',
     'ride-choked' => 'ride',
+    'ride-edge-choked' => 'ride-edge',
     'china-choked' => 'china',
     'splash-choked' => 'splash',
     _ => id,
@@ -614,6 +666,7 @@ abstract final class DrumKit {
 
   static String expandedRowId(String id, DrumTechnique technique) {
     final canonical = variantId(id, technique);
+    if (canonical.endsWith('-choked')) return canonical;
     return familyId(canonical) == 'crash' ? baseHitId(canonical) : canonical;
   }
 
@@ -621,12 +674,15 @@ abstract final class DrumKit {
     'half-open-hi-hat' => DrumTechnique.halfOpen,
     'open-hi-hat' => DrumTechnique.open,
     'pedal-hi-hat' => DrumTechnique.pedal,
+    'hi-hat-splash' => DrumTechnique.standard,
     'ride-bell' => DrumTechnique.bell,
     'ride-edge' => DrumTechnique.edge,
     'snare-side-stick' => DrumTechnique.sideStick,
     'snare-rimshot' => DrumTechnique.rimshot,
     'ride-choked' ||
+    'ride-edge-choked' ||
     'crash-choked' ||
+    'crash-2-choked' ||
     'splash-choked' ||
     'china-choked' => DrumTechnique.choked,
     _ => DrumTechnique.standard,
@@ -635,8 +691,15 @@ abstract final class DrumKit {
   static String variantId(String id, DrumTechnique technique) =>
       switch ((id, technique)) {
         ('kick-f', DrumTechnique.standard) => id,
-        ('crash-2' || 'ride-bell' || 'ride-edge', DrumTechnique.choked) => id,
+        ('hi-hat-splash', DrumTechnique.standard) => id,
+        ('crash-2', DrumTechnique.choked) => 'crash-2-choked',
+        ('ride-edge', DrumTechnique.choked) => 'ride-edge-choked',
+        ('crash-2-choked', DrumTechnique.standard) => 'crash-2',
+        ('ride-edge-choked', DrumTechnique.standard) => 'ride-edge',
+        ('crash-2-choked' || 'ride-edge-choked', DrumTechnique.choked) => id,
+        ('ride-bell', DrumTechnique.choked) => id,
         ('crash-2', DrumTechnique.standard) => id,
+        ('ride-edge', DrumTechnique.standard) => id,
         _ => _techniqueVariant(id, technique),
       };
 

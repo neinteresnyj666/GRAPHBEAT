@@ -640,14 +640,16 @@ class _InstrumentRailButtonState extends State<_InstrumentRailButton> {
       'closed-hi-hat' => 'Closed',
       'half-open-hi-hat' => 'Half-open',
       'open-hi-hat' => 'Open',
+      'hi-hat-splash' => 'Splash',
       'ride' when widget.expanded => 'Ride',
       'snare-side-stick' => 'Side stick',
       'snare-rimshot' => 'Rimshot',
       'ride-bell' => 'Bell',
-      'ride-choked' ||
-      'crash-choked' ||
-      'splash-choked' ||
-      'china-choked' => 'Choke',
+      'ride-choked' => 'Ride Choke',
+      'ride-edge-choked' => 'Ride Edge Choke',
+      'crash-choked' => 'Crash High Choke',
+      'crash-2-choked' => 'Crash Medium Choke',
+      'splash-choked' || 'china-choked' => 'Choke',
       'high-tom' => 'High',
       'mid-tom' => 'Mid',
       'low-tom' => 'Low',

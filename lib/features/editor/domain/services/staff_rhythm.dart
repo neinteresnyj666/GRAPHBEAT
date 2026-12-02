@@ -2066,30 +2066,35 @@ abstract final class StaffRhythm {
   // Half-space offsets from the top (F5) staff line. Cymbals sit above drums.
   static int notePosition(DrumNote note) => position(note.instrumentId);
 
-  static int position(String id) =>
-      switch (const {'pedal-hi-hat', 'crash-2', 'kick-f'}.contains(id)
+  static int position(String id) => switch (const {
+        'pedal-hi-hat',
+        'hi-hat-splash',
+        'crash-2',
+        'crash-2-choked',
+        'kick-f',
+      }.contains(id)
       ? id
       : DrumKit.familyId(id)) {
-        'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' => -1,
-        'china' => -4,
-        'crash' || 'splash' => -2,
-        'crash-2' => -1,
-        'stack' => -3,
-        'ride' || 'ride-bell' => 0,
-        'ride-2' => 1,
-        'cowbell' => -1,
-        'high-tom' => 2,
-        'mid-tom' => 4,
-        'snare' => 3,
-        'low-tom' => 5,
-        'very-low-tom' => 6,
-        // Kick R (kick) sits on the lower staff position; Kick L (kick-f)
-        // sits one step above it.
-        'kick-f' => 8,
-        'kick' => 7,
-        'pedal-hi-hat' => 9,
-        _ => 3,
-      };
+    'hi-hat' || 'closed-hi-hat' || 'open-hi-hat' => -1,
+    'china' => -4,
+    'crash' || 'splash' => -2,
+    'crash-2' || 'crash-2-choked' => -1,
+    'stack' => -3,
+    'ride' || 'ride-bell' => 0,
+    'ride-2' => 1,
+    'cowbell' => -1,
+    'high-tom' => 2,
+    'mid-tom' => 4,
+    'snare' => 3,
+    'low-tom' => 5,
+    'very-low-tom' => 6,
+    // Kick R (kick) sits on the lower staff position; Kick L (kick-f)
+    // sits one step above it.
+    'kick-f' => 8,
+    'kick' => 7,
+    'pedal-hi-hat' || 'hi-hat-splash' => 9,
+    _ => 3,
+  };
 }
 
 final class _NotationEvent {

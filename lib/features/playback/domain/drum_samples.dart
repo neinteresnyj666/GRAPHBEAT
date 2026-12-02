@@ -11,6 +11,7 @@ abstract final class DrumSamples {
     'closed-hi-hat-accent': 'closed_hi-hat_accent.wav',
     'open-hi-hat': 'open_hi-hat.wav',
     'pedal-hi-hat': 'pedal_hi-hat.wav',
+    'hi-hat-splash': 'hi-hat_splash.wav',
     'snare': 'snare.wav',
     'snare-accent': 'snare_accent.wav',
     'snare-ghost': 'snare_ghost.wav',
@@ -19,11 +20,13 @@ abstract final class DrumSamples {
     'high-tom': 'high_tom.wav',
     'mid-tom': 'mid_tom.wav',
     'low-tom': 'low_tom.wav',
-    'very-low-tom': 'very_low_tom_temp.wav',
-    'crash': 'crash.wav',
-    'crash-2': 'crash.wav',
+    'very-low-tom': 'very_low_tom.wav',
+    'crash': 'crash_high.wav',
+    'crash-2': 'crash_medium.wav',
+    'crash-2-choked': 'crash_medium.wav',
     'ride': 'ride.wav',
-    'ride-edge': 'ride.wav',
+    'ride-edge': 'ride_edge.wav',
+    'ride-edge-choked': 'ride_edge.wav',
     'ride-bell': 'ride_bell.wav',
     'china': 'china.wav',
     'cowbell': 'cowbell.wav',
@@ -31,10 +34,11 @@ abstract final class DrumSamples {
     'splash': 'splash.wav',
     'stack': 'stack.wav',
     // Temporary, replaceable takes for supported drum techniques.
-    'snare-side-stick': 'snare_side_stick_temp.wav',
-    'snare-rimshot': 'snare_rimshot_temp.wav',
-    'hi-hat-half-open': 'hi-hat_half_open_temp.wav',
-    'crash-choked': 'cymbal_choked_temp.wav',
+    'snare-side-stick': 'cross_stick.wav',
+    'snare-rimshot': 'snare_rimshot.wav',
+    'snare-rimshot-ghost': 'snare_rimshot_ghost.wav',
+    'hi-hat-half-open': 'hi-hat_half_open.wav',
+    'crash-choked': 'crash_high.wav',
     'ride-choked': 'ride_choked_temp.wav',
     'ride-bell-choked': 'ride_choked_temp.wav',
     'china-choked': 'china_choked_temp.wav',
@@ -77,9 +81,23 @@ abstract final class DrumSamples {
     if (technique == DrumTechnique.standard) {
       technique = DrumKit.defaultTechnique(instrumentId);
     }
+    // Keep physical cymbal variants distinct before reducing their IDs to a
+    // notation family. Chokes use the matching cymbal recording and the
+    // playback renderer shortens its tail.
+    if (instrumentId == 'hi-hat-splash') return 'hi-hat-splash';
+    if (instrumentId == 'crash-2' || instrumentId == 'crash-2-choked') {
+      return 'crash-2';
+    }
+    if (instrumentId == 'crash-choked') return 'crash';
+    if (instrumentId == 'ride-edge-choked') return 'ride-edge';
+    if (DrumKit.familyId(instrumentId) == 'snare' &&
+        technique == DrumTechnique.rimshot &&
+        articulation == NoteArticulation.ghost) {
+      return 'snare-rimshot-ghost';
+    }
     if (technique == DrumTechnique.pedal) {
       return articulation == NoteArticulation.footSplash
-          ? 'splash'
+          ? 'hi-hat-splash'
           : 'pedal-hi-hat';
     }
     instrumentId = DrumKit.familyId(instrumentId);
@@ -107,7 +125,7 @@ abstract final class DrumSamples {
     }
     if (articulation == NoteArticulation.footSplash &&
         instrumentId == 'pedal-hi-hat') {
-      return 'splash';
+      return 'hi-hat-splash';
     }
     if (technique == DrumTechnique.sideStick && instrumentId == 'snare') {
       return 'snare-side-stick';

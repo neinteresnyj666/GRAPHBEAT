@@ -221,6 +221,8 @@ abstract final class StaffGlyphs {
     bool selected = false,
     double size = 40,
   }) {
+    final bool footSplash =
+        articulation == NoteArticulation.footSplash && instrument.isHiHat;
     drawInstrumentHead(
       canvas,
       center,
@@ -230,11 +232,8 @@ abstract final class StaffGlyphs {
       color,
       size: size,
       glow: selected,
+      footSplash: footSplash,
     );
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
     if (articulation == NoteArticulation.ghost) {
       final double halfWidth = headHalfWidth(
         instrument,
@@ -264,9 +263,6 @@ abstract final class StaffGlyphs {
         text.dispose();
       }
     }
-    if (articulation == NoteArticulation.footSplash) {
-      canvas.drawCircle(center.translate(0, -14), 2.6, stroke);
-    }
     if (technique == DrumTechnique.choked) {
       canvas.drawCircle(center.translate(0, -14), 2.2, Paint()..color = color);
     }
@@ -283,6 +279,7 @@ abstract final class StaffGlyphs {
     double size = 40,
     bool glow = false,
     bool useStaffHead = true,
+    bool footSplash = false,
   }) {
     const gridCrash = [
       (Offset(-.12, -.12), Offset(.12, .12)),
@@ -319,7 +316,12 @@ abstract final class StaffGlyphs {
         String.fromCharCode(
           !useStaffHead && id == 'splash'
               ? 0xE0F8
-              : headCode(instrument, baseDuration, technique),
+              : headCode(
+                  instrument,
+                  baseDuration,
+                  technique,
+                  footSplash: footSplash,
+                ),
         ),
         center,
         color,
@@ -399,9 +401,11 @@ abstract final class StaffGlyphs {
   static int headCode(
     DrumInstrument instrument,
     int baseDuration,
-    DrumTechnique technique,
-  ) {
+    DrumTechnique technique, {
+    bool footSplash = false,
+  }) {
     final id = DrumKit.baseHitId(instrument.id);
+    if (footSplash && instrument.isHiHat) return 0xE0B3;
     final bool openHiHat =
         instrument.isHiHat &&
         (instrument.id == 'open-hi-hat' || technique == DrumTechnique.open);
