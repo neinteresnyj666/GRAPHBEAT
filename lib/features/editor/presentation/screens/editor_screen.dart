@@ -427,6 +427,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           controller.setTechnique(DrumTechnique.pedal);
         case NoteMenuAction.bell:
           controller.setTechnique(DrumTechnique.bell);
+        case NoteMenuAction.edge:
+          controller.setTechnique(DrumTechnique.edge);
         case NoteMenuAction.choked:
           controller.setTechnique(DrumTechnique.choked);
         case NoteMenuAction.doubleRoll:

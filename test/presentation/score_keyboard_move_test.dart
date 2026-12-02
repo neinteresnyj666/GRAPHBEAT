@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/features/editor/data/initial_pattern.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument.dart';
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
 import 'package:ostinato/features/editor/domain/entities/musical_position.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern.dart';
 import 'package:ostinato/features/editor/domain/entities/time_signature.dart';
+import 'package:ostinato/features/editor/domain/services/staff_rhythm.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
 
@@ -59,6 +61,19 @@ void main() {
 
   EditorState state() => container.read(editorControllerProvider);
 
+  test(
+    'cymbal notation uses distinct reference positions and MIDI identities',
+    () {
+      expect(StaffRhythm.position('crash'), -2);
+      expect(StaffRhythm.position('crash-2'), -1);
+      expect(StaffRhythm.position('splash'), -2);
+      expect(StaffRhythm.position('ride-edge'), StaffRhythm.position('ride'));
+      expect(DrumKit.requireById('ride-edge').midiNote, 93);
+      expect(DrumKit.requireById('crash').midiNote, 49);
+      expect(DrumKit.requireById('crash-2').midiNote, 57);
+    },
+  );
+
   test('score move uses exact 1/64 steps and preserves authored notation', () {
     final Map<NoteSelection, ScoreNoteMoveTarget> destination =
         <NoteSelection, ScoreNoteMoveTarget>{
@@ -93,7 +108,7 @@ void main() {
   });
 
   test(
-    'temporary same-instrument overlap resolves only on commit and undoes',
+    'an occupied destination keeps both notes and creates no history entry',
     () {
       const NoteSelection moving = NoteSelection(
         measureId: 'keyboard-measure',
@@ -136,22 +151,37 @@ void main() {
       final Measure afterMove = state().pattern.measureById(
         'keyboard-measure',
       )!;
-      expect(
-        afterMove.notes.where((DrumNote note) => note.id == 'kick-a'),
-        isEmpty,
-      );
-      expect(afterMove.noteById('kick-b'), isNotNull);
-      expect(state().pattern.totalNotes, 2);
-
-      controller.undo();
-      final Measure afterUndo = state().pattern.measureById(
-        'keyboard-measure',
-      )!;
-      expect(afterUndo.noteById('kick-a')!.tick, 0);
-      expect(afterUndo.noteById('kick-b')!.tick, 960);
+      expect(afterMove.noteById('kick-a')!.tick, 0);
+      expect(afterMove.noteById('kick-b')!.tick, 960);
       expect(state().pattern.totalNotes, 3);
+      expect(state().canUndo, isFalse);
     },
   );
+
+  test('a move to a new cymbal keeps the event visible and undoable', () {
+    const moving = NoteSelection(
+      measureId: 'keyboard-measure',
+      noteId: 'snare-a',
+    );
+    expect(state().visibleInstrumentIds, isNot(contains('china')));
+    controller.commitScoreNoteMove({
+      moving: ScoreNoteMoveTarget(
+        instrumentId: 'china',
+        position: MusicalPosition.fromTicks(480),
+      ),
+    });
+    expect(state().visibleInstrumentIds, contains('china'));
+    expect(
+      state().scorePattern.measures.single.noteById('snare-a')?.instrumentId,
+      'china',
+    );
+    expect(state().pattern.totalNotes, 3);
+    controller.undo();
+    expect(
+      state().scorePattern.measures.single.noteById('snare-a')?.instrumentId,
+      'snare',
+    );
+  });
 
   test('simultaneous notes on different instruments remain valid', () {
     controller.commitScoreNoteMove(<NoteSelection, ScoreNoteMoveTarget>{

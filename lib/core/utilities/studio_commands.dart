@@ -17,9 +17,11 @@ abstract final class StudioCommands {
     'previousMeasure': LogicalKeyboardKey.pageUp,
     'nextMeasure': LogicalKeyboardKey.pageDown,
     'insert': LogicalKeyboardKey.keyW,
-    'removePreview': LogicalKeyboardKey.keyQ,
     'rest': LogicalKeyboardKey.keyR,
     'dot': LogicalKeyboardKey.keyD,
+    'strongAccent': LogicalKeyboardKey.keyA,
+    'makeTriplet': LogicalKeyboardKey.keyT,
+    'tie': LogicalKeyboardKey.keyT,
     'help': LogicalKeyboardKey.f1,
   };
   static const modified = {
@@ -31,12 +33,13 @@ abstract final class StudioCommands {
     'paste',
     'addMeasure',
   };
+  static const shifted = {'redo', 'strongAccent', 'makeTriplet'};
   static SingleActivator binding(String id, {bool meta = false}) =>
       SingleActivator(
         keys[id]!,
         control: modified.contains(id) && !meta,
         meta: modified.contains(id) && meta,
-        shift: id == 'redo',
+        shift: shifted.contains(id),
       );
   static String label(String id, {bool? apple}) {
     final key = keys[id];
@@ -52,7 +55,7 @@ abstract final class StudioCommands {
       'nextMeasure' => 'Page Down',
       _ => key.keyLabel,
     };
-    return '${modified.contains(id) ? (mac ? '⌘' : 'Ctrl+') : ''}${id == 'redo' ? (mac ? '⇧' : 'Shift+') : ''}$name';
+    return '${modified.contains(id) ? (mac ? '⌘' : 'Ctrl+') : ''}${shifted.contains(id) ? (mac ? '⇧' : 'Shift+') : ''}$name';
   }
 
   static String expand(String text) =>

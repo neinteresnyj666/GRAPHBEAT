@@ -375,22 +375,18 @@ class _ScoreSvgPainter {
     DrumTechnique technique, {
     double size = 40,
   }) {
-    if (instrument.id == 'crash') {
-      final double halfExtent = size * .16;
-      _line(
-        center.dx - halfExtent,
-        center.dy - halfExtent,
-        center.dx + halfExtent,
-        center.dy + halfExtent,
-        size * .06,
-      );
-      _line(
-        center.dx + halfExtent,
-        center.dy - halfExtent,
-        center.dx - halfExtent,
-        center.dy + halfExtent,
-        size * .06,
-      );
+    final lines = StaffGlyphs.cymbalHeadLines(instrument.id);
+    if (lines.isNotEmpty) {
+      final weight = instrument.id == 'splash' ? .036 : .075;
+      for (final (from, to) in lines) {
+        _line(
+          center.dx + from.dx * size,
+          center.dy + from.dy * size,
+          center.dx + to.dx * size,
+          center.dy + to.dy * size,
+          size * weight,
+        );
+      }
       return;
     }
     _drawGlyph(
@@ -400,14 +396,16 @@ class _ScoreSvgPainter {
       center.dy,
       size,
     );
-    if (instrument.id == 'splash') {
-      _line(
-        center.dx - size * .1925,
-        center.dy,
-        center.dx + size * .1925,
-        center.dy,
-        size * .035,
-      );
+    if (instrument.id == 'ride-edge') {
+      for (final (from, to) in StaffGlyphs.rideEdgeLines) {
+        _line(
+          center.dx + from.dx * size,
+          center.dy + from.dy * size,
+          center.dx + to.dx * size,
+          center.dy + to.dy * size,
+          size * .025,
+        );
+      }
     }
   }
 
@@ -472,10 +470,7 @@ class _ScoreSvgPainter {
               ? note.articulation
               : NoteArticulation.normal;
           if (articulationAtAttack &&
-              (instrument.id == 'open-hi-hat' ||
-                  articulation == NoteArticulation.open ||
-                  note.technique == DrumTechnique.open ||
-                  articulation == NoteArticulation.footSplash)) {
+              articulation == NoteArticulation.footSplash) {
             _circle(headX, yy - 14, 2.6, filled: false, width: 1);
           }
           if (articulationAtAttack && note.technique == DrumTechnique.choked) {

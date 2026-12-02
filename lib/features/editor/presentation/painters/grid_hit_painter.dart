@@ -139,6 +139,7 @@ abstract final class GridHitPainter {
           canvas.drawCircle(Offset.zero, 9, techniqueInk);
         case DrumTechnique.pedal:
         case DrumTechnique.bell:
+        case DrumTechnique.edge:
           break;
         case DrumTechnique.choked:
           canvas.drawCircle(
@@ -316,6 +317,7 @@ abstract final class GridHitPainter {
           technique,
           palette.background,
           size: 48,
+          useStaffHead: false,
         );
       case 'crash':
         StaffGlyphs.drawInstrumentHead(
@@ -326,6 +328,7 @@ abstract final class GridHitPainter {
           technique,
           palette.background,
           size: 48,
+          useStaffHead: false,
         );
       default:
         break;

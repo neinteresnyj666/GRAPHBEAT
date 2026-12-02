@@ -21,6 +21,7 @@ abstract final class DrumSamples {
     'crash': 'crash.wav',
     'crash-2': 'crash.wav',
     'ride': 'ride.wav',
+    'ride-edge': 'ride.wav',
     'ride-bell': 'ride_bell.wav',
     'china': 'china.wav',
     'cowbell': 'cowbell.wav',
@@ -81,6 +82,9 @@ abstract final class DrumSamples {
     instrumentId = DrumKit.familyId(instrumentId);
     if (technique == DrumTechnique.bell && instrumentId == 'ride') {
       return 'ride-bell';
+    }
+    if (technique == DrumTechnique.edge && instrumentId == 'ride') {
+      return 'ride-edge';
     }
     if (technique == DrumTechnique.open &&
         const <String>{

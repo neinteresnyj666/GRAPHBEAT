@@ -110,7 +110,7 @@ class NotationToolsDock extends StatelessWidget {
                     _ToolButton(
                       width: buttonWidth,
                       height: 48,
-                      label: 'Make triplet',
+                      label: 'Make triplet (Shift+T)',
                       selected: false,
                       enabled: multi && onTriplet != null,
                       palette: p,
@@ -140,7 +140,7 @@ class NotationToolsDock extends StatelessWidget {
                     _ToolButton(
                       width: buttonWidth,
                       height: 48,
-                      label: 'Tie selected notes',
+                      label: 'Tie selected notes (T)',
                       selected: tieSelected,
                       enabled: (multi || tieSelected) && onTie != null,
                       palette: p,
@@ -238,7 +238,7 @@ class NotationToolsDock extends StatelessWidget {
               title: 'DYNAMICS',
               children: <Widget>[
                 _ToolButton(
-                  label: 'Accent',
+                  label: 'Accent (A)',
                   selected: accentSelected,
                   enabled: hasSelection,
                   palette: p,
@@ -250,7 +250,7 @@ class NotationToolsDock extends StatelessWidget {
                   onTap: () => onArticulation(NoteArticulation.accent),
                 ),
                 _ToolButton(
-                  label: 'Strong accent (marcato)',
+                  label: 'Strong accent (marcato, Shift+A)',
                   selected: strongAccentSelected,
                   enabled: hasSelection,
                   palette: p,
@@ -291,7 +291,7 @@ class NotationToolsDock extends StatelessWidget {
               title: 'ARTICULATION & GRACE',
               children: <Widget>[
                 _ToolButton(
-                  label: 'Ghost note',
+                  label: 'Ghost note (G)',
                   selected: ghostSelected,
                   enabled: hasSelection,
                   palette: p,
@@ -303,7 +303,7 @@ class NotationToolsDock extends StatelessWidget {
                   onTap: () => onArticulation(NoteArticulation.ghost),
                 ),
                 _ToolButton(
-                  label: 'Flam grace note',
+                  label: 'Flam grace note (F)',
                   selected: graceSelected && graceEnabled,
                   enabled: hasSelection && graceEnabled,
                   palette: p,
@@ -315,7 +315,7 @@ class NotationToolsDock extends StatelessWidget {
                   onTap: () => onGrace(true),
                 ),
                 _ToolButton(
-                  label: 'Drag grace notes',
+                  label: 'Drag grace notes (D)',
                   selected: dragSelected && graceEnabled,
                   enabled: hasSelection && graceEnabled && onDrag != null,
                   palette: p,
@@ -327,7 +327,7 @@ class NotationToolsDock extends StatelessWidget {
                   onTap: () => onDrag?.call(),
                 ),
                 _ToolButton(
-                  label: 'Multiple bounce roll',
+                  label: 'Multiple bounce roll (Shift+B)',
                   selected: rollSpec?.kind == RollKind.buzz,
                   enabled: rollEnabled,
                   palette: p,
@@ -369,7 +369,7 @@ class NotationToolsDock extends StatelessWidget {
                     ),
                   ],
                   builder: (context, menu, _) => _ToolButton(
-                    label: 'Drum roll',
+                    label: 'Drum roll (B)',
                     selected: rollSpec != null,
                     enabled: rollEnabled,
                     palette: p,

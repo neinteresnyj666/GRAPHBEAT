@@ -663,7 +663,7 @@ class StaffPainter extends CustomPainter {
     return centers;
   }
 
-  /// Hit-test исходных головок в локальных координатах canvas; радиус выбора 12 px.
+  /// Hit-tests the painted noteheads in local canvas coordinates.
   NoteSelection? noteAt(Offset point) {
     point = point / scale;
     var left = 60.0;
@@ -685,9 +685,9 @@ class StaffPainter extends CustomPainter {
               headXOffset,
           staffTop + StaffRhythm.notePosition(n) * 5.0 + head.verticalOffset,
         );
-        // Use the visible notehead's practical hit region in both axes. A
-        // round 12 px radius was smaller than some drum glyphs and made clicks
-        // near their edge feel intermittent, especially when rests overlap.
+        // Match the visible head geometry, including engraving offsets. A
+        // wide horizontal tolerance matters at measure starts, where the head
+        // can sit left of its rhythmic stem column.
         final Offset delta = point - center;
         final double normalizedDistance = math.sqrt(
           math.pow(delta.dx / 16, 2) + math.pow(delta.dy / 13, 2),
@@ -730,7 +730,7 @@ class StaffPainter extends CustomPainter {
               !StaffRestLayout.hitBounds(
                 token,
                 origin,
-              ).inflate(4).contains(localPoint)) {
+              ).inflate(8).contains(localPoint)) {
             continue;
           }
           final double tokenTick = token.positionTicks;
@@ -932,6 +932,7 @@ class StaffPainter extends CustomPainter {
     required int durationTicks,
     bool isRest = false,
     bool snapToNearestInstrument = false,
+    String? preferredInstrumentId,
   }) {
     if (!NoteDuration.isSupported(durationTicks)) {
       return null;
@@ -949,58 +950,43 @@ class StaffPainter extends CustomPainter {
     final double usable = geometry.usable;
     if (point.dx < start - 2 || point.dx > start + usable + 2) return null;
 
-    DrumNote? closestNote;
-    DrumInstrument? closestNoteInstrument;
-    var closestDistance = 12.0;
-    for (final DrumNote note in measure.notes) {
-      final DrumInstrument? instrument = DrumKit.byId(note.instrumentId);
-      if (instrument == null ||
-          !visibleInstruments.any((item) => item.id == instrument.id)) {
-        continue;
-      }
-      final Offset center = Offset(
-        start +
-            note.musicalPosition.approximateTicks /
-                measure.lengthTicks *
-                usable,
-        staffTop + StaffRhythm.position(instrument.id) * 5.0,
-      );
-      final double distance = (center - point).distance;
-      if (distance < closestDistance) {
-        closestDistance = distance;
-        closestNote = note;
-        closestNoteInstrument = instrument;
-      }
-    }
-    final DrumNote? hoveredNote = closestNote;
-    final DrumInstrument? hoveredInstrument = closestNoteInstrument;
-    if (hoveredNote != null && hoveredInstrument != null) {
-      return StaffNotePreview(
-        measureId: measure.id,
-        instrument: hoveredInstrument,
-        tick: hoveredNote.tick,
-        center: Offset(
-          start +
-              hoveredNote.musicalPosition.approximateTicks /
-                  measure.lengthTicks *
-                  usable,
-          isRest
-              ? staffTop + 20
-              : staffTop + StaffRhythm.position(hoveredInstrument.id) * 5.0,
-        ),
-        existingNoteId: hoveredNote.id,
-        isRest: isRest,
-      );
-    }
-
+    // This method maps pointer coordinates to an insertion preview only.
+    // Existing note hit-testing uses noteAt(), which follows the actual
+    // engraved head offsets and therefore stays accurate at bar starts.
     DrumInstrument? instrument;
     var pitchDistance = double.infinity;
     for (final DrumInstrument candidate in visibleInstruments) {
+      final technique = DrumKit.defaultTechnique(candidate.id);
+      if (technique == DrumTechnique.choked) continue;
       final double y = staffTop + StaffRhythm.position(candidate.id) * 5.0;
       final double distance = (point.dy - y).abs();
-      if (distance < pitchDistance) {
+      if (distance < pitchDistance ||
+          (distance == pitchDistance &&
+              instrument != null &&
+              DrumKit.defaultTechnique(instrument.id) !=
+                  DrumTechnique.standard &&
+              technique == DrumTechnique.standard)) {
         pitchDistance = distance;
         instrument = candidate;
+      }
+    }
+    // Several cymbal and hi-hat variants intentionally share a staff line.
+    // Keep the active instrument when the pointer remains on that same line;
+    // otherwise a horizontal click/drag can silently switch (for example)
+    // Splash to Crash because of the order in DrumKit.all.
+    final DrumInstrument? preferred = visibleInstruments
+        .where(
+          (candidate) =>
+              candidate.id == preferredInstrumentId &&
+              DrumKit.defaultTechnique(candidate.id) != DrumTechnique.choked,
+        )
+        .firstOrNull;
+    if (preferred != null) {
+      final double preferredDistance =
+          (point.dy - (staffTop + StaffRhythm.position(preferred.id) * 5.0))
+              .abs();
+      if ((preferredDistance - pitchDistance).abs() < .001) {
+        instrument = preferred;
       }
     }
     if (instrument == null ||
@@ -2631,7 +2617,7 @@ class StaffPainter extends CustomPainter {
     if (preview != null &&
         (preview.existingNoteId == null ||
             (preview.isRest && !preview.isRestTarget))) {
-      final Color previewColor = palette.textPrimary.withValues(alpha: .24);
+      final Color previewColor = palette.textPrimary.withValues(alpha: .48);
       if (preview.isRest) {
         final String glyph = switch (previewDurationTicks) {
           >= 3840 => '\uE4E3',
@@ -2651,6 +2637,7 @@ class StaffPainter extends CustomPainter {
           NoteDuration.base(previewDurationTicks),
           NoteArticulation.normal,
           previewColor,
+          technique: DrumKit.defaultTechnique(preview.instrument.id),
         );
       }
       if (NoteDuration.isDotted(previewDurationTicks)) {

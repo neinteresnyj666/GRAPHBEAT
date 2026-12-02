@@ -53,7 +53,10 @@ final class DrumInstrument {
       DrumTechnique.open,
       DrumTechnique.pedal,
     ],
-    if (DrumKit.familyId(id) == 'ride') DrumTechnique.bell,
+    if (DrumKit.familyId(id) == 'ride') ...[
+      DrumTechnique.bell,
+      DrumTechnique.edge,
+    ],
     if (family == InstrumentFamily.cymbal && id != 'stack')
       DrumTechnique.choked,
   ];
@@ -82,6 +85,7 @@ final class DrumInstrument {
         ('hi-hat' || 'closed-hi-hat', DrumTechnique.open) => 46,
         ('hi-hat' || 'closed-hi-hat', DrumTechnique.pedal) => 44,
         ('ride', DrumTechnique.bell) => 53,
+        ('ride', DrumTechnique.edge) => 93,
         _ => midiNote,
       };
 
@@ -205,7 +209,7 @@ abstract final class DrumKit {
 
   static const DrumInstrument crash = DrumInstrument(
     id: 'crash',
-    name: 'Crash',
+    name: 'Crash High',
     shortName: 'CR',
     family: InstrumentFamily.cymbal,
     voice: DrumVoice.hand,
@@ -233,6 +237,16 @@ abstract final class DrumKit {
     voice: DrumVoice.hand,
     midiNote: 53,
     glyph: NoteheadGlyph.diamond,
+    supportsGhost: false,
+  );
+  static const DrumInstrument rideEdge = DrumInstrument(
+    id: 'ride-edge',
+    name: 'Ride Edge',
+    shortName: 'RE',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 93,
+    glyph: NoteheadGlyph.cross,
     supportsGhost: false,
   );
 
@@ -352,7 +366,7 @@ abstract final class DrumKit {
   );
   static const secondCrash = DrumInstrument(
     id: 'crash-2',
-    name: 'Crash 2',
+    name: 'Crash Medium',
     shortName: 'C2',
     family: InstrumentFamily.cymbal,
     voice: DrumVoice.hand,
@@ -390,6 +404,7 @@ abstract final class DrumKit {
     crash,
     secondCrash,
     ride,
+    rideEdge,
     secondRide,
     rideBell,
     china,
@@ -421,6 +436,7 @@ abstract final class DrumKit {
     'crash': crash,
     'crash-2': secondCrash,
     'ride': ride,
+    'ride-edge': rideEdge,
     'ride-2': secondRide,
     'ride-bell': rideBell,
     'china': china,
@@ -431,7 +447,7 @@ abstract final class DrumKit {
 
   static const variants = <String, List<String>>{
     'hi-hat': ['hi-hat', 'half-open-hi-hat', 'open-hi-hat', 'pedal-hi-hat'],
-    'ride': ['ride', 'ride-bell', 'ride-choked'],
+    'ride': ['ride', 'ride-bell', 'ride-edge', 'ride-choked'],
     'snare': ['snare', 'snare-side-stick', 'snare-rimshot'],
     'crash': ['crash', 'crash-choked'],
     'splash': ['splash', 'splash-choked'],
@@ -451,6 +467,7 @@ abstract final class DrumKit {
     'open-hi-hat' => DrumTechnique.open,
     'pedal-hi-hat' => DrumTechnique.pedal,
     'ride-bell' => DrumTechnique.bell,
+    'ride-edge' => DrumTechnique.edge,
     'snare-side-stick' => DrumTechnique.sideStick,
     'snare-rimshot' => DrumTechnique.rimshot,
     'ride-choked' ||
@@ -469,6 +486,7 @@ abstract final class DrumKit {
         ('snare', DrumTechnique.sideStick) => 'snare-side-stick',
         ('snare', DrumTechnique.rimshot) => 'snare-rimshot',
         ('ride', DrumTechnique.bell) => 'ride-bell',
+        ('ride', DrumTechnique.edge) => 'ride-edge',
         (final family, DrumTechnique.choked)
             when variants.containsKey(family) &&
                 family != 'hi-hat' &&

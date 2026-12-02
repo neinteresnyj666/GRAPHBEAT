@@ -38,7 +38,8 @@ enum DrumTechnique {
   open(label: 'Open'),
   pedal(label: 'Pedal'),
   bell(label: 'Bell'),
-  choked(label: 'Choked');
+  choked(label: 'Choked'),
+  edge(label: 'Edge');
 
   const DrumTechnique({required this.label});
 

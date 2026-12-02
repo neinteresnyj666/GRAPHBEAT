@@ -17,8 +17,6 @@ abstract final class StaffGlyphs {
   static final Map<int, double> _noteheadHalfWidths = <int, double>{};
   static const double beamThickness = 4;
   static const double beamSeparation = 8;
-  static double crashCrossHalfExtent(double size) => size * .12;
-  static double crashCrossStrokeWidth(double size) => size * .075;
   static const double ghostParenthesisGap = 2;
   static const double ghostParenthesisFontSize = 14;
   static const double dottedNoteGap = 3;
@@ -268,10 +266,7 @@ abstract final class StaffGlyphs {
         text.dispose();
       }
     }
-    if (articulation == NoteArticulation.open ||
-        instrument.id == 'open-hi-hat' ||
-        technique == DrumTechnique.open ||
-        articulation == NoteArticulation.footSplash) {
+    if (articulation == NoteArticulation.footSplash) {
       canvas.drawCircle(center.translate(0, -14), 2.6, stroke);
     }
     if (technique == DrumTechnique.choked) {
@@ -289,45 +284,44 @@ abstract final class StaffGlyphs {
     Color color, {
     double size = 40,
     bool glow = false,
+    bool useStaffHead = true,
   }) {
-    if (instrument.id == 'crash') {
-      // Match the hi-hat cross footprint while keeping Crash ink heavier.
-      final double halfExtent = crashCrossHalfExtent(size);
+    const gridCrash = [
+      (Offset(-.12, -.12), Offset(.12, .12)),
+      (Offset(.12, -.12), Offset(-.12, .12)),
+    ];
+    final lines = useStaffHead
+        ? cymbalHeadLines(instrument.id)
+        : instrument.id == 'crash'
+        ? gridCrash
+        : const <(Offset, Offset)>[];
+    if (lines.isNotEmpty) {
+      final weight = instrument.id == 'splash' ? .036 : .075;
       if (glow) {
         final Paint glowPaint = Paint()
           ..color = color.withValues(alpha: .45)
-          ..strokeWidth = crashCrossStrokeWidth(size) * 1.25
+          ..strokeWidth = size * weight * 1.25
           ..strokeCap = StrokeCap.round
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, size * .055);
-        canvas.drawLine(
-          center.translate(-halfExtent, -halfExtent),
-          center.translate(halfExtent, halfExtent),
-          glowPaint,
-        );
-        canvas.drawLine(
-          center.translate(halfExtent, -halfExtent),
-          center.translate(-halfExtent, halfExtent),
-          glowPaint,
-        );
+        for (final (from, to) in lines) {
+          canvas.drawLine(center + from * size, center + to * size, glowPaint);
+        }
       }
       final Paint crossPaint = Paint()
         ..color = color
-        ..strokeWidth = crashCrossStrokeWidth(size)
+        ..strokeWidth = size * weight
         ..strokeCap = StrokeCap.round;
-      canvas.drawLine(
-        center.translate(-halfExtent, -halfExtent),
-        center.translate(halfExtent, halfExtent),
-        crossPaint,
-      );
-      canvas.drawLine(
-        center.translate(halfExtent, -halfExtent),
-        center.translate(-halfExtent, halfExtent),
-        crossPaint,
-      );
+      for (final (from, to) in lines) {
+        canvas.drawLine(center + from * size, center + to * size, crossPaint);
+      }
     } else {
       draw(
         canvas,
-        String.fromCharCode(headCode(instrument, baseDuration, technique)),
+        String.fromCharCode(
+          !useStaffHead && instrument.id == 'splash'
+              ? 0xE0F8
+              : headCode(instrument, baseDuration, technique),
+        ),
         center,
         color,
         size: size,
@@ -335,7 +329,7 @@ abstract final class StaffGlyphs {
         glowStrength: glow ? 4 : 1,
       );
     }
-    if (instrument.id == 'splash') {
+    if (!useStaffHead && instrument.id == 'splash') {
       canvas.drawLine(
         center.translate(-size * .1925, 0),
         center.translate(size * .1925, 0),
@@ -344,7 +338,29 @@ abstract final class StaffGlyphs {
           ..strokeWidth = size * .035,
       );
     }
+    if (useStaffHead && instrument.id == 'ride-edge') {
+      final edgePaint = Paint()
+        ..color = color
+        ..strokeWidth = size * .025;
+      for (final (from, to) in rideEdgeLines) {
+        canvas.drawLine(center + from * size, center + to * size, edgePaint);
+      }
+    }
   }
+
+  static List<(Offset, Offset)> cymbalHeadLines(String id) => switch (id) {
+    'crash' || 'crash-2' || 'splash' => [
+      (const Offset(-.145, -.115), const Offset(.145, .115)),
+      (const Offset(.145, -.115), const Offset(-.145, .115)),
+      if (id != 'crash-2') (const Offset(-.19, 0), const Offset(.19, 0)),
+    ],
+    _ => const [],
+  };
+
+  static const rideEdgeLines = [
+    (Offset(-.20, -.25), Offset(.07, -.25)),
+    (Offset(.07, -.25), Offset(.24, -.42)),
+  ];
 
   /// Horizontal ink extent of the same Bravura notehead used by [head].
   /// Hairpins use it to meet the outer edge of their first and last noteheads.
@@ -357,6 +373,10 @@ abstract final class StaffGlyphs {
     final int code = headCode(instrument, baseDuration, technique);
     // The China glyph extends beyond its glyph advance on both sides.
     if (code == 0xE0F9) return size * .266;
+    if (instrument.id == 'crash' || instrument.id == 'splash') {
+      return size * .20;
+    }
+    if (instrument.id == 'crash-2') return size * .16;
     return _noteheadHalfWidths.putIfAbsent(code, () {
       final text = TextPainter(
         text: TextSpan(
@@ -385,23 +405,19 @@ abstract final class StaffGlyphs {
         instrument.isHiHat &&
         (instrument.id == 'open-hi-hat' || technique == DrumTechnique.open);
     if (openHiHat) {
-      return baseDuration >= 3840
-          ? 0xE0A7
-          : baseDuration >= 1920
-          ? 0xE0A8
-          : 0xE0A9;
+      return 0xE0B3;
     }
     if (instrument.isHiHat &&
         (instrument.id == 'half-open-hi-hat' ||
             technique == DrumTechnique.halfOpen)) {
       return 0xE0F7;
     }
-    if (instrument.id == 'snare' && technique == DrumTechnique.rimshot) {
-      return baseDuration >= 1920 ? 0xE0D9 : 0xE0DB;
+    if (technique == DrumTechnique.rimshot || technique == DrumTechnique.bell) {
+      return 0xE0D9;
     }
-    if (instrument.id == 'crash') return 0xE0A9;
+    if (instrument.id == 'crash' || instrument.id == 'crash-2') return 0xE0A9;
     if (instrument.id == 'china') return 0xE0F9;
-    if (instrument.id == 'splash') return 0xE0F8;
+    if (instrument.id == 'splash') return 0xE0A9;
     final whole = baseDuration >= 3840;
     final half = baseDuration >= 1920;
     return switch (instrument.noteheadFor(technique)) {

@@ -232,7 +232,9 @@ final class EditorController extends Notifier<EditorState> {
         candidate.note.instrumentId,
         candidate.note.musicalPosition,
       );
-      if (!measurePositions.add(key)) continue;
+      // Do not discard a moved note on commit when it lands on an occupied
+      // onset. Reject the whole keyboard move so the original events remain.
+      if (!measurePositions.add(key)) return;
       acceptedIds.add(candidate.originalNoteId);
     }
 
@@ -289,6 +291,10 @@ final class EditorController extends Notifier<EditorState> {
       selectedMeasureId: primary?.measureId ?? state.selectedMeasureId,
       selection: primary,
       selectedNotes: survivingSelection,
+      visibleInstrumentIds: DrumKit.families([
+        ...state.visibleInstrumentIds,
+        for (final candidate in candidates) candidate.note.instrumentId,
+      ]),
     );
   }
 
