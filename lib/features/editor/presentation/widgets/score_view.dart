@@ -1318,10 +1318,13 @@ class _ScoreViewState extends ConsumerState<ScoreView>
         math.max(bottom, top + 1),
       );
     }
-    if (state.selectionRange != null && state.selectedNotes.isNotEmpty) {
-      TimelineRangeSelection displayRange =
-          _rangeForNotes(state.selectedNotes, state.scorePattern) ??
-          state.selectionRange!;
+    if (state.selectionRange != null &&
+        (state.selectedNotes.isNotEmpty ||
+            _selectedScoreRestTargets.isNotEmpty)) {
+      TimelineRangeSelection displayRange = _selectedScoreRestTargets.isNotEmpty
+          ? state.selectionRange!
+          : _rangeForNotes(state.selectedNotes, state.scorePattern) ??
+                state.selectionRange!;
       final String? focusedId = widget.focusedMeasureId;
       if (focusedId != null) {
         final int index = state.pattern.indexOfMeasure(focusedId);
@@ -1758,11 +1761,66 @@ class _ScoreViewState extends ConsumerState<ScoreView>
                                   in painter.restsInRect(selectionRect))
                                 hit.selectionKey: hit,
                             };
+                            final Map<String, double> measureStarts =
+                                <String, double>{};
+                            var absoluteTick = 0.0;
+                            for (final Measure measure
+                                in state.pattern.measures) {
+                              measureStarts[measure.id] = absoluteTick;
+                              absoluteTick += measure.lengthTicks;
+                            }
+                            final List<double> selectedOnsets = <double>[
+                              for (final NoteSelection selected
+                                  in selectedNotes)
+                                if (state.pattern.measureById(
+                                      selected.measureId,
+                                    )
+                                    case final Measure measure)
+                                  measureStarts[selected.measureId]! +
+                                      measure
+                                          .noteById(selected.noteId)!
+                                          .musicalPosition
+                                          .approximateTicks,
+                              for (final StaffRestHit hit
+                                  in selectedRests.values)
+                                if (measureStarts.containsKey(hit.measureId))
+                                  measureStarts[hit.measureId]! +
+                                      hit.position.approximateTicks,
+                            ];
+                            final TimelineRangeSelection? visibleRange =
+                                selectedOnsets.isEmpty
+                                ? null
+                                : TimelineRangeSelection(
+                                    startTick: selectedOnsets.reduce(math.min),
+                                    endTick: selectedOnsets.reduce(math.max),
+                                  );
+                            final TimelineRangeSelection? restLoopRange =
+                                selectedRests.isEmpty
+                                ? null
+                                : TimelineRangeSelection(
+                                    startTick: selectedRests.values
+                                        .map(
+                                          (hit) =>
+                                              measureStarts[hit.measureId]! +
+                                              hit.position.approximateTicks,
+                                        )
+                                        .reduce(math.min),
+                                    endTick: selectedRests.values
+                                        .map(
+                                          (hit) =>
+                                              measureStarts[hit.measureId]! +
+                                              (hit.position + hit.length)
+                                                  .approximateTicks,
+                                        )
+                                        .reduce(math.max),
+                                  );
                             ref
                                 .read(editorControllerProvider.notifier)
                                 .selectNoteRange(
                                   selectedNotes,
                                   origin: SelectionOrigin.score,
+                                  visibleRange: visibleRange,
+                                  additionalLoopRange: restLoopRange,
                                 );
                           }
                           setState(() {

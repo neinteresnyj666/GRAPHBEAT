@@ -2026,6 +2026,8 @@ final class EditorController extends Notifier<EditorState> {
     Set<NoteSelection> notes, {
     required SelectionOrigin origin,
     TimelineRangeSelection? rulerRange,
+    TimelineRangeSelection? visibleRange,
+    TimelineRangeSelection? additionalLoopRange,
   }) {
     clearTupletArea();
     final span = selectedNoteSpan(state, notes);
@@ -2034,10 +2036,22 @@ final class EditorController extends Notifier<EditorState> {
     // and playback loop.
     final TimelineRangeSelection? range = origin == SelectionOrigin.gridNotes
         ? null
-        : rulerRange ?? span?.onsets;
-    final TimelineRangeSelection? loopRange = range == null
+        : visibleRange ?? rulerRange ?? span?.onsets;
+    TimelineRangeSelection? loopRange = range == null
         ? null
         : _loopForNoteRange(state, range, span?.loop, origin: origin);
+    if (additionalLoopRange != null) {
+      loopRange = TimelineRangeSelection(
+        startTick: math.min(
+          loopRange?.startTick ?? additionalLoopRange.startTick,
+          additionalLoopRange.startTick,
+        ),
+        endTick: math.max(
+          loopRange?.endTick ?? additionalLoopRange.endTick,
+          additionalLoopRange.endTick,
+        ),
+      );
+    }
     selectNotes(notes, origin: origin, range: range, loopRange: loopRange);
   }
 

@@ -112,6 +112,7 @@ final class StaffRestHit {
     required this.glyphOrigin,
     required this.durationTicks,
     this.exactPosition,
+    this.exactDuration,
     this.staffOffset = 0,
     this.automaticKey,
     this.automaticKeys = const <String>{},
@@ -124,6 +125,11 @@ final class StaffRestHit {
   final Offset glyphOrigin;
   final int durationTicks;
   final MusicalPosition? exactPosition;
+  final MusicalPosition? exactDuration;
+  MusicalPosition get position =>
+      exactPosition ?? MusicalPosition.fromTicks(tick);
+  MusicalPosition get length =>
+      exactDuration ?? MusicalPosition.fromTicks(durationTicks);
   final int staffOffset;
   final String? automaticKey;
   final Set<String> automaticKeys;
@@ -747,6 +753,9 @@ class StaffPainter extends CustomPainter {
               tick: sourceRest.tick,
               durationTicks: sourceRest.durationTicks,
               exactPosition: MusicalPosition.fromTicks(sourceRest.tick),
+              exactDuration: MusicalPosition.fromTicks(
+                sourceRest.durationTicks,
+              ),
               staffOffset:
                   measure.notation.enteredRestStaffOffsets[offsetKey] ?? 0,
               glyphOrigin: origin * scale,
@@ -785,6 +794,7 @@ class StaffPainter extends CustomPainter {
             tick: token.position.approximateTicks.round(),
             durationTicks: token.length.approximateTicks.round(),
             exactPosition: token.position,
+            exactDuration: token.length,
             glyphOrigin: origin * scale,
             automaticKey: automaticKey,
             automaticKeys: automaticKeys,
@@ -841,6 +851,7 @@ class StaffPainter extends CustomPainter {
                 tick: rest.tick,
                 durationTicks: rest.durationTicks,
                 exactPosition: MusicalPosition.fromTicks(rest.tick),
+                exactDuration: MusicalPosition.fromTicks(rest.durationTicks),
                 staffOffset:
                     measure.notation.enteredRestStaffOffsets[offsetKey] ?? 0,
                 glyphOrigin: origin * scale,
@@ -885,6 +896,7 @@ class StaffPainter extends CustomPainter {
             tick: token.position.approximateTicks.round(),
             durationTicks: token.length.approximateTicks.round(),
             exactPosition: token.position,
+            exactDuration: token.length,
             glyphOrigin: origin * scale,
             automaticKey: automaticKey,
             automaticKeys: automaticKeys,
@@ -2245,6 +2257,7 @@ class StaffPainter extends CustomPainter {
             }
             final int forwardBeams = beamLinks[ti].forward;
             final int backwardBeams = beamLinks[ti].backward;
+            final bool hasAnyBeamLink = forwardBeams > 0 || backwardBeams > 0;
             final NotationTuplet? enclosingTuplet = t.tupletId == null
                 ? measureTuplets
                       .where(
@@ -2344,6 +2357,7 @@ class StaffPainter extends CustomPainter {
                 );
                 _drawSnappedBeam(canvas, stemX, nextStemX, yy, beamWidth);
               } else if (hasExtraTupletBeam &&
+                  hasAnyBeamLink &&
                   b >= tupletBeamCount &&
                   b >= backwardBeams) {
                 final int? direction = t.tupletId == enclosingTuplet.id
@@ -2385,7 +2399,7 @@ class StaffPainter extends CustomPainter {
                     beamWidth,
                   );
                 } else {
-                  if (b == 0 && !tupletBeamContinues) {
+                  if (b == 0 && (!tupletBeamContinues || !hasAnyBeamLink)) {
                     StaffGlyphs.flag(
                       canvas,
                       Offset(stemX, stemEnd),
