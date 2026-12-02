@@ -1810,6 +1810,9 @@ class StaffPainter extends CustomPainter {
         );
       }
       final notationPlan = _notationPlanFor(index, m);
+      final List<NotationTuplet> measureTuplets = notationPlan.voices
+          .expand((voice) => voice.tuplets)
+          .toList(growable: false);
       final restPositions = _restLayouts.putIfAbsent(
         index,
         () => StaffRestLayout.positions(
@@ -2242,6 +2245,61 @@ class StaffPainter extends CustomPainter {
             }
             final int forwardBeams = beamLinks[ti].forward;
             final int backwardBeams = beamLinks[ti].backward;
+            final NotationTuplet? enclosingTuplet = t.tupletId == null
+                ? measureTuplets
+                      .where(
+                        (group) =>
+                            t.notes.isNotEmpty &&
+                            t.position.compareTo(group.start) >= 0 &&
+                            t.position.compareTo(group.end) < 0 &&
+                            t.beams >
+                                switch (group.baseDuration) {
+                                  >= 960 => 0,
+                                  >= 480 => 1,
+                                  >= 240 => 2,
+                                  >= 120 => 3,
+                                  _ => 4,
+                                },
+                      )
+                      .firstOrNull
+                : measureTuplets
+                      .where((group) => group.id == t.tupletId)
+                      .firstOrNull;
+            final int tupletBeamCount = enclosingTuplet == null
+                ? 0
+                : switch (enclosingTuplet.baseDuration) {
+                    >= 960 => 0,
+                    >= 480 => 1,
+                    >= 240 => 2,
+                    >= 120 => 3,
+                    _ => 4,
+                  };
+            final bool hasExtraTupletBeam =
+                enclosingTuplet != null && t.beams > tupletBeamCount;
+            final bool tupletBeamContinues =
+                hasExtraTupletBeam &&
+                notationPlan.voices.any((candidateVoice) {
+                  final bool hasSameGroup = candidateVoice.tuplets.any(
+                    (group) =>
+                        group.start == enclosingTuplet.start &&
+                        group.end == enclosingTuplet.end &&
+                        group.baseDuration == enclosingTuplet.baseDuration &&
+                        group.actualCount == enclosingTuplet.actualCount &&
+                        group.normalCount == enclosingTuplet.normalCount,
+                  );
+                  return hasSameGroup &&
+                      candidateVoice.tokens.any(
+                        (candidate) =>
+                            candidate.notes.isNotEmpty &&
+                            candidate.position.compareTo(
+                                  enclosingTuplet.start,
+                                ) >=
+                                0 &&
+                            candidate.position.compareTo(enclosingTuplet.end) <
+                                0 &&
+                            candidate.beams >= tupletBeamCount,
+                      );
+                });
             final double beamWidth = _staffStrokeWidth(
               StaffGlyphs.beamThickness,
             );
@@ -2285,6 +2343,32 @@ class StaffPainter extends CustomPainter {
                   1.1,
                 );
                 _drawSnappedBeam(canvas, stemX, nextStemX, yy, beamWidth);
+              } else if (hasExtraTupletBeam &&
+                  b >= tupletBeamCount &&
+                  b >= backwardBeams) {
+                final int? direction = t.tupletId == enclosingTuplet.id
+                    ? StaffRhythm.beamletDirection(
+                        tokens,
+                        beamLinks,
+                        ti,
+                        beamLevel: b,
+                      )
+                    : t.position.compareTo(
+                            enclosingTuplet.start +
+                                (enclosingTuplet.end - enclosingTuplet.start)
+                                    .dividedBy(2),
+                          ) <=
+                          0
+                    ? 1
+                    : -1;
+                if (direction == null) continue;
+                _drawSnappedBeam(
+                  canvas,
+                  stemX,
+                  stemX + direction * 9,
+                  yy,
+                  beamWidth,
+                );
               } else if (b >= backwardBeams) {
                 if (forwardBeams > 0 || backwardBeams > 0) {
                   final direction = StaffRhythm.beamletDirection(
@@ -2301,7 +2385,7 @@ class StaffPainter extends CustomPainter {
                     beamWidth,
                   );
                 } else {
-                  if (b == 0) {
+                  if (b == 0 && !tupletBeamContinues) {
                     StaffGlyphs.flag(
                       canvas,
                       Offset(stemX, stemEnd),
@@ -2366,9 +2450,10 @@ class StaffPainter extends CustomPainter {
           staffTop: staffTop,
         );
         for (final group in notationVoice.tuplets) {
-          if (!bracketPositions[group]!.visible) continue;
-          final first = x(group.start.approximateTicks);
-          final last = x((group.end - group.unit).approximateTicks);
+          final bracket = bracketPositions[group]!;
+          if (!bracket.visible) continue;
+          final first = x(bracket.start.approximateTicks);
+          final last = x(bracket.end.approximateTicks);
           _drawTripletBracket(
             canvas,
             first,

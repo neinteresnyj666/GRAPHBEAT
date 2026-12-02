@@ -93,7 +93,21 @@ void main() {
     }
   });
   test('tied continuation is selectable using its source event ID', () {
-    final p = notationExamples()[6];
+    final source = notationExamples()[6];
+    final bar = source.measures.single;
+    final p = source.copyWith(
+      measures: [
+        bar.copyWith(
+          notes: [
+            for (final note in bar.notes)
+              if (note.id == 'sync')
+                note.copyWith(durationTicks: 1200)
+              else
+                note,
+          ],
+        ),
+      ],
+    );
     final painter = StaffPainter(
       pattern: p,
       palette: StudioPalette.dark,

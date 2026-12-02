@@ -1,5 +1,6 @@
 import '../entities/measure.dart';
 import '../entities/musical_position.dart';
+import '../entities/musical_time.dart';
 import '../entities/note.dart';
 import '../entities/note_duration.dart';
 import '../entities/instrument.dart';
@@ -873,6 +874,7 @@ abstract final class StaffRhythm {
     }
     final meter = NotationMeter(bar.timeSignature, bar.notation);
     final voices = <NotationVoice>[];
+    final syncopatedTripletEnding = _hasFirstBeatTripletEnding(bar);
     int noteVoice(DrumNote note) => sourceVoices
         ? note.importedVoice ?? 0
         : mode.voiceOf(DrumKit.requireById(note.instrumentId));
@@ -944,7 +946,13 @@ abstract final class StaffRhythm {
           }
           if (restStart.compareTo(onset) > 0) next = _min(next, restStart);
         }
-        var inferredEnd = _inferredEnd(onset, next, meter, tuplets);
+        var inferredEnd = _inferredEnd(
+          onset,
+          next,
+          meter,
+          tuplets,
+          syncopatedTripletEnding: syncopatedTripletEnding,
+        );
         // Explicit regions preserve the rhythm entered on their local grid.
         // Read stored musical gates, never the current grid subdivision.
         if (_groupAt(onset, tuplets)?.independent == true) {
@@ -1329,7 +1337,9 @@ abstract final class StaffRhythm {
 
     for (final hint in bar.notation.tuplets) {
       if ((hint.instruments.isNotEmpty || hint.memberIds.isNotEmpty) &&
-          !notes.any(hint.includes) &&
+          !notes.any(
+            (n) => hint.contains(n.musicalPosition) && hint.includes(n),
+          ) &&
           !emptyHints.contains(hint)) {
         continue;
       }
@@ -1459,15 +1469,55 @@ abstract final class StaffRhythm {
   ) => groups
       .where((g) => p.compareTo(g.start) >= 0 && p.compareTo(g.end) < 0)
       .firstOrNull;
+  static bool _hasFirstBeatTripletEnding(Measure bar) {
+    if (bar.timeSignature.numerator != 4 ||
+        bar.timeSignature.denominator != 4) {
+      return false;
+    }
+    const eighth = MusicalTime.ticksPerQuarterNote ~/ 2;
+    const triplet = eighth ~/ 3;
+    const ticks = [0, triplet, 2 * triplet, eighth];
+    final parts = <String, Set<int>>{};
+    for (final note in bar.notes) {
+      final p = note.musicalPosition;
+      if (p.isWholeTick && ticks.contains(p.wholeTicks)) {
+        (parts[note.instrumentId] ??= {}).add(p.wholeTicks);
+      }
+    }
+    return parts.entries.any(
+      (entry) =>
+          entry.value.length == ticks.length &&
+          (bar.notation.detectTuplets ||
+              bar.notation.tuplets.any(
+                (hint) =>
+                    hint.start == _zero &&
+                    hint.baseDuration == eighth ~/ 2 &&
+                    hint.actualCount == 3 &&
+                    hint.normalCount == 2 &&
+                    (hint.instruments.isEmpty ||
+                        hint.instruments.contains(entry.key)),
+              )),
+    );
+  }
+
   static MusicalPosition _inferredEnd(
     MusicalPosition start,
     MusicalPosition next,
     NotationMeter meter,
-    List<NotationTuplet> groups,
-  ) {
+    List<NotationTuplet> groups, {
+    required bool syncopatedTripletEnding,
+  }) {
     final limit = _limit(start, next, meter, groups);
     final group = _groupAt(start, groups);
     if (group != null) return start + _min(group.unit, limit - start);
+    // In common time, a sixteenth triplet on the first half-beat can
+    // resolve into a syncopated quarter and an eighth rest before beat three.
+    const quarter = MusicalTime.ticksPerQuarterNote;
+    if (syncopatedTripletEnding &&
+        start == MusicalPosition.fromTicks(quarter ~/ 2) &&
+        limit.compareTo(MusicalPosition.fromTicks(2 * quarter)) >= 0) {
+      return start + MusicalPosition.fromTicks(quarter);
+    }
     return start + _value(start, limit - start, meter, groups, isRest: false);
   }
 
@@ -1638,16 +1688,7 @@ abstract final class StaffRhythm {
     Set<String> restSourceIds = const {},
     int restStaffOffset = 0,
   }) {
-    final sourceValue =
-        notes.isNotEmpty &&
-        sustained &&
-        notes.every(
-          (note) =>
-              note.importedVoice != null &&
-              note.musicalPosition == start &&
-              note.musicalEnd == end,
-        );
-    if (restSourceIds.isNotEmpty || sourceValue) {
+    if (restSourceIds.isNotEmpty || notes.isNotEmpty) {
       final group = _groupAt(start, groups);
       final length = end - start;
       final written = group == null
@@ -1802,8 +1843,9 @@ abstract final class StaffRhythm {
   static int? beamletDirection(
     List<StaffToken> tokens,
     List<StaffBeamLink> links,
-    int index,
-  ) {
+    int index, {
+    int beamLevel = 0,
+  }) {
     final link = links[index];
     if (link.backward > 0 &&
         index > 0 &&
@@ -1818,8 +1860,61 @@ abstract final class StaffRhythm {
         )) {
       return 1;
     }
-    if (link.forward > 0 && link.backward > 0) return null;
+    if (link.forward > 0 && link.backward > 0) {
+      return _tupletBeamletDirection(tokens, index, beamLevel);
+    }
+    if (link.forward == 0 &&
+        link.backward == 0 &&
+        tokens[index].tupletId != null &&
+        beamLevel > 0) {
+      return _tupletBeamletDirection(tokens, index, beamLevel);
+    }
     return link.forward > 0 ? 1 : -1;
+  }
+
+  static int? _tupletBeamletDirection(
+    List<StaffToken> tokens,
+    int index,
+    int beamLevel,
+  ) {
+    final String? tupletId = tokens[index].tupletId;
+    if (tupletId == null) return null;
+
+    // When the lower beam levels continue on both sides, an unmatched deeper
+    // level (for example the 32nd beam in a 16th-note triplet) is a beamlet,
+    // not another flag. Point it toward a neighboring note that uses that
+    // level; otherwise point it toward the center of the tuplet group.
+    final bool hasPreviousAtLevel =
+        index > 0 &&
+        tokens[index - 1].tupletId == tupletId &&
+        tokens[index - 1].notes.isNotEmpty &&
+        tokens[index - 1].beams > beamLevel;
+    final bool hasNextAtLevel =
+        index + 1 < tokens.length &&
+        tokens[index + 1].tupletId == tupletId &&
+        tokens[index + 1].notes.isNotEmpty &&
+        tokens[index + 1].beams > beamLevel;
+    if (hasPreviousAtLevel != hasNextAtLevel) {
+      return hasPreviousAtLevel ? -1 : 1;
+    }
+
+    var first = index;
+    var last = index;
+    while (first > 0 && tokens[first - 1].tupletId == tupletId) {
+      first--;
+    }
+    while (last + 1 < tokens.length && tokens[last + 1].tupletId == tupletId) {
+      last++;
+    }
+    final MusicalPosition groupStart = tokens[first].position;
+    final MusicalPosition groupEnd =
+        tokens[last].position + tokens[last].length;
+    final MusicalPosition center =
+        groupStart + (groupEnd - groupStart).dividedBy(2);
+    final int side = tokens[index].position.compareTo(center);
+    if (side < 0) return 1;
+    if (side > 0) return -1;
+    return index < last ? 1 : -1;
   }
 
   static List<bool> stemDirections(

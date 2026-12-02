@@ -191,13 +191,66 @@ void main() {
     expect(ends['long'], MusicalPosition.fromTicks(1920));
     expect(ends['short'], MusicalPosition.fromTicks(480));
   });
+  test('a sixteenth triplet resolves to a quarter followed by eighth and half rests', () {
+    final m = Measure(
+      id: 'triplet-resolution',
+      timeSignature: TimeSignature.fourFour,
+      notes: [
+        for (final tick in [0, 160, 320, 480])
+          DrumNote(
+            id: 'hat-$tick',
+            instrumentId: 'hi-hat',
+            tick: tick,
+            durationTicks: 120,
+          ),
+        for (final tick in [0, 480])
+          DrumNote(
+            id: 'kick-$tick',
+            instrumentId: 'kick',
+            tick: tick,
+            durationTicks: 120,
+          ),
+      ],
+    );
+    for (final mode in StaffVoicing.values) {
+      final voices = StaffRhythm.plan(m, mode).voices;
+      expect(voices.expand((v) => v.tuplets).single.baseDuration, 240);
+      final after = voices
+          .expand((v) => v.tokens)
+          .where((t) => t.tick >= 480 && !t.isSpacer);
+      expect(
+        after
+            .where((t) => !t.isRest)
+            .map((t) => (t.tick, t.duration, t.tieToNext))
+            .toSet(),
+        {(480, 960, false)},
+      );
+      expect(after.where((t) => t.isRest).map((t) => (t.tick, t.duration)), [
+        (1440, 480),
+        (1920, 1920),
+      ]);
+    }
+  });
+  test('an exact half note off the beat uses one symbol', () {
+    final m = Measure(
+      id: 'bar',
+      timeSignature: TimeSignature.fourFour,
+      notes: [hit('held', 480, duration: 1920, explicit: true)],
+    );
+    final token = StaffRhythm.plan(
+      m,
+      StaffVoicing.linear,
+    ).voices.single.tokens.singleWhere((t) => t.sourceIds.contains('held'));
+    expect(token.duration, 1920);
+    expect(token.tieToNext, isFalse);
+  });
   test(
-    'a split sustained event keeps continuation symbols, ties and one attack',
+    'a legacy duration without a single glyph keeps its ties and one attack',
     () {
       final m = Measure(
         id: 'bar',
         timeSignature: TimeSignature.fourFour,
-        notes: [hit('held', 480, duration: 1920, explicit: true)],
+        notes: [hit('held', 480, duration: 1200, explicit: true)],
       );
       final symbols = StaffRhythm.plan(m, StaffVoicing.linear)
           .voices
@@ -216,7 +269,7 @@ void main() {
           MusicalPosition.fromTicks(0),
           (MusicalPosition a, t) => a + t.length,
         ),
-        MusicalPosition.fromTicks(1920),
+        MusicalPosition.fromTicks(1200),
       );
     },
   );

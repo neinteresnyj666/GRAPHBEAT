@@ -398,7 +398,8 @@ void main() {
     );
     c.setPlacementRest(true);
     final bar = box.read(editorControllerProvider).selectedMeasure;
-    expect(bar.notes, isEmpty);
+    // StaffRest stores integer ticks. The fractional conversion is atomic.
+    expect(bar.notes, [note]);
     expect(bar.rests, isEmpty);
     expect(
       StaffRhythm.plan(

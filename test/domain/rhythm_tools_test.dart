@@ -4,6 +4,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/features/editor/domain/entities/grid_subdivision.dart';
+import 'package:ostinato/features/editor/domain/entities/instrument.dart';
+import 'package:ostinato/features/editor/domain/entities/musical_position.dart';
 import 'package:ostinato/features/editor/domain/entities/note.dart';
 import 'package:ostinato/features/editor/domain/entities/measure.dart';
 import 'package:ostinato/features/editor/domain/entities/pattern.dart';
@@ -66,6 +68,84 @@ List<int> pcmAttacks(DrumPattern p) {
 }
 
 void main() {
+  test(
+    'deleting the last triplet member restores straight note and rest entry',
+    () {
+      final box = ProviderContainer.test();
+      final c = box.read(editorControllerProvider.notifier)
+        ..openPattern(straight.copyWith(grid: GridSubdivision.sixteenth));
+      final snare = DrumKit.requireById('snare');
+      final barId = straight.measures.single.id;
+      Measure bar() => box.read(editorControllerProvider).selectedMeasure;
+      select(c, ['n0', 'n1']);
+      expect(c.makeSelectedTriplets(), isNull);
+      expect(bar().notation.tuplets.single.memberIds, ['n0', 'n1']);
+      c.removeNote(measureId: barId, noteId: 'n1');
+      expect(bar().notation.tuplets, hasLength(1));
+      c.removeNote(measureId: barId, noteId: 'n0');
+      expect(bar().notation.tuplets, isEmpty);
+      c.undo();
+      expect(bar().notation.tuplets, hasLength(1));
+      c.redo();
+      c.addScoreNote(
+        measureId: barId,
+        instrument: snare,
+        tick: 240,
+        durationTicks: 240,
+      );
+      expect(
+        bar().notes.singleWhere((note) => note.id != 'n2').musicalPosition,
+        MusicalPosition.fromTicks(240),
+      );
+      expect(
+        c.addScoreRest(
+          measureId: barId,
+          voiceAnchor: snare,
+          tick: 480,
+          durationTicks: 240,
+        ),
+        isTrue,
+      );
+      expect(bar().rests.single.durationTicks, 240);
+      for (final mode in StaffVoicing.values) {
+        expect(
+          StaffRhythm.plan(bar(), mode).voices.expand((v) => v.tuplets),
+          isEmpty,
+        );
+      }
+    },
+  );
+
+  test(
+    'retiring a legacy musical entry grid leaves separate local grids intact',
+    () {
+      final box = ProviderContainer.test();
+      final c = box.read(editorControllerProvider.notifier)
+        ..openPattern(straight);
+      select(c, ['n0', 'n1', 'n2']);
+      expect(c.makeSelectedTuplet(3, 2), isNull);
+      final bar = box.read(editorControllerProvider).selectedMeasure;
+      final grid = TupletHint(
+        start: MusicalPosition.fromTicks(1920),
+        baseDuration: 480,
+        localGrid: true,
+      );
+      final edited = bar.copyWith(
+        notation: bar.notation.copyWith(inputGrids: [grid]),
+      );
+      final cleared = edited.copyWith(notes: []);
+      expect(cleared.notation.tuplets, isEmpty);
+      expect(cleared.notation.inputGrids, [grid]);
+      expect(
+        StaffRhythm.plan(
+          cleared,
+          StaffVoicing.linear,
+        ).voices.expand((v) => v.tuplets),
+        isEmpty,
+      );
+    },
+  );
+
   test('triplet command changes real events and audio, survives all grids and undo', () {
     final box = ProviderContainer.test();
     final c = box.read(editorControllerProvider.notifier)

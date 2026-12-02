@@ -106,6 +106,12 @@ abstract final class TupletEditing {
         instruments: instruments,
         localGrid: true,
         independent: true,
+        memberIds: area
+            ? const []
+            : [
+                for (final note in chosen)
+                  if (groupPositions.contains(note.musicalPosition)) note.id,
+              ],
       );
       if (hint.end.compareTo(MusicalPosition.fromTicks(bar.lengthTicks)) > 0 ||
           hint.step.approximateTicks < 1) {

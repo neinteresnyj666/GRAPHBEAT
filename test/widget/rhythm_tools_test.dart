@@ -41,7 +41,7 @@ void main() {
         ..openPattern(straight);
       select(c, ['n0', 'n1']);
       await tester.pumpAndSettle();
-      final rollY = tester.getCenter(find.byTooltip('Double-stroke roll')).dy;
+      final rollY = tester.getCenter(find.byTooltip('Drum roll')).dy;
       expect(
         rollY,
         greaterThan(tester.getCenter(find.text('ARTICULATION & GRACE')).dy),
@@ -101,6 +101,13 @@ void main() {
             .notes
             .map((n) => n.tick),
         [0, 320, 640],
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(box.read(editorControllerProvider).selectedMeasure.notes, isEmpty);
+      expect(
+        box.read(editorControllerProvider).selectedMeasure.notation.tuplets,
+        isEmpty,
       );
       c.openPattern(straight);
       select(c, ['n0', 'n1', 'n2']);

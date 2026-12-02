@@ -817,8 +817,8 @@ class _ScoreSvgPainter {
       )[group]!;
       if (!bracket.visible) continue;
       _drawTripletBracket(
-        x(group.start.approximateTicks),
-        x((group.end - group.unit).approximateTicks),
+        x(bracket.start.approximateTicks),
+        x(bracket.end.approximateTicks),
         group.actualCount,
         lane.tupletUp(group) ? 0 : 1,
         bracketY: bracket.y,

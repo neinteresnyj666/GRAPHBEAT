@@ -186,16 +186,16 @@ abstract final class StaffRestLayout {
         }
       }
       for (final group in voice.tuplets) {
-        final y = TupletBracketLayout.positions(
+        final bracket = TupletBracketLayout.positions(
           plan,
           staffTop: staffTop,
-        )[group]!.y;
+        )[group]!;
         occupied.add(
           Rect.fromLTRB(
-            x(group.start.approximateTicks) - 10,
-            y - 10,
-            x((group.end - group.unit).approximateTicks) + 10,
-            y + 10,
+            x(bracket.start.approximateTicks) - 10,
+            bracket.y - 10,
+            x(bracket.end.approximateTicks) + 10,
+            bracket.y + 10,
           ),
         );
       }

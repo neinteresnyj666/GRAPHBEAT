@@ -16,7 +16,7 @@ final class Measure {
     List<DrumNote> notes = const <DrumNote>[],
     List<StaffRest> rests = const <StaffRest>[],
     this.allowTransientNoteOverlaps = false,
-  }) : notation = notation.copyWith(),
+  }) : notation = _liveNotation(notation, notes),
        sectionName = _normalizeSectionName(sectionName),
        teacherNote = _normalizeTeacherNote(teacherNote),
        notes = List<DrumNote>.unmodifiable(notes),
@@ -39,6 +39,22 @@ final class Measure {
   final bool allowTransientNoteOverlaps;
 
   int get lengthTicks => timeSignature.measureTicks;
+
+  static NotationSettings _liveNotation(
+    NotationSettings notation,
+    List<DrumNote> notes,
+  ) => notation.copyWith(
+    tuplets: [
+      for (final group in notation.tuplets)
+        if (group.localGrid ||
+            (group.memberIds.isEmpty && group.instruments.isEmpty) ||
+            notes.any(
+              (note) =>
+                  group.contains(note.musicalPosition) && group.includes(note),
+            ))
+          group,
+    ],
+  );
 
   static final _principalDelays = Expando<Map<(int, MusicalPosition), int>>();
 
@@ -191,10 +207,29 @@ final class Measure {
     bool? allowTransientNoteOverlaps,
   }) {
     final List<DrumNote> nextNotes = notes ?? this.notes;
+    var nextNotation = notation ?? this.notation;
+    if (notes != null && notes.length < this.notes.length) {
+      // Older conversions could combine a musical group with its entry grid.
+      // Retire note-scoped groups when their last attack goes away. An explicit
+      // area grid may still be useful when the area is silent.
+      bool hasAttack(TupletHint group, List<DrumNote> hits) => hits.any(
+        (hit) => group.contains(hit.musicalPosition) && group.includes(hit),
+      );
+      nextNotation = nextNotation.copyWith(
+        tuplets: [
+          for (final group in nextNotation.tuplets)
+            if (!group.localGrid ||
+                group.memberIds.isEmpty ||
+                !hasAttack(group, this.notes) ||
+                hasAttack(group, nextNotes))
+              group,
+        ],
+      );
+    }
     return Measure(
       id: id,
       timeSignature: timeSignature ?? this.timeSignature,
-      notation: notation ?? this.notation,
+      notation: nextNotation,
       sectionName: clearSectionName ? null : sectionName ?? this.sectionName,
       teacherNote: clearTeacherNote ? null : teacherNote ?? this.teacherNote,
       notes: nextNotes,

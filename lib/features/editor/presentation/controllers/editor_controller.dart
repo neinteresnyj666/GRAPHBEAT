@@ -649,12 +649,7 @@ final class EditorController extends Notifier<EditorState> {
   TupletHint? _notationGroupFor(Measure bar, DrumNote note) => bar
       .notation
       .tuplets
-      .where(
-        (g) =>
-            (g.localGrid || g.independent) &&
-            g.contains(note.musicalPosition) &&
-            g.includes(note),
-      )
+      .where((g) => g.contains(note.musicalPosition) && g.includes(note))
       .firstOrNull;
 
   MusicalPosition _writtenDuration(Measure bar, DrumNote note, int ticks) {
@@ -732,7 +727,9 @@ final class EditorController extends Notifier<EditorState> {
             !note.durationIsExplicit;
         notes.add(resized);
       }
-      measures.add(measure.copyWith(notes: notes));
+      final resized = measure.copyWith(notes: notes);
+      if (_needsAutomaticTie(resized, selectedIds)) return;
+      measures.add(resized);
     }
     if (changed) {
       _commit(
@@ -911,10 +908,22 @@ final class EditorController extends Notifier<EditorState> {
           }
         }
       }
-      result[measure.id] = measure.copyWith(notes: nextNotes, rests: nextRests);
+      final resized = measure.copyWith(notes: nextNotes, rests: nextRests);
+      if (_needsAutomaticTie(resized, selectedIds)) return null;
+      result[measure.id] = resized;
     }
     return result.length == selectedByMeasure.length ? result : null;
   }
+
+  bool _needsAutomaticTie(Measure measure, Set<String> selectedIds) =>
+      StaffVoicing.values.any(
+        (mode) => StaffRhythm.plan(measure, mode).voices.any(
+          (voice) => voice.tokens.any(
+            (token) =>
+                token.tieToNext && token.sourceIds.any(selectedIds.contains),
+          ),
+        ),
+      );
 
   void _applyDottedDurationWithRipple(int durationTicks) {
     final Map<String, Measure>? updated = _dottedRippleMeasures(durationTicks);
@@ -5099,18 +5108,15 @@ final class EditorController extends Notifier<EditorState> {
             return 'Choose three equally spaced straight attacks of the same value.';
           }
           final unit = (step * 2).dividedBy(3);
+          final groupPositions = positions.sublist(i, i + groupSize).toSet();
+          final members = chosen
+              .where((n) => groupPositions.contains(n.musicalPosition))
+              .toList();
           var hint = TupletHint(
             start: start,
             baseDuration: step.wholeTicks,
-            instruments: chosen
-                .where(
-                  (n) => positions
-                      .sublist(i, i + groupSize)
-                      .contains(n.musicalPosition),
-                )
-                .map((n) => n.instrumentId)
-                .toSet()
-                .toList(),
+            instruments: members.map((n) => n.instrumentId).toSet().toList(),
+            memberIds: members.map((n) => n.id).toList(),
           );
           if (hint.end.compareTo(MusicalPosition.fromTicks(bar.lengthTicks)) >
               0) {
@@ -5122,7 +5128,9 @@ final class EditorController extends Notifier<EditorState> {
               continue;
             }
             if (old.start != hint.start ||
-                old.baseDuration != hint.baseDuration) {
+                old.baseDuration != hint.baseDuration ||
+                old.actualCount != 3 ||
+                old.normalCount != 2) {
               return 'This conversion overlaps an existing triplet group.';
             }
             hint = TupletHint(
@@ -5131,6 +5139,12 @@ final class EditorController extends Notifier<EditorState> {
               instruments: old.instruments.isEmpty
                   ? const []
                   : {...old.instruments, ...hint.instruments}.toList(),
+              memberIds: {
+                ...hint.memberIds,
+                for (final note in bar.notes)
+                  if (old.contains(note.musicalPosition) && old.includes(note))
+                    note.id,
+              }.toList(),
             );
           }
           // The missing third member is silence, not a new source event. Let the
