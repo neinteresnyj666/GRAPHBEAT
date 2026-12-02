@@ -79,7 +79,14 @@ final class EditorState {
     this.tupletAreaInstruments = const {},
     this.inputGridArea,
   }) : _instrumentFamilies = List<String>.unmodifiable(
-         DrumKit.families(visibleInstrumentIds),
+         DrumKit.families([
+           for (final id in visibleInstrumentIds)
+             if (!DrumKit.summaries.containsKey(id))
+               id
+             else if (DrumKit.rowGroupId(id) != 'toms')
+               DrumKit.rowGroupId(id),
+           if (visibleInstrumentIds.contains('toms-summary')) ...DrumKit.tomIds,
+         ]),
        ),
        selectedNotes = Set<NoteSelection>.unmodifiable(selectedNotes),
        selectedMeasureIds = Set<String>.unmodifiable(selectedMeasureIds),
@@ -116,24 +123,92 @@ final class EditorState {
   final Set<String> expandedInstrumentFamilies;
   List<String> get instrumentFamilies => _instrumentFamilies;
   late final List<String> visibleInstrumentIds = List.unmodifiable([
-    for (final id in _instrumentFamilies)
-      if (expandedInstrumentFamilies.contains(id) &&
-          DrumKit.expandedRows(id).isNotEmpty)
-        ...DrumKit.expandedRows(id)
+    for (var index = 0; index < _instrumentFamilies.length; index++)
+      if (DrumKit.tomIds.contains(_instrumentFamilies[index])) ...[
+        if (_instrumentFamilies
+            .take(index)
+            .every((id) => !DrumKit.tomIds.contains(id)))
+          if (expandedInstrumentFamilies.contains('toms'))
+            ...DrumKit.expandedRailRows('toms')
+          else
+            'toms-summary',
+      ] else if (const {
+        'hi-hat',
+        'crash',
+        'ride',
+        'kick',
+      }.contains(_instrumentFamilies[index])) ...[
+        if (expandedInstrumentFamilies.contains(_instrumentFamilies[index]))
+          ...DrumKit.expandedRailRows(_instrumentFamilies[index])
+        else
+          '${_instrumentFamilies[index]}-summary',
+      ] else if (expandedInstrumentFamilies.contains(
+            _instrumentFamilies[index],
+          ) &&
+          DrumKit.expandedRailRows(_instrumentFamilies[index]).isNotEmpty)
+        ...DrumKit.expandedRailRows(_instrumentFamilies[index])
       else
-        id,
+        _instrumentFamilies[index],
   ]);
   Set<String> get visibleNoteInstrumentIds => {
     for (final id in _instrumentFamilies) ...DrumKit.members(id),
+    if (_instrumentFamilies.any(DrumKit.tomIds.contains)) ...DrumKit.tomIds,
   };
   String rowIdFor(DrumNote note) {
     final family = DrumKit.familyId(note.instrumentId);
+    if (DrumKit.tomIds.contains(note.instrumentId)) {
+      return expandedInstrumentFamilies.contains('toms')
+          ? note.instrumentId
+          : 'toms-summary';
+    }
+    if (family == 'hi-hat') {
+      return expandedInstrumentFamilies.contains(family)
+          ? DrumKit.expandedRowId(note.instrumentId, note.technique)
+          : 'hi-hat-summary';
+    }
+    if (family == 'crash') {
+      return expandedInstrumentFamilies.contains(family)
+          ? DrumKit.expandedRowId(note.instrumentId, note.technique)
+          : 'crash-summary';
+    }
+    if (family == 'kick') {
+      return expandedInstrumentFamilies.contains(family)
+          ? note.instrumentId
+          : 'kick-summary';
+    }
+    if (family == 'ride') {
+      if (!expandedInstrumentFamilies.contains(family) ||
+          note.instrumentId == 'ride-choked') {
+        return 'ride-summary';
+      }
+      return DrumKit.expandedRowId(note.instrumentId, note.technique);
+    }
     return expandedInstrumentFamilies.contains(family)
         ? DrumKit.expandedRowId(note.instrumentId, note.technique)
         : family;
   }
 
-  bool rowContains(String rowId, DrumNote note) => rowIdFor(note) == rowId;
+  String rowIdForInstrument(String instrumentId) {
+    if (visibleInstrumentIds.contains(instrumentId)) return instrumentId;
+    final group = DrumKit.rowGroupId(instrumentId);
+    final summaryId = switch (group) {
+      'hi-hat' => 'hi-hat-summary',
+      'crash' => 'crash-summary',
+      'ride' => 'ride-summary',
+      'toms' => 'toms-summary',
+      'kick' => 'kick-summary',
+      _ => null,
+    };
+    if (summaryId != null && visibleInstrumentIds.contains(summaryId)) {
+      return summaryId;
+    }
+    return DrumKit.familyId(instrumentId);
+  }
+
+  bool rowContains(String rowId, DrumNote note) =>
+      rowIdFor(note) == rowId ||
+      (DrumKit.summaries.containsKey(rowId) &&
+          DrumKit.rowGroupId(note.instrumentId) == DrumKit.rowGroupId(rowId));
   final GridSubdivision grid;
   final int zoomPercent;
   final String selectedMeasureId;

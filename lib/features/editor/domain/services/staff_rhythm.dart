@@ -2083,8 +2083,10 @@ abstract final class StaffRhythm {
         'snare' => 3,
         'low-tom' => 5,
         'very-low-tom' => 6,
-        'kick-f' => 7,
-        'kick' => 8,
+        // Kick R (kick) sits on the lower staff position; Kick L (kick-f)
+        // sits one step above it.
+        'kick-f' => 8,
+        'kick' => 7,
         'pedal-hi-hat' => 9,
         _ => 3,
       };

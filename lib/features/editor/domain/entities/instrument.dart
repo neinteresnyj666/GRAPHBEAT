@@ -403,6 +403,57 @@ abstract final class DrumKit {
     glyph: NoteheadGlyph.cross,
     supportsGhost: false,
   );
+  // Presentation-only parent rows; never add these IDs to musical patterns.
+  static const hiHatSummary = DrumInstrument(
+    id: 'hi-hat-summary',
+    name: 'Hi-Hat',
+    shortName: 'HH',
+    family: InstrumentFamily.hiHat,
+    voice: DrumVoice.hand,
+    midiNote: 42,
+    glyph: NoteheadGlyph.cross,
+    supportsGhost: false,
+  );
+  static const crashSummary = DrumInstrument(
+    id: 'crash-summary',
+    name: 'Crash',
+    shortName: 'CR',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 49,
+    glyph: NoteheadGlyph.circleCross,
+    supportsGhost: false,
+  );
+  static const rideSummary = DrumInstrument(
+    id: 'ride-summary',
+    name: 'Ride',
+    shortName: 'RD',
+    family: InstrumentFamily.cymbal,
+    voice: DrumVoice.hand,
+    midiNote: 51,
+    glyph: NoteheadGlyph.cross,
+    supportsGhost: false,
+  );
+  static const tomsSummary = DrumInstrument(
+    id: 'toms-summary',
+    name: 'Toms',
+    shortName: 'TMS',
+    family: InstrumentFamily.tom,
+    voice: DrumVoice.hand,
+    midiNote: 50,
+    glyph: NoteheadGlyph.solid,
+    supportsGhost: false,
+  );
+  static const kickSummary = DrumInstrument(
+    id: 'kick-summary',
+    name: 'Kick',
+    shortName: 'BD',
+    family: InstrumentFamily.bassDrum,
+    voice: DrumVoice.foot,
+    midiNote: 35,
+    glyph: NoteheadGlyph.solid,
+    supportsGhost: false,
+  );
   static const List<DrumInstrument> all = <DrumInstrument>[
     halfOpenHiHat,
     sideStick,
@@ -438,6 +489,11 @@ abstract final class DrumKit {
   static const List<String> initialRowIds = <String>['hi-hat', 'snare', 'kick'];
 
   static const Map<String, DrumInstrument> _byId = <String, DrumInstrument>{
+    'hi-hat-summary': hiHatSummary,
+    'crash-summary': crashSummary,
+    'ride-summary': rideSummary,
+    'toms-summary': tomsSummary,
+    'kick-summary': kickSummary,
     'half-open-hi-hat': halfOpenHiHat,
     'snare-side-stick': sideStick,
     'snare-rimshot': rimshot,
@@ -477,7 +533,34 @@ abstract final class DrumKit {
     'china': ['china', 'china-choked'],
   };
 
+  static const tomIds = <String>[
+    'high-tom',
+    'mid-tom',
+    'low-tom',
+    'very-low-tom',
+  ];
+  static const summaries = <String, String>{
+    'hi-hat-summary': 'hi-hat',
+    'crash-summary': 'crash',
+    'ride-summary': 'ride',
+    'toms-summary': 'toms',
+    'kick-summary': 'kick',
+  };
+
+  static String rowGroupId(String id) =>
+      summaries[id] ?? (tomIds.contains(id) ? 'toms' : familyId(id));
+
+  static String instrumentIdForRow(String id) => switch (id) {
+    'hi-hat-summary' => 'hi-hat',
+    'crash-summary' => 'crash',
+    'ride-summary' => 'ride',
+    'toms-summary' => 'high-tom',
+    'kick-summary' => 'kick',
+    _ => id,
+  };
+
   static String familyId(String id) {
+    if (summaries.containsKey(id)) return summaries[id]!;
     if (id == 'closed-hi-hat') return 'hi-hat';
     if (id == 'kick-f') return 'kick';
     if (id == 'crash-2') return 'crash';
@@ -487,14 +570,39 @@ abstract final class DrumKit {
     return id;
   }
 
-  static List<String> expandedRows(String id) => switch (id) {
+  static List<String> expandedRows(String id) => switch (familyId(id)) {
+    'hi-hat' => variants['hi-hat']!,
     'crash' => const ['crash', 'crash-2'],
+    'ride' => const ['ride', 'ride-bell', 'ride-edge'],
+    'toms' => tomIds,
     'kick' => const ['kick', 'kick-f'],
-    _ => variants[id] ?? const [],
+    'snare' => variants['snare']!,
+    _ => const [],
   };
 
-  static String familyName(String id) =>
-      id == 'crash' ? 'Crash' : requireById(id).name;
+  static List<String> expandedRailRows(String id) {
+    final family = rowGroupId(id);
+    final summaryId = switch (family) {
+      'hi-hat' => 'hi-hat-summary',
+      'crash' => 'crash-summary',
+      'ride' => 'ride-summary',
+      'toms' => 'toms-summary',
+      'kick' => 'kick-summary',
+      _ => null,
+    };
+    final children = expandedRows(id);
+    return summaryId == null || children.isEmpty
+        ? children
+        : [summaryId, ...children];
+  }
+
+  static String familyName(String id) => switch (id) {
+    'crash' || 'crash-summary' => 'Crash',
+    'hi-hat-summary' => 'Hi-Hat',
+    'ride-summary' => 'Ride',
+    'toms' || 'toms-summary' => 'Toms',
+    _ => requireById(id).name,
+  };
 
   static String baseHitId(String id) => switch (id) {
     'crash-choked' => 'crash',

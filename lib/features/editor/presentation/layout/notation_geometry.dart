@@ -23,6 +23,7 @@ abstract final class NotationMetrics {
   static const double maxZoom = 1.6;
   static const double rowHeight = 47;
   static const double compactRowHeight = 43;
+  static const double groupedChildMaxRowHeight = 30;
   static const double rowLabelWidth = 104;
   static const double compactRowLabelWidth = 68;
   static const double beatNumberBaseline = 16;
@@ -66,8 +67,8 @@ final class NotationCell {
               (n) =>
                   n.musicalPosition == musicalPosition &&
                   (familyRow
-                      ? DrumKit.familyId(n.instrumentId) ==
-                            DrumKit.familyId(instrument.id)
+                      ? DrumKit.rowGroupId(n.instrumentId) ==
+                            DrumKit.rowGroupId(instrument.id)
                       : DrumKit.expandedRowId(n.instrumentId, n.technique) ==
                             instrument.id),
             )
@@ -320,20 +321,68 @@ final class NotationGeometry {
     },
   };
 
-  int? rowForNote(DrumNote note) =>
-      rowIndexById[DrumKit.expandedRowId(note.instrumentId, note.technique)] ??
-      rowIndexById[note.instrumentId];
+  int? rowForNote(DrumNote note) {
+    final group = DrumKit.rowGroupId(note.instrumentId);
+    final summaryId = switch (group) {
+      'hi-hat' => 'hi-hat-summary',
+      'crash' => 'crash-summary',
+      'ride' => 'ride-summary',
+      'toms' => 'toms-summary',
+      'kick' => 'kick-summary',
+      _ => null,
+    };
+    final summaryRow = summaryId == null ? null : rowIndexById[summaryId];
+    if (summaryRow != null) {
+      final childId = switch (group) {
+        'toms' || 'kick' => note.instrumentId,
+        'ride' when note.instrumentId == 'ride-choked' => summaryId,
+        _ => DrumKit.expandedRowId(note.instrumentId, note.technique),
+      };
+      return rowIndexById[childId] ?? summaryRow;
+    }
+    return rowIndexById[DrumKit.expandedRowId(
+          note.instrumentId,
+          note.technique,
+        )] ??
+        rowIndexById[note.instrumentId];
+  }
+
+  bool rowContainsNote(int rowIndex, DrumNote note) {
+    final id = instruments[rowIndex].id;
+    return DrumKit.summaries.containsKey(id)
+        ? DrumKit.rowGroupId(note.instrumentId) == DrumKit.rowGroupId(id)
+        : rowForNote(note) == rowIndex;
+  }
 
   double get gridTop => measureHeaderHeight + beatLabelHeight;
 
-  static double rowWeight(String id) => id == DrumKit.familyId(id) ? 1 : .72;
+  static double rowWeight(String id) {
+    if (DrumKit.summaries.containsKey(id)) return 1;
+    return isGroupedChildRow(id) ? .48 : 1;
+  }
+
+  static bool isGroupedChildRow(String id) {
+    if (DrumKit.summaries.containsKey(id)) return false;
+    if (const {'hi-hat', 'crash', 'ride', 'kick'}.contains(id) ||
+        DrumKit.tomIds.contains(id)) {
+      return true;
+    }
+    return id != DrumKit.familyId(id);
+  }
+
+  static double rowHeightFor(String id, double scaledRowHeight) {
+    final double height = rowWeight(id) * scaledRowHeight;
+    return isGroupedChildRow(id)
+        ? math.min(height, NotationMetrics.groupedChildMaxRowHeight)
+        : height;
+  }
 
   late final List<double> _rowBoundaries = (() {
     var y = gridTop;
     return [
       y,
       for (final instrument in instruments)
-        y += rowWeight(instrument.id) * rowHeight,
+        y += rowHeightFor(instrument.id, rowHeight),
     ];
   })();
   double get contentHeight => _rowBoundaries.last;
@@ -462,6 +511,14 @@ final class NotationGeometry {
     final tick = exact.approximateTicks.round();
     final cellRect = _localCellRect(measure, rowIndex, points, cellIndex);
     var entryInstrument = instruments[rowIndex];
+    entryInstrument = switch (entryInstrument.id) {
+      'hi-hat-summary' => DrumKit.hiHat,
+      'crash-summary' => DrumKit.crash,
+      'ride-summary' => DrumKit.ride,
+      'toms-summary' => DrumKit.highTom,
+      'kick-summary' => DrumKit.kick,
+      _ => entryInstrument,
+    };
     final local = TupletGrid.groups(measure.measure)
         .where(
           (g) =>
@@ -486,15 +543,14 @@ final class NotationGeometry {
           .firstOrNull;
       if (variant != null) entryInstrument = DrumKit.requireById(variant);
     }
-    final familyRow = !instruments.any(
-      (other) =>
-          other.id != instruments[rowIndex].id &&
-          DrumKit.familyId(other.id) ==
-              DrumKit.familyId(instruments[rowIndex].id),
-    );
-    if (familyRow && entryInstrument.id == 'kick') {
-      entryInstrument = DrumKit.kickF;
-    }
+    final familyRow =
+        DrumKit.summaries.containsKey(instruments[rowIndex].id) ||
+        !instruments.any(
+          (other) =>
+              other.id != instruments[rowIndex].id &&
+              DrumKit.rowGroupId(other.id) ==
+                  DrumKit.rowGroupId(instruments[rowIndex].id),
+        );
     return NotationCell(
       measure: measure.measure,
       measureIndex: measure.index,

@@ -529,7 +529,8 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     // Roll markers are read-only projections of the parent: normal selection,
     // context actions and dragging operate on that parent event.
     for (final n in cell.measure.notes.where(
-      (n) => n.roll != null && widget.geometry.rowForNote(n) == cell.rowIndex,
+      (n) =>
+          n.roll != null && widget.geometry.rowContainsNote(cell.rowIndex, n),
     )) {
       final y = widget.geometry.rowCenter(cell.rowIndex);
       for (final offset in n.roll!.strokePositions(n.musicalDuration).skip(1)) {
@@ -570,7 +571,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     DrumNote? closest;
     var distance = double.infinity;
     for (final n in cell.measure.notes.where(
-      (n) => widget.geometry.rowForNote(n) == cell.rowIndex,
+      (n) => widget.geometry.rowContainsNote(cell.rowIndex, n),
     )) {
       final double noteX = layout.centerXForTick(
         n.musicalPosition.approximateTicks,
@@ -1240,7 +1241,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
           nextRow >= state.visibleInstrumentIds.length) {
         return;
       }
-      instrumentId = state.visibleInstrumentIds[nextRow];
+      instrumentId = DrumKit.instrumentIdForRow(
+        state.visibleInstrumentIds[nextRow],
+      );
     }
     final int delay = selected.hit.delayTicksBefore;
     final EditorController controller = ref.read(

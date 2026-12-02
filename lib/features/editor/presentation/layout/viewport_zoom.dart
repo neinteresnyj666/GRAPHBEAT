@@ -8,12 +8,29 @@ final class ViewportZoom {
   double factor = 1;
   double minimumFactor = 0;
 
-  double resolve({required double fitScale, required double baseScale}) {
+  double resolve({
+    required double fitScale,
+    required double baseScale,
+    double? minimumFactorFloor,
+    bool preserveMinimumAcrossReflow = false,
+  }) {
     if (fitScale <= 0 || baseScale <= 0) return baseScale * factor;
-    final wasFitted = (factor - minimumFactor).abs() < 1e-9;
+    final bool wasFitted = (factor - minimumFactor).abs() < 1e-9;
     final base = math.max(baseScale, fitScale);
-    minimumFactor = fitScale / base;
-    if (wasFitted || factor < minimumFactor) factor = minimumFactor;
+    final double nextMinimum = fitScale / base;
+    if (preserveMinimumAcrossReflow && minimumFactor > 0) {
+      minimumFactor = math.min(minimumFactor, nextMinimum);
+    } else {
+      minimumFactor = nextMinimum;
+    }
+    final double factorFloor = minimumFactorFloor ?? 0;
+    minimumFactor = math.min(
+      minimumFactor,
+      factorFloor == 0 ? minimumFactor : factorFloor,
+    );
+    if ((!preserveMinimumAcrossReflow && wasFitted) || factor < minimumFactor) {
+      factor = minimumFactor;
+    }
     return math.max(fitScale, base * factor);
   }
 

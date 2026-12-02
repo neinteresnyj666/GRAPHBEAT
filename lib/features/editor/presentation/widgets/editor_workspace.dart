@@ -14,6 +14,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../controllers/editor_state.dart';
 import '../../domain/entities/grid_subdivision.dart';
+import '../../domain/entities/instrument.dart';
 import '../../domain/entities/measure.dart';
 import '../../domain/entities/pattern.dart';
 import '../layout/notation_geometry.dart';
@@ -158,14 +159,39 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           NotationMetrics.measureHeaderHeight -
           NotationMetrics.beatLabelHeight,
     );
-    final weight = rows.fold<double>(
+    final fitRows = <String>[];
+    final fittedGroups = <String>{};
+    for (final id in rows) {
+      final String group = DrumKit.rowGroupId(id);
+      final String? summaryId = switch (group) {
+        'hi-hat' => 'hi-hat-summary',
+        'crash' => 'crash-summary',
+        'ride' => 'ride-summary',
+        'toms' => 'toms-summary',
+        'kick' => 'kick-summary',
+        _ => null,
+      };
+      if (summaryId != null) {
+        if (fittedGroups.add(group)) fitRows.add(summaryId);
+      } else if (DrumKit.expandedRows(id).isNotEmpty) {
+        if (fittedGroups.add(group)) fitRows.add(group);
+      } else {
+        fitRows.add(id);
+      }
+    }
+    final weight = fitRows.fold<double>(
       0,
       (sum, id) => sum + NotationGeometry.rowWeight(id),
     );
     final fitScale = availableRowsHeight / (weight * baseRowHeight);
     return _rowHeightScale.resolve(
       fitScale: fitScale,
-      baseScale: math.max(1, fitScale),
+      // Let the fitted row height dip slightly below its nominal size when
+      // necessary, so the final instrument row meets the viewport edge
+      // instead of slipping beneath the fixed selection bar.
+      baseScale: fitScale,
+      minimumFactorFloor: .55,
+      preserveMinimumAcrossReflow: true,
     );
   }
 

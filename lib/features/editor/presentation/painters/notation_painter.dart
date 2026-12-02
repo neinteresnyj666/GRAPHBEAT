@@ -223,6 +223,12 @@ class NotationPainter extends CustomPainter {
     for (var row = 0; row < rowIds.length; row++) {
       final top = geometry.rowBoundary(row);
       final bottom = geometry.rowBoundary(row + 1);
+      if (NotationGeometry.isGroupedChildRow(rowIds[row])) {
+        canvas.drawRect(
+          Rect.fromLTRB(layout.left, top, layout.right, bottom),
+          Paint()..color = palette.background.withValues(alpha: .5),
+        );
+      }
       for (final group in TupletGrid.groups(layout.measure).where(
         (g) => g.localGrid && TupletGrid.appliesToRow(g, rowIds[row], rowIds),
       )) {
@@ -360,6 +366,54 @@ class NotationNotesPainter extends CustomPainter {
             NoteSelection(measureId: layout.measure.id, noteId: note.id),
           ),
         );
+        final summaryId = switch (DrumKit.rowGroupId(note.instrumentId)) {
+          'hi-hat' => 'hi-hat-summary',
+          'crash' => 'crash-summary',
+          'ride' => 'ride-summary',
+          'toms' => 'toms-summary',
+          'kick' => 'kick-summary',
+          _ => null,
+        };
+        final summaryRow = summaryId == null
+            ? null
+            : geometry.rowIndexById[summaryId];
+        if (summaryRow != null && summaryRow != row) {
+          final childId =
+              const {
+                'toms',
+                'kick',
+              }.contains(DrumKit.rowGroupId(note.instrumentId))
+              ? note.instrumentId
+              : DrumKit.expandedRowId(note.instrumentId, note.technique);
+          final shade = switch (childId) {
+            'open-hi-hat' || 'ride-bell' => .42,
+            'half-open-hi-hat' => .58,
+            'pedal-hi-hat' => .82,
+            'crash-2' || 'ride-edge' || 'very-low-tom' || 'kick-f' => .68,
+            'low-tom' => .52,
+            'mid-tom' => .36,
+            _ => 0.0,
+          };
+          GridHitPainter.paint(
+            canvas: canvas,
+            center: Offset(x, geometry.rowCenter(summaryRow)),
+            diameter: NotationMetrics.gridMarkerDiameter,
+            instrument: DrumKit.requireById(note.instrumentId),
+            articulation: note.articulation,
+            technique: note.technique,
+            roll: note.roll,
+            velocity: note.velocity,
+            palette: palette,
+            markerColor: Color.lerp(
+              palette.textPrimary,
+              palette.inactiveNote,
+              shade,
+            ),
+            selected: selectedNotes.contains(
+              NoteSelection(measureId: layout.measure.id, noteId: note.id),
+            ),
+          );
+        }
         if (note.roll case final RollSpec roll) {
           for (final (index, offset)
               in roll.strokePositions(note.musicalDuration).skip(1).indexed) {

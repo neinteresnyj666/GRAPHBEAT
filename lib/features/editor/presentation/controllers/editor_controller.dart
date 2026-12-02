@@ -425,7 +425,7 @@ final class EditorController extends Notifier<EditorState> {
 
   void toggleInstrumentFamily(String id) {
     final family = DrumKit.familyId(id);
-    if (DrumKit.expandedRows(family).isEmpty) return;
+    if (DrumKit.expandedRailRows(family).isEmpty) return;
     final expanded = {...state.expandedInstrumentFamilies};
     if (!expanded.add(family)) expanded.remove(family);
     state = state.copyWith(expandedInstrumentFamilies: expanded);
@@ -557,6 +557,7 @@ final class EditorController extends Notifier<EditorState> {
     if (gridSteps < 1 || !state.visibleInstrumentIds.contains(instrumentId)) {
       return;
     }
+    final targetInstrumentId = DrumKit.instrumentIdForRow(instrumentId);
     var changed = false;
     final List<Measure> measures = <Measure>[];
     for (final Measure measure in state.pattern.measures) {
@@ -566,7 +567,7 @@ final class EditorController extends Notifier<EditorState> {
       }
       final List<int> allGridTicks = TupletGrid.points(
         measure,
-        instrumentId,
+        targetInstrumentId,
         state.visibleInstrumentIds,
         state.grid,
       ).map((position) => position.approximateTicks.round()).toList();
@@ -592,11 +593,7 @@ final class EditorController extends Notifier<EditorState> {
         notes.add(
           DrumNote(
             id: IdFactory.next('note'),
-            instrumentId:
-                instrumentId == 'kick' &&
-                    !state.expandedInstrumentFamilies.contains('kick')
-                ? 'kick-f'
-                : instrumentId,
+            instrumentId: targetInstrumentId,
             tick: tick,
             durationTicks: state.grid.tickStep.clamp(
               1,
@@ -2597,7 +2594,9 @@ final class EditorController extends Notifier<EditorState> {
     final int anchorRow = state.visibleInstrumentIds.indexOf(
       state.rowIdFor(anchor.note),
     );
-    final int targetRow = state.visibleInstrumentIds.indexOf(instrumentId);
+    final int targetRow = state.visibleInstrumentIds.indexOf(
+      state.rowIdForInstrument(instrumentId),
+    );
     if (anchorRow < 0 || targetRow < 0) return;
     final int rowDelta = targetRow - anchorRow;
     if (!_noteMoveHasMoved &&
@@ -2624,7 +2623,9 @@ final class EditorController extends Notifier<EditorState> {
           destinationRow >= state.visibleInstrumentIds.length) {
         return;
       }
-      var destinationInstrumentId = state.visibleInstrumentIds[destinationRow];
+      var destinationInstrumentId = DrumKit.instrumentIdForRow(
+        state.visibleInstrumentIds[destinationRow],
+      );
       if (rowDelta == 0 &&
           !state.expandedInstrumentFamilies.contains(
             DrumKit.familyId(destinationInstrumentId),
@@ -6565,26 +6566,35 @@ final class EditorController extends Notifier<EditorState> {
   /// Removes an instrument row and every hit assigned to it as one undoable edit.
   void deleteInstrument(String id) {
     final visible = [...state.instrumentFamilies];
-    id = DrumKit.familyId(id);
-    if (!visible.contains(id) || visible.length <= 1) return;
-    visible.remove(id);
+    final family = DrumKit.rowGroupId(id);
+    final families = family == 'toms'
+        ? visible.where(DrumKit.tomIds.contains).toSet()
+        : <String>{DrumKit.familyId(id)};
+    if (!families.any(visible.contains) || visible.length <= families.length) {
+      return;
+    }
+    visible.removeWhere(families.contains);
     final measures = [
       for (final measure in state.pattern.measures)
         measure.notes.every(
-                  (note) => DrumKit.familyId(note.instrumentId) != id,
+                  (note) =>
+                      !families.contains(DrumKit.familyId(note.instrumentId)),
                 ) &&
                 measure.rests.every(
-                  (rest) => DrumKit.familyId(rest.instrumentId) != id,
+                  (rest) =>
+                      !families.contains(DrumKit.familyId(rest.instrumentId)),
                 )
             ? measure
             : measure.copyWith(
                 rests: [
                   for (final rest in measure.rests)
-                    if (DrumKit.familyId(rest.instrumentId) != id) rest,
+                    if (!families.contains(DrumKit.familyId(rest.instrumentId)))
+                      rest,
                 ],
                 notes: [
                   for (final note in measure.notes)
-                    if (DrumKit.familyId(note.instrumentId) != id) note,
+                    if (!families.contains(DrumKit.familyId(note.instrumentId)))
+                      note,
                 ],
               ),
     ];
@@ -6593,17 +6603,20 @@ final class EditorController extends Notifier<EditorState> {
         measures: measures,
         kitInstrumentIds: <String>[
           for (final String instrumentId in state.pattern.kitInstrumentIds)
-            if (DrumKit.familyId(instrumentId) != id) instrumentId,
+            if (!families.contains(DrumKit.familyId(instrumentId)))
+              instrumentId,
         ],
         instrumentMix: <String, InstrumentMixSettings>{
           for (final MapEntry<String, InstrumentMixSettings> entry
               in state.pattern.instrumentMix.entries)
-            if (DrumKit.familyId(entry.key) != id) entry.key: entry.value,
+            if (!families.contains(DrumKit.familyId(entry.key)))
+              entry.key: entry.value,
         },
         instrumentSamples: <String, InstrumentSample>{
           for (final MapEntry<String, InstrumentSample> entry
               in state.pattern.instrumentSamples.entries)
-            if (DrumKit.familyId(entry.key) != id) entry.key: entry.value,
+            if (!families.contains(DrumKit.familyId(entry.key)))
+              entry.key: entry.value,
         },
         modifiedAt: _now,
       ),
@@ -6913,7 +6926,9 @@ final class EditorController extends Notifier<EditorState> {
         destinationIndex >= state.visibleInstrumentIds.length) {
       return;
     }
-    final String instrumentId = state.visibleInstrumentIds[destinationIndex];
+    final String instrumentId = DrumKit.instrumentIdForRow(
+      state.visibleInstrumentIds[destinationIndex],
+    );
     if (measure.noteAt(instrumentId, note.tick) != null) return;
     if (measure.notes.any(
       (other) =>

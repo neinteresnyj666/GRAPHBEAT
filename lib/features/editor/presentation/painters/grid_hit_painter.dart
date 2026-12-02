@@ -21,6 +21,7 @@ abstract final class GridHitPainter {
     required StudioPalette palette,
     bool selected = false,
     bool preview = false,
+    Color? markerColor,
   }) {
     final r = diameter / 2;
     final effectiveArticulation = instrument.supportsArticulation(articulation)
@@ -40,19 +41,22 @@ abstract final class GridHitPainter {
       canvas.drawPath(
         diamond(r + 1.5),
         Paint()
-          ..color = palette.textPrimary.withValues(alpha: .28)
+          ..color = (markerColor ?? palette.textPrimary).withValues(alpha: .28)
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, diameter * .16),
       );
       canvas.drawPath(
         diamond(r),
         Paint()
-          ..color = palette.textPrimary.withValues(alpha: .32)
+          ..color = (markerColor ?? palette.textPrimary).withValues(alpha: .32)
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, diameter * .07),
       );
     }
     canvas.drawPath(
       diamond(r),
-      Paint()..color = palette.textPrimary.withValues(alpha: preview ? .25 : 1),
+      Paint()
+        ..color = (markerColor ?? palette.textPrimary).withValues(
+          alpha: preview ? .25 : 1,
+        ),
     );
     _paintInstrument(
       canvas,

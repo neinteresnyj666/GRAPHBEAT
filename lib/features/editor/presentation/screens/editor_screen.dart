@@ -1232,10 +1232,10 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
     const Duration duration = Duration(milliseconds: 320);
     const Curve curve = Curves.easeInOutCubic;
     final double gridHeight = (availableHeight - _scorePanelHeight)
-        .clamp(280, 1200)
+        .clamp(0, 1200)
         .toDouble();
-    final double contentHeight = availableHeight < _scorePanelHeight + 280
-        ? _scorePanelHeight + 280
+    final double contentHeight = availableHeight < _scorePanelHeight
+        ? _scorePanelHeight
         : availableHeight;
     final double centeredScoreTop = ((availableHeight - _scorePanelHeight) / 2)
         .clamp(0, double.infinity)
