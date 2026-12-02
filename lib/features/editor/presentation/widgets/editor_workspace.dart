@@ -788,6 +788,101 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                         ),
                       ),
                     ),
+                    Positioned(
+                      left: leftDockWidth,
+                      top: 0,
+                      width: centeredPanelWidth,
+                      height: geometry.gridTop,
+                      child: Container(
+                        decoration: BoxDecoration(color: palette.canvas),
+                        foregroundDecoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: palette.borderStrong.withValues(
+                                alpha: .72,
+                              ),
+                              width: 1,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            InstrumentRail(
+                              geometry: geometry,
+                              palette: palette,
+                              height: geometry.gridTop,
+                              headerOnly: true,
+                            ),
+                            Expanded(
+                              child: ClipRect(
+                                child: AnimatedBuilder(
+                                  animation: _horizontal,
+                                  builder: (context, child) {
+                                    final double offset = _horizontal.hasClients
+                                        ? _horizontal.offset
+                                        : 0;
+                                    return Transform.translate(
+                                      offset: Offset(-offset, 0),
+                                      child: child,
+                                    );
+                                  },
+                                  child: SizedBox(
+                                    width: geometry.contentWidth,
+                                    height: geometry.gridTop,
+                                    child: NotationCanvas(
+                                      geometry: geometry,
+                                      pattern: widget.state.pattern,
+                                      selectedMeasureId:
+                                          widget.state.selectedMeasureId,
+                                      stickingMode: widget.stickingMode,
+                                      selection: widget.state.selection,
+                                      selectedNotes: widget.state.selectedNotes,
+                                      selectionOrigin:
+                                          widget.state.selectionOrigin,
+                                      selectionRange:
+                                          widget.state.selectionRange,
+                                      loopRange: widget.state.loopRange,
+                                      insertionCursorTick:
+                                          widget.state.insertionCursorSurface ==
+                                              CursorSurface.grid
+                                          ? widget.state.insertionCursorTick
+                                          : null,
+                                      onMeasureTap: widget.onMeasureTap,
+                                      onCellTap: widget.onCellTap,
+                                      onCellContext: widget.onCellContext,
+                                      onMeasureContext: _openMeasureContext,
+                                      onRulerContext: widget.onRulerContext,
+                                      rulerOnly: true,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: leftDockWidth,
+                      top: geometry.gridTop,
+                      width: centeredPanelWidth,
+                      height: 9,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: <Color>[
+                                Colors.black.withValues(alpha: .22),
+                                Colors.black.withValues(alpha: 0),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                     if (widget.toolsDock != null &&
                         surfaceWidth - centeredPanelWidth >= 60)
                       Positioned(

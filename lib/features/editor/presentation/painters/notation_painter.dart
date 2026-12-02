@@ -106,8 +106,7 @@ class NotationPainter extends CustomPainter {
     );
     final double beatLabelTop =
         geometry.measureHeaderHeight +
-        (geometry.beatLabelHeight - beatMetrics.height) / 2 -
-        2;
+        (geometry.beatLabelHeight - beatMetrics.height) / 2;
     final double tickCenterY = beatLabelTop + beatMetrics.height / 2;
     final bool emphasizeEAndA =
         geometry.grid == GridSubdivision.sixteenth ||
@@ -352,20 +351,6 @@ class NotationNotesPainter extends CustomPainter {
           note.musicalPosition.approximateTicks,
         );
         final double y = geometry.rowCenter(row);
-        GridHitPainter.paint(
-          canvas: canvas,
-          center: Offset(x, y),
-          diameter: NotationMetrics.gridMarkerDiameter,
-          instrument: DrumKit.requireById(note.instrumentId),
-          articulation: note.articulation,
-          technique: note.technique,
-          roll: note.roll,
-          velocity: note.velocity,
-          palette: palette,
-          selected: selectedNotes.contains(
-            NoteSelection(measureId: layout.measure.id, noteId: note.id),
-          ),
-        );
         final summaryId = switch (DrumKit.rowGroupId(note.instrumentId)) {
           'hi-hat' => 'hi-hat-summary',
           'crash' => 'crash-summary',
@@ -377,23 +362,46 @@ class NotationNotesPainter extends CustomPainter {
         final summaryRow = summaryId == null
             ? null
             : geometry.rowIndexById[summaryId];
+        final childId =
+            const {
+              'toms',
+              'kick',
+            }.contains(DrumKit.rowGroupId(note.instrumentId))
+            ? note.instrumentId
+            : DrumKit.expandedRowId(note.instrumentId, note.technique);
+        final shade = switch (childId) {
+          'open-hi-hat' || 'ride-bell' => .34,
+          'half-open-hi-hat' => .59,
+          'pedal-hi-hat' || 'very-low-tom' => .91,
+          'crash-2' || 'ride-edge' || 'kick-f' => .73,
+          'low-tom' => .55,
+          'mid-tom' => .32,
+          _ => 0.0,
+        };
+        final markerColor = Color.lerp(
+          palette.textPrimary,
+          palette.inactiveNote,
+          shade,
+        );
+        final isSelected = selectedNotes.contains(
+          NoteSelection(measureId: layout.measure.id, noteId: note.id),
+        );
+        GridHitPainter.paint(
+          canvas: canvas,
+          center: Offset(x, y),
+          diameter: NotationMetrics.gridMarkerDiameter,
+          instrument: DrumKit.requireById(note.instrumentId),
+          articulation: note.articulation,
+          technique: note.technique,
+          roll: note.roll,
+          velocity: note.velocity,
+          palette: palette,
+          markerColor: summaryRow == row ? markerColor : null,
+          selected: isSelected,
+        );
         if (summaryRow != null && summaryRow != row) {
-          final childId =
-              const {
-                'toms',
-                'kick',
-              }.contains(DrumKit.rowGroupId(note.instrumentId))
-              ? note.instrumentId
-              : DrumKit.expandedRowId(note.instrumentId, note.technique);
-          final shade = switch (childId) {
-            'open-hi-hat' || 'ride-bell' => .42,
-            'half-open-hi-hat' => .58,
-            'pedal-hi-hat' => .82,
-            'crash-2' || 'ride-edge' || 'very-low-tom' || 'kick-f' => .68,
-            'low-tom' => .52,
-            'mid-tom' => .36,
-            _ => 0.0,
-          };
+          // Expanded families keep their full-strength child marker and show
+          // a shaded family marker. Collapsed rows shade the actual marker.
           GridHitPainter.paint(
             canvas: canvas,
             center: Offset(x, geometry.rowCenter(summaryRow)),
@@ -404,14 +412,8 @@ class NotationNotesPainter extends CustomPainter {
             roll: note.roll,
             velocity: note.velocity,
             palette: palette,
-            markerColor: Color.lerp(
-              palette.textPrimary,
-              palette.inactiveNote,
-              shade,
-            ),
-            selected: selectedNotes.contains(
-              NoteSelection(measureId: layout.measure.id, noteId: note.id),
-            ),
+            markerColor: markerColor,
+            selected: isSelected,
           );
         }
         if (note.roll case final RollSpec roll) {

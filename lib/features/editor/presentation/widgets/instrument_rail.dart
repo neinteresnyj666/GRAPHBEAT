@@ -31,7 +31,7 @@ const _instrumentGroups = <_InstrumentGroup>[
   _InstrumentGroup('Snare', ['snare'], direct: true),
   _InstrumentGroup('Kick', ['kick'], direct: true),
   _InstrumentGroup('Hi-Hat', ['hi-hat'], direct: true),
-  _InstrumentGroup('Toms', ['high-tom', 'mid-tom', 'low-tom', 'very-low-tom']),
+  _InstrumentGroup('Toms', ['high-tom'], direct: true),
   _InstrumentGroup('Cymbals', ['crash', 'ride', 'china', 'splash', 'stack']),
   _InstrumentGroup('Perc', ['cowbell']),
 ];
@@ -65,6 +65,7 @@ List<Widget> _instrumentMenuChildren({
         onSelected: onSelected,
         onHover: onHover,
         checkedInstrumentIds: checkedInstrumentIds,
+        label: group.name,
       )
     else
       ValueListenableBuilder<String?>(
@@ -111,6 +112,7 @@ MenuItemButton _instrumentMenuItem(
   required ValueChanged<DrumInstrument> onSelected,
   required ValueChanged<bool> onHover,
   required Set<String> checkedInstrumentIds,
+  String? label,
 }) => MenuItemButton(
   onPressed: isEnabled(instrument) ? () => onSelected(instrument) : null,
   onHover: onHover,
@@ -118,7 +120,7 @@ MenuItemButton _instrumentMenuItem(
   leadingIcon: checkedInstrumentIds.contains(instrument.id)
       ? const Icon(Icons.check_rounded, size: 16)
       : const SizedBox(width: 16),
-  child: Text(DrumKit.familyName(instrument.id)),
+  child: Text(label ?? DrumKit.familyName(instrument.id)),
 );
 
 List<Widget> _instrumentReplacementMenuChildren({
@@ -132,42 +134,53 @@ List<Widget> _instrumentReplacementMenuChildren({
   required GlobalKey Function(String) groupKey,
 }) => [
   for (final group in _instrumentGroups)
-    ValueListenableBuilder<String?>(
-      valueListenable: openAboveGroup,
-      builder: (context, openAbove, _) => SubmenuButton(
-        key: groupKey(group.name),
-        onHover: (hovering) {
-          onHover(hovering);
-          if (hovering) onGroupHover(group.name);
-        },
-        style: _instrumentMenuButtonStyle(palette),
-        menuStyle: _instrumentMenuStyle(
-          palette,
-          alignment: openAbove == group.name
-              ? AlignmentDirectional.bottomEnd
-              : AlignmentDirectional.topEnd,
+    if (group.direct)
+      _instrumentMenuItem(
+        DrumKit.requireById(group.instrumentIds.single),
+        palette: palette,
+        isEnabled: (candidate) => canReplace(sourceInstrumentId, candidate.id),
+        onSelected: (candidate) => onSelected(candidate.id),
+        onHover: onHover,
+        checkedInstrumentIds: const {},
+        label: group.name,
+      )
+    else
+      ValueListenableBuilder<String?>(
+        valueListenable: openAboveGroup,
+        builder: (context, openAbove, _) => SubmenuButton(
+          key: groupKey(group.name),
+          onHover: (hovering) {
+            onHover(hovering);
+            if (hovering) onGroupHover(group.name);
+          },
+          style: _instrumentMenuButtonStyle(palette),
+          menuStyle: _instrumentMenuStyle(
+            palette,
+            alignment: openAbove == group.name
+                ? AlignmentDirectional.bottomEnd
+                : AlignmentDirectional.topEnd,
+          ),
+          leadingIcon: const SizedBox(width: 16),
+          alignmentOffset: Offset(
+            12,
+            openAbove == group.name ? -_instrumentSubmenuHeight(group) : 0,
+          ),
+          animated: true,
+          menuChildren: [
+            for (final id in group.instrumentIds)
+              _instrumentMenuItem(
+                DrumKit.requireById(id),
+                palette: palette,
+                isEnabled: (candidate) =>
+                    canReplace(sourceInstrumentId, candidate.id),
+                onSelected: (candidate) => onSelected(candidate.id),
+                onHover: onHover,
+                checkedInstrumentIds: const {},
+              ),
+          ],
+          child: Text(group.name),
         ),
-        leadingIcon: const SizedBox(width: 16),
-        alignmentOffset: Offset(
-          12,
-          openAbove == group.name ? -_instrumentSubmenuHeight(group) : 0,
-        ),
-        animated: true,
-        menuChildren: [
-          for (final id in group.instrumentIds)
-            _instrumentMenuItem(
-              DrumKit.requireById(id),
-              palette: palette,
-              isEnabled: (candidate) =>
-                  canReplace(sourceInstrumentId, candidate.id),
-              onSelected: (candidate) => onSelected(candidate.id),
-              onHover: onHover,
-              checkedInstrumentIds: const {},
-            ),
-        ],
-        child: Text(group.name),
       ),
-    ),
 ];
 
 List<Widget> _instrumentFillMenuChildren({
@@ -1173,15 +1186,40 @@ class InstrumentRail extends ConsumerWidget {
     required this.palette,
     this.height,
     this.highlightedInstrumentId,
+    this.headerOnly = false,
   });
   final NotationGeometry geometry;
   final StudioPalette palette;
   final double? height;
   final String? highlightedInstrumentId;
+  final bool headerOnly;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(editorControllerProvider);
     final controller = ref.read(editorControllerProvider.notifier);
+
+    if (headerOnly) {
+      return Container(
+        width: geometry.rowLabelWidth,
+        height: geometry.gridTop,
+        foregroundDecoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: palette.borderStrong.withValues(alpha: .72),
+            ),
+            right: BorderSide(
+              color: palette.borderStrong.withValues(alpha: .72),
+            ),
+          ),
+        ),
+        color: palette.canvas,
+        child: _DrumKitMenu(
+          palette: palette,
+          compact: geometry.isCompact,
+          instrumentIds: state.visibleInstrumentIds,
+        ),
+      );
+    }
 
     Future<void> deleteInstrument(String id) async {
       final current = ref.read(editorControllerProvider);
@@ -1342,9 +1380,12 @@ class InstrumentRail extends ConsumerWidget {
                               ),
                               _addInstrumentMenuItem(
                                 palette: palette,
-                                isEnabled: (candidate) => !state
-                                    .visibleInstrumentIds
-                                    .contains(candidate.id),
+                                isEnabled: (candidate) =>
+                                    !state.visibleInstrumentIds.any(
+                                      (visibleId) =>
+                                          DrumKit.rowGroupId(visibleId) ==
+                                          DrumKit.rowGroupId(candidate.id),
+                                    ),
                                 onSelected: (candidate) =>
                                     controller.toggleInstrument(candidate.id),
                                 onHover: onHover,

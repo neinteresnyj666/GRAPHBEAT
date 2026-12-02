@@ -44,6 +44,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
     this.onHoverInstrumentChanged,
     this.onKeyboardCellChanged,
     this.onRulerContext,
+    this.rulerOnly = false,
   });
 
   final NotationGeometry geometry;
@@ -64,6 +65,7 @@ class NotationCanvas extends ConsumerStatefulWidget {
   final ValueChanged<Rect>? onKeyboardCellChanged;
   final void Function(TimelineRangeSelection area, Offset globalPosition)?
   onRulerContext;
+  final bool rulerOnly;
 
   @override
   ConsumerState<NotationCanvas> createState() => _NotationCanvasState();
@@ -1275,6 +1277,7 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final StudioPalette palette = theme.extension<StudioPalette>()!;
+    if (widget.rulerOnly) return _buildRulerOnly(palette);
     final playing = ref.watch(
       playbackProvider.select((state) => state.playing),
     );
@@ -1501,6 +1504,82 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
                         ),
                       ),
                     ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRulerOnly(StudioPalette palette) {
+    final bool playing = ref.watch(
+      playbackProvider.select((state) => state.playing),
+    );
+    final Size size = Size(
+      widget.geometry.contentWidth,
+      widget.geometry.gridTop,
+    );
+    return Semantics(
+      label: 'Sequencer ruler',
+      container: true,
+      child: Listener(
+        onPointerDown: (event) {
+          _secondaryMarquee = (event.buttons & kSecondaryButton) != 0;
+        },
+        onPointerUp: (_) => _secondaryMarquee = false,
+        onPointerCancel: (_) => _secondaryMarquee = false,
+        child: MouseRegion(
+          cursor: _hoveredRulerTick == null
+              ? SystemMouseCursors.basic
+              : SystemMouseCursors.click,
+          onHover: _handleHover,
+          onExit: _clearHover,
+          child: RawGestureDetector(
+            gestures: {
+              _NoteDragPanGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                    _NoteDragPanGestureRecognizer
+                  >(
+                    () =>
+                        _NoteDragPanGestureRecognizer(canStart: _canStartPan)
+                          ..dragStartBehavior = DragStartBehavior.down,
+                    (recognizer) => recognizer
+                      ..onStart = _handlePanStart
+                      ..onUpdate = _handlePanUpdate
+                      ..onEnd = (_) {
+                        _handlePanEnd();
+                      }
+                      ..onCancel = _cancelRangeSelection,
+                  ),
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: _handleTapUp,
+              onSecondaryTapUp: _handleSecondaryTap,
+              onTertiaryTapUp: _handleMiddleTap,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: size,
+                  painter: NotationPainter(
+                    geometry: widget.geometry,
+                    palette: palette,
+                    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                    selectedMeasureId: widget.selectedMeasureId,
+                    beatStyle: StudioTypography.figure(
+                      palette,
+                      size: 19,
+                    ).copyWith(height: 1.1, letterSpacing: 0.2),
+                    subdivisionStyle: StudioTypography.figure(
+                      palette,
+                      size: 17,
+                    ).copyWith(height: 1.1, letterSpacing: 0.1),
+                    insertionCursorTick: playing
+                        ? null
+                        : widget.insertionCursorTick,
+                    hoveredRulerTick: _hoveredRulerTick,
                   ),
                 ),
               ),
