@@ -6,7 +6,7 @@ import '../../core/widgets/menu_activity.dart';
 import '../studio_navigation.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
-import 'studio_mode_glyph.dart';
+import 'studio_mode_icon.dart';
 
 /// A composited overlay: opening it never changes the working canvas geometry.
 class StudioEdgeDock extends StatefulWidget {
@@ -257,9 +257,13 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
                           size: 25,
                           color: palette.textSecondary,
                         )
-                      : CustomPaint(
-                          size: const Size(32, 32),
-                          painter: StudioModeGlyph(index, palette),
+                      : SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: StudioModeIcon(
+                            index: index,
+                            color: palette.textSecondary,
+                          ),
                         ),
                 ),
               ),

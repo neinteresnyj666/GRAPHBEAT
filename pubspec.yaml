@@ -17,7 +17,6 @@ dependencies:
   web: ^1.1.1
   file_selector: ^1.1.0
   pdf: 3.13.1
-
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -34,6 +33,7 @@ flutter:
     - assets/branding/home-drums-cyberpunk.png
     - assets/branding/logo-transparent.png
     - assets/icons/
+    - assets/icons/workspaces/
     - assets/guide/
     - assets/guide/ru/
     - assets/guide/en/

@@ -1,6 +1,6 @@
 import '../../learning/presentation/learning_center.dart';
 import '../../learning/data/learning_progress.dart';
-import '../../../app/widgets/studio_mode_glyph.dart';
+import '../../../app/widgets/studio_mode_icon.dart';
 
 import 'dart:math' as math;
 
@@ -996,8 +996,9 @@ class _HomeModeCard extends StatelessWidget {
                   child: SizedBox(
                     width: compact ? 42 : 68,
                     height: compact ? 42 : 68,
-                    child: CustomPaint(
-                      painter: StudioModeGlyph(index, _palette(context)),
+                    child: StudioModeIcon(
+                      index: index,
+                      color: _palette(context).textPrimary,
                     ),
                   ),
                 ),
