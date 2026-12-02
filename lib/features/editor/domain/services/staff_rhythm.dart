@@ -2081,7 +2081,6 @@ abstract final class StaffRhythm {
     'crash-2' || 'crash-2-choked' => -1,
     'stack' => -3,
     'ride' || 'ride-bell' => 0,
-    'ride-2' => 1,
     'cowbell' => -1,
     'high-tom' => 2,
     'mid-tom' => 4,

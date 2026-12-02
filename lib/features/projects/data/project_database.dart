@@ -11,11 +11,11 @@ import '../../editor/domain/entities/measure.dart';
 import '../../editor/domain/entities/note.dart';
 import '../../editor/domain/entities/musical_position.dart';
 import '../../editor/domain/entities/time_signature.dart';
+import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/grid_subdivision.dart';
 import '../../editor/domain/entities/tempo_region.dart';
 import '../../editor/domain/entities/instrument_mix.dart';
 import '../../editor/domain/entities/instrument_sample.dart';
-import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/pattern_variation.dart';
 
 part 'project_database.g.dart';
@@ -726,7 +726,7 @@ class ProjectDatabase extends _$ProjectDatabase {
             for (final n in notes)
               DrumNote(
                 id: n.id,
-                instrumentId: n.instrument,
+                instrumentId: DrumKit.canonicalId(n.instrument),
                 tick: n.tick,
                 durationTicks: n.duration,
                 exactPosition: _decodeExactNoteTime(n.exactTime)?.$1,
@@ -735,11 +735,11 @@ class ProjectDatabase extends _$ProjectDatabase {
                 velocity: n.velocity,
                 articulation: _decodeStoredArticulation(
                   n.articulation,
-                  n.instrument,
+                  DrumKit.canonicalId(n.instrument),
                 ),
                 technique: _decodeStoredTechnique(
                   n.technique,
-                  instrumentId: n.instrument,
+                  instrumentId: DrumKit.canonicalId(n.instrument),
                   legacyArticulation: n.articulation,
                 ),
                 graceGroup: _decodeStoredGraceGroup(n.graceGroup),
@@ -777,7 +777,7 @@ class ProjectDatabase extends _$ProjectDatabase {
                 in restsByBar[b.id] ?? const <RestEvent>[])
               StaffRest(
                 id: rest.id,
-                instrumentId: rest.instrument,
+                instrumentId: DrumKit.canonicalId(rest.instrument),
                 tick: rest.tick,
                 durationTicks: rest.duration,
               ),
@@ -803,7 +803,11 @@ class ProjectDatabase extends _$ProjectDatabase {
           decodedKit.any((dynamic id) => id is! String)) {
         throw const FormatException('Invalid stored project kit.');
       }
-      kitInstrumentIds = decodedKit.cast<String>();
+      kitInstrumentIds = decodedKit
+          .cast<String>()
+          .map(DrumKit.canonicalId)
+          .toSet()
+          .toList();
     }
     final Map<String, InstrumentMixSettings> instrumentMix =
         <String, InstrumentMixSettings>{};
@@ -812,12 +816,12 @@ class ProjectDatabase extends _$ProjectDatabase {
       throw const FormatException('Invalid stored project mix.');
     }
     for (final entry in decodedMix.entries) {
-      if (entry.key is! String || DrumKit.byId(entry.key as String) == null) {
+      if (entry.key is! String ||
+          DrumKit.byId(DrumKit.canonicalId(entry.key as String)) == null) {
         throw const FormatException('Invalid stored project mix instrument.');
       }
-      instrumentMix[entry.key as String] = InstrumentMixSettings.fromJson(
-        entry.value,
-      );
+      instrumentMix[DrumKit.canonicalId(entry.key as String)] =
+          InstrumentMixSettings.fromJson(entry.value);
     }
     final Map<String, InstrumentSample> instrumentSamples =
         <String, InstrumentSample>{};
@@ -827,15 +831,16 @@ class ProjectDatabase extends _$ProjectDatabase {
     }
     for (final entry in decodedSamples.entries) {
       if (entry.key is! String ||
-          DrumKit.byId(entry.key as String) == null ||
-          !(kitInstrumentIds ?? const <String>[]).contains(entry.key)) {
+          DrumKit.byId(DrumKit.canonicalId(entry.key as String)) == null ||
+          !(kitInstrumentIds ?? const <String>[]).contains(
+            DrumKit.canonicalId(entry.key as String),
+          )) {
         throw const FormatException(
           'Invalid stored project sample instrument.',
         );
       }
-      instrumentSamples[entry.key as String] = InstrumentSample.fromJson(
-        entry.value,
-      );
+      instrumentSamples[DrumKit.canonicalId(entry.key as String)] =
+          InstrumentSample.fromJson(entry.value);
     }
     final dynamic decodedVariationPayload = jsonDecode(p.variations);
     final dynamic decodedVariations = decodedVariationPayload is List
@@ -873,7 +878,9 @@ class ProjectDatabase extends _$ProjectDatabase {
                 rawNote['beamDirective'] is String)
               DrumNote(
                 id: rawNote['id'] as String,
-                instrumentId: rawNote['instrument'] as String,
+                instrumentId: DrumKit.canonicalId(
+                  rawNote['instrument'] as String,
+                ),
                 tick: rawNote['tick'] as int,
                 durationTicks: rawNote['duration'] as int,
                 exactPosition: _decodeExactTimeMap(rawNote['exactTime'])?.$1,
@@ -881,11 +888,13 @@ class ProjectDatabase extends _$ProjectDatabase {
                 velocity: rawNote['velocity'] as int,
                 articulation: _decodeStoredArticulation(
                   rawNote['articulation'] as String,
-                  rawNote['instrument'] as String,
+                  DrumKit.canonicalId(rawNote['instrument'] as String),
                 ),
                 technique: _decodeStoredTechnique(
                   rawNote['technique'] as String? ?? 'standard',
-                  instrumentId: rawNote['instrument'] as String,
+                  instrumentId: DrumKit.canonicalId(
+                    rawNote['instrument'] as String,
+                  ),
                   legacyArticulation: rawNote['articulation'] as String?,
                 ),
                 graceGroup: _decodeStoredGraceGroup(rawNote['graceGroup']),
@@ -1085,7 +1094,7 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
           id:
               item['id'] as String? ??
               'grace-${item['instrument']}-${item['delay']}',
-          instrumentId: item['instrument'] as String,
+          instrumentId: DrumKit.canonicalId(item['instrument'] as String),
           delayTicksBefore: item['delay'] as int,
           velocity: item['velocity'] as int,
           sticking: item['sticking'] == null
@@ -1093,11 +1102,11 @@ GraceGroup? _decodeStoredGraceGroup(Object? encoded) {
               : StickingHand.values.byName(item['sticking'] as String),
           articulation: _decodeStoredArticulation(
             item['articulation'] as String? ?? 'normal',
-            item['instrument'] as String,
+            DrumKit.canonicalId(item['instrument'] as String),
           ),
           technique: _decodeStoredTechnique(
             item['technique'] as String? ?? 'standard',
-            instrumentId: item['instrument'] as String,
+            instrumentId: DrumKit.canonicalId(item['instrument'] as String),
             legacyArticulation: item['articulation'] as String?,
           ),
         )

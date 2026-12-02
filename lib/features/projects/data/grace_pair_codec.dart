@@ -34,7 +34,7 @@ abstract final class GracePairCodec {
 
   static Map<String, Object?> _encodeNote(DrumNote n, bool ids) => {
     if (ids) 'id': n.id,
-    'instrument': n.instrumentId,
+    'instrument': DrumKit.canonicalId(n.instrumentId),
     'tick': n.tick,
     'duration': n.durationTicks,
     if (n.exactPosition != null) 'exactPosition': n.exactPosition!.toJson(),

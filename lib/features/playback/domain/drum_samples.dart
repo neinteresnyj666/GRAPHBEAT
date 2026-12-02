@@ -30,7 +30,6 @@ abstract final class DrumSamples {
     'ride-bell': 'ride_bell.wav',
     'china': 'china.wav',
     'cowbell': 'cowbell.wav',
-    'ride-2': 'ride.wav',
     'splash': 'splash.wav',
     'stack': 'stack.wav',
     // Temporary, replaceable takes for supported drum techniques.
@@ -77,6 +76,7 @@ abstract final class DrumSamples {
     NoteArticulation articulation,
     DrumTechnique technique,
   ) {
+    instrumentId = DrumKit.canonicalId(instrumentId);
     if (instrumentId == 'kick-f') return 'kick-f';
     if (technique == DrumTechnique.standard) {
       technique = DrumKit.defaultTechnique(instrumentId);

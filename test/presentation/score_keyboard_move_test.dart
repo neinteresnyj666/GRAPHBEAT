@@ -183,6 +183,37 @@ void main() {
     );
   });
 
+  test('committing a score move preserves the collapsed Toms row', () {
+    controller.openPattern(
+      _keyboardPattern().copyWith(
+        kitInstrumentIds: ['kick', 'snare', 'high-tom'],
+      ),
+    );
+    expect(state().visibleInstrumentIds, contains('toms-summary'));
+    final families = state().instrumentFamilies;
+    const moving = NoteSelection(
+      measureId: 'keyboard-measure',
+      noteId: 'snare-a',
+    );
+
+    controller.commitScoreNoteMove({
+      moving: ScoreNoteMoveTarget(
+        instrumentId: 'snare',
+        position: MusicalPosition.fromTicks(720),
+      ),
+    });
+
+    expect(state().instrumentFamilies, families);
+    expect(state().visibleInstrumentIds, contains('toms-summary'));
+    expect(
+      state().visibleInstruments.map((instrument) => instrument.id),
+      contains('toms-summary'),
+    );
+    expect(state().scorePattern.measures.single.noteById('snare-a')?.tick, 720);
+    controller.undo();
+    expect(state().scorePattern.measures.single.noteById('snare-a')?.tick, 480);
+  });
+
   test('simultaneous notes on different instruments remain valid', () {
     controller.commitScoreNoteMove(<NoteSelection, ScoreNoteMoveTarget>{
       const NoteSelection(

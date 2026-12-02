@@ -425,16 +425,6 @@ abstract final class DrumKit {
     glyph: NoteheadGlyph.cross,
     supportsGhost: false,
   );
-  static const secondRide = DrumInstrument(
-    id: 'ride-2',
-    name: 'Ride 2',
-    shortName: 'R2',
-    family: InstrumentFamily.cymbal,
-    voice: DrumVoice.hand,
-    midiNote: 59,
-    glyph: NoteheadGlyph.cross,
-    supportsGhost: false,
-  );
   // Presentation-only parent rows; never add these IDs to musical patterns.
   static const hiHatSummary = DrumInstrument(
     id: 'hi-hat-summary',
@@ -512,7 +502,6 @@ abstract final class DrumKit {
     secondCrash,
     ride,
     rideEdge,
-    secondRide,
     rideBell,
     china,
     splash,
@@ -554,7 +543,6 @@ abstract final class DrumKit {
     'crash-2': secondCrash,
     'ride': ride,
     'ride-edge': rideEdge,
-    'ride-2': secondRide,
     'ride-bell': rideBell,
     'china': china,
     'splash': splash,
@@ -609,7 +597,12 @@ abstract final class DrumKit {
     _ => id,
   };
 
+  /// Older Guitar Pro imports called MIDI pitch 59 "Ride 2". Keep it as a
+  /// load-time alias only; all current music and UI use the single Ride.
+  static String canonicalId(String id) => id == 'ride-2' ? 'ride' : id;
+
   static String familyId(String id) {
+    id = canonicalId(id);
     if (summaries.containsKey(id)) return summaries[id]!;
     if (id == 'closed-hi-hat') return 'hi-hat';
     if (id == 'kick-f') return 'kick';
@@ -732,11 +725,11 @@ abstract final class DrumKit {
   };
 
   /// Безопасный lookup известного инструмента; неизвестный ID возвращает null.
-  static DrumInstrument? byId(String id) => _byId[id];
+  static DrumInstrument? byId(String id) => _byId[canonicalId(id)];
 
   /// Строгий lookup для уже проверенной музыки; неизвестный ID вызывает ArgumentError.
   static DrumInstrument requireById(String id) {
-    final DrumInstrument? instrument = _byId[id];
+    final DrumInstrument? instrument = _byId[canonicalId(id)];
     if (instrument == null) {
       throw ArgumentError.value(id, 'id', 'Unknown drum instrument');
     }

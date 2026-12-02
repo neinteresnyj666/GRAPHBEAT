@@ -291,10 +291,10 @@ final class EditorController extends Notifier<EditorState> {
       selectedMeasureId: primary?.measureId ?? state.selectedMeasureId,
       selection: primary,
       selectedNotes: survivingSelection,
-      visibleInstrumentIds: DrumKit.families([
-        ...state.visibleInstrumentIds,
+      visibleInstrumentIds: [
+        ...state.instrumentFamilies,
         for (final candidate in candidates) candidate.note.instrumentId,
-      ]),
+      ],
     );
   }
 

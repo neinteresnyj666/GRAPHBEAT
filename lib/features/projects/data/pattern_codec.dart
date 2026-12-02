@@ -38,15 +38,18 @@ abstract final class PatternCodec {
         'name': p.name,
         'tempo': p.tempo,
         'grid': p.grid.name,
-        'kit': p.effectiveKitInstrumentIds,
+        'kit': p.effectiveKitInstrumentIds
+            .map(DrumKit.canonicalId)
+            .toSet()
+            .toList(),
         'mix': <String, Object>{
           for (final entry in p.instrumentMix.entries)
             if (entry.value != InstrumentMixSettings.defaults)
-              entry.key: entry.value.toJson(),
+              DrumKit.canonicalId(entry.key): entry.value.toJson(),
         },
         'samples': <String, Object>{
           for (final entry in p.instrumentSamples.entries)
-            entry.key: entry.value.toJson(),
+            DrumKit.canonicalId(entry.key): entry.value.toJson(),
         },
         'tempoRegions': [
           for (final TempoRegion region in p.tempoRegions)
@@ -68,7 +71,7 @@ abstract final class PatternCodec {
                 'rests': [
                   for (final StaffRest rest in m.rests)
                     {
-                      'instrument': rest.instrumentId,
+                      'instrument': DrumKit.canonicalId(rest.instrumentId),
                       'tick': rest.tick,
                       'duration': rest.durationTicks,
                     },
@@ -76,7 +79,7 @@ abstract final class PatternCodec {
               'notes': [
                 for (final n in m.notes)
                   {
-                    'instrument': n.instrumentId,
+                    'instrument': DrumKit.canonicalId(n.instrumentId),
                     'tick': n.tick,
                     'duration': n.durationTicks,
                     if (n.durationIsExplicit) 'durationIsExplicit': true,
@@ -134,7 +137,7 @@ abstract final class PatternCodec {
                     'notes': [
                       for (final DrumNote note in variation.notesFor(measure))
                         {
-                          'instrument': note.instrumentId,
+                          'instrument': DrumKit.canonicalId(note.instrumentId),
                           'tick': note.tick,
                           'duration': note.durationTicks,
                           if (note.durationIsExplicit)
@@ -266,7 +269,11 @@ abstract final class PatternCodec {
             rawKit.any((dynamic id) => id is! String)) {
           throw const FormatException('Invalid project kit.');
         }
-        kitInstrumentIds = rawKit.cast<String>();
+        kitInstrumentIds = rawKit
+            .cast<String>()
+            .map(DrumKit.canonicalId)
+            .toSet()
+            .toList();
         if (kitInstrumentIds.toSet().length != kitInstrumentIds.length ||
             kitInstrumentIds.any((String id) => DrumKit.byId(id) == null)) {
           throw const FormatException('Invalid project kit.');
@@ -285,7 +292,12 @@ abstract final class PatternCodec {
         }
         if (rawMix is Map) {
           for (final entry in rawMix.entries) {
-            final String? id = entry.key is String ? entry.key as String : null;
+            final String? rawId = entry.key is String
+                ? entry.key as String
+                : null;
+            final String? id = rawId == null
+                ? null
+                : DrumKit.canonicalId(rawId);
             if (id == null ||
                 DrumKit.byId(id) == null ||
                 !(kitInstrumentIds?.contains(id) ?? false)) {
@@ -305,7 +317,12 @@ abstract final class PatternCodec {
         var totalSampleBytes = 0;
         if (rawSamples is Map) {
           for (final entry in rawSamples.entries) {
-            final String? id = entry.key is String ? entry.key as String : null;
+            final String? rawId = entry.key is String
+                ? entry.key as String
+                : null;
+            final String? id = rawId == null
+                ? null
+                : DrumKit.canonicalId(rawId);
             if (id == null ||
                 DrumKit.byId(id) == null ||
                 !(kitInstrumentIds?.contains(id) ?? false)) {
@@ -354,6 +371,9 @@ abstract final class PatternCodec {
           throw const FormatException('Too many notes.');
         }
         for (final n in b['notes']) {
+          final String instrumentId = DrumKit.canonicalId(
+            n['instrument'] as String,
+          );
           final tick = n['tick'] as int;
           final duration = n['duration'] as int;
           final velocity = n['velocity'] as int;
@@ -380,7 +400,7 @@ abstract final class PatternCodec {
           notes.add(
             DrumNote(
               id: IdFactory.next('note'),
-              instrumentId: n['instrument'] as String,
+              instrumentId: instrumentId,
               tick: tick,
               durationTicks: duration,
               exactPosition: exactPosition,
@@ -390,11 +410,11 @@ abstract final class PatternCodec {
               velocity: velocity,
               articulation: _decodeArticulation(
                 n['articulation'],
-                n['instrument'] as String,
+                instrumentId,
               ),
               technique: _decodeTechnique(
                 n['technique'],
-                instrumentId: n['instrument'] as String,
+                instrumentId: instrumentId,
                 legacyArticulation: n['articulation'],
               ),
               sticking: fileVersion >= 13 && n['sticking'] is String
@@ -517,7 +537,9 @@ abstract final class PatternCodec {
                     rawRest['duration'] is int)
                   StaffRest(
                     id: IdFactory.next('rest'),
-                    instrumentId: rawRest['instrument'] as String,
+                    instrumentId: DrumKit.canonicalId(
+                      rawRest['instrument'] as String,
+                    ),
                     tick: rawRest['tick'] as int,
                     durationTicks: rawRest['duration'] as int,
                   ),
@@ -673,7 +695,9 @@ abstract final class PatternCodec {
           item['velocity'] is! int) {
         throw const FormatException('Invalid variation note.');
       }
-      final String instrumentId = item['instrument'] as String;
+      final String instrumentId = DrumKit.canonicalId(
+        item['instrument'] as String,
+      );
       final int tick = item['tick'] as int;
       final int duration = item['duration'] as int;
       final int velocity = item['velocity'] as int;
@@ -830,7 +854,7 @@ abstract final class PatternCodec {
       'hits': <Object>[
         for (final GraceHit hit in group.hits)
           <String, Object>{
-            'instrument': hit.instrumentId,
+            'instrument': DrumKit.canonicalId(hit.instrumentId),
             'delay': hit.delayTicksBefore,
             'velocity': hit.velocity,
             if (hit.sticking != null) 'sticking': hit.sticking!.name,
@@ -943,7 +967,9 @@ abstract final class PatternCodec {
           rawHit['velocity'] is! int) {
         throw const FormatException('Invalid grace hit.');
       }
-      final String instrumentId = rawHit['instrument'] as String;
+      final String instrumentId = DrumKit.canonicalId(
+        rawHit['instrument'] as String,
+      );
       final DrumInstrument? instrument = DrumKit.byId(instrumentId);
       final int delay = rawHit['delay'] as int;
       final int velocity = rawHit['velocity'] as int;

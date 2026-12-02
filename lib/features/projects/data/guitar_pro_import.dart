@@ -586,7 +586,8 @@ String? _instrumentId(Map<String, dynamic> hit) {
     57 => 'crash-2',
     51 || 126 => 'ride',
     93 => 'ride-edge',
-    59 => 'ride-2',
+    // Both GM ride pitches map to the single supported Ride staff row.
+    59 => 'ride',
     52 => 'china',
     53 || 127 => 'ride-bell',
     55 => 'splash',
