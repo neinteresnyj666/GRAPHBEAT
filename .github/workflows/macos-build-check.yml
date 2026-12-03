@@ -32,7 +32,7 @@ jobs:
           set -- build/macos/Build/Products/Release/*.app/Contents/MacOS/*
           test -x "$1"
           file "$1"
-          lipo -verify_arch arm64 "$1"
+          lipo "$1" -verify_arch arm64
       - name: Package the macOS preview
         run: |
           app=build/macos/Build/Products/Release/ostinato.app
