@@ -23,19 +23,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
+        run: |
+          git clone --depth 1 --branch 3.47.9 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
         run: flutter pub get
 
       - name: Build Flutter Web
-        run: flutter build web --release --base-href /BK-BEAT_NOTE/
-
-      - name: Setup GitHub Pages
-        uses: actions/configure-pages@v5
+        env:
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: |
+          base_href="${PAGES_BASE_PATH%/}/"
+          flutter build web --release --base-href "$base_href"
+          grep -F "<base href=\"$base_href\">" build/web/index.html
+          test -s build/web/guitar_pro_worker.mjs
 
       - name: Upload web build
         uses: actions/upload-pages-artifact@v3
