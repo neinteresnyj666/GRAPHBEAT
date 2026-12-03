@@ -5,7 +5,7 @@ runner=macos/Runner
 window="$runner/MainFlutterWindow.swift"
 grep -qF 'RegisterGeneratedPlugins(registry: flutterViewController)' "$window"
 sed -i '' '/RegisterGeneratedPlugins(registry: flutterViewController)/a\
-    OstinatoAudioBridge().register(with: flutterViewController.engine.binaryMessenger)
+    OstinatoAudioBridge().register(with: flutterViewController.engine.binaryMessenger)\
     OstinatoGuitarProBridge().register(with: flutterViewController.engine.binaryMessenger)
 ' "$window"
 printf '\n' >> "$window"
