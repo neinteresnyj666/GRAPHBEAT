@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../controllers/editor_controller.dart';
+import '../../../../core/utilities/studio_commands.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -146,13 +147,39 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
   KeyEventResult _handleKeyboardCell(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
+    final key = event.logicalKey;
+    if (StudioCommands.primaryModifierPressed(keyboard) &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isAltPressed &&
+        (widget.selection != null || _selectedGraceHit != null)) {
+      final horizontal = key == LogicalKeyboardKey.arrowLeft
+          ? -1
+          : key == LogicalKeyboardKey.arrowRight
+          ? 1
+          : 0;
+      final vertical = key == LogicalKeyboardKey.arrowUp
+          ? -1
+          : key == LogicalKeyboardKey.arrowDown
+          ? 1
+          : 0;
+      if (horizontal != 0 || vertical != 0) {
+        final editor = ref.read(editorControllerProvider.notifier);
+        if (_selectedGraceHit != null) {
+          _moveSelectedGraceHit(horizontal: horizontal, vertical: vertical);
+        } else if (horizontal != 0) {
+          editor.moveSelectedNote(horizontal);
+        } else {
+          editor.moveSelectedNoteGridRow(vertical);
+        }
+        return KeyEventResult.handled;
+      }
+    }
     if (keyboard.isControlPressed ||
         keyboard.isMetaPressed ||
         keyboard.isAltPressed ||
         keyboard.isShiftPressed) {
       return KeyEventResult.ignored;
     }
-    final key = event.logicalKey;
     final cell = _activeKeyboardCell;
     if (cell == null) {
       if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
@@ -253,7 +280,9 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     _previewedDragCellKey =
         '${cell.measure.id}:${cell.instrument.id}:${cell.tick}';
     _noteMoveController!.beginNoteMoveGesture(
-      copyMode: HardwareKeyboard.instance.isControlPressed,
+      copyMode: StudioCommands.primaryModifierPressed(
+        HardwareKeyboard.instance,
+      ),
     );
     _auditionDrag(
       cell.instrument,
@@ -819,6 +848,22 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
     }
 
     final rollCell = _rollCellFor(position);
+    final _GraceHitTarget? graceHit = _graceHitAt(position);
+    final NotationCell? cell = _cellFor(position);
+    if (StudioCommands.primaryModifierPressed(HardwareKeyboard.instance)) {
+      final measureId =
+          rollCell?.measure.id ?? graceHit?.measureId ?? cell?.measure.id;
+      final noteId =
+          rollCell?.existingNoteId ?? graceHit?.noteId ?? cell?.existingNoteId;
+      _lastTappedCell = null;
+      _lastCellTapTime = null;
+      if (measureId != null && noteId != null) {
+        ref
+            .read(editorControllerProvider.notifier)
+            .toggleNoteSelection(measureId: measureId, noteId: noteId);
+      }
+      return;
+    }
     if (rollCell != null) {
       ref
           .read(editorControllerProvider.notifier)
@@ -828,7 +873,6 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
           );
       return;
     }
-    final _GraceHitTarget? graceHit = _graceHitAt(position);
     if (graceHit != null) {
       _lastTappedCell = null;
       _lastCellTapTime = null;
@@ -846,21 +890,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
       setState(() => _selectedGraceHit = null);
     }
 
-    final NotationCell? cell = _cellFor(position);
     if (cell != null && cell.measure.id != widget.selectedMeasureId) {
       widget.onMeasureTap(cell.measure.id);
     }
     final DrumNote? note = cell?.existingNote;
-    if (cell != null &&
-        note != null &&
-        HardwareKeyboard.instance.isControlPressed) {
-      _lastTappedCell = null;
-      _lastCellTapTime = null;
-      ref
-          .read(editorControllerProvider.notifier)
-          .toggleNoteSelection(measureId: cell.measure.id, noteId: note.id);
-      return;
-    }
     final bool preserveRangeSelection =
         cell != null &&
         ((note != null &&

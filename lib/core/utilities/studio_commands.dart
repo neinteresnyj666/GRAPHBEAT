@@ -4,6 +4,19 @@ import 'package:flutter/foundation.dart';
 
 /// Shared key definitions used by both command handlers and learning content.
 abstract final class StudioCommands {
+  static bool get usesCommand =>
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  static bool primaryModifierPressed(HardwareKeyboard keyboard) =>
+      usesCommand ? keyboard.isMetaPressed : keyboard.isControlPressed;
+
+  static bool isPrimaryModifierKey(LogicalKeyboardKey key) => usesCommand
+      ? key == LogicalKeyboardKey.metaLeft ||
+            key == LogicalKeyboardKey.metaRight
+      : key == LogicalKeyboardKey.controlLeft ||
+            key == LogicalKeyboardKey.controlRight;
+
   static const keys = <String, LogicalKeyboardKey>{
     'save': LogicalKeyboardKey.keyS,
     'undo': LogicalKeyboardKey.keyZ,
@@ -44,10 +57,7 @@ abstract final class StudioCommands {
   static String label(String id, {bool? apple}) {
     final key = keys[id];
     if (key == null) return id;
-    final mac =
-        apple ??
-        (defaultTargetPlatform == TargetPlatform.macOS ||
-            defaultTargetPlatform == TargetPlatform.iOS);
+    final mac = apple ?? usesCommand;
     final name = switch (id) {
       'play' => 'Space',
       'delete' => mac ? '⌫' : 'Del',

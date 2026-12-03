@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'studio_commands.dart';
 import 'browser_wheel_stub.dart'
     if (dart.library.js_interop) 'browser_wheel_web.dart'
     as browser;
@@ -15,6 +16,7 @@ final class BrowserWheelEvent {
     required this.mode,
     required this.alt,
     required this.control,
+    this.meta = false,
     required this.shift,
     required this.consume,
   });
@@ -23,7 +25,9 @@ final class BrowserWheelEvent {
   final double delta;
   final double horizontalDelta, verticalDelta;
   final int mode;
-  final bool alt, control, shift;
+  final bool alt, control, meta, shift;
+  bool get primaryModifier => StudioCommands.usesCommand ? meta : control;
+  bool get otherModifier => StudioCommands.usesCommand ? control : meta;
   final void Function() consume;
 
   double pixels(double viewportHeight) => switch (mode) {

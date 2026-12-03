@@ -6,11 +6,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../controllers/editor_controller.dart';
 
 import '../../../../core/utilities/browser_wheel_event.dart';
+import '../../../../core/utilities/studio_commands.dart';
+import '../../../../core/widgets/modified_trackpad_scroll.dart';
 import '../../../../core/widgets/trackpad_pinch.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -93,6 +96,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   List<String>? _geometryInstrumentIds;
   _ZoomAnchor? _pendingZoomAnchor;
   Drag? _rulerScroll;
+  double _modifiedScrollRemainder = 0;
 
   List<Measure> get _visibleMeasures {
     final String? focusedId = widget.focusedMeasureId;
@@ -215,6 +219,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     if (_canScrollInstruments &&
         wheel.verticalDelta.abs() > wheel.horizontalDelta.abs() &&
         !wheel.control &&
+        !wheel.meta &&
         !wheel.alt &&
         !wheel.shift &&
         _vertical.hasClients) {
@@ -252,16 +257,44 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
 
     final Offset local = viewportObject.globalToLocal(wheel.position);
     if (!(Offset.zero & viewportObject.size).contains(local)) return;
-    final bool resizeRows = wheel.control && !wheel.shift && !wheel.alt;
-    final bool zoomGrid = wheel.alt && !wheel.shift && !wheel.control;
+    final bool resizeRows =
+        wheel.primaryModifier &&
+        !wheel.otherModifier &&
+        !wheel.shift &&
+        !wheel.alt;
+    final bool subdivision =
+        wheel.primaryModifier &&
+        !wheel.otherModifier &&
+        wheel.shift &&
+        !wheel.alt;
+    final bool mode =
+        wheel.alt &&
+        !wheel.otherModifier &&
+        ((wheel.shift && !wheel.primaryModifier) ||
+            (StudioCommands.usesCommand &&
+                wheel.primaryModifier &&
+                !wheel.shift));
+    final bool zoomGrid =
+        wheel.alt && !wheel.shift && !wheel.control && !wheel.meta;
     final bool panGrid =
-        wheel.shift && !wheel.control && !wheel.alt && _canScrollMeasures;
-    if (!resizeRows && !zoomGrid && !panGrid) {
+        wheel.shift &&
+        !wheel.control &&
+        !wheel.meta &&
+        !wheel.alt &&
+        _canScrollMeasures;
+    if (!resizeRows && !subdivision && !mode && !zoomGrid && !panGrid) {
       return;
     }
 
     wheel.consume();
     final double delta = wheel.pixels(viewportObject.size.height);
+
+    if (subdivision || mode) {
+      if (delta != 0) {
+        _stepGrid(subdivision: subdivision, direction: -delta.sign.toInt());
+      }
+      return;
+    }
 
     if (resizeRows) {
       if (delta == 0) return;
@@ -282,6 +315,71 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
           .clamp(position.minScrollExtent, position.maxScrollExtent)
           .toDouble(),
     );
+  }
+
+  _GridScrollAction? _trackpadAction() {
+    if (!StudioCommands.usesCommand || !widget.wheelInputEnabled) return null;
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed) return null;
+    if (keys.isMetaPressed) {
+      if (keys.isShiftPressed && !keys.isAltPressed) {
+        return _GridScrollAction.subdivision;
+      }
+      if (keys.isAltPressed && !keys.isShiftPressed) {
+        return _GridScrollAction.mode;
+      }
+      if (!keys.isAltPressed && !keys.isShiftPressed) {
+        return _GridScrollAction.rows;
+      }
+    }
+    if (!keys.isMetaPressed && keys.isAltPressed && keys.isShiftPressed) {
+      return _GridScrollAction.mode;
+    }
+    return null;
+  }
+
+  bool _canStartModifiedScroll(Offset position) {
+    final viewport = _canvasViewportKey.currentContext?.findRenderObject();
+    return _trackpadAction() != null &&
+        viewport is RenderBox &&
+        (Offset.zero & viewport.size).contains(
+          viewport.globalToLocal(position),
+        );
+  }
+
+  void _updateModifiedScroll(Offset _, double delta) {
+    final action = _trackpadAction();
+    if (action == null || delta == 0) return;
+    if (action == _GridScrollAction.rows) {
+      setState(() {
+        _rowHeightScale.factor = _rowHeightScale.next(math.exp(delta * .0015));
+      });
+      return;
+    }
+    _modifiedScrollRemainder += delta;
+    if (_modifiedScrollRemainder.abs() < 45) return;
+    final direction = _modifiedScrollRemainder.sign.toInt();
+    _modifiedScrollRemainder = 0;
+    _stepGrid(
+      subdivision: action == _GridScrollAction.subdivision,
+      direction: direction,
+    );
+  }
+
+  void _stepGrid({required bool subdivision, required int direction}) {
+    final editor = ref.read(editorControllerProvider.notifier);
+    final grid = ref.read(editorControllerProvider).grid;
+    if (subdivision) {
+      final values = GridSubdivision.values
+          .where((value) => value.mode == grid.mode)
+          .toList();
+      editor.setGrid(
+        values[(values.indexOf(grid) + direction).clamp(0, values.length - 1)],
+      );
+    } else {
+      final values = GridMode.values;
+      editor.setGridMode(values[(grid.mode.index + direction) % values.length]);
+    }
   }
 
   void _scrollOneInstrumentRow(double delta) {
@@ -951,12 +1049,19 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         return TrackpadPinch(
           enabled: widget.wheelInputEnabled,
           onZoom: _pinchGrid,
-          child: workspace,
+          child: ModifiedTrackpadScroll(
+            canStart: _canStartModifiedScroll,
+            onStart: () => _modifiedScrollRemainder = 0,
+            onUpdate: _updateModifiedScroll,
+            child: workspace,
+          ),
         );
       },
     );
   }
 }
+
+enum _GridScrollAction { rows, subdivision, mode }
 
 class _ZoomAnchor {
   const _ZoomAnchor({

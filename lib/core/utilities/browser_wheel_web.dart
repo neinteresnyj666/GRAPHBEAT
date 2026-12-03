@@ -18,6 +18,7 @@ void Function() listen(void Function(BrowserWheelEvent) handler) {
         mode: wheel.deltaMode,
         alt: wheel.altKey,
         control: wheel.ctrlKey,
+        meta: wheel.metaKey,
         shift: wheel.shiftKey,
         consume: () {
           wheel.preventDefault();

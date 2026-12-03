@@ -1,4 +1,5 @@
 import '../../../../core/utilities/edit_drag_devices.dart';
+import '../../../../core/utilities/studio_commands.dart';
 
 import 'dart:math' as math;
 
@@ -138,7 +139,7 @@ class _StickingAssignmentDialogState extends State<StickingAssignmentDialog> {
     setState(() {
       _focusedNote = null;
       final keys = HardwareKeyboard.instance;
-      final additive = keys.isControlPressed || keys.isMetaPressed;
+      final additive = StudioCommands.primaryModifierPressed(keys);
       if (keys.isShiftPressed && _anchor != null) {
         final refs = widget.assignment.targets.map((t) => t.ref).toList();
         final a = refs.indexOf(_anchor!);
@@ -165,8 +166,7 @@ class _StickingAssignmentDialogState extends State<StickingAssignmentDialog> {
       return;
     }
     _focusedNote = null;
-    if (!HardwareKeyboard.instance.isControlPressed &&
-        !HardwareKeyboard.instance.isMetaPressed &&
+    if (!StudioCommands.primaryModifierPressed(HardwareKeyboard.instance) &&
         !HardwareKeyboard.instance.isShiftPressed) {
       _selected.clear();
     }

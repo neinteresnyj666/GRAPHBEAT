@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utilities/browser_wheel_event.dart';
 import '../../../../core/utilities/score_double_tap.dart';
+import '../../../../core/utilities/studio_commands.dart';
 import '../../../../core/widgets/trackpad_pinch.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -217,7 +218,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView>
         ModalRoute.of(context)?.isCurrent == false) {
       return;
     }
-    if (!wheel.alt || wheel.control || wheel.shift) return;
+    if (!wheel.alt || wheel.control || wheel.meta || wheel.shift) return;
     final RenderObject? object = _sheetKey.currentContext?.findRenderObject();
     if (object is! RenderBox) return;
     final Offset local = object.globalToLocal(wheel.position);
@@ -991,9 +992,9 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView>
               if (_measureSelectionCleared) {
                 setState(() => _measureSelectionCleared = false);
               }
-              final bool toggle =
-                  HardwareKeyboard.instance.isControlPressed ||
-                  HardwareKeyboard.instance.isMetaPressed;
+              final bool toggle = StudioCommands.primaryModifierPressed(
+                HardwareKeyboard.instance,
+              );
               final extend =
                   !toggle && HardwareKeyboard.instance.isShiftPressed;
               final placeCursor = !toggle && !extend;

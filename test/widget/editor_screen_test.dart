@@ -1241,6 +1241,171 @@ void main() {
     expect(badge.center.dy, closeTo(edit.center.dy, 1));
   });
 
+  testWidgets(
+    'macOS Command selects and moves notes; modified pans edit the grid',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = await pumpApp(tester, sequencer: true);
+      final editor = container.read(editorControllerProvider.notifier);
+      EditorState state() => container.read(editorControllerProvider);
+      editor.openPattern(
+        state().pattern.copyWith(
+          measures: [
+            Measure(
+              id: 'command-test',
+              timeSignature: TimeSignature.fourFour,
+              notes: const [
+                DrumNote(
+                  id: 'a',
+                  instrumentId: 'hi-hat',
+                  tick: 0,
+                  durationTicks: 120,
+                ),
+                DrumNote(
+                  id: 'b',
+                  instrumentId: 'snare',
+                  tick: 480,
+                  durationTicks: 120,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final grid = find.byWidgetPredicate(
+        (widget) => widget is NotationCanvas && !widget.rulerOnly,
+      );
+      Offset cell(String group, int tick) {
+        final geometry = tester.widget<NotationCanvas>(grid).geometry;
+        final row = geometry.instruments.indexWhere(
+          (instrument) => DrumKit.rowGroupId(instrument.id) == group,
+        );
+        return tester.getTopLeft(grid) +
+            geometry
+                .cellRectFor(measureIndex: 0, rowIndex: row, tick: tick)
+                .center;
+      }
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.tapAt(cell('hi-hat', 0), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.tapAt(cell('snare', 480), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(state().selectedNotes, hasLength(2));
+      expect(state().pattern.totalNotes, 2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(
+        state().pattern.measures.single.noteById('b')!.tick,
+        greaterThan(480),
+      );
+
+      Future<void> panWith(LogicalKeyboardKey modifier) async {
+        await tester.sendKeyDownEvent(modifier);
+        final point = cell('snare', 480);
+        final gesture = await tester.startGesture(
+          point,
+          kind: PointerDeviceKind.trackpad,
+        );
+        await gesture.panZoomUpdate(point, pan: const Offset(0, 60));
+        await tester.pump();
+        await gesture.up();
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+      }
+
+      final gridBefore = state().grid;
+      await panWith(LogicalKeyboardKey.shiftLeft);
+      expect(state().grid, isNot(gridBefore));
+      expect(state().grid.mode, gridBefore.mode);
+      final subdivision = state().grid.straightEquivalent;
+      await panWith(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      expect(state().grid.mode, isNot(gridBefore.mode));
+      expect(state().grid.straightEquivalent, subdivision);
+      expect(state().pattern.totalNotes, 2);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.macOS}),
+  );
+
+  testWidgets('macOS Command arrows move staff notes and Shift pan resizes', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester, sequencer: true);
+    EditorState state() => container.read(editorControllerProvider);
+    container
+        .read(editorControllerProvider.notifier)
+        .openPattern(
+          state().pattern.copyWith(
+            measures: [
+              state().pattern.measures.first.copyWith(
+                notes: const [
+                  DrumNote(
+                    id: 'command-staff-snare',
+                    instrumentId: 'snare',
+                    tick: 480,
+                    durationTicks: 240,
+                    durationIsExplicit: true,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+    await tester.pumpAndSettle();
+    final measure = state().pattern.measures.first;
+    final source = measure.notes.firstWhere(
+      (note) => note.instrumentId == 'snare',
+    );
+    final ref = NoteSelection(measureId: measure.id, noteId: source.id);
+    Offset noteCenter() {
+      final painter =
+          tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+      return tester
+          .renderObject<RenderBox>(staff)
+          .localToGlobal(painter.noteCenterFor(ref)!);
+    }
+
+    await tester.tapAt(
+      noteCenter(),
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    container.read(editorControllerProvider.notifier).clearSelection();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.tapAt(noteCenter(), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(state().selection, ref);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pumpAndSettle();
+    final moved = state().pattern.measureById(measure.id)!.noteById(source.id)!;
+    expect(moved.tick, greaterThan(source.tick));
+
+    final point = noteCenter();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    final pan = await tester.startGesture(
+      point,
+      kind: PointerDeviceKind.trackpad,
+    );
+    await pan.panZoomUpdate(point, pan: const Offset(0, 60));
+    await pan.up();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    final resized = state().pattern
+        .measureById(measure.id)!
+        .noteById(source.id)!;
+    expect(resized.durationIsExplicit, isTrue);
+    expect(resized.durationTicks, 120);
+    expect(resized.tick, moved.tick);
+  }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
+
   testWidgets('compact grid keeps instrument row and transport reachable', (
     tester,
   ) async {

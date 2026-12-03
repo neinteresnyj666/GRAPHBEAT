@@ -1,6 +1,7 @@
 import '../../../../core/utilities/edit_drag_devices.dart';
 import '../../../../core/utilities/score_double_tap.dart';
 import '../../../../core/utilities/studio_commands.dart';
+import '../../../../core/widgets/modified_trackpad_scroll.dart';
 import '../../domain/services/tuplet_grid.dart';
 import '../../domain/entities/musical_position.dart';
 import '../../domain/entities/notation_settings.dart';
@@ -116,6 +117,7 @@ class _ScoreViewState extends ConsumerState<ScoreView>
   Offset? _pointerDropPosition;
   NoteSelection? _pressedScoreNote;
   final _noteTaps = ScoreDoubleTap<NoteSelection>();
+  double _modifiedScrollRemainder = 0;
   final GlobalKey _scoreInputSurfaceKey = GlobalKey();
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'score-staff');
   StaffPainter? _currentPainter;
@@ -212,7 +214,8 @@ class _ScoreViewState extends ConsumerState<ScoreView>
         !_staffPreviewActive ||
         !_keyboardFocusNode.hasFocus ||
         ModalRoute.of(context)?.isCurrent == false ||
-        !wheel.control ||
+        !wheel.primaryModifier ||
+        wheel.otherModifier ||
         wheel.shift ||
         wheel.alt ||
         wheel.delta == 0 ||
@@ -1152,9 +1155,8 @@ class _ScoreViewState extends ConsumerState<ScoreView>
       return KeyEventResult.handled;
     }
     if (event is KeyUpEvent &&
-        (event.logicalKey == LogicalKeyboardKey.controlLeft ||
-            event.logicalKey == LogicalKeyboardKey.controlRight) &&
-        !HardwareKeyboard.instance.isControlPressed) {
+        StudioCommands.isPrimaryModifierKey(event.logicalKey) &&
+        !StudioCommands.primaryModifierPressed(HardwareKeyboard.instance)) {
       _finishKeyboardMove();
       return KeyEventResult.handled;
     }
@@ -1220,9 +1222,11 @@ class _ScoreViewState extends ConsumerState<ScoreView>
         return KeyEventResult.handled;
       }
     }
-    if (keyboard.isControlPressed &&
+    if (StudioCommands.primaryModifierPressed(keyboard) &&
         !keyboard.isAltPressed &&
-        !keyboard.isMetaPressed &&
+        !(StudioCommands.usesCommand
+            ? keyboard.isControlPressed
+            : keyboard.isMetaPressed) &&
         isArrow) {
       final StaffPainter? painter = _currentPainter;
       final NoteSelection? pointerHit =
@@ -1596,72 +1600,109 @@ class _ScoreViewState extends ConsumerState<ScoreView>
       : DrumKit.familyId(instrumentId);
 
   void _onScorePointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent ||
-        event.scrollDelta.dy == 0 ||
+    if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+    final action = _scoreScrollAction(
+      event.localPosition,
+      event.scrollDelta.dy < 0 ? 1 : -1,
+    );
+    if (action == null) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      if (mounted) action();
+    });
+  }
+
+  bool _canStartModifiedScroll(Offset position) {
+    if (!StudioCommands.usesCommand ||
+        !_staffPreviewActive ||
+        !widget.active ||
         widget.focusedMeasureId == null ||
         widget.focusedMeasureId !=
             ref.read(editorControllerProvider).selectedMeasureId) {
-      return;
+      return false;
+    }
+    final surface = _scoreInputSurfaceKey.currentContext?.findRenderObject();
+    if (surface is! RenderBox ||
+        !(Offset.zero & surface.size).contains(
+          surface.globalToLocal(position),
+        )) {
+      return false;
+    }
+    final keys = HardwareKeyboard.instance;
+    return !keys.isControlPressed &&
+        !keys.isAltPressed &&
+        (keys.isMetaPressed != keys.isShiftPressed ||
+            (_instrumentCycleModifierHeld &&
+                !keys.isMetaPressed &&
+                !keys.isShiftPressed));
+  }
+
+  void _updateModifiedScroll(Offset position, double delta) {
+    if (!_canStartModifiedScroll(position)) return;
+    _modifiedScrollRemainder += delta;
+    if (_modifiedScrollRemainder.abs() < 45) return;
+    final direction = _modifiedScrollRemainder.sign.toInt();
+    _modifiedScrollRemainder = 0;
+    final surface = _scoreInputSurfaceKey.currentContext?.findRenderObject();
+    if (surface is RenderBox) {
+      _scoreScrollAction(surface.globalToLocal(position), direction)?.call();
+    }
+  }
+
+  VoidCallback? _scoreScrollAction(Offset position, int direction) {
+    if (!widget.active ||
+        widget.focusedMeasureId == null ||
+        widget.focusedMeasureId !=
+            ref.read(editorControllerProvider).selectedMeasureId) {
+      return null;
     }
     final HardwareKeyboard keyboard = HardwareKeyboard.instance;
-    final int direction = event.scrollDelta.dy < 0 ? 1 : -1;
     final EditorState state = ref.read(editorControllerProvider);
-    final bool controlOnly =
-        keyboard.isControlPressed &&
+    final bool primaryOnly =
+        StudioCommands.primaryModifierPressed(keyboard) &&
         !keyboard.isShiftPressed &&
         !keyboard.isAltPressed &&
-        !keyboard.isMetaPressed;
+        !(StudioCommands.usesCommand
+            ? keyboard.isControlPressed
+            : keyboard.isMetaPressed);
     final bool shiftOnly =
         keyboard.isShiftPressed &&
         !keyboard.isControlPressed &&
         !keyboard.isAltPressed &&
         !keyboard.isMetaPressed;
     final StaffPainter? painter = _currentPainter;
-    _lastPointerLocalPosition = event.localPosition;
+    _lastPointerLocalPosition = position;
     _pointerOutsideStaff = false;
-    final NoteSelection? hit = painter?.noteAt(event.localPosition);
+    final NoteSelection? hit = painter?.noteAt(position);
     final NoteSelection? hoveredNote = hit?.measureId == widget.focusedMeasureId
         ? hit
         : null;
-    if (controlOnly && _staffPreviewActive) {
-      final selected = _verticalMoveSelection(state, event.localPosition);
-      if (selected.isEmpty) return;
-      GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-        if (!mounted) return;
-        _moveSelectedVertically(direction);
-      });
-      return;
+    if (primaryOnly && _staffPreviewActive) {
+      final selected = _verticalMoveSelection(state, position);
+      return selected.isEmpty ? null : () => _moveSelectedVertically(direction);
     }
     if (shiftOnly) {
-      if (!_staffPreviewActive) return;
+      if (!_staffPreviewActive) return null;
       final Set<NoteSelection> selected = _selectScoreNotesAtPointer(
         state,
         hoveredNote,
       );
-      if (selected.isEmpty) return;
-      GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-        if (!mounted) return;
-        _resizeSelectedByKeyboard(
-          direction > 0
-              ? LogicalKeyboardKey.arrowLeft
-              : LogicalKeyboardKey.arrowRight,
-        );
-      });
-      return;
+      if (selected.isEmpty) return null;
+      return () => _resizeSelectedByKeyboard(
+        direction > 0
+            ? LogicalKeyboardKey.arrowLeft
+            : LogicalKeyboardKey.arrowRight,
+      );
     }
-    if (!_staffPreviewActive) return;
+    if (!_staffPreviewActive) return null;
     final bool variantOnly =
         _instrumentCycleModifierHeld &&
         !keyboard.isShiftPressed &&
         !keyboard.isControlPressed &&
         !keyboard.isAltPressed &&
         !keyboard.isMetaPressed;
-    if (!variantOnly) return;
-
-    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-      if (!mounted) return;
-      _cycleStaffInstrument(direction, event.localPosition);
-    });
+    return variantOnly
+        ? () => _cycleStaffInstrument(direction, position)
+        : null;
   }
 
   void _announceInstrument(String instrumentId) {
@@ -2071,7 +2112,7 @@ class _ScoreViewState extends ConsumerState<ScoreView>
       showTempoMarks: widget.showTempoMarks,
     );
     _currentPainter = painter;
-    return Focus(
+    final score = Focus(
       focusNode: _keyboardFocusNode,
       onKeyEvent: _handleScoreKeyEvent,
       onFocusChange: (hasFocus) {
@@ -2565,6 +2606,22 @@ class _ScoreViewState extends ConsumerState<ScoreView>
                           final NoteSelection? clickedNote =
                               pressedNote ??
                               painter.noteAt(details.localPosition);
+                          if (!widget.stickingMode &&
+                              timeSignatureMeasureId == null &&
+                              StudioCommands.primaryModifierPressed(
+                                HardwareKeyboard.instance,
+                              )) {
+                            _noteTaps.reset();
+                            if (clickedNote != null) {
+                              ref
+                                  .read(editorControllerProvider.notifier)
+                                  .toggleNoteSelection(
+                                    measureId: clickedNote.measureId,
+                                    noteId: clickedNote.noteId,
+                                  );
+                            }
+                            return;
+                          }
                           if (_staffPreviewActive &&
                               !widget.stickingMode &&
                               clickedNote != null &&
@@ -2883,6 +2940,12 @@ class _ScoreViewState extends ConsumerState<ScoreView>
           ),
         ),
       ),
+    );
+    return ModifiedTrackpadScroll(
+      canStart: _canStartModifiedScroll,
+      onStart: () => _modifiedScrollRemainder = 0,
+      onUpdate: _updateModifiedScroll,
+      child: score,
     );
   }
 
