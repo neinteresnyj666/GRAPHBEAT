@@ -13,7 +13,8 @@ import '../../editor/domain/entities/tempo_region.dart';
 import '../../editor/domain/entities/time_signature.dart';
 import '../../editor/domain/entities/triplet_feel.dart';
 import 'guitar_pro_reader_stub.dart'
-    if (dart.library.js_interop) 'guitar_pro_reader_web.dart';
+    if (dart.library.js_interop) 'guitar_pro_reader_web.dart'
+    if (dart.library.io) 'guitar_pro_reader_macos.dart';
 
 const guitarProExtensions = ['gp', 'gpx', 'gp5', 'gp4', 'gp3'];
 const maxGuitarProBytes = 20 * 1024 * 1024;

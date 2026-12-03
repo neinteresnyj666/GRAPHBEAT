@@ -37,7 +37,11 @@ Future<ProviderContainer> pumpApp(
   }
   return ProviderScope.containerOf(
     tester.element(
-      sequencer ? find.byType(NotationCanvas) : find.byType(NotationSheetView),
+      sequencer
+          ? find.byWidgetPredicate(
+              (widget) => widget is NotationCanvas && !widget.rulerOnly,
+            )
+          : find.byType(NotationSheetView),
     ),
     listen: false,
   );
@@ -1108,6 +1112,71 @@ void main() {
       },
     );
   }
+
+  testWidgets('two-finger pans do not select notes or ruler ranges', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester, sequencer: true);
+    final ruler = find.byWidgetPredicate(
+      (widget) => widget is NotationCanvas && widget.rulerOnly,
+    );
+    final geometry = tester.widget<NotationCanvas>(ruler).geometry;
+    final gridBox = tester.renderObject<RenderBox>(ruler);
+    final paint = tester.widget<CustomPaint>(staff).painter! as StaffPainter;
+    final staffBox = tester.renderObject<RenderBox>(staff);
+    final rulerStart = gridBox.localToGlobal(
+      Offset(geometry.measures.first.centerXForTick(0), geometry.gridTop / 2),
+    );
+    final staffStart = staffBox.localToGlobal(
+      Offset(
+        paint.xForTimelineTick(0) - 32,
+        (88 - 15) * StaffPainter.scale - 26,
+      ),
+    );
+    final staffEnd = staffBox.localToGlobal(
+      Offset(
+        paint.xForTimelineTick(480) + 8,
+        (88 - 15) * StaffPainter.scale + 15,
+      ),
+    );
+    final rulerEnd = gridBox.localToGlobal(
+      Offset(geometry.measures.first.centerXForTick(480), geometry.gridTop / 2),
+    );
+    for (final (start, end) in [
+      (staffStart, staffEnd),
+      (rulerStart, rulerEnd),
+    ]) {
+      final pan = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.trackpad,
+      );
+      await pan.panZoomUpdate(start, pan: (end - start) / 2);
+      await tester.pump();
+      await pan.panZoomUpdate(start, pan: end - start);
+      await pan.up();
+      await tester.pumpAndSettle();
+      final state = container.read(editorControllerProvider);
+      expect(state.selectedNotes, isEmpty);
+      expect(state.selectionRange, isNull);
+      expect(state.loopRange, isNull);
+    }
+
+    final drag = await tester.startGesture(
+      staffStart,
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveTo(Offset.lerp(staffStart, staffEnd, .5)!);
+    await tester.pump();
+    await drag.moveTo(staffEnd);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(
+      container.read(editorControllerProvider).selectedNotes,
+      hasLength(2),
+    );
+  });
 
   testWidgets('compact grid keeps instrument row and transport reachable', (
     tester,

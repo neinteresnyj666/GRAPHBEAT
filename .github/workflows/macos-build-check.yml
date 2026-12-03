@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - codex/macos-build-check
 
 permissions:
@@ -32,6 +33,14 @@ jobs:
           swiftc tool/macos/OstinatoAudioGraph.swift "$RUNNER_TEMP/main.swift" \
             -o "$RUNNER_TEMP/ostinato-audio-smoke"
           "$RUNNER_TEMP/ostinato-audio-smoke"
+      - name: Verify native Guitar Pro import
+        run: |
+          cp tool/macos/guitar-pro-smoke.swift "$RUNNER_TEMP/main.swift"
+          swiftc tool/macos/OstinatoGuitarProReader.swift "$RUNNER_TEMP/main.swift" \
+            -o "$RUNNER_TEMP/ostinato-guitar-pro-smoke"
+          "$RUNNER_TEMP/ostinato-guitar-pro-smoke" \
+            macos/Runner/Assets.xcassets/GuitarProReader.dataset/reader.js \
+            test/fixtures/macos-drum-import.gp3
       - name: Compile desktop application
         run: flutter build macos --release
       - name: Check the application executable
@@ -45,6 +54,9 @@ jobs:
         run: |
           app=build/macos/Build/Products/Release/ostinato.app
           codesign --verify --deep --strict "$app"
+          codesign -d --entitlements :- "$app" > "$RUNNER_TEMP/ostinato-entitlements.plist"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.security.files.user-selected.read-write' \
+            "$RUNNER_TEMP/ostinato-entitlements.plist" | grep -Fx true
           staging="$(mktemp -d "$RUNNER_TEMP/ostinato-dmg.XXXXXX")"
           ditto "$app" "$staging/Ostinato.app"
           ln -s /Applications "$staging/Applications"

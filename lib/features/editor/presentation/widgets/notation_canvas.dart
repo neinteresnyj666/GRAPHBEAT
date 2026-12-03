@@ -1,3 +1,5 @@
+import '../../../../core/utilities/edit_drag_devices.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -1602,7 +1604,10 @@ class _NotationCanvasState extends ConsumerState<NotationCanvas> {
 
 class _NoteDragPanGestureRecognizer extends PanGestureRecognizer {
   _NoteDragPanGestureRecognizer({required this.canStart})
-    : super(allowedButtonsFilter: _allowsButton);
+    : super(
+        allowedButtonsFilter: _allowsButton,
+        supportedDevices: editDragDevices,
+      );
 
   final bool Function(Offset position) canStart;
   static bool _allowsButton(int buttons) =>

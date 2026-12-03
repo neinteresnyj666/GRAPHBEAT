@@ -1,3 +1,5 @@
+import '../../../../core/utilities/edit_drag_devices.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -792,6 +794,7 @@ class _StickingScoreState extends State<_StickingScore> {
                       widget.onBoxSelect({});
                     }
                   },
+                  supportedDevices: editDragDevices,
                   onPanStart: (d) => setState(() {
                     _dragStart = d.localPosition;
                     _dragRect = Rect.fromPoints(

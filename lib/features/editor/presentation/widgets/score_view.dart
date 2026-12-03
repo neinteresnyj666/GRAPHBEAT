@@ -1,3 +1,4 @@
+import '../../../../core/utilities/edit_drag_devices.dart';
 import '../../../../core/utilities/studio_commands.dart';
 import '../../domain/services/tuplet_grid.dart';
 import '../../domain/entities/musical_position.dart';
@@ -2200,6 +2201,7 @@ class _ScoreViewState extends ConsumerState<ScoreView>
                         excludeFromSemantics: true,
                         behavior: HitTestBehavior.opaque,
                         dragStartBehavior: DragStartBehavior.down,
+                        supportedDevices: editDragDevices,
                         onPanStart: (details) {
                           final NoteSelection? note = painter.noteAt(
                             details.localPosition,

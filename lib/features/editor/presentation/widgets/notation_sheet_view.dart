@@ -1,3 +1,4 @@
+import '../../../../core/utilities/edit_drag_devices.dart';
 import '../../../playback/presentation/playback_controller.dart';
 import '../painters/staff_header_layout.dart';
 
@@ -1127,6 +1128,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
           behavior: HitTestBehavior.opaque,
           dragStartBehavior: DragStartBehavior.down,
           onTap: () {},
+          supportedDevices: editDragDevices,
           onHorizontalDragStart: (details) {
             final point = details.localPosition;
             final boundaryDistances = <int, double>{
