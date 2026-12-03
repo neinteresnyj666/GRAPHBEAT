@@ -4,9 +4,10 @@ import 'audio_output_clock.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:js_interop';
 
-import 'package:web/web.dart' as web;
+import 'audio_platform_macos.dart'
+    if (dart.library.js_interop) 'audio_platform_web.dart'
+    as audio;
 
 import '../../editor/domain/entities/instrument.dart';
 import '../../editor/domain/entities/note.dart';
@@ -17,7 +18,7 @@ import '../../editor/domain/entities/instrument_sample.dart';
 import '../domain/drum_samples.dart';
 import '../domain/pattern_audio.dart';
 
-/// Browser playback that schedules original drum samples directly on Web Audio.
+/// Shared transport for scheduling original drum samples against an audio clock.
 /// Tempo changes affect only future event times; each sample keeps its pitch.
 final class WebAudioEngine {
   WebAudioEngine({required this.onTick, required this.onComplete});
@@ -32,23 +33,21 @@ final class WebAudioEngine {
 
   // A user gesture unlocks audio for the entire studio. Each transport owns
   // its own gain graph and scheduled sources on this shared clock.
-  static web.AudioContext? _sharedContext;
-  web.AudioContext? _context;
-  web.GainNode? _masterGain;
+  static audio.AudioContext? _sharedContext;
+  audio.AudioContext? _context;
+  audio.GainNode? _masterGain;
 
-  static web.AudioContext get _studioContext =>
-      _sharedContext ??= web.AudioContext(
-        web.AudioContextOptions(latencyHint: 'interactive'.toJS),
-      );
+  static audio.AudioContext get _studioContext =>
+      _sharedContext ??= audio.createContext();
 
   static Future<void> unlockFromUserGesture() async {
     final context = _studioContext;
-    if (context.state != 'running') await context.resume().toDart;
+    if (!audio.isRunning(context)) await audio.resume(context);
   }
 
-  web.GainNode? _drumGain;
-  web.GainNode? _metronomeGain;
-  final Map<String, web.AudioBuffer> _buffers = <String, web.AudioBuffer>{};
+  audio.GainNode? _drumGain;
+  audio.GainNode? _metronomeGain;
+  final Map<String, audio.AudioBuffer> _buffers = <String, audio.AudioBuffer>{};
   final _projectSamples = <String, InstrumentSample>{};
   final List<_ScheduledSound> _scheduled = <_ScheduledSound>[];
   final Set<String> _scheduledKeys = <String>{};
@@ -78,7 +77,7 @@ final class WebAudioEngine {
   double _metronomeNormalGain = 1;
   double _metronomeAccentGain = 1;
   bool _metronomeSoundAccent = true;
-  web.GainNode? _countInGain;
+  audio.GainNode? _countInGain;
   Set<String> _mutedInstrumentIds = <String>{};
   Map<String, InstrumentMixSettings> _instrumentMix =
       const <String, InstrumentMixSettings>{};
@@ -273,8 +272,9 @@ final class WebAudioEngine {
 
   /// Pattern position for painting, including a loop waiting to take effect.
   double? get currentVisualTick {
-    final tick = currentTransportTick;
-    if (tick == null) return null;
+    final context = _context;
+    if (!_playing || context == null) return null;
+    final tick = _transportTickAt(audio.visualTime(context));
     final pendingAt = _pendingLoopActivationTick;
     if (pendingAt != null && tick >= pendingAt) {
       final start = _pendingLoopStartTick!;
@@ -288,7 +288,7 @@ final class WebAudioEngine {
   ({double tick, double seconds})? get currentAudibleMetronomeFrame {
     final context = _context;
     if ((!_playing && !_finishedNaturally) || context == null) return null;
-    final now = web.window.performance.now();
+    final now = audio.performanceNow();
     final audioTime = _readOutputClock(context, nowMs: now).audioTimeAt(now);
     if (audioTime < _standaloneStartTime) return null;
     final tick = _transportTickAt(audioTime);
@@ -331,14 +331,17 @@ final class WebAudioEngine {
   Duration get remainingAudibleOutput {
     final context = _context;
     if (!_finishedNaturally || context == null) return Duration.zero;
-    final now = web.window.performance.now();
+    final now = audio.performanceNow();
     final clock = _readOutputClock(context, nowMs: now);
     final remaining =
         _timeAtTick(_stopAtTransportTick) - clock.audioTimeAt(now);
     return Duration(milliseconds: (remaining * 1000).ceil().clamp(0, 500));
   }
 
-  AudioOutputClock _readOutputClock(web.AudioContext context, {double? nowMs}) {
+  AudioOutputClock _readOutputClock(
+    audio.AudioContext context, {
+    double? nowMs,
+  }) {
     double? outputPerformanceMs;
     double? outputAudioTime;
     try {
@@ -349,7 +352,7 @@ final class WebAudioEngine {
       // Use the browser latency estimate when timestamp sampling is unavailable.
     }
     return AudioOutputClock(
-      nowMs: nowMs ?? web.window.performance.now(),
+      nowMs: nowMs ?? audio.performanceNow(),
       renderTime: context.currentTime,
       reportedLatency: _reportedOutputLatency(context),
       outputPerformanceMs: outputPerformanceMs,
@@ -357,7 +360,7 @@ final class WebAudioEngine {
     );
   }
 
-  double _reportedOutputLatency(web.AudioContext context) {
+  double _reportedOutputLatency(audio.AudioContext context) {
     var latency = 0.0;
     // Older browsers can omit either property.
     try {
@@ -380,11 +383,11 @@ final class WebAudioEngine {
     if (!_buffers.containsKey(sampleKey) && samples != null) {
       _loadSamples(samples);
     }
-    final web.AudioBuffer? buffer = _buffers[sampleKey];
-    final web.GainNode? drumGain = _drumGain;
+    final audio.AudioBuffer? buffer = _buffers[sampleKey];
+    final audio.GainNode? drumGain = _drumGain;
     if (buffer == null || drumGain == null) return;
     final context = _context!;
-    if (context.state != 'running') await context.resume().toDart;
+    if (!audio.isRunning(context)) await audio.resume(context);
     final source = context.createBufferSource();
     source.buffer = buffer;
     final node = context.createGain();
@@ -403,7 +406,9 @@ final class WebAudioEngine {
         pcm.length,
         PatternAudio.sampleRate,
       );
-      buffer.copyToChannel(pcm.toJS, 0);
+      audio.writeBuffer(buffer, pcm);
+      final previous = _buffers[entry.key];
+      if (previous != null) audio.releaseBuffer(previous);
       _buffers[entry.key] = buffer;
     }
   }
@@ -419,7 +424,8 @@ final class WebAudioEngine {
     for (final id in _projectSamples.keys.toList()) {
       if (samples.containsKey(id)) continue;
       _projectSamples.remove(id);
-      _buffers.remove('$projectSampleKeyPrefix$id');
+      final buffer = _buffers.remove('$projectSampleKeyPrefix$id');
+      if (buffer != null) audio.releaseBuffer(buffer);
     }
     for (final MapEntry(:key, :value) in samples.entries) {
       if (_projectSamples[key] == value) continue;
@@ -453,9 +459,10 @@ final class WebAudioEngine {
     int countInTempo = 120,
     bool accentCountInBars = true,
   }) async {
+    audio.ensurePlaybackSupported();
     _ensureAudioGraph();
     final context = _context!;
-    if (context.state != 'running') await context.resume().toDart;
+    if (!audio.isRunning(context)) await audio.resume(context);
     stop();
     _startTick = startTick;
     _endTick = endTick;
@@ -551,7 +558,7 @@ final class WebAudioEngine {
     }
     _scheduled.clear();
     _scheduledKeys.clear();
-    final web.GainNode? countInGain = _countInGain;
+    final audio.GainNode? countInGain = _countInGain;
     _countInGain = null;
     if (countInGain != null) {
       try {
@@ -607,10 +614,10 @@ final class WebAudioEngine {
     required int beatsPerBar,
     required bool accentFirstBeat,
   }) {
-    final web.AudioContext? context = _context;
-    final web.GainNode? master = _masterGain;
+    final audio.AudioContext? context = _context;
+    final audio.GainNode? master = _masterGain;
     if (context == null || master == null || beatCount <= 0) return;
-    final web.GainNode gain = context.createGain();
+    final audio.GainNode gain = context.createGain();
     gain.gain.setValueAtTime(_metronomeVolume, startTime);
     gain.gain.setValueAtTime(0, startTime + beatSeconds * beatCount);
     gain.connect(master);
@@ -618,7 +625,7 @@ final class WebAudioEngine {
 
     for (var beat = 0; beat < beatCount; beat++) {
       final bool accented = accentFirstBeat && beat % beatsPerBar == 0;
-      final web.AudioBuffer? buffer =
+      final audio.AudioBuffer? buffer =
           _buffers[accented
               ? _metronomeAccentSampleKey
               : _metronomeSampleKey] ??
@@ -626,7 +633,7 @@ final class WebAudioEngine {
       if (buffer == null) continue;
       final String key = 'count-in:$beat';
       if (!_scheduledKeys.add(key)) continue;
-      final web.AudioBufferSourceNode source = context.createBufferSource();
+      final audio.AudioBufferSourceNode source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(gain);
       final double when = startTime + beatSeconds * beat;
@@ -647,7 +654,7 @@ final class WebAudioEngine {
   /// Moves the active transport cursor and reschedules only future sounds.
   /// Used by the standalone metronome's previous/next beat controls.
   void seekToTick(int tick) {
-    final web.AudioContext? context = _context;
+    final audio.AudioContext? context = _context;
     if (!_playing || context == null || _endTick <= 0) return;
     final double now = context.currentTime;
     final int minimum = _loop ? _loopStartTick : 0;
@@ -668,6 +675,9 @@ final class WebAudioEngine {
     _metronomeGain = null;
     _masterGain = null;
     _context = null;
+    for (final buffer in _buffers.values) {
+      audio.releaseBuffer(buffer);
+    }
     _buffers.clear();
     _projectSamples.clear();
   }
@@ -911,7 +921,7 @@ final class WebAudioEngine {
     }
     final now = context.currentTime;
     if (_standaloneTempoChange case final previous?) {
-      if (_readOutputClock(context).audioTimeAt(web.window.performance.now()) <
+      if (_readOutputClock(context).audioTimeAt(audio.performanceNow()) <
           previous.time) {
         return false;
       }
@@ -1401,12 +1411,15 @@ final class WebAudioEngine {
       gain.connect(master);
     }
     final when = math.max(now + .003, _timeAtTick(occurrenceTick));
-    source.start(when);
-    if (event.chokeTick != null) {
-      final chokeOccurrence = occurrenceTick + event.chokeTick! - event.tick;
-      final chokeTime = _timeAtTick(chokeOccurrence);
-      if (chokeTime > when) source.stop(chokeTime);
-    }
+    final chokeTick = event.chokeTick;
+    final chokeTime = chokeTick == null
+        ? null
+        : _timeAtTick(occurrenceTick + chokeTick - event.tick);
+    audio.startSource(
+      source,
+      when,
+      stopAt: chokeTime != null && chokeTime > when ? chokeTime : null,
+    );
     _scheduled.add(
       _ScheduledSound(
         key: key,
@@ -1683,7 +1696,7 @@ final class _ScheduledSound {
   });
 
   final String key;
-  final web.AudioBufferSourceNode source;
+  final audio.AudioBufferSourceNode source;
   final double when;
   final double endTime;
   final bool metronome;

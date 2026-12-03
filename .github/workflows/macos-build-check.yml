@@ -24,7 +24,14 @@ jobs:
           flutter --version
           xcodebuild -version
           flutter create --platforms=macos --no-pub .
+          bash tool/macos/prepare-runner.sh
           flutter pub get
+      - name: Verify native audio rendering
+        run: |
+          cp tool/macos/audio-smoke.swift "$RUNNER_TEMP/main.swift"
+          swiftc tool/macos/OstinatoAudioGraph.swift "$RUNNER_TEMP/main.swift" \
+            -o "$RUNNER_TEMP/ostinato-audio-smoke"
+          "$RUNNER_TEMP/ostinato-audio-smoke"
       - name: Compile desktop application
         run: flutter build macos --release
       - name: Check the application executable
@@ -33,6 +40,7 @@ jobs:
           test -x "$1"
           file "$1"
           lipo "$1" -verify_arch arm64
+          test -s build/macos/Build/Products/Release/ostinato.app/Contents/Resources/AppIcon.icns
       - name: Package the macOS preview
         run: |
           app=build/macos/Build/Products/Release/ostinato.app
@@ -41,10 +49,10 @@ jobs:
           ditto "$app" "$staging/Ostinato.app"
           ln -s /Applications "$staging/Applications"
           hdiutil create -volname 'Ostinato Preview' -srcfolder "$staging" \
-            -format UDZO -ov Ostinato-macOS-Preview.dmg
-          hdiutil verify Ostinato-macOS-Preview.dmg
+            -format UDZO -ov Ostinato-macOS-Audio-Preview.dmg
+          hdiutil verify Ostinato-macOS-Audio-Preview.dmg
       - uses: actions/upload-artifact@v4
         with:
-          name: Ostinato-macOS-Preview
-          path: Ostinato-macOS-Preview.dmg
+          name: Ostinato-macOS-Audio-Preview
+          path: Ostinato-macOS-Audio-Preview.dmg
           if-no-files-found: error
