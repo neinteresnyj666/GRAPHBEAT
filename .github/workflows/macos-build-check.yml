@@ -32,3 +32,19 @@ jobs:
           set -- build/macos/Build/Products/Release/*.app/Contents/MacOS/*
           test -x "$1"
           file "$1"
+          lipo -verify_arch arm64 "$1"
+      - name: Package the macOS preview
+        run: |
+          app=build/macos/Build/Products/Release/ostinato.app
+          codesign --verify --deep --strict "$app"
+          staging="$(mktemp -d "$RUNNER_TEMP/ostinato-dmg.XXXXXX")"
+          ditto "$app" "$staging/Ostinato.app"
+          ln -s /Applications "$staging/Applications"
+          hdiutil create -volname 'Ostinato Preview' -srcfolder "$staging" \
+            -format UDZO -ov Ostinato-macOS-Preview.dmg
+          hdiutil verify Ostinato-macOS-Preview.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ostinato-macOS-Preview
+          path: Ostinato-macOS-Preview.dmg
+          if-no-files-found: error
