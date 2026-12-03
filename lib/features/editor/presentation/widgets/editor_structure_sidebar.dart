@@ -182,6 +182,12 @@ class _EditorStructureSidebarState
       ),
       items: [
         AppMenuItem(
+          value: 'duplicate',
+          label: 'Duplicate measure',
+          icon: Icons.content_copy_rounded,
+          accent: studioMenuAccent,
+        ),
+        AppMenuItem(
           value: 'delete',
           label: 'Delete measure',
           iconOnly: true,
@@ -196,6 +202,15 @@ class _EditorStructureSidebarState
       setState(() => _contextMenuMeasureId = null);
     }
     if (!mounted) return;
+    if (action == 'duplicate') {
+      if (ref.read(editorControllerProvider).pattern.measureById(measureId) ==
+          null) {
+        return;
+      }
+      editor.duplicateMeasure(measureId);
+      widget.onNavigate(ref.read(editorControllerProvider).selectedMeasureId);
+      return;
+    }
     if (action == 'delete') {
       final current = ref.read(editorControllerProvider).pattern;
       if (current.measureCount <= 1 || current.measureById(measureId) == null) {

@@ -5941,35 +5941,20 @@ final class EditorController extends Notifier<EditorState> {
       timeSignature: source.timeSignature,
       notation: source.notation,
       sectionName: source.sectionName,
+      teacherNote: source.teacherNote,
       notes: [
         for (final n in source.notes)
-          DrumNote(
+          n.copyWith(
             id: IdFactory.next('note'),
-            instrumentId: n.instrumentId,
-            tick: n.tick,
-            durationTicks: n.durationTicks,
-            articulation: n.articulation,
-            technique: n.technique,
-            sticking: n.sticking,
-            velocity: n.velocity,
-            beamDirective: n.beamDirective,
-            stemDirection: n.stemDirection,
-            linearStemDirection: n.linearStemDirection,
             tieToNext: n.tieToNext && n.endTick < source.lengthTicks,
-            dynamicMark: n.dynamicMark,
             dynamicGroupId: n.dynamicGroupId == null
                 ? null
                 : duplicatedDynamicGroups.putIfAbsent(
                     n.dynamicGroupId!,
                     () => IdFactory.next('dynamic'),
                   ),
-            dynamicBaseVelocity: n.dynamicBaseVelocity,
-            articulationBaseArticulation: n.articulationBaseArticulation,
-            articulationBaseVelocity: n.articulationBaseVelocity,
             graceGroup: _cloneGraceGroup(n.graceGroup),
-            exactPosition: n.exactPosition,
-            exactDuration: n.exactDuration,
-            durationIsExplicit: n.durationIsExplicit,
+            roll: _cloneRoll(n.roll),
           ),
       ],
       rests: [
@@ -7456,6 +7441,23 @@ TimelineRangeSelection? _loopForNoteRange(
     // A ruler-defined selection is [start, end): don't add another grid cell
     // and don't extend it to the engraved duration of its last selected note.
     endTick: math.max(range.startTick, range.endTick),
+  );
+}
+
+RollSpec? _cloneRoll(RollSpec? roll) {
+  final pair = roll?.sourcePair;
+  if (roll == null || pair == null) return roll;
+  return RollSpec(
+    kind: roll.kind,
+    slashes: roll.slashes,
+    expanded: roll.expanded,
+    writtenDurationTicks: roll.writtenDurationTicks,
+    lead: roll.lead,
+    sourcePair: GracePair(
+      first: pair.first.copyWith(id: IdFactory.next('note')),
+      second: pair.second.copyWith(id: IdFactory.next('note')),
+      reversed: pair.reversed,
+    ),
   );
 }
 

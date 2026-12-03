@@ -149,18 +149,24 @@ void main() {
     expect(find.text('Delete section and measures'), findsOneWidget);
   });
   testWidgets(
-    'measure context inserts after the clicked measure and supports undo',
+    'measure context duplicates the clicked measure and supports undo',
     (tester) async {
       await mount(tester);
       await tester.tap(find.text('07'), buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Add measure after'));
+      expect(find.byTooltip('Delete measure'), findsOneWidget);
+      await tester.tap(find.text('Duplicate measure'));
       await tester.pumpAndSettle();
       final pattern = container.read(editorControllerProvider).pattern;
       expect(pattern.measureCount, 21);
       expect(pattern.measures[6].id, 'm6');
       expect(pattern.measures[7].sectionName, 'Verse');
-      expect(pattern.measures[7].notes, isEmpty);
+      final source = pattern.measures[6].notes.single;
+      final copy = pattern.measures[7].notes.single;
+      expect(copy.id, isNot(source.id));
+      expect(copy.instrumentId, source.instrumentId);
+      expect(copy.musicalPosition, source.musicalPosition);
+      expect(copy.musicalDuration, source.musicalDuration);
       expect(pattern.measures[8].id, 'm7');
       expect(
         container.read(editorControllerProvider).selectedMeasureId,
