@@ -35,19 +35,22 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
   bool _open = false;
   bool _blocked = false;
   final _panelBounds = GlobalKey();
+  final _triggerBounds = GlobalKey();
 
   void _observePointer(Offset position) {
     if (!_open || _blocked) return;
-    final box = _panelBounds.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return;
-    final topLeft = box.localToGlobal(Offset.zero);
-    final bottomRight = box.localToGlobal(box.size.bottomRight(Offset.zero));
-    // Extend the panel's hover corridor to the right, including the browser
-    // border. A window-exit event carries the last known page position; keep
-    // the dock there until a page enter/hover proves a left/top/bottom return.
-    if (position.dx >= topLeft.dx &&
-        position.dy >= topLeft.dy &&
-        position.dy <= bottomRight.dy) {
+    bool contains(GlobalKey key) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) return false;
+      final topLeft = box.localToGlobal(Offset.zero);
+      final bottomRight = box.localToGlobal(box.size.bottomRight(Offset.zero));
+      return position.dx >= topLeft.dx &&
+          position.dx <= bottomRight.dx &&
+          position.dy >= topLeft.dy &&
+          position.dy <= bottomRight.dy;
+    }
+
+    if (contains(_panelBounds) || contains(_triggerBounds)) {
       _delay?.cancel();
     } else {
       _leave();
@@ -113,24 +116,30 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
             children: [
               if (!_blocked)
                 Positioned(
-                  right: 0,
                   top: 0,
-                  bottom: 0,
-                  width: 8,
-                  child: MouseRegion(
-                    key: const ValueKey('studio-dock-edge'),
-                    opaque: true,
-                    onEnter: (_) => _enter(),
-                    child: const SizedBox.expand(),
+                  left: 0,
+                  right: 0,
+                  height: 42,
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: MouseRegion(
+                      opaque: false,
+                      hitTestBehavior: HitTestBehavior.translucent,
+                      onEnter: (_) => _enter(),
+                      child: SizedBox(
+                        key: _triggerBounds,
+                        width: 320,
+                        height: 42,
+                      ),
+                    ),
                   ),
                 ),
               Positioned(
-                right: 0,
                 top: 8,
-                bottom: 8,
-                width: 76,
+                left: 0,
+                right: 0,
                 child: Align(
-                  alignment: Alignment.centerRight,
+                  alignment: Alignment.topCenter,
                   child: IgnorePointer(
                     ignoring: !_open || _blocked,
                     child: ExcludeFocus(
@@ -142,7 +151,7 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
                               .drive(CurveTween(curve: Curves.easeOutCubic))
                               .drive(
                                 Tween(
-                                  begin: const Offset(.24, 0),
+                                  begin: const Offset(0, -.24),
                                   end: Offset.zero,
                                 ),
                               ),
@@ -150,7 +159,7 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
                             onEnter: (_) => _enter(),
                             onExit: (event) => _observePointer(event.position),
                             child: Padding(
-                              padding: const EdgeInsets.only(right: 10),
+                              padding: EdgeInsets.zero,
                               child: RepaintBoundary(
                                 child: KeyedSubtree(
                                   key: _panelBounds,
@@ -169,14 +178,15 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
                                     ),
                                     child: ConstrainedBox(
                                       constraints: BoxConstraints(
-                                        maxHeight:
-                                            MediaQuery.sizeOf(context).height -
+                                        maxWidth:
+                                            MediaQuery.sizeOf(context).width -
                                             16,
                                       ),
                                       child: SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
                                         child: Padding(
                                           padding: const EdgeInsets.all(7),
-                                          child: Column(
+                                          child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               for (final surface
@@ -223,7 +233,7 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
     };
     final selected = widget.current == surface;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 2),
       child: _DockHint(
         label: label,
         enabled: _open && !_blocked,
@@ -275,8 +285,8 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
   }
 }
 
-/// Follows its button through the reveal without being clipped by the dock's
-/// compact-height scroll viewport. The tooltip itself never captures a pointer.
+/// Follows its button through the reveal. The tooltip itself never captures a
+/// pointer, so it cannot interrupt movement across the top dock.
 class _DockHint extends StatefulWidget {
   const _DockHint({
     required this.label,
@@ -312,9 +322,9 @@ class _DockHintState extends State<_DockHint> {
       child: CompositedTransformFollower(
         link: _link,
         showWhenUnlinked: false,
-        targetAnchor: Alignment.centerLeft,
-        followerAnchor: Alignment.centerRight,
-        offset: const Offset(-12, 0),
+        targetAnchor: Alignment.bottomCenter,
+        followerAnchor: Alignment.topCenter,
+        offset: const Offset(0, 8),
         child: IgnorePointer(
           child: Material(
             color: context.studio.surfaceElevated,

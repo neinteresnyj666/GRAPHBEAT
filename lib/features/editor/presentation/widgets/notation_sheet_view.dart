@@ -399,7 +399,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             key: _sheetKey,
             margin: EdgeInsets.fromLTRB(
               horizontalPadding,
-              compact ? 8 : 14,
+              0,
               horizontalPadding,
               compact ? 8 : 14,
             ),
