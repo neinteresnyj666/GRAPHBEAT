@@ -6,6 +6,8 @@ import 'package:web/web.dart' as web;
 export 'package:web/web.dart'
     show AudioContext, AudioBuffer, AudioBufferSourceNode, GainNode;
 
+const playbackLeadSeconds = .012;
+
 web.AudioContext createContext() =>
     web.AudioContext(web.AudioContextOptions(latencyHint: 'interactive'.toJS));
 

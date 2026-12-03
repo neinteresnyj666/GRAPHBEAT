@@ -22,7 +22,18 @@ final class OstinatoAudioBridge {
                     guard let commands = call.arguments as? [[String: Any]] else {
                         throw CommandError.invalid
                     }
-                    for command in commands { try apply(command) }
+                    let first = commands.lazy
+                        .filter { $0["op"] as? String == "schedule" }
+                        .compactMap { $0["when"] as? Double }
+                        .min()
+                    var delay: Double?
+                    for command in commands {
+                        if delay == nil, let first, command["op"] as? String == "schedule" {
+                            let now = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+                            delay = OstinatoAudioGraph.schedulingDelay(first: first, now: now)
+                        }
+                        try apply(command, delay: delay ?? 0)
+                    }
                     result(nil)
                 default:
                     result(FlutterMethodNotImplemented)
@@ -33,7 +44,7 @@ final class OstinatoAudioBridge {
         }
     }
 
-    private func apply(_ command: [String: Any]) throws {
+    private func apply(_ command: [String: Any], delay: Double) throws {
         guard let op = command["op"] as? String, let id = command["id"] as? Int else {
             throw CommandError.invalid
         }
@@ -50,8 +61,7 @@ final class OstinatoAudioBridge {
                   let duration = command["duration"] as? Double,
                   let gain = command["gain"] as? Double,
                   let pan = command["pan"] as? Double else { throw CommandError.invalid }
-            let hostTime = AVAudioTime.hostTime(forSeconds: when)
-            let time = hostTime > mach_absolute_time() ? AVAudioTime(hostTime: hostTime) : nil
+            let time = AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: when + delay))
             try graph.schedule(id: id, sample: sample, at: time, duration: duration, gain: Float(gain), pan: Float(pan))
         case "stop":
             graph.stop(id: id)

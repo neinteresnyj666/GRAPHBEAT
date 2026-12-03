@@ -70,7 +70,7 @@ final class EditorState {
     this.loopRange,
     required this.canUndo,
     required this.canRedo,
-    this.voicing = StaffVoicing.handsFeet,
+    this.voicing = StaffVoicing.linear,
     this.playbackFilter = PlaybackFilter.all,
     this.placementDurationTicks = 240,
     this.placementDurationRevision = 0,

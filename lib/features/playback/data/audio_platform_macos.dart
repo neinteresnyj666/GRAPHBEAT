@@ -9,6 +9,7 @@ final _clock = Stopwatch()..start();
 final _enabled =
     Platform.isMacOS && !Platform.environment.containsKey('FLUTTER_TEST');
 const _channel = MethodChannel('ostinato/audio');
+const playbackLeadSeconds = .060;
 
 AudioContext createContext() => AudioContext();
 double performanceNow() => _clock.elapsedMicroseconds / 1000;

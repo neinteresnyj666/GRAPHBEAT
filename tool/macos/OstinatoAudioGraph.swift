@@ -9,6 +9,10 @@ final class OstinatoAudioGraph {
     private var idle: [AVAudioPlayerNode] = []
     private var playing: [Int: AVAudioPlayerNode] = [:]
 
+    static func schedulingDelay(first: Double, now: Double) -> Double {
+        max(0, now + 0.025 - first)
+    }
+
     init() {
         for _ in 0..<32 { idle.append(makePlayer()) }
     }

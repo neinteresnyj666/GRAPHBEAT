@@ -502,7 +502,7 @@ final class WebAudioEngine {
       now + countInSeconds + (countInLengths != null ? .028 : 0),
       startTick,
       loopNotes,
-      lead: .012,
+      lead: audio.playbackLeadSeconds,
     );
     if (_standaloneClicks != null) {
       _standaloneStartTime = _anchorAudioTime;

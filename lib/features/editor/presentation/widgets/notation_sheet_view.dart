@@ -7,11 +7,13 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utilities/browser_wheel_event.dart';
+import '../../../../core/utilities/score_double_tap.dart';
 import '../../../../core/widgets/trackpad_pinch.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -76,7 +78,8 @@ class NotationSheetView extends ConsumerStatefulWidget {
   ConsumerState<NotationSheetView> createState() => NotationSheetViewState();
 }
 
-class NotationSheetViewState extends ConsumerState<NotationSheetView> {
+class NotationSheetViewState extends ConsumerState<NotationSheetView>
+    with SingleTickerProviderStateMixin {
   final GlobalKey _sheetKey = GlobalKey();
   final _pageScroll = ScrollController();
   final _continuousScroll = ScrollController();
@@ -94,7 +97,9 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
   late List<_SheetSystem> _systems;
   late Map<int, int> _tempoMarks;
   final _fragments = <int, DrumPattern>{};
-  String? _doubleTapMeasureId;
+  final _measureTaps = ScoreDoubleTap<String>();
+  late final Ticker _followTicker = createTicker(_followPlayhead);
+  int? _scrollingToSystem;
   VoidCallback? _removeWheelListener;
   double _wheelRemainder = 0;
   bool _measureSelectionCleared = false;
@@ -235,19 +240,22 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
   @override
   void didUpdateWidget(covariant NotationSheetView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final validNoteIds = widget.pattern.measures
-        .expand((measure) => measure.notes)
-        .map((note) => note.id)
-        .toSet();
-    widget.pageSettings.noteOffsets.removeWhere(
-      (noteId, _) => !validNoteIds.contains(noteId),
-    );
+    if (!identical(oldWidget.pattern, widget.pattern)) {
+      final validNoteIds = widget.pattern.measures
+          .expand((measure) => measure.notes)
+          .map((note) => note.id)
+          .toSet();
+      widget.pageSettings.noteOffsets.removeWhere(
+        (noteId, _) => !validNoteIds.contains(noteId),
+      );
+    }
     if (oldWidget.paginated != widget.paginated ||
         oldWidget.pattern.id != widget.pattern.id) {
       _selectionStart = null;
       _selectionCurrent = null;
       _selectionSystems.clear();
       _pageViewport = null;
+      _measureTaps.reset();
     }
     if (oldWidget.selectedMeasureId != widget.selectedMeasureId ||
         oldWidget.pattern.indexOfMeasure(widget.selectedMeasureId) !=
@@ -315,8 +323,68 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
     });
   }
 
+  void _followPlayhead(Duration _) {
+    if (!widget.active || _layoutKey == null) return;
+    final tick = ref.read(playbackProvider.notifier).visualTickForFrame();
+    var low = 0;
+    var high = _systems.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (_systems[mid].endTick <= tick) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    if (low == _systems.length ||
+        tick < _systems[low].startTick ||
+        _scrollingToSystem == low) {
+      return;
+    }
+    final scroll = widget.paginated ? _pageScroll : _continuousScroll;
+    if (!scroll.hasClients || !scroll.position.hasContentDimensions) return;
+    final position = scroll.position;
+    final double top;
+    final double height;
+    if (widget.paginated) {
+      if (low >= _paperRows.length) return;
+      final row = _paperRows[low];
+      top =
+          SheetPageLayout.viewportInset +
+          (row.page ~/ _pageColumns) * _pagePitch +
+          (SheetPageLayout.topMargin + row.y) * _paperScale;
+      height = row.height * _paperScale;
+    } else {
+      top = _continuousTopInset + low * _continuousPitch;
+      height = _continuousPitch;
+    }
+    final staffCenter = top + height / 2;
+    if (staffCenter >= position.pixels &&
+        staffCenter <= position.pixels + position.viewportDimension) {
+      return;
+    }
+    final target = (staffCenter - position.viewportDimension / 2).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if ((target - position.pixels).abs() < 1) return;
+    _scrollingToSystem = low;
+    final system = low;
+    scroll
+        .animateTo(
+          target,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        )
+        .whenComplete(() {
+          if (_scrollingToSystem == system) _scrollingToSystem = null;
+        });
+  }
+
   @override
   void dispose() {
+    _measureTaps.reset();
+    _followTicker.dispose();
     _removeWheelListener?.call();
     _hoveredMeasure.dispose();
     _pageScroll.dispose();
@@ -326,6 +394,14 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
 
   @override
   Widget build(BuildContext context) {
+    final following =
+        widget.active &&
+        ref.watch(playbackProvider.select((state) => state.playing));
+    if (following && !_followTicker.isActive) {
+      _followTicker.start();
+    } else if (!following && _followTicker.isActive) {
+      _followTicker.stop();
+    }
     final StudioPalette palette = context.studio;
     final EditorState editorState = ref.watch(editorControllerProvider);
     return LayoutBuilder(
@@ -391,6 +467,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
           },
           dragStartBehavior: DragStartBehavior.down,
           onPanStart: (details) => setState(() {
+            _measureTaps.reset();
             _selectionStart = details.globalPosition;
             _selectionCurrent = details.globalPosition;
           }),
@@ -920,6 +997,12 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
               final extend =
                   !toggle && HardwareKeyboard.instance.isShiftPressed;
               final placeCursor = !toggle && !extend;
+              if (!placeCursor) _measureTaps.reset();
+              if (placeCursor &&
+                  _measureTaps.register(measureId, details.globalPosition)) {
+                widget.onEditMeasure(measureId);
+                return;
+              }
               widget.onMeasureSelected(
                 measureId,
                 extend: extend,
@@ -943,21 +1026,8 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
               _clearSheetSelection();
             }
           },
-          onDoubleTapDown: (TapDownDetails details) {
-            _doubleTapMeasureId = painter.measureAtStaff(details.localPosition);
-            if (_doubleTapMeasureId != null) {
-              if (_measureSelectionCleared) {
-                setState(() => _measureSelectionCleared = false);
-              }
-              widget.onMeasureSelected(_doubleTapMeasureId!);
-            }
-          },
-          onDoubleTap: () {
-            final String? measureId = _doubleTapMeasureId;
-            _doubleTapMeasureId = null;
-            if (measureId != null) widget.onEditMeasure(measureId);
-          },
           onSecondaryTapUp: (TapUpDetails details) {
+            _measureTaps.reset();
             final String? measureId = painter.measureAtStaff(
               details.localPosition,
             );

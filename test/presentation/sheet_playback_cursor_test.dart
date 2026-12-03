@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ostinato/app/theme/app_theme.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_controller.dart';
 import 'package:ostinato/features/editor/presentation/controllers/editor_state.dart';
+import 'package:ostinato/features/editor/domain/entities/measure.dart';
+import 'package:ostinato/features/editor/domain/entities/staff_voicing.dart';
 import 'package:ostinato/features/editor/presentation/layout/sheet_page_layout.dart';
 import 'package:ostinato/features/editor/presentation/painters/staff_painter.dart';
 import 'package:ostinato/features/editor/presentation/widgets/notation_sheet_view.dart';
@@ -12,8 +14,8 @@ import 'package:ostinato/features/playback/presentation/playback_controller.dart
 class _Transport extends PlaybackController {
   @override
   PlaybackState build() => const PlaybackState();
-  void setPlaying(bool playing) =>
-      state = PlaybackState(playing: playing, tick: 480);
+  void setPlaying(bool playing, {double tick = 480}) =>
+      state = PlaybackState(playing: playing, tick: tick);
 }
 
 void main() {
@@ -28,6 +30,24 @@ void main() {
         );
         addTearDown(container.dispose);
         final editor = container.read(editorControllerProvider.notifier);
+        editor.setGridInsertionCursor(
+          measureId: 'measure-1',
+          tick: 480,
+          surface: CursorSurface.score,
+        );
+        final initial = container.read(editorControllerProvider);
+        expect(initial.voicing, StaffVoicing.linear);
+        final pattern = initial.pattern.copyWith(
+          measures: [
+            ...initial.pattern.measures,
+            for (var index = 0; index < 70; index++)
+              Measure(
+                id: 'follow-$index',
+                timeSignature: initial.pattern.measures.first.timeSignature,
+              ),
+          ],
+        );
+        editor.openPattern(pattern);
         editor.setGridInsertionCursor(
           measureId: 'measure-1',
           tick: 480,
@@ -78,6 +98,25 @@ void main() {
           container.read(editorControllerProvider).insertionCursorTick,
           480,
         );
+        final scroll = tester
+            .widget<ListView>(find.byType(ListView).first)
+            .controller!;
+        expect(scroll.offset, 0);
+        transport.setPlaying(true, tick: pattern.totalTicks - 240.0);
+        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 210));
+        expect(
+          scroll.offset,
+          greaterThan(scroll.position.viewportDimension / 2),
+        );
+        expect(
+          container.read(editorControllerProvider).selectedMeasureId,
+          'measure-1',
+        );
+        transport.setPlaying(true);
+        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 210));
+        expect(scroll.offset, lessThan(1));
         transport.setPlaying(false);
         await tester.pumpAndSettle();
         expect(painters().any((p) => p.insertionCursorTick == 480), isTrue);

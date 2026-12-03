@@ -509,6 +509,8 @@ void main() {
       EditorState state() => container.read(editorControllerProvider);
       final point = measurePoint(tester, 1);
       await tester.tapAt(point, kind: PointerDeviceKind.mouse);
+      expect(state().insertionCursorSurface, CursorSurface.score);
+      expect(state().insertionCursorTick, isNotNull);
       await tester.pump(const Duration(milliseconds: 50));
       await tester.tapAt(point, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
@@ -520,7 +522,6 @@ void main() {
         box.localToGlobal(Offset(painter.xForTimelineTick(720), 110)),
         kind: PointerDeviceKind.mouse,
       );
-      await tester.pumpAndSettle();
       expect(
         state().insertionCursorTick,
         state().pattern.measures.first.lengthTicks + 720,
@@ -528,17 +529,14 @@ void main() {
       expect(state().insertionCursorSurface, CursorSurface.score);
       expect(state().pattern.totalNotes, totalNotes);
 
-      final gridFinder = find.byType(NotationCanvas);
+      final gridFinder = find.byWidgetPredicate(
+        (widget) => widget is NotationCanvas && widget.rulerOnly,
+      );
       final grid = tester.widget<NotationCanvas>(gridFinder);
       final gridBox = tester.renderObject<RenderBox>(gridFinder);
-      final row = grid.geometry.instruments.indexWhere(
-        (item) => item.id == 'hi-hat',
-      );
-      final cell = grid.geometry
-          .cellRectFor(measureIndex: 0, rowIndex: row, tick: 0)
-          .center;
+      final x = grid.geometry.measures.first.centerXForTick(0);
       await tester.tapAt(
-        gridBox.localToGlobal(Offset(cell.dx, 12)),
+        gridBox.localToGlobal(Offset(x, 12)),
         kind: PointerDeviceKind.mouse,
       );
       await tester.pumpAndSettle();
@@ -1203,7 +1201,7 @@ void main() {
       await tester.pumpAndSettle();
       final zoomed = tester.widget<NotationCanvas>(grid).geometry.contentWidth;
       expect(zoomed, greaterThan(before));
-      expect(find.text('150%'), findsOneWidget);
+      expect(find.text('150%'), findsNothing);
 
       final rulerPoint = from.translate(0, -80 + 14);
       final left = tester.getTopLeft(ruler).dx;

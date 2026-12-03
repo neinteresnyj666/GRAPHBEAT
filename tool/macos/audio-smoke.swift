@@ -2,6 +2,9 @@ import AVFoundation
 import Foundation
 
 let graph = OstinatoAudioGraph()
+let delayed = OstinatoAudioGraph.schedulingDelay(first: 9.99, now: 10)
+precondition(abs(delayed - 0.035) < 0.000001)
+precondition(OstinatoAudioGraph.schedulingDelay(first: 10.1, now: 10) == 0)
 let rate = graph.format.sampleRate
 let stereo = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
 try graph.engine.enableManualRenderingMode(.offline, format: stereo, maximumFrameCount: 4096)

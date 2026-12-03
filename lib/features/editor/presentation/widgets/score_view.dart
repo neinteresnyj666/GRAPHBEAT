@@ -1,4 +1,5 @@
 import '../../../../core/utilities/edit_drag_devices.dart';
+import '../../../../core/utilities/score_double_tap.dart';
 import '../../../../core/utilities/studio_commands.dart';
 import '../../domain/services/tuplet_grid.dart';
 import '../../domain/entities/musical_position.dart';
@@ -114,7 +115,7 @@ class _ScoreViewState extends ConsumerState<ScoreView>
   double? _pointerDropVariantY;
   Offset? _pointerDropPosition;
   NoteSelection? _pressedScoreNote;
-  Offset? _doubleTapPosition;
+  final _noteTaps = ScoreDoubleTap<NoteSelection>();
   final GlobalKey _scoreInputSurfaceKey = GlobalKey();
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'score-staff');
   StaffPainter? _currentPainter;
@@ -144,6 +145,7 @@ class _ScoreViewState extends ConsumerState<ScoreView>
 
   @override
   void dispose() {
+    _noteTaps.reset();
     _finishKeyboardMove(repaint: false);
     WidgetsBinding.instance.removeObserver(this);
     _removeBrowserWheelListener?.call();
@@ -2203,6 +2205,7 @@ class _ScoreViewState extends ConsumerState<ScoreView>
                         dragStartBehavior: DragStartBehavior.down,
                         supportedDevices: editDragDevices,
                         onPanStart: (details) {
+                          _noteTaps.reset();
                           final NoteSelection? note = painter.noteAt(
                             details.localPosition,
                           );
@@ -2409,6 +2412,7 @@ class _ScoreViewState extends ConsumerState<ScoreView>
                           });
                         },
                         onSecondaryTapUp: (details) {
+                          _noteTaps.reset();
                           if (_activateStaffPreviewAt(
                             details.localPosition,
                             painter,
@@ -2550,25 +2554,6 @@ class _ScoreViewState extends ConsumerState<ScoreView>
                             null,
                           );
                         },
-                        onDoubleTapDown: (details) {
-                          _doubleTapPosition = details.localPosition;
-                        },
-                        onDoubleTap: () {
-                          final Offset? position = _doubleTapPosition;
-                          _doubleTapPosition = null;
-                          if (!_staffPreviewActive || position == null) return;
-                          final NoteSelection? note = painter.noteAt(position);
-                          if (note == null) return;
-                          ref
-                              .read(editorControllerProvider.notifier)
-                              .removeNote(
-                                measureId: note.measureId,
-                                noteId: note.noteId,
-                              );
-                          setState(() {
-                            _editPreview = null;
-                          });
-                        },
                         onTapUp: (details) {
                           final String? staffMeasureId = painter.measureAtStaff(
                             details.localPosition,
@@ -2580,6 +2565,26 @@ class _ScoreViewState extends ConsumerState<ScoreView>
                           final NoteSelection? clickedNote =
                               pressedNote ??
                               painter.noteAt(details.localPosition);
+                          if (_staffPreviewActive &&
+                              !widget.stickingMode &&
+                              clickedNote != null &&
+                              timeSignatureMeasureId == null) {
+                            if (_noteTaps.register(
+                              clickedNote,
+                              details.globalPosition,
+                            )) {
+                              ref
+                                  .read(editorControllerProvider.notifier)
+                                  .removeNote(
+                                    measureId: clickedNote.measureId,
+                                    noteId: clickedNote.noteId,
+                                  );
+                              setState(() => _editPreview = null);
+                              return;
+                            }
+                          } else {
+                            _noteTaps.reset();
+                          }
                           final StaffRestHit? clickedRest =
                               widget.stickingMode || clickedNote != null
                               ? null

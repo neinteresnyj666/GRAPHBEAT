@@ -811,7 +811,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                           });
                           if (sheet) controller.clearGridInsertionCursor();
                         },
-                        zoomIndicatorPercent: _zoomIndicatorPercent,
+                        zoomIndicatorPercent: _sheetView
+                            ? _zoomIndicatorPercent
+                            : null,
                       ),
                     ),
                   ),
