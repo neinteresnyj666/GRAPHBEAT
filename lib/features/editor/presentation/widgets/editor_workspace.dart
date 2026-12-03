@@ -4,12 +4,14 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../controllers/editor_controller.dart';
 
 import '../../../../core/utilities/browser_wheel_event.dart';
+import '../../../../core/widgets/trackpad_pinch.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../controllers/editor_state.dart';
@@ -90,6 +92,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
   _geometryKey;
   List<String>? _geometryInstrumentIds;
   _ZoomAnchor? _pendingZoomAnchor;
+  Drag? _rulerScroll;
 
   List<Measure> get _visibleMeasures {
     final String? focusedId = widget.focusedMeasureId;
@@ -210,6 +213,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
       return;
     }
     if (_canScrollInstruments &&
+        wheel.verticalDelta.abs() > wheel.horizontalDelta.abs() &&
         !wheel.control &&
         !wheel.alt &&
         !wheel.shift &&
@@ -268,7 +272,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     }
 
     if (zoomGrid) {
-      _zoomAtPointer(local.dx, delta);
+      _zoomAtPointer(local.dx, math.exp(-delta * .0018));
       return;
     }
 
@@ -340,15 +344,21 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
     }
   }
 
-  void _zoomAtPointer(double viewportX, double delta) {
+  void _pinchGrid(Offset position, double factor, bool first) {
+    final viewport = _canvasViewportKey.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || !_horizontal.hasClients) return;
+    final x = viewport.globalToLocal(position).dx;
+    if (x >= 0 && x < viewport.size.width) _zoomAtPointer(x, factor);
+  }
+
+  void _zoomAtPointer(double viewportX, double factor) {
     final double contentX = viewportX + _horizontal.offset;
     final geometry = _geometry;
     if (geometry == null) return;
     final MeasureLayout? anchorMeasure = geometry.measureAtX(contentX);
     if (anchorMeasure == null) return;
 
-    if (delta == 0) return;
-    final double nextZoom = _gridZoom.next(math.exp(-delta * .0018));
+    final double nextZoom = _gridZoom.next(factor);
     if ((nextZoom - _gridZoom.factor).abs() < .0001) return;
 
     final anchorAlreadyPending = _pendingZoomAnchor != null;
@@ -510,7 +520,7 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
         );
         _canScrollInstruments = geometry.contentHeight > viewportHeight + .01;
 
-        return Padding(
+        final workspace = Padding(
           padding: margin,
           child: Container(
             foregroundDecoration: BoxDecoration(
@@ -827,33 +837,59 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
                                       child: child,
                                     );
                                   },
-                                  child: SizedBox(
-                                    width: geometry.contentWidth,
-                                    height: geometry.gridTop,
-                                    child: NotationCanvas(
-                                      geometry: geometry,
-                                      pattern: widget.state.pattern,
-                                      selectedMeasureId:
-                                          widget.state.selectedMeasureId,
-                                      stickingMode: widget.stickingMode,
-                                      selection: widget.state.selection,
-                                      selectedNotes: widget.state.selectedNotes,
-                                      selectionOrigin:
-                                          widget.state.selectionOrigin,
-                                      selectionRange:
-                                          widget.state.selectionRange,
-                                      loopRange: widget.state.loopRange,
-                                      insertionCursorTick:
-                                          widget.state.insertionCursorSurface ==
-                                              CursorSurface.grid
-                                          ? widget.state.insertionCursorTick
-                                          : null,
-                                      onMeasureTap: widget.onMeasureTap,
-                                      onCellTap: widget.onCellTap,
-                                      onCellContext: widget.onCellContext,
-                                      onMeasureContext: _openMeasureContext,
-                                      onRulerContext: widget.onRulerContext,
-                                      rulerOnly: true,
+                                  child: GestureDetector(
+                                    supportedDevices: const {
+                                      PointerDeviceKind.trackpad,
+                                    },
+                                    onHorizontalDragStart: _canScrollMeasures
+                                        ? (details) {
+                                            if (_horizontal.hasClients) {
+                                              _rulerScroll = _horizontal
+                                                  .position
+                                                  .drag(
+                                                    details,
+                                                    () => _rulerScroll = null,
+                                                  );
+                                            }
+                                          }
+                                        : null,
+                                    onHorizontalDragUpdate: (details) =>
+                                        _rulerScroll?.update(details),
+                                    onHorizontalDragEnd: (details) =>
+                                        _rulerScroll?.end(details),
+                                    onHorizontalDragCancel: () =>
+                                        _rulerScroll?.cancel(),
+                                    child: SizedBox(
+                                      width: geometry.contentWidth,
+                                      height: geometry.gridTop,
+                                      child: NotationCanvas(
+                                        geometry: geometry,
+                                        pattern: widget.state.pattern,
+                                        selectedMeasureId:
+                                            widget.state.selectedMeasureId,
+                                        stickingMode: widget.stickingMode,
+                                        selection: widget.state.selection,
+                                        selectedNotes:
+                                            widget.state.selectedNotes,
+                                        selectionOrigin:
+                                            widget.state.selectionOrigin,
+                                        selectionRange:
+                                            widget.state.selectionRange,
+                                        loopRange: widget.state.loopRange,
+                                        insertionCursorTick:
+                                            widget
+                                                    .state
+                                                    .insertionCursorSurface ==
+                                                CursorSurface.grid
+                                            ? widget.state.insertionCursorTick
+                                            : null,
+                                        onMeasureTap: widget.onMeasureTap,
+                                        onCellTap: widget.onCellTap,
+                                        onCellContext: widget.onCellContext,
+                                        onMeasureContext: _openMeasureContext,
+                                        onRulerContext: widget.onRulerContext,
+                                        rulerOnly: true,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -911,6 +947,11 @@ class _EditorWorkspaceState extends ConsumerState<EditorWorkspace> {
               ),
             ),
           ),
+        );
+        return TrackpadPinch(
+          enabled: widget.wheelInputEnabled,
+          onZoom: _pinchGrid,
+          child: workspace,
         );
       },
     );

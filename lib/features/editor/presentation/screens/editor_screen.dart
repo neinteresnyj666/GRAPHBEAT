@@ -1,3 +1,4 @@
+import '../../../../core/widgets/trackpad_pinch.dart';
 import '../../../learning/presentation/learning_targets.dart';
 import '../../../../core/utilities/studio_commands.dart';
 import '../../../projects/presentation/project_tab_scope.dart';
@@ -84,6 +85,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   bool _paginatedSheet = false;
   bool _editingPageLayout = false;
   int _pageZoomPercent = 100;
+  double _pinchZoomPercent = 100;
   String? _focusedMeasureId;
   bool _projectNameEditing = false;
   int? _zoomIndicatorPercent;
@@ -196,6 +198,30 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     _zoomIndicatorTimer = Timer(const Duration(milliseconds: 850), () {
       if (mounted) setState(() => _zoomIndicatorPercent = null);
     });
+  }
+
+  void _pinchScore(Offset position, double factor, bool first) {
+    final controller = ref.read(editorControllerProvider.notifier);
+    final pages = _sheetView && _paginatedSheet;
+    final previous = pages
+        ? _pageZoomPercent
+        : ref.read(editorControllerProvider).zoomPercent;
+    if (first) _pinchZoomPercent = previous.toDouble();
+    _pinchZoomPercent *= factor;
+    final requested = _pinchZoomPercent.round();
+    if (pages) {
+      _pageZoomPercent = requested.clamp(
+        SheetPageLayout.minZoomPercent,
+        SheetPageLayout.maxZoomPercent,
+      );
+    } else {
+      controller.setZoomPercent(requested);
+    }
+    final next = pages
+        ? _pageZoomPercent
+        : ref.read(editorControllerProvider).zoomPercent;
+    if (requested != next) _pinchZoomPercent = next.toDouble();
+    if (next != previous) _showZoomIndicator(next);
   }
 
   bool get _keyboardIsInTextField {
@@ -801,6 +827,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                         pageZoom: _pageZoomPercent / 100,
                         editingPageLayout: _editingPageLayout,
                         onZoomStep: _zoomSheet,
+                        onPinchZoom: _pinchScore,
                         selectedMeasureId: state.selectedMeasureId,
                         focusedMeasureId: _focusedMeasureId,
                         stickingMode: false,
@@ -1097,6 +1124,7 @@ class _ScoreAndGrid extends StatefulWidget {
     required this.pattern,
     required this.zoom,
     required this.onZoomStep,
+    required this.onPinchZoom,
     required this.paginatedSheet,
     required this.pageZoom,
     required this.editingPageLayout,
@@ -1117,6 +1145,7 @@ class _ScoreAndGrid extends StatefulWidget {
   final bool active;
   final double zoom;
   final ValueChanged<int> onZoomStep;
+  final void Function(Offset, double, bool) onPinchZoom;
   final bool paginatedSheet;
   final double pageZoom;
   final bool editingPageLayout;
@@ -1169,13 +1198,17 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
           child: ClipRect(
             child: Transform.translate(
               offset: Offset(0, staffVerticalOffset),
-              child: ScoreView(
-                active: widget.active && !widget.sheetView,
-                focusedMeasureId: widget.focusedMeasureId,
-                stickingMode: widget.stickingMode,
-                onNoteContext: widget.onNoteContext,
-                showTempoMarks: false,
-                onMeasureTimeRequest: widget.onMeasureTimeRequest,
+              child: TrackpadPinch(
+                enabled: widget.active && !widget.sheetView,
+                onZoom: widget.onPinchZoom,
+                child: ScoreView(
+                  active: widget.active && !widget.sheetView,
+                  focusedMeasureId: widget.focusedMeasureId,
+                  stickingMode: widget.stickingMode,
+                  onNoteContext: widget.onNoteContext,
+                  showTempoMarks: false,
+                  onMeasureTimeRequest: widget.onMeasureTimeRequest,
+                ),
               ),
             ),
           ),
@@ -1210,6 +1243,7 @@ class _ScoreAndGridState extends State<_ScoreAndGrid> {
               pattern: widget.pattern,
               zoom: widget.zoom,
               onZoomStep: widget.onZoomStep,
+              onPinchZoom: widget.onPinchZoom,
               paginated: widget.paginatedSheet,
               pageZoom: widget.pageZoom,
               pageSettings: _sheetPageSettings.putIfAbsent(

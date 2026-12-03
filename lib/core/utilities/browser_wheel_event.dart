@@ -10,6 +10,8 @@ final class BrowserWheelEvent {
   const BrowserWheelEvent({
     required this.position,
     required this.delta,
+    this.horizontalDelta = 0,
+    this.verticalDelta = 0,
     required this.mode,
     required this.alt,
     required this.control,
@@ -19,6 +21,7 @@ final class BrowserWheelEvent {
 
   final Offset position;
   final double delta;
+  final double horizontalDelta, verticalDelta;
   final int mode;
   final bool alt, control, shift;
   final void Function() consume;

@@ -76,6 +76,34 @@ Future<void> _dock(WidgetTester tester, StudioSurface surface) async {
 }
 
 void main() {
+  testWidgets('top toolbar opens the dock only near its center', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(
+          body: StudioEdgeDock(
+            current: StudioSurface.editor,
+            onSelected: (_) {},
+          ),
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(100, 60));
+    await tester.pumpAndSettle();
+    expect(_opacity(tester), 0);
+    await mouse.moveTo(const Offset(400, 60));
+    await tester.pumpAndSettle();
+    expect(_opacity(tester), 1);
+    await mouse.moveTo(const Offset(400, 150));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(_opacity(tester), 0);
+    await mouse.removePointer();
+  });
+
   testWidgets('right exit stays open; returning left, above or below closes', (
     tester,
   ) async {

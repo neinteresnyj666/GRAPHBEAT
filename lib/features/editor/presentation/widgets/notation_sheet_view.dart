@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utilities/browser_wheel_event.dart';
+import '../../../../core/widgets/trackpad_pinch.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -45,6 +46,7 @@ class NotationSheetView extends ConsumerStatefulWidget {
     required this.onEditMeasure,
     required this.onMeasureContext,
     required this.onZoomStep,
+    this.onPinchZoom,
   });
 
   final DrumPattern pattern;
@@ -68,6 +70,7 @@ class NotationSheetView extends ConsumerStatefulWidget {
 
   /// Positive values zoom in; negative values zoom out by one UI step.
   final ValueChanged<int> onZoomStep;
+  final void Function(Offset, double, bool)? onPinchZoom;
 
   @override
   ConsumerState<NotationSheetView> createState() => NotationSheetViewState();
@@ -378,7 +381,7 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
           );
         }
 
-        return GestureDetector(
+        final sheet = GestureDetector(
           excludeFromSemantics: true,
           behavior: HitTestBehavior.opaque,
           onTap: _clearSheetSelection,
@@ -465,6 +468,14 @@ class NotationSheetViewState extends ConsumerState<NotationSheetView> {
             ),
           ),
         );
+        final onPinchZoom = widget.onPinchZoom;
+        return onPinchZoom == null
+            ? sheet
+            : TrackpadPinch(
+                enabled: widget.active,
+                onZoom: onPinchZoom,
+                child: sheet,
+              );
       },
     );
   }

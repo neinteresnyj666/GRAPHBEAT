@@ -1178,6 +1178,71 @@ void main() {
     );
   });
 
+  testWidgets(
+    'trackpad pinch zooms the grid and two fingers scroll the ruler',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = await pumpApp(tester, sequencer: true);
+      final grid = find.byWidgetPredicate(
+        (widget) => widget is NotationCanvas && !widget.rulerOnly,
+      );
+      final ruler = find.byWidgetPredicate(
+        (widget) => widget is NotationCanvas && widget.rulerOnly,
+      );
+      final before = tester.widget<NotationCanvas>(grid).geometry.contentWidth;
+      final from = tester.getTopLeft(grid) + const Offset(250, 80);
+      final pinch = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.trackpad,
+      );
+      await pinch.panZoomUpdate(from, scale: 1.2);
+      await tester.pump();
+      await pinch.panZoomUpdate(from, scale: 1.5);
+      await pinch.up();
+      await tester.pumpAndSettle();
+      final zoomed = tester.widget<NotationCanvas>(grid).geometry.contentWidth;
+      expect(zoomed, greaterThan(before));
+      expect(find.text('150%'), findsOneWidget);
+
+      final rulerPoint = from.translate(0, -80 + 14);
+      final left = tester.getTopLeft(ruler).dx;
+      final pan = await tester.startGesture(
+        rulerPoint,
+        kind: PointerDeviceKind.trackpad,
+      );
+      await pan.panZoomUpdate(rulerPoint, pan: const Offset(-35, 0));
+      await tester.pump();
+      await pan.panZoomUpdate(rulerPoint, pan: const Offset(-100, 0));
+      await tester.pump();
+      await pan.up();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(ruler).dx, lessThan(left));
+      expect(tester.widget<NotationCanvas>(grid).geometry.contentWidth, zoomed);
+      expect(container.read(editorControllerProvider).selectionRange, isNull);
+    },
+  );
+
+  testWidgets('sheet pinch shows its percentage left of page layout', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpApp(tester);
+    final point = tester.getCenter(find.byType(NotationSheetView));
+    final pinch = await tester.startGesture(
+      point,
+      kind: PointerDeviceKind.trackpad,
+    );
+    await pinch.panZoomUpdate(point, scale: 1.2);
+    await pinch.up();
+    await tester.pumpAndSettle();
+    final badge = tester.getRect(find.text('120%'));
+    final edit = tester.getRect(find.byTooltip('Edit page layout'));
+    expect(badge.right, lessThan(edit.left));
+    expect(badge.center.dy, closeTo(edit.center.dy, 1));
+  });
+
   testWidgets('compact grid keeps instrument row and transport reachable', (
     tester,
   ) async {

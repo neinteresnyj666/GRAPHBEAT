@@ -13,6 +13,8 @@ void Function() listen(void Function(BrowserWheelEvent) handler) {
       BrowserWheelEvent(
         position: Offset(wheel.clientX.toDouble(), wheel.clientY.toDouble()),
         delta: wheel.deltaY != 0 ? wheel.deltaY : wheel.deltaX,
+        horizontalDelta: wheel.deltaX,
+        verticalDelta: wheel.deltaY,
         mode: wheel.deltaMode,
         alt: wheel.altKey,
         control: wheel.ctrlKey,

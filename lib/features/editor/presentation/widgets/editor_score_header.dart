@@ -121,6 +121,24 @@ class EditorScoreHeader extends ConsumerWidget {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
+            SizedBox(
+              width: 44,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: zoomIndicatorPercent == null ? 0 : 1,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 120),
+                  child: Text(
+                    zoomIndicatorPercent == null
+                        ? ''
+                        : '$zoomIndicatorPercent%',
+                    textAlign: TextAlign.right,
+                    style: StudioTypography.figure(palette, size: 10.5),
+                  ),
+                ),
+              ),
+            ),
             SizedBox.square(
               dimension: 34,
               child: showingSheet
@@ -205,45 +223,7 @@ class EditorScoreHeader extends ConsumerWidget {
             ),
           );
         }
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            SizedBox(width: double.infinity, child: header),
-            Positioned(
-              right: 0,
-              bottom: -14,
-              child: IgnorePointer(
-                child: AnimatedSwitcher(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 120),
-                  child: zoomIndicatorPercent == null
-                      ? const SizedBox.shrink()
-                      : DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: palette.surfaceElevated,
-                            border: Border.all(color: palette.borderStrong),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            child: Text(
-                              '$zoomIndicatorPercent%',
-                              style: StudioTypography.figure(
-                                palette,
-                                size: 10.5,
-                              ),
-                            ),
-                          ),
-                        ),
-                ),
-              ),
-            ),
-          ],
-        );
+        return SizedBox(width: double.infinity, child: header);
       },
     );
   }

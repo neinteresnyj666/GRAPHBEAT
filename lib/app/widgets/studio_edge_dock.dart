@@ -119,7 +119,7 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: 42,
+                  height: 72,
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: MouseRegion(
@@ -128,8 +128,8 @@ class _StudioEdgeDockState extends State<StudioEdgeDock>
                       onEnter: (_) => _enter(),
                       child: SizedBox(
                         key: _triggerBounds,
-                        width: 320,
-                        height: 42,
+                        width: 420,
+                        height: 72,
                       ),
                     ),
                   ),
